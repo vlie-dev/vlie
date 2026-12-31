@@ -53,6 +53,7 @@ fn kind(kind: CompletionKind) -> CompletionItemKind {
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<InlineCompletionRequest, _>(|state, params| {
         let at = params.text_document_position_params;
+        let selected = params.context.selected_completion_info;
         let boosts = state.recency.boosts();
         on_document::<InlineCompletionRequest, _, _>(
             state,
@@ -63,11 +64,19 @@ pub fn register(router: &mut Router<ServerState>) {
                 let mut found = vlie_service::completion(db, file, text.offset(at.position));
                 boosts.apply(&mut found.items);
                 let found = vlie_service::inline_suggestion(found)?;
+                let range = text.range(found.replace);
+                if selected.as_ref().is_some_and(|selected| {
+                    selected.range != range
+                        || !found.text.starts_with(&selected.text)
+                        || found.text.len() == selected.text.len()
+                }) {
+                    return None;
+                }
                 Some(InlineCompletionResponse::InlineCompletionItemList(vec![
                     InlineCompletionItem {
                         insert_text: InsertText::String(found.text),
                         filter_text: None,
-                        range: Some(text.range(found.replace)),
+                        range: Some(range),
                         command: None,
                     },
                 ]))
@@ -78,6 +87,11 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<CompletionRequest, _>(|state, params| {
         let at = params.text_document_position_params;
         let snippets = state.client.filter().negotiated().completion_snippets;
+        let adjusts_indentation = state
+            .client
+            .filter()
+            .negotiated()
+            .completion_adjust_indentation;
         let lazy_imports = state
             .client
             .filter()
@@ -113,6 +127,14 @@ pub fn register(router: &mut Router<ServerState>) {
                 }
                 let content = file.content(db);
                 let hash = vlie_common::ContentHash::of(content);
+                // A client using literal insertion needs the existing line
+                // indentation on a stub's continuation lines.
+                let literal_line = std::cell::LazyCell::new(|| {
+                    let prefix = content.get(..usize::from(found.replace.start())).unwrap_or_default();
+                    let line = prefix.rsplit(['\n', '\r']).next().unwrap_or_default();
+                    let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+                    format!("\n{indent}")
+                });
                 // Read only for an import made now.
                 let options = std::cell::LazyCell::new(|| format.options());
                 let replace = text.range(found.replace);
@@ -131,18 +153,22 @@ pub fn register(router: &mut Router<ServerState>) {
                         })
                     });
                     // An override stub is laid out by the file's settings.
-                    let stub = item.stub.is_some().then(|| {
-                        vlie_service::override_insertion(db, file, found.replace, &item, &options)
-                    });
-                    if let Some(Some(stub)) = &stub {
-                        item.snippet = Some(stub.snippet.clone());
-                        item.insert = Some(stub.text.clone());
+                    let is_stub = item.stub.is_some();
+                    if is_stub
+                        && let Some(stub) =
+                            vlie_service::override_insertion(db, file, found.replace, &item, &options)
+                    {
+                        item.snippet = Some(stub.snippet);
+                        item.insert = Some(stub.text);
                     }
                     let snippet = item.snippet.filter(|_| snippets);
-                    let new_text = snippet
-                        .clone()
-                        .or_else(|| item.insert.clone())
+                    let is_snippet = snippet.is_some();
+                    let mut new_text = snippet
+                        .or(item.insert)
                         .unwrap_or_else(|| item.label.to_string());
+                    if is_stub && !adjusts_indentation {
+                        new_text = new_text.replace('\n', literal_line.as_str());
+                    }
                     // The import is a validated transaction of this one
                     // file. A client that resolves additional edits gets
                     // it on resolve, for the item the user picks; any
@@ -209,7 +235,7 @@ pub fn register(router: &mut Router<ServerState>) {
                         // The server's own order, which the client keeps.
                         sort_text: Some(format!("{rank:04}")),
                         filter_text: Some(item.label.to_string()),
-                        insert_text_format: Some(if snippet.is_some() {
+                        insert_text_format: Some(if is_snippet {
                             InsertTextFormat::Snippet
                         } else {
                             InsertTextFormat::PlainText
@@ -220,9 +246,8 @@ pub fn register(router: &mut Router<ServerState>) {
                         })),
                         additional_text_edits: (!edits.is_empty()).then_some(edits),
                         command: accepted,
-                        // A stub's continuation lines are relative to the
-                        // line it starts.
-                        insert_text_mode: stub.map(|_| InsertTextMode::AdjustIndentation),
+                        insert_text_mode: (is_stub && adjusts_indentation)
+                            .then_some(InsertTextMode::AdjustIndentation),
                         data,
                         ..CompletionItem::default()
                     });
@@ -239,6 +264,9 @@ pub fn register(router: &mut Router<ServerState>) {
     });
 
     router.request::<CompletionResolveRequest, _>(|state, mut item| {
+        let lazy_imports = state.client.filter().negotiated().completion_resolve_imports
+            && item.additional_text_edits.is_none();
+        let documentation_missing = item.documentation.is_none();
         let data = ResolveData::from_value(item.data.as_ref());
         let uris = state.uri_mapper();
         let format = data
@@ -259,7 +287,9 @@ pub fn register(router: &mut Router<ServerState>) {
                     else {
                         return None;
                     };
-                    let documentation = if let Some(symbol) = symbol {
+                    let documentation = if !documentation_missing {
+                        None
+                    } else if let Some(symbol) = symbol {
                         // A symbol resolves on any text, until it's gone.
                         symbol
                             .view(db)
@@ -281,22 +311,24 @@ pub fn register(router: &mut Router<ServerState>) {
                     };
                     // The import is made on the text as it is now, which the
                     // client applies the edit to.
-                    let import = import.as_ref().and_then(|fqn| {
+                    let import = import.as_ref().filter(|_| lazy_imports).map(|fqn| {
                         let transaction =
                             vlie_service::import_transaction(db, file, fqn, &format.options())
-                                .ok()?;
-                        let edit = transaction.file_edits.first()?;
+                                .map_err(crate::edits::transaction_error)?;
                         let mut convert = Converter::new(db, &uris, text.encoding);
-                        crate::edits::text_edits(&mut convert, edit).ok()
-                    });
-                    Some((documentation, import))
+                        transaction.file_edits.first()
+                            .map(|edit| crate::edits::text_edits(&mut convert, edit))
+                            .transpose()
+                    }).transpose().map(Option::flatten);
+                    Some(import.map(|import| (documentation, import)))
                 },
             )
         });
         async move {
             if let Some(resolved) = resolved
-                && let Some((documentation, import)) = resolved.await?
+                && let Some(result) = resolved.await?
             {
+                let (documentation, import) = result?;
                 if let Some(markdown) = documentation {
                     item.documentation = Some(Documentation::MarkupContent(MarkupContent {
                         kind: MarkupKind::Markdown,
@@ -695,7 +727,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_override_stub_inserts_the_declaration() {
         let mut wire = Wire::serve(|_| {});
-        wire.initialize_full(json!({})).await;
+        wire.initialize_full(json!({"textDocument": {"completion": {"completionItem": {
+            "insertTextModeSupport": {"valueSet": [2]}
+        }}}})).await;
         let text = "class A implements Runnable {\n    public ru\n}\n";
         open(&mut wire, "file:///comp/A.java", "java", text).await;
         wire.wait_for_usage_collection().await;

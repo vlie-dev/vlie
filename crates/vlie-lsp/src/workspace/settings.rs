@@ -3,7 +3,10 @@
 
 //! Editor settings, schema export, and `workspace/configuration` sync.
 
-use gen_lsp_types::{ConfigurationItem, ConfigurationParams, ConfigurationRequest};
+use gen_lsp_types::{
+    ConfigurationItem, ConfigurationParams, ConfigurationRequest, Registration,
+    RegistrationParams, RegistrationRequest,
+};
 use serde_json::{Value, json};
 
 use crate::server::ServerState;
@@ -283,6 +286,40 @@ pub(super) struct SettingsArrived {
     pub(super) sections: Option<Vec<Value>>,
 }
 
+/// The initial configuration-change registration has settled, successfully
+/// or otherwise. Configuration pulls can now start.
+pub(super) struct ConfigurationRegistered;
+
+fn register_configuration_changes(state: &mut ServerState) {
+    state.configuration_registration_pending = true;
+    let client = state.client.clone();
+    vlie_common::context::spawn(async move {
+        let registration = Registration {
+            id: "vlie:workspace/didChangeConfiguration".to_owned(),
+            method: "workspace/didChangeConfiguration".to_owned(),
+            register_options: None,
+        };
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            client.request::<RegistrationRequest>(RegistrationParams {
+                registrations: vec![registration],
+            }),
+        ).await;
+        match reply {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => crate::window::log_error(
+                &client,
+                format!("configuration change registration was refused: {error}"),
+            ),
+            Err(_) => crate::window::log_error(
+                &client,
+                "configuration change registration timed out",
+            ),
+        }
+        let _ = client.emit(ConfigurationRegistered);
+    });
+}
+
 /// Ask the client for the `vlie` settings of each folder (REQ-9863).
 pub fn request_configuration(state: &mut ServerState) {
     state.configuration_requests += 1;
@@ -292,6 +329,13 @@ pub fn request_configuration(state: &mut ServerState) {
             request,
             sections: None,
         });
+        return;
+    }
+    if request == 1 && state.client.filter().negotiated().configuration_registration {
+        register_configuration_changes(state);
+        return;
+    }
+    if state.configuration_registration_pending {
         return;
     }
     let items: Vec<ConfigurationItem> = if state.roots.is_empty() {
@@ -311,11 +355,26 @@ pub fn request_configuration(state: &mut ServerState) {
     };
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
+        let expected = items.len();
         let sections = client
             .request::<ConfigurationRequest>(ConfigurationParams { items })
             .await
             .inspect_err(|e| tracing::warn!("the client sent no configuration: {e}"))
-            .ok();
+            .ok()
+            .filter(|sections| {
+                if sections.len() == expected {
+                    return true;
+                }
+                crate::window::log_error(
+                    &client,
+                    format!(
+                        "workspace/configuration returned {} sections for {expected} items; \
+                         keeping the current settings",
+                        sections.len()
+                    ),
+                );
+                false
+            });
         let _ = client.emit(SettingsArrived { request, sections });
     });
 }
@@ -334,6 +393,107 @@ pub(super) fn apply_settings(state: &mut ServerState, settings: EditorSettings) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn review_sync_registers_configuration_changes_before_pulling() {
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+
+        enum Pending {}
+        impl Request for Pending {
+            type Params = Value;
+            type Result = bool;
+            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/configPending");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        for refused in [false, true] {
+            let mut wire = crate::guard::tests::Wire::serve(|router| {
+                router.request::<Pending, _>(|state, _| {
+                    std::future::ready(Ok(state.configuration_registration_pending))
+                });
+            });
+            wire.initialize_with(json!({
+                "processId": null,
+                "capabilities": {"workspace": {
+                    "configuration": true,
+                    "didChangeConfiguration": {"dynamicRegistration": true}
+                }}
+            })).await;
+            let registration = wire.until(|message| message["method"] == "client/registerCapability").await;
+            assert_eq!(registration["params"]["registrations"], json!([{
+                "id": "vlie:workspace/didChangeConfiguration",
+                "method": "workspace/didChangeConfiguration"
+            }]));
+            wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
+            wire.send_request(1, "test/configPending", Value::Null).await;
+            assert_eq!(wire.response(1).await["result"], true);
+            assert!(wire.seen().iter().all(|message| message["method"] != "workspace/configuration"));
+            let reply = if refused {
+                json!({"jsonrpc": "2.0", "id": registration["id"],
+                    "error": {"code": -32603, "message": "refused"}})
+            } else {
+                json!({"jsonrpc": "2.0", "id": registration["id"], "result": null})
+            };
+            wire.send(reply).await;
+            let configuration = wire.until(|message| message["method"] == "workspace/configuration").await;
+            wire.send(json!({"jsonrpc": "2.0", "id": configuration["id"], "result": [null]})).await;
+            wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
+            let next = wire.until(|message| message["method"] == "workspace/configuration").await;
+            assert_ne!(configuration["id"], next["id"]);
+            assert!(wire.seen().iter().all(|message| message["method"] != "client/registerCapability"));
+        }
+    }
+
+    #[tokio::test]
+    async fn review_sync_configuration_requires_one_result_per_item() {
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+
+        enum Telemetry {}
+        impl Request for Telemetry {
+            type Params = Value;
+            type Result = bool;
+            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/telemetry");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        let mut wire = crate::guard::tests::Wire::serve(|router| {
+            router.request::<Telemetry, _>(|state, _| {
+                std::future::ready(Ok(state.settings.telemetry))
+            });
+        });
+        wire.initialize_with(json!({
+            "processId": null,
+            "capabilities": {"workspace": {"configuration": true}}
+        })).await;
+        let request = wire.until(|message| message["method"] == "workspace/configuration").await;
+        assert_eq!(request["params"]["items"].as_array().unwrap().len(), 1);
+        wire.send(json!({
+            "jsonrpc": "2.0", "id": request["id"], "result": [{"telemetry": true}]
+        })).await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                wire.send_request(1, "test/telemetry", Value::Null).await;
+                if wire.response(1).await["result"] == true {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("valid configuration applied");
+        for malformed in [json!([]), json!([{"telemetry": false}, null])] {
+            wire.notify("workspace/didChangeConfiguration", json!({"settings": null})).await;
+            let request = wire.until(|message| message["method"] == "workspace/configuration").await;
+            wire.send(json!({
+                "jsonrpc": "2.0", "id": request["id"], "result": malformed
+            })).await;
+            let logged = wire.until(|message| {
+                message["method"] == "window/logMessage"
+                    && message["params"]["message"].as_str().is_some_and(|text| {
+                        text.contains("keeping the current settings")
+                    })
+            }).await;
+            assert_eq!(logged["params"]["type"], 1);
+            wire.send_request(2, "test/telemetry", Value::Null).await;
+            assert_eq!(wire.response(2).await["result"], true);
+        }
+    }
 
     #[test]
     fn the_first_folder_that_sets_a_key_decides_it() {

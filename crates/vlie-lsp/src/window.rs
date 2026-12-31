@@ -143,6 +143,7 @@ impl Window {
             registration: Some(Arc::new(ProgressRegistration {
                 name: name.clone(),
                 flags: self.progress.clone(),
+                active: Mutex::new(true),
             })),
             token: None,
             cancelled,
@@ -416,11 +417,14 @@ type ProgressFlags = FxHashMap<String, Arc<AtomicBool>>;
 struct ProgressRegistration {
     name: String,
     flags: Arc<Mutex<ProgressFlags>>,
+    // Serializes queueing a report with ending this progress. A stale
+    // worker holds a clone of the registration even after it ends.
+    active: Mutex<bool>,
 }
 
 impl ProgressRegistration {
-    fn finish(&self) -> bool {
-        self.flags.lock().remove(&self.name).is_some()
+    fn finish(&self) {
+        self.flags.lock().remove(&self.name);
     }
 }
 
@@ -483,15 +487,31 @@ impl Progress {
 
     /// End the progress with `message`.
     pub fn end(&self, message: impl Into<String>) {
-        if self.registration.as_ref().is_some_and(|registration| !registration.finish()) {
+        let Some(registration) = &self.registration else {
             return;
-        }
-        self.send(serde_json::to_value(WorkDoneProgressEnd {
+        };
+        let value = serde_json::to_value(WorkDoneProgressEnd {
             message: Some(message.into()),
-        }));
+        });
+        let mut active = registration.active.lock();
+        if *active {
+            *active = false;
+            registration.finish();
+            self.notify(value);
+        }
     }
 
     fn send(&self, value: serde_json::Result<serde_json::Value>) {
+        let Some(registration) = &self.registration else {
+            return;
+        };
+        let active = registration.active.lock();
+        if *active {
+            self.notify(value);
+        }
+    }
+
+    fn notify(&self, value: serde_json::Result<serde_json::Value>) {
         if let (Some(token), Ok(value)) = (&self.token, value) {
             let _ = self.client.notify::<ProgressNotification>(ProgressParams {
                 token: token.clone(),
@@ -599,6 +619,34 @@ mod tests {
         assert!(silent.is_cancelled());
         drop(silent);
         assert!(window.progress.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_finished_progress_cannot_report_from_a_stale_worker() {
+        use crate::guard::tests::Wire;
+
+        let (client, mut wire) = Wire::capture();
+        let mut window = Window::default();
+        let (name, mut progress) = window.reserve_progress(client.clone());
+        progress.token = Some(ProgressToken::String(name.clone()));
+        let worker = progress.clone();
+        progress.send(serde_json::to_value(WorkDoneProgressBegin {
+            title: "Indexing".to_owned(),
+            cancellable: Some(true),
+            message: None,
+            percentage: None,
+        }));
+        worker.report("Scanning", Some(10));
+        progress.end("Superseded");
+        worker.report("Stale", Some(20));
+        worker.end("Stale end");
+        log_info(&client, "barrier");
+        wire.until(|message| message["method"] == "window/logMessage").await;
+        let kinds: Vec<_> = wire.seen().iter()
+            .filter(|message| message["method"] == "$/progress" && message["params"]["token"] == name)
+            .map(|message| message["params"]["value"]["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["begin", "report", "end"]);
     }
 
     #[test]

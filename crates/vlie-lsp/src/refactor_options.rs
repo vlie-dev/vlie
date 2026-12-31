@@ -24,7 +24,7 @@ use smol_str::SmolStr;
 use tokio::sync::oneshot;
 use vlie_service::fixes::{Answers, OptionKind, RefactoringOption};
 
-use crate::actions::{ActionEdit, current_fix, resolve_edit, send_edit};
+use crate::actions::{ActionEdit, current_fix, require_apply_edit, resolve_edit, send_edit};
 use crate::bridge::Client;
 use crate::diagnostics::Shown;
 use crate::executor::{available, on_document};
@@ -263,6 +263,11 @@ pub fn run(
             "the argument names no code action",
         );
     };
+    if available::<ExecuteCommandRequest>(state)
+        && let Err(error) = require_apply_edit(state)
+    {
+        return std::future::ready(Err(error)).boxed();
+    }
     let Some(options) = declared(state, data.clone()) else {
         return std::future::ready(Ok(Value::Null)).boxed();
     };

@@ -39,6 +39,11 @@ file-operation handlers (`willCreate`, `willRename`, `willDelete`,
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[workspace features](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceFeatures),
+[configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_configuration),
+[watched files](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_didChangeWatchedFiles).
+
 This specification defines how `vlie-lsp` keeps its workspace model,
 settings, file watchers, and source files synchronized with the editor's
 workspace folders and file operations. Underlying VFS and project model
@@ -125,8 +130,17 @@ configuration across a daemon restart (SPC-0755).
   `workspace/didChangeConfiguration`, the server requests the `vlie`
   section per folder via `workspace/configuration` (or reads
   `params.settings.vlie` directly for clients without
-  `workspace/configuration`). The first folder setting a key wins;
-  unknown keys and wrong-typed values are ignored. Project settings in
+  `workspace/configuration`). A client declaring both configuration pull
+  and dynamic configuration notifications receives one empty
+  `workspace/didChangeConfiguration` registration before the initial
+  pull. Changes received during registration coalesce into the first
+  pull. Rejection or a five-second timeout is logged and proceeds with
+  the pull; later configuration changes never register again. The first
+  folder setting a key wins;
+  unknown keys and wrong-typed values are ignored. A configuration
+  response must return one section per requested item in request order,
+  including null for an unavailable section. A response of a different
+  length is logged and leaves the current settings in force. Project settings in
   `.vlie.toml` govern analysis. The server loads the nearest
   `.vlie.toml` found upward from each workspace folder as named by the
   client, falling back to the user configuration when no ancestor file
@@ -332,7 +346,8 @@ configuration across a daemon restart (SPC-0755).
   request can remain pending across generations, but its superseded
   coverage cannot become current.
 - **Dispatch (`disk_sync.rs::files_changed`)**: Each report is coalesced
-  per path first. Build-file changes prompt or run `vlie sync` for the
+  per path first. A client watched-file event with an unknown change
+  type is ignored. Build-file changes prompt or run `vlie sync` for the
   deepest containing folder (`REQ-9824`); `.vlie.toml` and extension
   config changes reload configuration; source and directory changes go
   to `disk_sync.rs::sync_paths`, which validates the files a report
@@ -368,7 +383,11 @@ configuration across a daemon restart (SPC-0755).
   waits on the same discovery. Every applied background or finite
   discovery replaces the source layout in workspace folder order,
   clearing resolved unread paths. Rereading paths settled during
-  indexing also preserves overlays held by any attached editor. A disk
+  indexing uses the same VFS batch validator, including exclusions, size
+  limits, decoding and unread-path recording, and preserves overlays
+  held by any attached editor. The replay restores compilation
+  membership lost during indexing as needed, and checks for input changes
+  before canceling snapshots. A disk
   batch records unread file or directory paths in the layout and logs
   the read failure, so discovery can retry them. A finite command that
   refreshes that workspace reports an error if verification or discovery

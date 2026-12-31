@@ -21,7 +21,7 @@ use rustc_hash::FxHashSet;
 use vlie_salsa::VlieDatabase;
 use vlie_service::Destination;
 
-use crate::bridge::Client;
+use crate::partial::PartialSender;
 use crate::convert::Converter;
 use crate::document::Document;
 use crate::executor::{on_document, on_snapshot, on_snapshot_to_completion};
@@ -178,7 +178,9 @@ impl<'a> ReferenceSink<'a> {
         match &self.partial {
             Some(partial) => {
                 self.current.extend(locations.iter().cloned());
-                partial.send(locations);
+                if let Err(error) = partial.send(locations) {
+                    self.failed.get_or_insert(error);
+                }
             }
             None => self.found.extend(locations),
         }
@@ -208,20 +210,20 @@ impl<'a> ReferenceSink<'a> {
 /// the newer snapshot, and the rerun sends only what the client hasn't had.
 #[derive(Clone)]
 struct Partial {
-    client: Client,
-    token: gen_lsp_types::ProgressToken,
+    sender: PartialSender,
     sent: Arc<Mutex<FxHashSet<Location>>>,
 }
 
 impl Partial {
-    fn send(&self, mut locations: Vec<Location>) {
+    fn send(&self, mut locations: Vec<Location>) -> Result<(), ResponseError> {
         {
             let mut sent = self.sent.lock();
             locations.retain(|location| sent.insert(location.clone()));
         }
         if !locations.is_empty() {
-            crate::delivery::stream_partial(&self.client, "textDocument/references", &self.token, &locations);
+            crate::delivery::stream_partial(&self.sender, &locations)?;
         }
+        Ok(())
     }
 }
 
@@ -265,16 +267,16 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<WorkspaceSymbolRequest, _>(|state, params| {
         let uris = state.uri_mapper();
         let encoding = state.encoding;
-        let token = params.partial_result_params.partial_result_token.clone();
-        let client = state.client().clone();
+        let stream = params.partial_result_params.partial_result_token
+            .and_then(|token| state.client().partial_sender(token));
         let answered =
             on_snapshot::<WorkspaceSymbolRequest, _, _>(state, Ok(Vec::new()), move |db| {
                 workspace_symbols(db, &params.query, &uris, encoding)
             });
         async move {
             let mut found = answered.await??;
-            if let Some(token) = &token {
-                crate::delivery::stream_partial(&client, "workspace/symbol", token, &found);
+            if let Some(stream) = &stream {
+                crate::delivery::stream_partial(stream, &found)?;
                 found.clear();
             }
             Ok(Some(WorkspaceSymbolResponse::WorkspaceSymbolList(found)))
@@ -288,11 +290,8 @@ pub fn register(router: &mut Router<ServerState>) {
         let partial = params
             .partial_result_params
             .partial_result_token
-            .map(|token| Partial {
-                client: state.client().clone(),
-                token,
-                sent: Arc::default(),
-            });
+            .and_then(|token| state.client().partial_sender(token))
+            .map(|sender| Partial { sender, sent: Arc::default() });
         let answered =
             on_snapshot_to_completion::<ReferencesRequest, _, _, _>(state, move |state| {
                 let located = crate::document::locate(state, &at.text_document.uri);
@@ -429,9 +428,14 @@ mod reference_retry_tests {
             uri: gen_lsp_types::Uri("file:///Target.java".into()),
             range: Range::default(),
         };
+        let token = gen_lsp_types::ProgressToken::String("references".into());
+        let _guard = state.client().partials().register(
+            token.clone(),
+            "textDocument/references",
+            async_lsp::RequestId::Number(1),
+        ).unwrap();
         let partial = Partial {
-            client: state.client().clone(),
-            token: gen_lsp_types::ProgressToken::String("references".into()),
+            sender: state.client().partial_sender(token).unwrap(),
             sent: Arc::default(),
         };
         partial.sent.lock().insert(location.clone());

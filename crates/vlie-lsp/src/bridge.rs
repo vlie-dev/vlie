@@ -17,10 +17,11 @@ use std::sync::Arc;
 
 use async_lsp::ClientSocket;
 use async_lsp::lsp_types;
-use gen_lsp_types::{Notification, Request};
+use gen_lsp_types::{Notification, ProgressToken, Request};
 use serde_json::Value;
 
 use crate::capabilities::CapabilityFilter;
+use crate::partial::{PartialSender, Streams};
 
 /// A `gen-lsp-types` request with already-filtered JSON parameters, seen
 /// through `lsp-types`' trait.
@@ -46,17 +47,29 @@ impl<N: Notification> lsp_types::notification::Notification for Notif<N> {
 pub struct Client {
     socket: ClientSocket,
     filter: Arc<CapabilityFilter>,
+    partials: Streams,
 }
 
 impl Client {
     /// A handle sending through `socket`, filtered by `filter`.
     pub fn new(socket: ClientSocket, filter: Arc<CapabilityFilter>) -> Self {
-        Client { socket, filter }
+        Client { socket, filter, partials: Streams::default() }
     }
 
     /// The capability filter every outgoing message passes.
     pub fn filter(&self) -> &Arc<CapabilityFilter> {
         &self.filter
+    }
+
+    /// Reserve and release partial-result streams at the middleware boundary.
+    pub(crate) fn partials(&self) -> &Streams {
+        &self.partials
+    }
+
+    /// Capture this request's stream in its synchronous handler, before
+    /// the work can outlive the request or the token is reused.
+    pub(crate) fn partial_sender(&self, token: ProgressToken) -> Option<PartialSender> {
+        self.partials.sender(self, token)
     }
 
     /// Send request `R` to the client and wait for its answer.

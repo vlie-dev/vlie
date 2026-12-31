@@ -11,8 +11,8 @@
 //! resolve a lens's command gets the counts in the list (REQ-9839).
 
 use async_lsp::{ErrorCode, ResponseError};
-use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Uri};
-use serde_json::{Value, json};
+use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Command, Location, Uri};
+use serde_json::json;
 use vlie_salsa::VlieDatabase;
 use vlie_service::lenses::{LensKind, code_lenses, lens_targets_shared, library_code_lenses};
 use vlie_service::symbol::SymbolId;
@@ -32,18 +32,18 @@ pub const SHOW_REFERENCES: &str = "vlie.showReferences";
 fn counted(
     db: &VlieDatabase,
     cx: &mut Converter<'_>,
-    mut lens: Value,
+    mut lens: CodeLens,
     uri: &Uri,
     symbol: &SymbolId,
     kind: LensKind,
-) -> Value {
+) -> CodeLens {
     // The count is the places the command opens; one the converter can't
     // name, such as a file gone since the usages were stored, is left out
     // of both and logged, so the lens never counts what it can't show.
-    let locations: Vec<Value> = lens_targets_shared(db, symbol, kind)
+    let locations: Vec<Location> = lens_targets_shared(db, symbol, kind)
         .iter()
         .filter_map(|&(file, range)| match cx.range(file, range) {
-            Ok(location) => serde_json::to_value(location).ok(),
+            Ok(location) => Some(location),
             Err(e) => {
                 tracing::warn!("a lens left out a location it can't name: {e:?}");
                 None
@@ -69,11 +69,11 @@ fn counted(
             "Show the declarations that implement or override this one",
         ),
     };
-    lens["command"] = json!({
-        "title": format!("{count} {noun}"),
-        "command": SHOW_REFERENCES,
-        "tooltip": tooltip,
-        "arguments": [uri.0.as_str(), lens["range"]["start"].clone(), locations],
+    lens.command = Some(Command {
+        title: format!("{count} {noun}"),
+        command: SHOW_REFERENCES.into(),
+        tooltip: Some(tooltip.into()),
+        arguments: Some(vec![json!(uri), json!(lens.range.start), json!(locations)]),
     });
     lens
 }
@@ -115,14 +115,15 @@ pub fn register(router: &mut Router<ServerState>) {
                                 counts: lens.kind,
                             },
                         );
-                        let mut value = json!({
-                            "range": text.range(lens.range),
-                            "data": data.to_value()?,
-                        });
+                        let mut value = CodeLens {
+                            range: text.range(lens.range),
+                            command: None,
+                            data: Some(data.to_value()?),
+                        };
                         if eager {
                             value = counted(db, &mut cx, value, &uri, &lens.symbol, lens.kind);
                         }
-                        serde_json::from_value::<CodeLens>(value).ok()
+                        Some(value)
                     })
                     .collect::<Vec<_>>();
                 Some(lenses)
@@ -133,7 +134,11 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<CodeLensResolveRequest, _>(|state, lens| {
         let data = ResolveData::from_value(lens.data.as_ref())
             .filter(|data| matches!(data.item, ResolveItem::Lens { .. }));
-        let Some(data) = data.filter(|_| available::<CodeLensResolveRequest>(state)) else {
+        let Some(data) = data.filter(|_| {
+            available::<CodeLensResolveRequest>(state)
+                && resolves_commands(state)
+                && lens.command.is_none()
+        }) else {
             return futures::future::Either::Left(async move { Ok(lens) });
         };
         let answered = on_document_to_completion::<CodeLensResolveRequest, _, _>(
@@ -159,31 +164,25 @@ pub fn register(router: &mut Router<ServerState>) {
                         Document::Library(library) => library_code_lenses(db, library),
                     };
                     if !current.into_iter().any(|current| {
-                        current.symbol == *symbol && text.range(current.range) == lens.range
+                        current.symbol == *symbol
+                            && current.kind == *kind
+                            && text.range(current.range) == lens.range
                     }) {
                         return None;
                     }
                 }
                 let mut cx = Converter::new(db, uris, text.encoding);
                 let uri = data.document();
-                Some(
-                    serde_json::to_value(&lens)
-                        .and_then(|value| {
-                            serde_json::from_value::<CodeLens>(counted(
-                                db, &mut cx, value, &uri, symbol, *kind,
-                            ))
-                        })
-                        .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e)),
-                )
+                Some(counted(db, &mut cx, lens.clone(), &uri, symbol, *kind))
             },
         );
         futures::future::Either::Right(async move {
             answered.await?.ok_or_else(|| {
                 ResponseError::new(
                     ErrorCode::CONTENT_MODIFIED,
-                    "the code lens declaration is no longer at its listed range",
+                    "the code lens is no longer offered at its listed range",
                 )
-            })?
+            })
         })
     });
 }

@@ -28,6 +28,9 @@ states:
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[inlay hints](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_inlayHint).
+
 This specification defines `textDocument/inlayHint` and
 `inlayHint/resolve` for Java and Kotlin: inferred type hints on untyped
 declarations and Kotlin expression-bodied functions, parameter-name
@@ -212,6 +215,7 @@ before the last expression of its body (`REQ-8493`):
   `"label.location"` under
   `textDocument.inlayHint.resolveSupport.properties`,
   `textDocument/inlayHint` resolves both eagerly in the list response. A
+  resolve request from such a client returns the incoming hint unchanged. A
   request reuses the converted locations and tooltip for hints with the
   same sequence of label identities. The list and the resolve response
   construct typed LSP hints directly, with each hint retaining its own
@@ -226,6 +230,7 @@ before the last expression of its body (`REQ-8493`):
   cancellation (`SPC-0260`), while any other panic logs a warning and
   returns an empty slice for that body so other bodies in the file still
   produce hints.
-- An undecodable `ResolveData` payload returns the hint unchanged; any
+- An undecodable `ResolveData` payload, a URI without a supported file
+  language, or a label with a different number of parts returns the hint unchanged; any
   `SymbolId` that does not resolve in the current revision simply omits
   its `location`.

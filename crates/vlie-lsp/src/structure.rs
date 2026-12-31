@@ -29,6 +29,7 @@ use crate::server::ServerState;
 pub(crate) struct Text {
     text: std::sync::Arc<str>,
     lines: LineIndex,
+    hash: std::sync::OnceLock<vlie_common::ContentHash>,
     pub(crate) encoding: Encoding,
 }
 
@@ -44,8 +45,14 @@ impl Text {
         Text {
             text,
             lines,
+            hash: std::sync::OnceLock::new(),
             encoding,
         }
+    }
+
+    /// The hash of the exact text that the ranges are converted against.
+    pub(crate) fn content_hash(&self) -> vlie_common::ContentHash {
+        *self.hash.get_or_init(|| vlie_common::ContentHash::of(&self.text))
     }
 
     fn codec(&self) -> PositionCodec<'_> {
@@ -73,25 +80,59 @@ impl Text {
         let start = usize::from(range.start());
         let end = usize::from(range.end()).min(self.text.len());
         let mut pieces = Vec::new();
+        let Some(bytes) = self.text.as_bytes().get(start..end) else {
+            return pieces;
+        };
         let mut from = start;
-        for (i, byte) in self.text.as_bytes()[start..end].iter().enumerate() {
-            if *byte == b'\n' {
+        for (i, byte) in bytes.iter().enumerate() {
+            if matches!(*byte, b'\r' | b'\n') {
                 let to = start + i;
-                let to = if to > from && self.text.as_bytes()[to - 1] == b'\r' {
-                    to - 1
-                } else {
-                    to
-                };
+                if to < from {
+                    // The LF of a CRLF break already consumed with CR.
+                    continue;
+                }
                 if to > from {
                     pieces.push(span(from, to));
                 }
-                from = start + i + 1;
+                from = to + 1;
+                if *byte == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                    from += 1;
+                }
             }
         }
         if end > from {
             pieces.push(span(from, end));
         }
         pieces
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_hash_is_lazy_and_shared_by_converted_places() {
+        let text = Text::new("class A {}".into(), Encoding::Utf16);
+        assert!(text.hash.get().is_none());
+        let hash = text.content_hash();
+        assert_eq!(text.hash.get(), Some(&hash));
+        assert_eq!(hash, vlie_common::ContentHash::of("class A {}"));
+        assert_eq!(text.content_hash(), hash);
+    }
+
+    #[test]
+    fn line_pieces_follow_line_index_newlines() {
+        let text = Text::new("a\r\né\rb\nc".into(), Encoding::Utf16);
+        let pieces = text.line_pieces(span(0, text.text.len()));
+        assert_eq!(pieces, [span(0, 1), span(3, 5), span(6, 7), span(8, 9)]);
+        for (line, piece) in pieces.into_iter().enumerate() {
+            let range = text.range(piece);
+            assert_eq!(range.start.line, line as u32);
+            assert_eq!(range.end.line, range.start.line);
+            assert_eq!(text.units(piece), 1);
+        }
+        assert!(text.line_pieces(span(10, 11)).is_empty());
     }
 }
 
@@ -205,13 +246,18 @@ pub fn register(router: &mut Router<ServerState>) {
             )
         })
         .request::<FoldingRangeRequest, _>(|state, params| {
-            let line_only = state.client.filter().negotiated().folding_line_only;
+            let negotiated = state.client.filter().negotiated();
+            let line_only = negotiated.folding_line_only;
+            let limit = negotiated.folding_range_limit.unwrap_or(usize::MAX);
             let uri = params.text_document.uri;
             on_document::<FoldingRangeRequest, _, _>(
                 state,
                 &uri,
                 None,
                 move |db, document, text| {
+                    if limit == 0 {
+                        return Some(Vec::new());
+                    }
                     let folds = vlie_service::folding_ranges(db, &document.syntax())
                         .into_iter()
                         .filter_map(|fold| {
@@ -235,6 +281,7 @@ pub fn register(router: &mut Router<ServerState>) {
                                 collapsed_text: None,
                             })
                         })
+                        .take(limit)
                         .collect();
                     Some(folds)
                 },

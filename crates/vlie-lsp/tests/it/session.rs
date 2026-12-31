@@ -1012,6 +1012,28 @@ async fn kotlin_structure_requests_answer_an_open_document() {
     assert!(lines.contains(&(0, 3)), "the class body folds: {lines:?}");
 }
 
+#[tokio::test]
+async fn folding_ranges_honor_the_clients_limit() {
+    for (name, text) in [
+        ("A.java", "class A {\n void f() {\n  int x = 1;\n }\n}\n"),
+        ("A.kt", "class A {\n fun f() {\n  val x = 1\n }\n}\n"),
+    ] {
+        for limit in [0, 1, 2] {
+            let caps = json!({"textDocument": {"foldingRange": {
+                "rangeLimit": limit, "lineFoldingOnly": true
+            }}});
+            let (mut client, _workspace, uris) = session_on(&[(name, text)], caps).await;
+            let response = client.request(
+                2, "textDocument/foldingRange",
+                json!({"textDocument": {"uri": uris[0]}})
+            ).await;
+            let folds = response["result"].as_array().unwrap();
+            assert_eq!(folds.len(), limit, "{response}");
+            assert!(folds.iter().all(|fold| fold.get("startCharacter").is_none()));
+        }
+    }
+}
+
 /// REQ-9930: definition crosses Kotlin files, to the declared name.
 #[tokio::test]
 async fn kotlin_definition_crosses_files() {
@@ -1564,6 +1586,16 @@ async fn kotlin_hierarchy_items_round_trip() {
         incoming["result"][0]["fromRanges"][0]["start"],
         json!({"line": 1, "character": column})
     );
+    let caller = &incoming["result"][0]["from"];
+    let outgoing = client.request(
+        6, "callHierarchy/outgoingCalls", json!({"item": caller})
+    ).await;
+    assert_eq!(outgoing["result"][0]["to"]["name"], "run", "{outgoing}");
+    let (answer, partial) = client
+        .streamed(7, "callHierarchy/outgoingCalls", json!({"item": caller}))
+        .await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [outgoing["result"].clone()]);
 }
 
 /// REQ-9878, REQ-9930: a Kotlin call past its last parameter marks none
@@ -1571,30 +1603,31 @@ async fn kotlin_hierarchy_items_round_trip() {
 #[tokio::test]
 async fn kotlin_signature_help_marks_no_parameter_past_the_end() {
     let text = "class A {\n  fun one(a: Int) = a\n  fun f() = one(1, 2)\n}\n";
-    for (declares, expected) in [(true, Some(json!(null))), (false, None)] {
-        let capabilities = json!({"textDocument": {"signatureHelp": {"signatureInformation": {
-            "noActiveParameterSupport": declares
-        }}}});
-        let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], capabilities).await;
-        let help = client
-            .request(
-                2,
-                "textDocument/signatureHelp",
-                json!({"textDocument": {"uri": uris[0]}, "position": position(text, "2)")}),
-            )
-            .await;
-        let signature = &help["result"]["signatures"][0];
-        assert!(
-            signature["label"]
-                .as_str()
-                .is_some_and(|l| l.contains("one")),
-            "{help}"
-        );
-        assert_eq!(
-            signature.get("activeParameter").cloned(),
-            expected,
-            "declares: {declares}"
-        );
+    for per_signature in [false, true] {
+        for (declares, expected) in [(true, Some(json!(null))), (false, None)] {
+            let capabilities = json!({"textDocument": {"signatureHelp": {"signatureInformation": {
+                "noActiveParameterSupport": declares, "activeParameterSupport": per_signature
+            }}}});
+            let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], capabilities).await;
+            let help = client
+                .request(
+                    2,
+                    "textDocument/signatureHelp",
+                    json!({"textDocument": {"uri": uris[0]}, "position": position(text, "2)")}),
+                )
+                .await;
+            let signature = &help["result"]["signatures"][0];
+            assert!(
+                signature["label"]
+                    .as_str()
+                    .is_some_and(|l| l.contains("one")),
+                "{help}"
+            );
+            let result = &help["result"];
+            let (active, absent) = if per_signature { (signature, result) } else { (result, signature) };
+            assert_eq!(active.get("activeParameter").cloned(), expected, "{help}");
+            assert!(absent.get("activeParameter").is_none(), "{help}");
+        }
     }
 }
 
@@ -3610,16 +3643,63 @@ async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
                     "{}: listed with its import: {helper}",
                     user.0
                 );
-                let resolved = client.request(70, "completionItem/resolve", helper).await;
+                let resolved = client.request(70, "completionItem/resolve", helper.clone()).await;
                 assert!(
                     edits(&resolved["result"]).contains(import),
                     "{}: {resolved}",
                     user.0
                 );
+                helper["additionalTextEdits"] = json!([]);
+                let resolved = client.request(71, "completionItem/resolve", helper).await;
+                assert_eq!(resolved["result"]["additionalTextEdits"], json!([]), "{resolved}");
             } else {
                 assert!(edits(&helper).contains(import), "{}: {helper}", user.0);
             }
         }
+    }
+}
+
+/// A cached payload from another connection cannot request an import
+/// property the receiving client did not declare it resolves.
+#[tokio::test]
+async fn completion_resolve_honors_the_import_capability() {
+    let text = "class A { Helper h; }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
+    let data = vlie_lsp::resolve::ResolveData::new(
+        &gen_lsp_types::Uri::from(uris[0].as_str()),
+        &vlie_common::ContentHash::of(text),
+        vlie_lsp::resolve::ResolveItem::Completion {
+            symbol: None,
+            local: None,
+            import: Some("p.Helper".to_owned()),
+        },
+    );
+    let result = client
+        .request(2, "completionItem/resolve", json!({"label": "Helper", "data": data}))
+        .await;
+    assert!(result.get("error").is_none(), "{result}");
+    assert!(result["result"].get("additionalTextEdits").is_none(), "{result}");
+}
+
+/// A malformed lazy import must not resolve successfully without its edit.
+#[tokio::test]
+async fn completion_resolve_reports_a_refused_import() {
+    for (name, text) in [("A.java", "class A {}\n"), ("A.kt", "class A\n")] {
+        let caps = json!({"textDocument": {"completion": {"completionItem": {
+            "resolveSupport": {"properties": ["additionalTextEdits"]}
+        }}}});
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], caps).await;
+        let data = vlie_lsp::resolve::ResolveData::new(
+            &gen_lsp_types::Uri::from(uris[0].as_str()),
+            &vlie_common::ContentHash::of(text),
+            vlie_lsp::resolve::ResolveItem::Completion {
+                symbol: None,
+                local: None,
+                import: Some("p.(".to_owned()),
+            },
+        );
+        let answer = client.request(2, "completionItem/resolve", json!({"label": "Helper", "data": data})).await;
+        assert_eq!(answer["error"]["code"], -32803, "{name}: {answer}");
     }
 }
 
@@ -3712,16 +3792,20 @@ async fn completion_stubs_and_named_arguments_apply_as_written() {
         ),
     ];
     for (name, marked, label, format, expected) in cases {
-        for snippets in [false, true] {
+        for (snippets, adjusts) in [(false, false), (true, false), (false, true), (true, true)] {
             let cursor = marked.find('|').unwrap();
             let text = marked.replace('|', "");
             let line = text[..cursor].matches('\n').count();
             let character = cursor - text[..cursor].rfind('\n').map_or(0, |at| at + 1);
             let mut files = vec![(name, text.as_str())];
             files.extend(format.map(|toml| (".vlie.toml", toml)));
-            let capabilities = json!({"textDocument": {"completion": {"completionItem": {
+            let mut capabilities = json!({"textDocument": {"completion": {"completionItem": {
                 "snippetSupport": snippets
             }}}});
+            if adjusts {
+                capabilities["textDocument"]["completion"]["completionItem"]["insertTextModeSupport"] =
+                    json!({"valueSet": [2]});
+            }
             let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
             let mut item = Value::Null;
             for id in 2..60 {
@@ -3744,10 +3828,17 @@ async fn completion_stubs_and_named_arguments_apply_as_written() {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
+            if label == "start" {
+                if adjusts {
+                    assert_eq!(item["insertTextMode"], 2, "{item}");
+                } else {
+                    assert!(item.get("insertTextMode").is_none(), "{item}");
+                }
+            }
             assert_eq!(
                 accepted(&text, &item),
                 expected,
-                "{name} {snippets}: {item}"
+                "{name} {snippets} {adjusts}: {item}"
             );
         }
     }
@@ -3790,6 +3881,23 @@ async fn an_inverted_range_answers_without_an_error() {
 /// A document's name and text, a range's first and end line, and the pieces
 /// of the token crossing it as (line, start, length).
 type Case<'a> = (&'a str, &'a str, u64, u64, &'a [(u64, u64, u64)]);
+
+#[tokio::test]
+async fn semantic_range_includes_a_token_overlapping_a_character_boundary() {
+    for (name, source) in [
+        ("A.java", "// comment\nclass A {}\n"),
+        ("A.kt", "// comment\nclass A\n"),
+    ] {
+        let (mut client, _workspace, uris) = session_on(&[(name, source)], json!({})).await;
+        let result = client.request(2, "textDocument/semanticTokens/range", json!({
+            "textDocument": {"uri": uris[0]},
+            "range": { "start": {"line": 0, "character": 3},
+                       "end": {"line": 0, "character": 5} }
+        })).await;
+        assert_eq!(result["result"]["data"], json!([0, 0, 10, 13, 0]), "{name}: {result}");
+        finish_session(&mut client, 3).await;
+    }
+}
 
 /// REQ-8546: a range request returns every line piece inside the range of a
 /// multi-line token that starts before it, ends after it or both: a block
@@ -3892,6 +4000,26 @@ async fn inline_completion_suggests_the_first_candidate() {
             item["range"]["end"]["character"], at["character"],
             "{name}: {suggested}"
         );
+        let other_range = json!({"start": at, "end": at});
+        for (index, ((selected, range), allowed)) in [
+            (("count", item["range"].clone()), true),
+            (("country", item["range"].clone()), false),
+            (("counter", item["range"].clone()), false),
+            (("count", other_range), false),
+        ].into_iter().enumerate() {
+            let result = client.request(100 + index as i64, "textDocument/inlineCompletion", json!({
+                "textDocument": {"uri": uris[0]},
+                "position": at,
+                "context": {"triggerKind": 2, "selectedCompletionInfo": {
+                    "range": range, "text": selected
+                }}
+            })).await;
+            if allowed {
+                assert_eq!(result["result"][0], *item, "{name}: {result}");
+            } else {
+                assert!(result["result"].is_null(), "{name}: {result}");
+            }
+        }
     }
 }
 
@@ -5462,16 +5590,26 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
     .unwrap();
     archive.finish().unwrap();
     // A folder change reindexes the workspace, as a finished sync does.
-    client
-        .notify(
-            "workspace/didChangeWorkspaceFolders",
-            json!({"event": {"added": [], "removed": []}}),
-        )
-        .await;
-    let refresh = client
-        .server_request("workspace/textDocumentContent/refresh")
-        .await;
-    assert_eq!(refresh["params"]["uri"], json!(target), "{refresh}");
+    // A refusal, or an acknowledgement without a new fetch, does not
+    // establish that the client now has the new library text.
+    client.withheld.push("workspace/textDocumentContent/refresh".into());
+    for attempt in 0..3 {
+        client
+            .notify(
+                "workspace/didChangeWorkspaceFolders",
+                json!({"event": {"added": [], "removed": []}}),
+            )
+            .await;
+        let refresh = client
+            .server_request("workspace/textDocumentContent/refresh")
+            .await;
+        assert_eq!(refresh["params"]["uri"], json!(target), "{refresh}");
+        if attempt == 0 {
+            client.fail(&refresh);
+        } else {
+            client.answer(&refresh, &Value::Null);
+        }
+    }
     let source = client
         .request(4, "workspace/textDocumentContent", json!({"uri": target}))
         .await;
@@ -5486,7 +5624,7 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
             5,
             "vlie/textSearch",
             json!({
-                "pattern":"A dog[.]", "scope":"workspaceAndDeps", "limit":1
+                "pattern":"A dog[.]|class Dog", "scope":"workspaceAndDeps", "limit":2
             }),
         )
         .await;
@@ -5494,6 +5632,8 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
         hits["result"],
         json!([{"uri":target, "range":{
             "start":{"line":2,"character":4}, "end":{"line":2,"character":10}
+        }}, {"uri":target, "range":{
+            "start":{"line":3,"character":7}, "end":{"line":3,"character":16}
         }}]),
         "{hits}"
     );
@@ -6590,7 +6730,7 @@ async fn a_kotlin_action_the_current_text_no_longer_offers_is_refused() {
 /// gets each action's edit with the list.
 #[tokio::test]
 async fn a_kotlin_client_without_data_support_gets_edits_in_the_list() {
-    let (action, _) = action_round_trip(
+    let (action, resolved) = action_round_trip(
         "kotlin",
         ("p/Helper.kt", "package p\n\nclass Helper\n"),
         ("A.kt", "class A { val h: Helper? = null }\n"),
@@ -6604,13 +6744,14 @@ async fn a_kotlin_client_without_data_support_gets_edits_in_the_list() {
     )
     .await;
     assert!(action.get("edit").is_some(), "{action}");
+    assert_eq!(resolved["result"], action);
 }
 
 /// REQ-9921: a client that declares no `dataSupport` gets each action's
 /// edit with the list.
 #[tokio::test]
 async fn a_client_without_data_support_gets_edits_in_the_list() {
-    let (action, _) = action_round_trip(
+    let (action, resolved) = action_round_trip(
         "java",
         ("p/Helper.java", "package p;\npublic class Helper {}\n"),
         ("A.java", "class A { Helper h; }\n"),
@@ -6624,6 +6765,7 @@ async fn a_client_without_data_support_gets_edits_in_the_list() {
     )
     .await;
     assert!(action.get("edit").is_some(), "{action}");
+    assert_eq!(resolved["result"], action);
 }
 
 /// ADR-0448: a JDK supertype has a type hierarchy item in its library
@@ -6812,6 +6954,16 @@ async fn hierarchy_items_round_trip() {
         .await;
     assert_eq!(answer["result"], json!([]), "{answer}");
     assert_eq!(partial, [incoming["result"].clone()]);
+    let caller = &incoming["result"][0]["from"];
+    let outgoing = client.request(
+        7, "callHierarchy/outgoingCalls", json!({"item": caller})
+    ).await;
+    assert_eq!(outgoing["result"][0]["to"]["name"], "run", "{outgoing}");
+    let (answer, partial) = client
+        .streamed(8, "callHierarchy/outgoingCalls", json!({"item": caller}))
+        .await;
+    assert_eq!(answer["result"], json!([]), "{answer}");
+    assert_eq!(partial, [outgoing["result"].clone()]);
 }
 
 /// REQ-9827: workspace symbols stream before the empty final result.
@@ -6855,26 +7007,27 @@ async fn streamed_symbols_honor_tag_support() {
 async fn signature_help_marks_no_parameter_past_the_end() {
     let text = "class A { int one(int a) { return a; } int f() { return one(1, 2); } }\n";
     let character = text.find("2)").unwrap() as u32;
-    for (declares, expected) in [(true, Some(json!(null))), (false, None)] {
-        let capability = json!({"textDocument": {"signatureHelp": {"signatureInformation": {
-            "noActiveParameterSupport": declares
-        }}}});
-        let (mut client, _workspace, uris) = session_on(&[("A.java", text)], capability).await;
-        let a_uri = &uris[0];
-        let help = client
-            .request(
-                2,
-                "textDocument/signatureHelp",
-                json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": character}}),
-            )
-            .await;
-        let signature = &help["result"]["signatures"][0];
-        assert_eq!(signature["label"], json!("one(int a)"), "{help}");
-        assert_eq!(
-            signature.get("activeParameter").cloned(),
-            expected,
-            "declares: {declares}"
-        );
+    for per_signature in [false, true] {
+        for (declares, expected) in [(true, Some(json!(null))), (false, None)] {
+            let capability = json!({"textDocument": {"signatureHelp": {"signatureInformation": {
+                "noActiveParameterSupport": declares, "activeParameterSupport": per_signature
+            }}}});
+            let (mut client, _workspace, uris) = session_on(&[("A.java", text)], capability).await;
+            let a_uri = &uris[0];
+            let help = client
+                .request(
+                    2,
+                    "textDocument/signatureHelp",
+                    json!({"textDocument": {"uri": a_uri}, "position": {"line": 0, "character": character}}),
+                )
+                .await;
+            let signature = &help["result"]["signatures"][0];
+            assert_eq!(signature["label"], json!("one(int a)"), "{help}");
+            let result = &help["result"];
+            let (active, absent) = if per_signature { (signature, result) } else { (result, signature) };
+            assert_eq!(active.get("activeParameter").cloned(), expected, "{help}");
+            assert!(absent.get("activeParameter").is_none(), "{help}");
+        }
     }
 }
 
@@ -6983,6 +7136,34 @@ async fn semantic_tokens_answer_a_delta() {
         )
         .await;
     assert!(stale["result"]["data"].is_array(), "{stale}");
+}
+
+#[tokio::test]
+async fn semantic_tokens_split_bare_cr_for_single_line_clients() {
+    let text = "/* first\rsecond */\rclass A {}\r";
+    let lines: Vec<_> = text.split('\r').collect();
+    for name in ["A.java", "A.kt"] {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let full = client.request(
+            2, "textDocument/semanticTokens/full",
+            json!({"textDocument": {"uri": uris[0]}})
+        ).await;
+        let data = full["result"]["data"].as_array().unwrap();
+        let (mut line, mut start) = (0usize, 0usize);
+        let mut comment_lines = [false; 2];
+        for group in data.chunks_exact(5) {
+            let delta_line = group[0].as_u64().unwrap() as usize;
+            let delta_start = group[1].as_u64().unwrap() as usize;
+            line += delta_line;
+            start = if delta_line == 0 { start + delta_start } else { delta_start };
+            let length = group[2].as_u64().unwrap() as usize;
+            assert!(start + length <= lines[line].encode_utf16().count(), "{full}");
+            if line < 2 {
+                comment_lines[line] = true;
+            }
+        }
+        assert_eq!(comment_lines, [true; 2], "{full}");
+    }
 }
 
 /// REQ-8754: renaming a class edits every file that names it, versions the
@@ -7135,12 +7316,16 @@ async fn completion_resolves_documentation_lazily() {
         json!({"line": 3, "character": 18})
     );
     assert!(count.get("documentation").is_none());
-    let resolved = client.request(3, "completionItem/resolve", count).await;
+    let resolved = client.request(3, "completionItem/resolve", count.clone()).await;
     let doc = resolved["result"]["documentation"]["value"]
         .as_str()
         .unwrap_or_default()
         .to_owned();
     assert!(doc.contains("Counts."), "{resolved}");
+    let mut count = count;
+    count["documentation"] = json!("Already documented");
+    let resolved = client.request(4, "completionItem/resolve", count).await;
+    assert_eq!(resolved["result"]["documentation"], "Already documented", "{resolved}");
 }
 
 /// ADR-0456: a Kotlin completion item names its symbol, so it resolves its
@@ -7325,7 +7510,12 @@ async fn a_client_without_inlay_resolve_gets_locations_in_the_list() {
                 .is_some_and(|doc| doc.contains("A box.")),
             "{hints:?}"
         );
-        finish_session(&mut client, 3).await;
+        let mut incomplete = hints[0].clone();
+        incomplete.as_object_mut().unwrap().remove("tooltip");
+        incomplete["label"][1].as_object_mut().unwrap().remove("location");
+        let resolved = client.request(3, "inlayHint/resolve", incomplete.clone()).await;
+        assert_eq!(resolved["result"], incomplete, "{resolved}");
+        finish_session(&mut client, 4).await;
     }
 }
 
@@ -7724,6 +7914,39 @@ async fn code_lens_resolve_checks_the_declaration_range_after_edits() {
     }
 }
 
+#[tokio::test]
+async fn code_lens_resolve_rejects_kind_removed_by_edit() {
+    let lazy = json!({
+        "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}}
+    });
+    for (name, original, edited) in [
+        ("Base.java", "class Base {}\nclass Derived extends Base {}\n",
+         "class Base {}\nclass Derived {}\n"),
+        ("Base.kt", "open class Base\nclass Derived : Base()\n",
+         "open class Base\nclass Derived\n"),
+    ] {
+        let (mut client, _workspace, uris) = session_on(&[(name, original)], lazy.clone()).await;
+        let uri = &uris[0];
+        let lenses = lenses_of(&mut client, 2, uri).await;
+        let lens = lenses.iter().find(|lens| {
+            lens["range"]["start"]["line"] == 0 &&
+                lens["data"]["item"]["counts"] == "implementations"
+        }).unwrap_or_else(|| panic!("{name}: {lenses:?}"));
+        client.notify("textDocument/didChange", json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"text": edited}]
+        })).await;
+        let current = lenses_of(&mut client, 3, uri).await;
+        assert!(!current.iter().any(|value| {
+            value["range"] == lens["range"] &&
+                value["data"]["item"]["counts"] == "implementations"
+        }), "{name}: {current:?}");
+        let resolved = client.request(4, "codeLens/resolve", lens.clone()).await;
+        assert_eq!(resolved["error"]["code"], -32801, "{name}: {resolved}");
+        finish_session(&mut client, 5).await;
+    }
+}
+
 /// REQ-9942: a listed lens becomes stale when its document is removed.
 #[tokio::test]
 async fn code_lens_resolve_rejects_a_removed_document() {
@@ -7831,7 +8054,12 @@ async fn commands_run_from_one_registry() {
         .request(
             1,
             "initialize",
-            json!({"processId": null, "rootUri": root.0, "capabilities": {}}),
+            json!({"processId": null, "rootUri": root.0, "capabilities": {
+                "textDocument": {"codeAction": {
+                    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}},
+                    "documentationSupport": true
+                }}
+            }}),
         )
         .await;
     let commands = &initialized["result"]["capabilities"]["executeCommandProvider"]["commands"];

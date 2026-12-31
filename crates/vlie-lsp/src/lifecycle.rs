@@ -30,6 +30,7 @@ enum Phase {
     Uninitialized,
     Initializing,
     Failed,
+    AwaitingInitialized,
     Running,
     ShutDown,
 }
@@ -101,6 +102,9 @@ where
         let phase = *self.phase.lock();
         match (phase, request.method.as_str()) {
             (Phase::Uninitialized, "initialize") => {
+                if !request.params.is_object() {
+                    return refuse(ErrorCode::INVALID_PARAMS, "initialize takes object parameters");
+                }
                 let params = match InitializeParams::deserialize(&request.params) {
                     Ok(params) => params,
                     Err(error) => return Either::Right(Box::pin(ready(Err(ResponseError::new(
@@ -115,11 +119,11 @@ where
                 let phase = self.phase.clone();
                 Either::Right(Box::pin(async move {
                     let result = response.await;
-                    *phase.lock() = if result.is_ok() { Phase::Running } else { Phase::Failed };
+                    *phase.lock() = if result.is_ok() { Phase::AwaitingInitialized } else { Phase::Failed };
                     result
                 }))
             }
-            (Phase::Initializing | Phase::Failed | Phase::Running, "initialize") => refuse(
+            (Phase::Initializing | Phase::Failed | Phase::AwaitingInitialized | Phase::Running, "initialize") => refuse(
                 ErrorCode::INVALID_REQUEST,
                 "initialize has already been requested",
             ),
@@ -127,7 +131,7 @@ where
                 ErrorCode::SERVER_NOT_INITIALIZED,
                 "the server is not initialized",
             ),
-            (Phase::Running, "shutdown") => {
+            (Phase::AwaitingInitialized | Phase::Running, "shutdown") => {
                 if !request.params.is_null() {
                     return refuse(ErrorCode::INVALID_PARAMS, "shutdown takes no parameters");
                 }
@@ -135,6 +139,10 @@ where
                 self.exit.0.store(true, Ordering::SeqCst);
                 Either::Left(self.inner.call(request))
             }
+            (Phase::AwaitingInitialized, _) => refuse(
+                ErrorCode::INVALID_REQUEST,
+                "the server is waiting for the initialized notification",
+            ),
             (Phase::Running, _) => Either::Left(self.inner.call(request)),
             (Phase::ShutDown, _) => {
                 refuse(ErrorCode::INVALID_REQUEST, "the server is shutting down")
@@ -158,8 +166,16 @@ where
             return ControlFlow::Continue(());
         }
         let phase = *self.phase.lock();
-        match phase {
-            Phase::Running => self.inner.notify(notification),
+        match (phase, notification.method.as_str()) {
+            (Phase::AwaitingInitialized, "initialized") if notification.params.is_object() => {
+                *self.phase.lock() = Phase::Running;
+                self.inner.notify(notification)
+            }
+            (Phase::AwaitingInitialized | Phase::Running, "initialized") => {
+                tracing::warn!("dropping a malformed or repeated initialized notification");
+                ControlFlow::Continue(())
+            }
+            (Phase::Running, _) => self.inner.notify(notification),
             _ => ControlFlow::Continue(()),
         }
     }
@@ -179,6 +195,43 @@ mod tests {
 
     fn request(method: &str, params: Value) -> AnyRequest {
         serde_json::from_value(json!({"id": 1, "method": method, "params": params})).unwrap()
+    }
+
+    /// The client must finish the one initialized notification before
+    /// issuing ordinary requests. Invalid or repeated notifications cannot
+    /// run its startup handler.
+    #[tokio::test]
+    async fn review_initialized_is_accepted_only_once_after_the_response() {
+        use gen_lsp_types::{InitializedNotification, LspRequestMethod, MessageDirection, Request};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        enum Count {}
+        impl Request for Count {
+            type Params = Value;
+            type Result = usize;
+            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/initializedCount");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut wire = crate::guard::tests::Wire::serve(move |router| {
+            let read = count.clone();
+            router
+                .notification::<InitializedNotification>(move |_, _| {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    ControlFlow::Continue(())
+                })
+                .request::<Count, _>(move |_, _| ready(Ok(read.load(Ordering::SeqCst))));
+        });
+        wire.notify("initialized", json!({})).await;
+        wire.send_request(0, "initialize", json!({"processId": null, "capabilities": {}})).await;
+        assert!(wire.response(0).await.get("result").is_some());
+        wire.notify("initialized", json!([])).await;
+        wire.send_request(1, "test/initializedCount", Value::Null).await;
+        assert_eq!(wire.response(1).await["error"]["code"], ErrorCode::INVALID_REQUEST.0);
+        wire.notify("initialized", json!({})).await;
+        wire.notify("initialized", json!({})).await;
+        wire.send_request(2, "test/initializedCount", Value::Null).await;
+        assert_eq!(wire.response(2).await["result"], json!(1));
     }
 
     #[tokio::test]

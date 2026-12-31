@@ -4,8 +4,8 @@
 //! Vlie's Language Server Protocol 3.18 server (SPC-0260).
 //!
 //! Requests pass eight middleware layers before the router, in this order:
-//! tracing, lifecycle, the client-process monitor, catch-unwind, concurrency,
-//! partial results, Salsa cancellation, and priority. Tracing, the client-process monitor, and
+//! tracing, lifecycle, the client-process monitor, partial results,
+//! catch-unwind, concurrency, Salsa cancellation, and priority. Tracing, the client-process monitor, and
 //! catch-unwind come from `async-lsp`; lifecycle, concurrency, cancellation,
 //! priority, and the typed router are Vlie's own.
 //!
@@ -275,9 +275,9 @@ async fn serve_with_priority(
             .layer(TracingLayer::default())
             .layer(lifecycle)
             .layer(ClientProcessMonitorLayer::new(client.socket().clone()))
+            .layer(PartialResultsLayer::new(client.clone()))
             .layer(CatchUnwindLayer::default())
             .layer(ConcurrencyLayer)
-            .layer(PartialResultsLayer::new(client.clone()))
             .layer(SalsaCancellationLayer::new(client.clone()))
             .layer(priority.clone())
             .service({

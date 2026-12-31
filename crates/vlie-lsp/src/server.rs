@@ -344,6 +344,8 @@ pub struct ServerState {
     /// How many times the editor settings were requested; only the answer to
     /// the latest request applies.
     pub(crate) configuration_requests: u64,
+    /// Whether the initial configuration change registration awaits a reply.
+    pub(crate) configuration_registration_pending: bool,
     /// The build syncs in flight, one per folder.
     pub(crate) syncs: crate::sync::Syncs,
     /// The documents whose text an unfinished change left unknown.
@@ -418,6 +420,7 @@ impl ServerState {
             library_root: crate::library::extracted_root(),
             background: None,
             configuration_requests: 0,
+            configuration_registration_pending: false,
             syncs: crate::sync::Syncs::default(),
             poisoned: crate::poison::Poisoned::default(),
             #[cfg(test)]
@@ -782,8 +785,11 @@ pub fn register(router: &mut Router<ServerState>) {
         })
         .notification::<DidChangeTextDocumentNotification>(|state, params| {
             let uri = params.text_document.text_document_identifier.uri.clone();
-            state.change_document(&uri, DocumentChange::Edit, |state| state.did_change(params));
-            crate::idle::edited(state);
+            if state.change_document_checked(&uri, DocumentChange::Edit, |state| {
+                state.did_change(params)
+            }) {
+                crate::idle::edited(state);
+            }
             ControlFlow::Continue(())
         })
         .notification::<DidCloseTextDocumentNotification>(|state, params| {

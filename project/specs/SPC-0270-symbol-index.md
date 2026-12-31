@@ -785,6 +785,9 @@ on them and not on what the store last persisted.
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
 
+The LSP adapter resolves each matched archive document once per
+request, sharing its text and location conversion across all matches.
+
 - **`file_trigrams`**: Computes the sorted, deduplicated set of
   ASCII-lowercased byte trigrams (`TrigramSet(Box<[u32]>)`) over a
   file's text.

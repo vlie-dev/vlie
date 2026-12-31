@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use vlie_salsa::AvailabilityLevel;
 use vlie_service::fixes::FixRegistry;
 
-use crate::capabilities::CapabilityFilter;
+use crate::capabilities::{CapabilityFilter, Negotiated};
 use crate::server::ServerState;
 
 /// One feature the server registers.
@@ -44,17 +44,35 @@ pub struct Feature {
 }
 
 impl Feature {
-    /// The value its provider property takes in an `initialize` result.
-    pub fn advertised(&self, fixes: FixRegistry) -> Value {
-        match (self.options)(fixes) {
+    /// The options the client supports, shared by static and dynamic
+    /// registration. Legacy clients receive the boolean advertisement.
+    fn options_for(&self, fixes: FixRegistry, negotiated: &Negotiated) -> Value {
+        if (self.method == "textDocument/codeAction" && !negotiated.code_action_literals)
+            || (self.method == "textDocument/rename" && !negotiated.rename_prepare)
+        {
+            return Value::Null;
+        }
+        let mut options = (self.options)(fixes);
+        if self.method == "textDocument/codeAction"
+            && !negotiated.code_action_documentation
+            && let Value::Object(options) = &mut options
+        {
+            options.remove("documentation");
+        }
+        options
+    }
+
+    /// The value its provider property takes in an initialize result.
+    fn advertised(options: Value) -> Value {
+        match options {
             Value::Null => Value::Bool(true),
             options => options,
         }
     }
 
     /// The options of its dynamic registration.
-    pub fn register_options(&self, fixes: FixRegistry) -> Value {
-        let mut options = match (self.options)(fixes) {
+    fn register_options(&self, options: Value) -> Value {
+        let mut options = match options {
             Value::Object(options) => options,
             _ => serde_json::Map::new(),
         };
@@ -146,9 +164,9 @@ pub fn minimum_execution_level(method: &str) -> AvailabilityLevel {
 /// Every feature that registers by level, as SPC-0260's table assigns
 /// them. Text synchronization is left out: it is `Lexical`, and the server
 /// always advertises it.
-pub fn features() -> Vec<Feature> {
+pub fn features() -> &'static [Feature] {
     use AvailabilityLevel::{FullSemantic, FullyParsed, Lexical, OpenFilesParsed};
-    vec![
+    static FEATURES: &[Feature] = &[
         document(
             "textDocument/foldingRange",
             &["textDocument", "foldingRange"],
@@ -394,7 +412,8 @@ pub fn features() -> Vec<Feature> {
                 "diagnosticProvider",
             )
         },
-    ]
+    ];
+    FEATURES
 }
 
 /// Whether the client registers `feature` dynamically.
@@ -404,13 +423,16 @@ fn dynamic(filter: &CapabilityFilter, feature: &Feature) -> bool {
         .registers_dynamically(feature.client_capability)
 }
 
+/// A fully negotiated registration waiting for its availability level.
+struct PendingRegistration {
+    level: AvailabilityLevel,
+    registration: Registration,
+}
+
 /// What the server registers, and what it still has to.
 #[derive(Default)]
 pub struct Registrations {
-    /// Features waiting for their level, by index into [`features`].
-    pending: Vec<usize>,
-    /// The fix registry the session serves.
-    fixes: FixRegistry,
+    pending: Vec<PendingRegistration>,
 }
 
 impl Registrations {
@@ -423,15 +445,22 @@ impl Registrations {
         capabilities: &mut ServerCapabilities,
     ) {
         self.pending.clear();
-        self.fixes = fixes;
         let Ok(Value::Object(mut advertised)) = serde_json::to_value(&*capabilities) else {
             return;
         };
-        for (index, feature) in features().iter().enumerate() {
+        for feature in features() {
+            let options = feature.options_for(fixes, filter.negotiated());
             if feature.level > AvailabilityLevel::Lexical && dynamic(filter, feature) {
-                self.pending.push(index);
+                self.pending.push(PendingRegistration {
+                    level: feature.level,
+                    registration: Registration {
+                        id: format!("vlie:{}", feature.method),
+                        method: feature.method.to_owned(),
+                        register_options: Some(feature.register_options(options)),
+                    },
+                });
             } else {
-                advertised.insert(feature.provider.to_owned(), feature.advertised(fixes));
+                advertised.insert(feature.provider.to_owned(), Feature::advertised(options));
             }
         }
         match serde_json::from_value(Value::Object(advertised)) {
@@ -442,21 +471,14 @@ impl Registrations {
 
     /// The registrations due at `level`, which leave the pending list.
     pub fn due(&mut self, level: AvailabilityLevel) -> Vec<Registration> {
-        let features = features();
-        let fixes = self.fixes;
         let mut due = Vec::new();
-        self.pending.retain(|&index| {
-            let feature = &features[index];
-            if feature.level > level {
-                return true;
+        for pending in std::mem::take(&mut self.pending) {
+            if pending.level <= level {
+                due.push(pending.registration);
+            } else {
+                self.pending.push(pending);
             }
-            due.push(Registration {
-                id: format!("vlie:{}", feature.method),
-                method: feature.method.to_owned(),
-                register_options: Some(feature.register_options(fixes)),
-            });
-            false
-        });
+        }
         due
     }
 }
@@ -565,12 +587,13 @@ mod tests {
     #[test]
     fn a_feature_advertises_and_registers_the_same_options() {
         for feature in features() {
-            let mut registered = feature.register_options(FixRegistry::default());
+            let options = feature.options_for(FixRegistry::default(), &Negotiated::default());
+            let mut registered = feature.register_options(options.clone());
             let selector = registered
                 .as_object_mut()
                 .and_then(|options| options.remove("documentSelector"));
             assert_eq!(selector.is_some(), feature.documents, "{}", feature.method);
-            match feature.advertised(FixRegistry::default()) {
+            match Feature::advertised(options) {
                 Value::Bool(true) => assert_eq!(registered, json!({}), "{}", feature.method),
                 advertised => assert_eq!(registered, advertised, "{}", feature.method),
             }
@@ -617,5 +640,58 @@ mod tests {
                 .due(AvailabilityLevel::FullSemantic)
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_clients_get_boolean_rename_and_code_action_providers() {
+        let filter = CapabilityFilter::new();
+        filter.set_client(json!({}));
+        let mut registrations = Registrations::default();
+        let mut capabilities = ServerCapabilities::default();
+        registrations.initialize(FixRegistry::default(), &filter, &mut capabilities);
+        let advertised = serde_json::to_value(capabilities).unwrap();
+        assert_eq!(advertised["renameProvider"], true);
+        assert_eq!(advertised["codeActionProvider"], true);
+    }
+
+    #[test]
+    fn dynamic_and_static_action_options_honor_documentation_support() {
+        for supports_documentation in [false, true] {
+            for dynamic in [false, true] {
+                let filter = CapabilityFilter::new();
+                filter.set_client(json!({"textDocument": {
+                    "codeAction": {
+                        "dynamicRegistration": dynamic,
+                        "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}},
+                        "documentationSupport": supports_documentation,
+                    },
+                    "rename": {"prepareSupport": true, "dynamicRegistration": dynamic}
+                }}));
+                let mut registrations = Registrations::default();
+                let mut capabilities = ServerCapabilities::default();
+                registrations.initialize(FixRegistry::default(), &filter, &mut capabilities);
+                let advertised = serde_json::to_value(capabilities).unwrap();
+                let due = registrations.due(AvailabilityLevel::FullSemantic);
+                let options = if dynamic {
+                    assert!(advertised.get("codeActionProvider").is_none());
+                    due.iter().find(|r| r.method == "textDocument/codeAction").unwrap().register_options.as_ref().unwrap()
+                } else {
+                    &advertised["codeActionProvider"]
+                };
+                assert_eq!(options.get("documentation").is_some(), supports_documentation);
+                assert!(options["codeActionKinds"].is_array());
+                let rename = if dynamic {
+                    due.iter().find(|r| r.method == "textDocument/rename").unwrap().register_options.as_ref().unwrap()
+                } else {
+                    &advertised["renameProvider"]
+                };
+                assert_eq!(rename["prepareProvider"], true);
+            }
+        }
     }
 }

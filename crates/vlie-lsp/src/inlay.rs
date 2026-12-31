@@ -28,13 +28,10 @@ use crate::router::Router;
 use crate::server::ServerState;
 
 /// The language whose documentation a hint in the document `uri` shows.
-fn language_of(uri: &Uri) -> Language {
-    let path = uri.0.as_str();
-    if path.ends_with(".kt") || path.ends_with(".kts") {
-        Language::Kotlin
-    } else {
-        Language::Java
-    }
+fn language_of(uri: &Uri) -> Option<Language> {
+    let path = crate::uri::to_path(uri)?;
+    let language = crate::document::language_of(&path);
+    (language != Language::Unknown).then_some(language)
 }
 
 /// A resolved list of label identities, in the requesting client's
@@ -171,14 +168,23 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<InlayHintResolveRequest, _>(|state, hint| {
         let uris = state.uri_mapper();
         let encoding = state.encoding;
+        let negotiated = state.client.filter().negotiated();
+        if !(negotiated.inlay_hint_resolve_tooltip && negotiated.inlay_hint_resolve_location) {
+            return futures::future::Either::Left(std::future::ready(Ok(hint)));
+        }
         let Some(data) = ResolveData::from_value(hint.data.as_ref()) else {
             // A hint whose data names no parts comes back as it was sent.
             return futures::future::Either::Left(std::future::ready(Ok(hint)));
         };
-        let language = language_of(&data.document());
+        let Some(language) = language_of(&data.document()) else {
+            return futures::future::Either::Left(std::future::ready(Ok(hint)));
+        };
         let ResolveItem::InlayHint { parts } = data.item else {
             return futures::future::Either::Left(std::future::ready(Ok(hint)));
         };
+        if !matches!(&hint.label, Label::InlayHintLabelPartList(labels) if labels.len() == parts.len()) {
+            return futures::future::Either::Left(std::future::ready(Ok(hint)));
+        }
         // Every snapshot retry starts with the same original client hint.
         let original = hint.clone();
         let answered = on_snapshot::<InlayHintResolveRequest, _, _>(state, original, move |db| {
@@ -189,4 +195,18 @@ pub fn register(router: &mut Router<ServerState>) {
         });
         futures::future::Either::Right(answered)
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoded_file_uri_uses_document_language() {
+        assert_eq!(language_of(&Uri("file:///w/A%2Ekt".into())), Some(Language::Kotlin));
+        assert_eq!(language_of(&Uri("file:///w/a.kts".into())), Some(Language::KotlinScript));
+        assert_eq!(language_of(&Uri("file:///w/A.java".into())), Some(Language::Java));
+        assert_eq!(language_of(&Uri("file:///w/A.txt".into())), None);
+        assert_eq!(language_of(&Uri("vlie-lib:///A.java".into())), None);
+    }
 }

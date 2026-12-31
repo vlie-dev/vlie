@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
-use gen_lsp_types::{Notification, Request};
+use gen_lsp_types::{LspNotificationMethod, LspRequestMethod, Notification, Request, Uri};
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 use tower::Service;
@@ -26,10 +26,10 @@ use tower::Service;
 use crate::capabilities::CapabilityFilter;
 
 type BoxResponse = Pin<Box<dyn Future<Output = Result<Value, ResponseError>> + Send>>;
-type RequestHandler<St> = Box<dyn Fn(&mut St, AnyRequest) -> BoxResponse + Send>;
+type RequestHandler<St> = Box<dyn Fn(&mut St, AnyRequest, Option<Refusal<St>>) -> BoxResponse + Send>;
 type NotificationHandler<St> =
     Box<dyn Fn(&mut St, AnyNotification) -> ControlFlow<async_lsp::Result<()>> + Send>;
-type Refusal<St> = fn(&mut St, &AnyRequest) -> Option<ResponseError>;
+type Refusal<St> = fn(&mut St, &Uri) -> Option<ResponseError>;
 type EventHandler<St> = Box<dyn Fn(&mut St, AnyEvent) -> ControlFlow<async_lsp::Result<()>> + Send>;
 
 /// Dispatches each message to the handler registered for its method.
@@ -43,7 +43,7 @@ pub struct Router<St> {
     /// client, never for a loopback event, so the state knows when the
     /// client last acted.
     activity: Option<fn(&mut St, &str)>,
-    /// Asked before each request whether the state refuses it.
+    /// Asked after decoding a request whether the state refuses its document.
     refusal: Option<Refusal<St>>,
 }
 
@@ -69,7 +69,7 @@ impl<St: Send + 'static> Router<St> {
         self
     }
 
-    /// Answer each request `refusal` returns an error for with that error,
+    /// Answer a decoded request with the state's refusal of its document,
     /// without running its handler.
     pub(crate) fn refuse_requests(&mut self, refusal: Refusal<St>) -> &mut Self {
         self.refusal = Some(refusal);
@@ -89,9 +89,28 @@ impl<St: Send + 'static> Router<St> {
         let filter = self.filter.clone();
         self.requests.insert(
             method,
-            Box::new(move |state, request| {
+            Box::new(move |state, request, refusal| {
+                if !matches!(R::METHOD, LspRequestMethod::Custom(_))
+                    && !object_or_absent(&request.params)
+                {
+                    return Box::pin(ready(Err(ResponseError::new(
+                        ErrorCode::INVALID_PARAMS,
+                        format_args!("invalid parameters for {method}: expected an object"),
+                    ))));
+                }
+                // Preserve just the URI across decoding, which consumes the
+                // JSON parameters. Unknown fields cannot name a document
+                // for this request, and invalid input cannot inspect one.
+                let target = refusal.and_then(|check| {
+                    request_document(method, &request.params).map(|uri| (check, uri))
+                });
                 match serde_json::from_value::<R::Params>(request.params) {
                     Ok(params) => {
+                        if let Some((check, uri)) = target
+                            && let Some(error) = check(state, &uri)
+                        {
+                            return Box::pin(ready(Err(error)));
+                        }
                         let response = handler(state, params);
                         let filter = filter.clone();
                         Box::pin(async move {
@@ -125,6 +144,12 @@ impl<St: Send + 'static> Router<St> {
         self.notifications.insert(
             method,
             Box::new(move |state, notification| {
+                if !matches!(N::METHOD, LspNotificationMethod::Custom(_))
+                    && !object_or_absent(&notification.params)
+                {
+                    tracing::warn!(method, "dropping a notification with non-object parameters");
+                    return ControlFlow::Continue(());
+                }
                 match serde_json::from_value::<N::Params>(notification.params) {
                     Ok(params) => handler(state, params),
                     Err(e) => {
@@ -173,6 +198,28 @@ impl<St: Send + 'static> Router<St> {
     }
 }
 
+/// Standard LSP parameters are named. The transport represents omitted
+/// parameters as `null`; the typed decoder decides whether that is valid.
+fn object_or_absent(params: &Value) -> bool {
+    params.is_object() || params.is_null()
+}
+
+/// The document field each request family actually reads. The other
+/// families' fields can be unknown extension properties and must be ignored.
+fn request_document(method: &str, params: &Value) -> Option<Uri> {
+    let pointer = match method {
+        "vlie/syntaxTree" | "vlie/itemTree" => "/textDocument/uri",
+        "workspace/executeCommand" => "/arguments/0/uri",
+        method if method.starts_with("textDocument/") => "/textDocument/uri",
+        method if method.ends_with("/resolve") => "/data/uri",
+        method if method.starts_with("callHierarchy/") || method.starts_with("typeHierarchy/") => {
+            "/item/uri"
+        }
+        _ => return None,
+    };
+    Some(Uri(params.pointer(pointer)?.as_str()?.to_owned()))
+}
+
 impl<St> Service<AnyRequest> for Router<St> {
     type Response = Value;
     type Error = ResponseError;
@@ -186,13 +233,11 @@ impl<St> Service<AnyRequest> for Router<St> {
         if let Some(activity) = self.activity {
             activity(&mut self.state, &request.method);
         }
-        if let Some(refusal) = self.refusal
-            && let Some(error) = refusal(&mut self.state, &request)
-        {
-            return Box::pin(ready(Err(error)));
-        }
-        match self.requests.get(request.method.as_str()) {
-            Some(handler) => handler(&mut self.state, request),
+        let handler = (!request.method.starts_with("$/"))
+            .then(|| self.requests.get(request.method.as_str()))
+            .flatten();
+        match handler {
+            Some(handler) => handler(&mut self.state, request, self.refusal),
             None => Box::pin(ready(Err(ResponseError::new(
                 ErrorCode::METHOD_NOT_FOUND,
                 format_args!("no handler for {}", request.method),

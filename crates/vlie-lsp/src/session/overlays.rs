@@ -100,8 +100,4 @@ impl Overlays {
         })
     }
 
-    pub(crate) fn conflicts(&self, owner: u64, path: &Path, selected: &str) -> bool {
-        self.owned(owner, path)
-            .is_some_and(|text| text.as_ref() != selected)
-    }
 }

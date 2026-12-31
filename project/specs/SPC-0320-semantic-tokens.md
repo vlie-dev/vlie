@@ -37,6 +37,9 @@ Dynamic registration occurs at `OpenFilesParsed`.
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[semantic tokens](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_semanticTokens).
+
 This specification defines Java and Kotlin semantic highlighting: the
 LSP legend (`tokenTypes` and `tokenModifiers`), lexical and semantic
 classification in `vlie_service::semantic_tokens`, and relative 5-tuple
@@ -239,13 +242,15 @@ semantic facts refine identifiers after indexing.
   `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in
   the negotiated position encoding, each `length` being the code units
   of the token's own text, line breaks included. Multi-line tokens are
-  split at line breaks (`text.line_pieces`) unless the client negotiates
+  split at LF, CRLF or bare CR breaks (`text.line_pieces`), excluding
+  the break itself, unless the client negotiates
   `multilineTokenSupport` and the token lies completely inside the
   requested range.
 - **Range requests (`textDocument/semanticTokens/range`)**: asks the
   service for the tokens that overlap the requested range, splits tokens
   that cross the requested range boundary into per-line pieces, and
-  returns only pieces wholly inside the requested range (`REQ-8546`).
+  returns pieces intersecting the requested range, including ones only
+  partly overlapping its boundary (`REQ-8546`).
 - **Delta caching (`textDocument/semanticTokens/full/delta`,
   `REQ-8387`)**: `ServerState.semantic` (`SemanticCache`, kept outside
   Salsa) retains the single last `full` or `full/delta`

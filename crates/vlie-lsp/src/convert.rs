@@ -150,6 +150,20 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// The content hash of the exact document used to convert a place.
+    /// A request naming many declarations in one file hashes it once.
+    pub(crate) fn content_hash(
+        &mut self,
+        destination: &Destination,
+    ) -> Result<Option<vlie_common::ContentHash>, ResponseError> {
+        match destination {
+            Destination::Workspace(target) => Ok(Some(self.file(target.file)?.1.content_hash())),
+            Destination::Library(location) => {
+                Ok(self.document(&location.document)?.map(|(_, text)| text.content_hash()))
+            }
+        }
+    }
+
     /// The declaration `destination` as a plain location: its name.
     pub(crate) fn location(
         &mut self,

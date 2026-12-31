@@ -35,6 +35,11 @@ registry (`workspace/executeCommand`), and server-applied edits
 
 ## Scope
 
+LSP 3.18 wire definitions:
+[code lenses](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeLens),
+[execute command](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_executeCommand),
+[apply edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspace_applyEdit).
+
 This specification defines the code lenses `vlie-lsp` displays above
 Java and Kotlin declarations, the commands advertised through
 `executeCommandProvider` and dispatched by `workspace/executeCommand`,
@@ -91,6 +96,8 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   returns each lens with its `range` and a `ResolveData` payload
   (`ResolveItem::Lens { symbol: SymbolId, counts: LensKind }`), and
   `codeLens/resolve` computes the locations and attaches the command.
+  A lens with an existing command or a client without command resolve
+  support returns unchanged from the resolve request.
   Lazy resolution avoids running hundreds of workspace searches before
   rendering a large file.
 - Otherwise, `textDocument/codeLens` computes counts eagerly in the
@@ -107,12 +114,14 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   payload, it computes the current count directly. After an edit, the
   `SymbolId` must resolve and the current list from
   `vlie_service::lenses::code_lenses` or `library_code_lenses` must
-  contain that symbol at the lens's range in the negotiated position
+  contain that symbol with the same lens kind at the lens's range in the negotiated position
   encoding. Otherwise the server returns `-32801 ContentModified` and
   the client requests a fresh lens list. The
   [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
   `code_lens_resolve_checks_the_declaration_range_after_edits` covers
   moved and deleted declarations and edits that preserve the range.
+  `code_lens_resolve_rejects_kind_removed_by_edit` covers an
+  implementation lens that disappears while the reference lens remains.
 - **Refresh (`REQ-9840`)**: `vlie_lsp::refresh::Refresh` sends
   `workspace/codeLens/refresh` (coalesced over 50 ms) after
   `Cause::Indexed`, `Cause::ConfigurationChanged`,
