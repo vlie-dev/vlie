@@ -185,7 +185,7 @@ impl Gathered {
                 Section::Cache,
                 json_files(folder),
                 |this, _, usage| {
-                    this.add_cache(job, usage);
+                    this.add_cache(job, &usage);
                     Ok(())
                 },
             );
@@ -575,7 +575,7 @@ impl Gathered {
     }
 
     /// Adds what the artifact `cache-use-<job>` says.
-    fn add_cache(&mut self, job: &str, usage: CacheFile) {
+    fn add_cache(&mut self, job: &str, usage: &CacheFile) {
         let cache = self.cache.get_or_insert_default();
         cache.compiler.push(CompilerCache {
             name: job.to_owned(),

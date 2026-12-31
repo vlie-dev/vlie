@@ -679,11 +679,11 @@ fn a_comparison_of_an_unknown_corpus_project_fails() -> Result<()> {
     let programs = dir.path().join("target/release");
     fs::create_dir_all(&programs)?;
     vlie_test_support::write_executable(
-        &programs.join("vlie-corpus"),
+        programs.join("vlie-corpus"),
         "#!/bin/sh\nif [ -n \"$LISTED\" ]; then echo \"$LISTED\"; else exit 1; fi\n",
     )?;
     vlie_test_support::write_executable(
-        &programs.join("vlie-oracle"),
+        programs.join("vlie-oracle"),
         "#!/bin/sh\n[ \"$3\" = good ]\n",
     )?;
     for (listed, code) in [("good", 0), ("bad good", 1), ("", 1)] {

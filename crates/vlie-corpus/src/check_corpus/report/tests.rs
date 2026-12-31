@@ -40,7 +40,8 @@ fn the_report_file_names_the_projects_without_a_result() {
         run_url: None,
         summary_limit: 1_000_000,
     };
-    super::run(&args).unwrap();
+    // A missing result is as bad as a crash.
+    assert_eq!(super::run(&args).unwrap(), ExitCode::from(2));
     let written = std::fs::read(args.out.join("report.json")).unwrap();
     let written: serde_json::Value = serde_json::from_slice(&written).unwrap();
     assert_eq!(written["without_result"], serde_json::json!(["disruptor"]));
