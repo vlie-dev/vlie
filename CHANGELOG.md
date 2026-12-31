@@ -140,7 +140,8 @@ it in an existing codebase step by step.
 
 - When a sync couldn't get all dependencies or generated sources of a
   module, Vlie no longer reports names it can't find there. Modules with
-  everything in place still get these errors.
+  everything in place still get these errors, and so can code that
+  native or web targets share in Kotlin Multiplatform projects.
 - `compact` output keeps each diagnostic on one line, also when its
   message has several.
 

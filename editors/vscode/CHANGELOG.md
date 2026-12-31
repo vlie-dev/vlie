@@ -21,7 +21,9 @@ All notable changes to the Vlie extension are listed here.
   They help when you start VS Code from the desktop. The login shell
   isn't available on Windows.
 - After an incomplete sync, names that Vlie can't find because of
-  missing dependencies are no longer reported as errors.
+  missing dependencies are no longer reported as errors. Code that
+  native or web targets share in Kotlin Multiplatform projects can still
+  get them.
 - The editor follows the new `baseline`, `exclude`, groups and overrides
   under `[lint]` in `.vlie.toml`.
 - A Kotlin file with a syntax error still gets the other diagnostics,
