@@ -527,7 +527,7 @@ impl CapabilityFilter {
             | "workspace/willRenameFiles"
             | "workspace/willDeleteFiles" => self.workspace_edit(message),
             "textDocument/documentSymbol" => {
-                self.symbols(message, ["textDocument", "documentSymbol"])
+                self.symbols(message, ["textDocument", "documentSymbol"]);
             }
             "workspace/symbol" => self.symbols(message, ["workspace", "symbol"]),
             "textDocument/signatureHelp" => self.signature_help(message),
