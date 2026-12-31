@@ -215,12 +215,12 @@ mod tests {
         let hidden = (hidden, FileLanguage::Java);
         let mut unread = Vec::new();
         assert_eq!(
-            walk_source_files_pruned(root, &reader, &mut unread),
-            [ordinary.clone()]
+            walk_source_files_pruned(root, &reader, &mut unread).as_slice(),
+            std::slice::from_ref(&ordinary)
         );
         assert_eq!(
-            walk_source_files_pruned(&excluded, &reader, &mut unread),
-            [hidden.clone()]
+            walk_source_files_pruned(&excluded, &reader, &mut unread).as_slice(),
+            std::slice::from_ref(&hidden)
         );
         let both = [hidden, ordinary];
         assert_eq!(walk_source_files(root, &mut unread), both);
