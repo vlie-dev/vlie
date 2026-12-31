@@ -79,7 +79,7 @@ fn a_test_needing_unavailable_annotations_is_an_invalid_comparison() {
     let mut stdlib = fake_stdlib(dir.path());
     stdlib.annotations = None;
 
-    let (tests, skipped, invalid) = stage_tests(
+    let staged = stage_tests(
         &[src],
         KotlinSuite::All,
         Shard::ALL,
@@ -87,9 +87,9 @@ fn a_test_needing_unavailable_annotations_is_an_invalid_comparison() {
         &stdlib,
     )
     .unwrap();
-    assert_eq!(tests.len(), 1);
-    assert!(skipped.is_empty());
-    assert_eq!(invalid, vec!["annotated.kt".to_string()]);
+    assert_eq!(staged.tests.len(), 1);
+    assert!(staged.skipped.is_empty());
+    assert_eq!(staged.invalid, vec!["annotated.kt".to_string()]);
 }
 
 /// A run whose every test is invalid still writes its report, listing the

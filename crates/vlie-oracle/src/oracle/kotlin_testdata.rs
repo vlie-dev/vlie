@@ -119,6 +119,18 @@ struct StagedTest {
     annotations: Option<PathBuf>,
 }
 
+/// What [`stage_tests`] made of the tests it found.
+struct StagedTests {
+    /// The tests of the shard that both tools run.
+    tests: Vec<StagedTest>,
+    /// How many tests no shard runs, by the reason.
+    skipped: BTreeMap<&'static str, usize>,
+    /// The names of the shard's tests that need annotation definitions the
+    /// `kotlinc` install doesn't ship. Neither tool runs one, so it takes part
+    /// in no figure.
+    invalid: Vec<String>,
+}
+
 struct StagedModule {
     name: String,
     deps: Vec<String>,
@@ -163,7 +175,11 @@ fn run_with(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
-    let (tests, skipped, invalid) = stage_tests(paths, suite, shard, work, stdlib)?;
+    let StagedTests {
+        tests,
+        skipped,
+        invalid,
+    } = stage_tests(paths, suite, shard, work, stdlib)?;
     if tests.is_empty() && invalid.is_empty() {
         bail!("no matching Kotlin compiler tests under the given paths");
     }
@@ -261,19 +277,15 @@ fn run_with(
 
 /// Discovers, parses, filters, and stages every `.kt` compiler test under
 /// `paths` that `shard` takes, writing each test's `.vlie/project.json` and
-/// `.vlie.toml`. The counts returned are of the tests no shard runs, by the
-/// reason; a test another shard takes is neither staged nor counted. A test that needs
-/// annotation definitions the `kotlinc` install doesn't ship is invalid:
-/// neither tool runs it, and the third value names it, so it takes part in no
-/// figure.
+/// `.vlie.toml`. A test another shard takes is neither staged nor counted.
 fn stage_tests(
     paths: &[PathBuf],
     suite: KotlinSuite,
     shard: Shard,
     work: &Path,
     stdlib: &KotlinStdlib,
-) -> Result<(Vec<StagedTest>, BTreeMap<&'static str, usize>, Vec<String>)> {
-    let mut staged = Vec::new();
+) -> Result<StagedTests> {
+    let mut tests = Vec::new();
     let mut invalid = Vec::new();
     let mut skipped = BTreeMap::new();
     let toml = all_lints_toml();
@@ -317,13 +329,17 @@ fn stage_tests(
                 continue;
             }
 
-            let project_dir = work.join("projects").join(format!("t{}", staged.len()));
+            let project_dir = work.join("projects").join(format!("t{}", tests.len()));
             let test = stage_one_bundle(&project_dir, &test_rel, bundle, stdlib, &toml)?;
-            staged.push(test);
+            tests.push(test);
         }
     }
 
-    Ok((staged, skipped, invalid))
+    Ok(StagedTests {
+        tests,
+        skipped,
+        invalid,
+    })
 }
 
 /// Why neither tool runs `bundle` in a run of `suite`, or `None` when both do.
