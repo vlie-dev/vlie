@@ -12,7 +12,8 @@ revised: 2026-12-25
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The LSP server MUST reject a request that arrives before `initialize`
 completes.
@@ -36,12 +37,15 @@ with `-32603 InternalError` and keep serving.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/concurrency.rs,
+  crates/vlie-lsp/src/executor.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/priority.rs]
 
 When the client sends `$/cancelRequest` for an in-flight request, the
 LSP server MUST drop the request future and answer
-`-32800 RequestCancelled`.
+`-32800 RequestCancelled`. The cancelled request MUST release any
+unclaimed snapshot and deferred preparation, and MUST NOT acquire
+another snapshot.
 
 ## REQ-1300
 
@@ -463,7 +467,8 @@ statically and return partial or empty results until ready.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
+- tests: [crates/vlie-lsp/src/server/indexing.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/server/tests.rs]
 
 The server SHOULD report indexing progress through `$/progress` as
@@ -489,7 +494,9 @@ falling back to lexical classification for unresolved identifiers.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/it/lsp_process.rs,
-  crates/vlie-lsp/tests/it/conformance.rs]
+  crates/vlie-lsp/src/uri.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlied/src/daemon/path_stream.rs]
 
 The LSP server MUST implement the Language Server Protocol version
 3.18.0 over stdin/stdout JSON-RPC.
@@ -566,11 +573,15 @@ default when a client sends no `positionEncodings`.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/position.rs]
+- tests: [crates/vlie-lsp/src/assist.rs,
+  crates/vlie-lsp/src/position.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 Internal source positions MUST be byte offsets, converted to and from
 the position encoding negotiated at `initialize` only at the LSP
-boundary.
+boundary. Signature-help label offsets describe a separate string and
+MUST count UTF-16 code units regardless of the negotiated document
+position encoding.
 
 An earlier lexer requirement names UTF-16 as the only boundary encoding,
 which contradicts the negotiation the server specification states. This
@@ -652,7 +663,8 @@ computed on the older state "might still be useful for the client".
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/capabilities/tests.rs]
+- tests: [crates/vlie-lsp/src/capabilities/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 The LSP server MUST NOT send a message, structure, property or value
 that the 3.18 specification gates on a client capability, unless the
@@ -818,7 +830,8 @@ user why the dependencies stay unknown.
 
 When a command the LSP server executes yields a document for the user to
 see, such as the build file of the current module, the server MUST ask
-the client to open it through `window/showDocument`.
+the client to open it through `window/showDocument` if supported. The
+server MUST report a rejected or unsuccessful request as a warning.
 
 ## REQ-9826
 
@@ -826,7 +839,8 @@ the client to open it through `window/showDocument`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
+- tests: [crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs,
   crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/mod.rs]
@@ -952,7 +966,8 @@ kernel in common use.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
-  crates/vlie-def/src/expect_actual.rs]
+  crates/vlie-def/src/expect_actual.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/declaration` MUST return the matching `expect` declaration
 for a Kotlin `actual` declaration or a reference to one, and the
@@ -1354,6 +1369,7 @@ the specification and the record otherwise leave open.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/server/membership.rs,
+  crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/src/watch/registration.rs,
   crates/vlie-lsp/src/watch.rs]
@@ -1494,10 +1510,12 @@ broke. Returning no edit is the default I chose.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/commands.rs]
 
 `workspace/executeCommand` MUST run every command the LSP server lists
 in its `executeCommandProvider`, and answer any other command with
-`-32602 InvalidParams`.
+`-32602 InvalidParams`. A provided malformed folder URI MUST receive
+the same error before any workspace folder is selected.
 
 ## REQ-9871
 
@@ -1599,7 +1617,7 @@ provide documentation for every code action kind it offers.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/diagnostics.rs]
 
-When the client supports Markdown diagnostic messages, a diagnostic
+When a pull client supports Markdown diagnostic messages, a diagnostic
 message that quotes code, such as a type or a member name, MUST show
 that code formatted as code.
 
@@ -2130,7 +2148,9 @@ or whose published severity and range differ.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+- tests: [crates/vlie-lsp/src/capabilities/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 The server MUST NOT send a client any LSP representation the client did

@@ -89,7 +89,7 @@ configuration across a daemon restart (SPC-0755).
 
 - **Settings schema
   (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**:
-  All eight editor settings live in one static `SETTINGS` table read by
+  All ten editor settings live in one static `SETTINGS` table read by
   `EditorSettings::from_sections` and exported as a JSON Schema (draft
   2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). The same table
   supplies the dotted key list in `experimental.vlie.settings`
@@ -98,8 +98,8 @@ configuration across a daemon restart (SPC-0755).
   keys, letting plugins compare key by key without flattening, while
   `Setting::value` splits on `.` when reading `workspace/configuration`.
   `EditorSettings::from_sections` reads fields exclusively through
-  `Setting::flag` and `Setting::choice` to prevent drift between the
-  schema and server parsing, enforced by the unit test
+  `Setting::flag`, `Setting::choice` and `Setting::text` to prevent
+  drift between the schema and server parsing, enforced by the unit test
   `the_settings_table_is_what_the_server_reads`.
 
 | Key                               | Type / values            | Default | Refresh on change                                                                                |
@@ -171,6 +171,9 @@ configuration across a daemon restart (SPC-0755).
   `SPC-0770`). Root configuration, per-document formatting and import
   layout lookup share a warning for an ignored workspace `[daemon]`
   table, once per configuration file until the file or table is removed.
+  Checking for removed configurations reads their paths outside the
+  notice mutex and clears only the generation observed before the
+  check, leaving any replacement notice active.
   A malformed selected configuration is shown once per configuration
   file via `window/showMessage`, including when several folders share
   it. Defaults apply to the affected folders and a successful load

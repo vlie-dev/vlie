@@ -100,6 +100,8 @@ check, fmt, doctor, and the language server report a warning
 configuration loading, per-document formatting and import layout lookup,
 once per configuration file while the table is present. Reading the file
 without the table or observing its removal clears the notice.
+Removal checks preserve a fresh notice installed concurrently for a
+replacement file (SPC-0266).
 
 ## Boundary
 
@@ -185,6 +187,10 @@ its parsing reports no ignored daemon settings.
 | Parse/validation error | Prints error to stderr and exits `2` (`REQ-3302`, `REQ-3227`), including a missing or malformed `[lint].baseline`    | Shows a one-time window warning per malformed file or missing/malformed `[lint].baseline` and uses defaults (or no baseline) for affected folders until fixed                                                                                      |
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection              | Set on `db` (`set_diagnostics_configs`) in workspace order. Stages and delivery select the deepest containing folder, with the first folder as fallback for outside files (REQ-9944).                                                              |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`. In the daemon, `jobs` caps the call's batch-lane share (`SPC-0755`). | Uses `jobs` as the most workers a push batch or workspace pull runs, which run only the workers the background budget has free (`SPC-0260`). `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
+
+A directory event affecting configured baseline files visits the folder
+configuration list once and applies the changed baseline handles under
+one database-change admission.
 
 The `vlie check` column describes a run that analyzes source.
 `vlie check --list-groups` uses the same lookup and error handling, but

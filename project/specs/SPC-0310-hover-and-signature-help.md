@@ -418,9 +418,12 @@ documentation.
   constructor. Parameter byte ranges are recorded as the renderer writes
   the label. The resolved parameter modifiers or bytecode vararg flag
   determine `Signature.variadic`.
-- Emits parameter labels as `(start, end)` offsets in the negotiated
-  encoding (`Utf8`, `Utf16`, or `Utf32`) when `labelOffsetSupport` is
-  negotiated, or substrings otherwise.
+- Emits parameter labels as `(start, end)` UTF-16 offsets within the
+  signature label when `labelOffsetSupport` is negotiated, or substrings
+  otherwise. These offsets are independent of document position
+  encoding, as specified by LSP `ParameterInformation.label`. The
+  converter counts UTF-16 units in parameter order, making one pass
+  over the relevant portions of the signature.
 - Leaves top-level `SignatureHelp.active_parameter` as `None` and
   populates per-signature `SignatureInformation.active_parameter`. When
   `active_parameter >= parameters.len` and `!signature.variadic`, emits

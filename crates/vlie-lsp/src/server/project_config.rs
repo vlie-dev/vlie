@@ -109,15 +109,7 @@ impl ServerState {
     /// `dir`, updating `DiagnosticsConfig::baseline` in place.
     pub(crate) fn reload_baselines_under(&mut self, dir: &Path) -> bool {
         let dir = Vfs::canonical_path(dir);
-        let paths = self.workspace.baseline_paths.clone();
-        let mut changed = false;
-        for configured in paths.into_iter().flatten() {
-            let target = canonical_target_path(&configured);
-            if target.starts_with(&dir) {
-                changed |= self.reload_baselines_for(&configured);
-            }
-        }
-        changed
+        self.reload_baselines_matching(|target| target.starts_with(&dir))
     }
 
     /// Reload any workspace folder's baseline whose configured path matches
@@ -125,15 +117,19 @@ impl ServerState {
     /// analysis memos remain warm. Returns `true` when any folder's effective
     /// baseline changed.
     pub(crate) fn reload_baselines_for(&mut self, changed_path: &Path) -> bool {
-        use salsa::Setter as _;
         let target = canonical_target_path(changed_path);
+        self.reload_baselines_matching(|configured| configured == target)
+    }
+
+    fn reload_baselines_matching(&mut self, matches: impl Fn(&Path) -> bool) -> bool {
+        use salsa::Setter as _;
         let paths = self.workspace.baseline_paths.clone();
         let mut changed = false;
         for (index, slot) in paths.into_iter().enumerate() {
             let Some(configured) = slot else {
                 continue;
             };
-            if canonical_target_path(&configured) != target {
+            if !matches(&canonical_target_path(&configured)) {
                 continue;
             }
             let Some(root) = self.roots.get(index).cloned() else {
@@ -720,4 +716,30 @@ mod tests {
             "equal-content baseline path switch must not re-execute analysis: {ran:?}"
         );
     }
+    #[test]
+    fn reloading_directory_baselines_batches_the_database_change() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut state = ServerState::for_test();
+        for name in ["one", "two"] {
+            let root = directory.path().join(name);
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join(".vlie.toml"), "[lint]\nbaseline = \"baseline.jsonl\"\n").unwrap();
+            std::fs::write(root.join("baseline.jsonl"), "").unwrap();
+            state.roots.push(root);
+        }
+        assert!(state.reload_project_configs(|_| true));
+        let before = state.workspace.internal_changes;
+        for root in &state.roots {
+            std::fs::write(
+                root.join("baseline.jsonl"),
+                "{\"file\":\"A.java\",\"code\":\"J08001\",\"message\":\"new\"}\n",
+            ).unwrap();
+        }
+        assert!(state.reload_baselines_under(directory.path()));
+        assert_eq!(state.workspace.internal_changes, before + 1);
+        for (_, config) in state.workspace.db.diagnostics_configs() {
+            assert!(config.baseline(&state.workspace.db).is_some());
+        }
+    }
+
 }

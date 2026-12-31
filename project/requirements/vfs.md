@@ -20,7 +20,8 @@ revised: 2026-12-20
   crates/vlie-lsp/tests/it/lifecycle.rs]
 
 While a file has an editor overlay, the VFS MUST ignore disk events for
-the overlaid file.
+the overlaid file. An overlay edit for an unregistered identity MUST
+leave the VFS unchanged.
 
 ## REQ-1086
 
@@ -67,12 +68,14 @@ without debouncing.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/workspace.rs,
   crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/it/vfs.rs,
+  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-vfs/tests/it/vfs.rs,
   crates/vlie-workspace/tests/it/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size
-limit. Directory exclusions MUST match complete path components.
+limit, including when a file grows during its read. Directory exclusions
+MUST match complete path components.
 
 ## REQ-1090
 
@@ -132,8 +135,9 @@ the lexer.
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/src/disk_sync.rs]
 
-A disk event whose content hash equals the stored content MUST NOT bump
-a Salsa revision.
+A disk event whose content hash and authoritative undecodable-byte
+record equal the stored content MUST NOT bump a Salsa revision. The
+application of a staged batch MUST use its staged reads.
 
 ## REQ-1095
 
@@ -141,7 +145,7 @@ a Salsa revision.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-vfs/src/scanner.rs,
+- tests: [crates/vlie-vfs/src/scanner.rs, crates/vlie-vfs/src/watcher.rs,
   crates/vlie-vfs/tests/it/change_pipeline.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlied/src/watch/session.rs]

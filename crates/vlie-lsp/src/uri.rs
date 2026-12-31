@@ -14,6 +14,11 @@ use std::path::{Path, PathBuf};
 
 use gen_lsp_types::Uri;
 
+/// Whether the URI names the file scheme, including malformed file URIs.
+pub fn is_file_uri(uri: &str) -> bool {
+    uri.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("file"))
+}
+
 /// The absolute path `uri` names, or `None` for any URI that isn't a valid
 /// `file:` URI of an absolute path.
 pub fn to_path(uri: &Uri) -> Option<PathBuf> {
@@ -24,14 +29,7 @@ pub fn to_path(uri: &Uri) -> Option<PathBuf> {
 /// Decode an absolute client file URI before the daemon applies its path map. A POSIX path is
 /// rooted but not host-absolute on Windows, so callers must translate it before filesystem use.
 pub fn to_client_path(uri: &Uri) -> Option<PathBuf> {
-    let rest = uri.0.strip_prefix("file://")?;
-    // `file:///a/b` has an empty authority; `file://localhost/a/b` names the
-    // local host. Any other authority is a remote file.
-    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    if !rest.starts_with('/') {
-        return None;
-    }
-    let decoded = percent_decode(rest)?;
+    let decoded = absolute_uri_path(uri, "file", Some("localhost"))?;
     // A Windows path arrives as `/C:/dir/file`.
     let decoded = match decoded.as_bytes() {
         [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() && cfg!(windows) => {
@@ -62,12 +60,34 @@ pub fn library(path: &str) -> Uri {
 /// `vlie-lib:///a/B.java` and `vlie-lib:/a/B.java` differ only in the empty
 /// authority RFC 3986 lets a client omit, so both name `/a/B.java`.
 pub fn library_path(uri: &Uri) -> Option<String> {
-    let rest = uri.0.strip_prefix(LIBRARY_SCHEME)?.strip_prefix(':')?;
-    let rest = rest.strip_prefix("//").unwrap_or(rest);
-    if !rest.starts_with('/') {
+    absolute_uri_path(uri, LIBRARY_SCHEME, None)
+}
+
+/// Decode a rooted path with an empty or explicitly permitted authority.
+fn absolute_uri_path(uri: &Uri, scheme: &str, local_authority: Option<&str>) -> Option<String> {
+    let (actual_scheme, rest) = uri.0.split_once(':')?;
+    if !actual_scheme.eq_ignore_ascii_case(scheme) {
         return None;
     }
-    percent_decode(rest)
+    let path = if let Some(after_slashes) = rest.strip_prefix("//") {
+        let path_start = after_slashes.find('/')?;
+        let (authority, path) = after_slashes.split_at(path_start);
+        if !authority.is_empty()
+            && !local_authority.is_some_and(|local| authority.eq_ignore_ascii_case(local))
+        {
+            return None;
+        }
+        path
+    } else {
+        rest
+    };
+    if !path.starts_with('/')
+        || path.bytes().any(|byte| matches!(byte, b'?' | b'#' | b' ' | b'\\') || byte.is_ascii_control())
+    {
+        return None;
+    }
+    let decoded = percent_decode(path)?;
+    (!decoded.contains('\0')).then_some(decoded)
 }
 
 /// Where each diagnostic code's documentation page lives.
@@ -91,7 +111,11 @@ pub fn from_path(path: &Path) -> Uri {
     } else {
         raw.into_owned()
     };
-    let text = stripped.replace('\\', "/");
+    let text = if cfg!(windows) || !path.is_absolute() {
+        stripped.replace('\\', "/")
+    } else {
+        stripped
+    };
     let mut uri = String::from("file://");
     if !text.starts_with('/') {
         uri.push('/');
@@ -255,5 +279,31 @@ mod tests {
                 Some(Path::new(r"\\server\share\App.java"))
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn uri_paths_do_not_consume_queries_or_fragments() {
+        for path in ["/a/A.java?query", "/a/A.kt#fragment", "/a/%00.kt"] {
+            assert!(to_client_path(&Uri(format!("file://{path}"))).is_none());
+            assert!(library_path(&Uri(format!("vlie-lib://{path}"))).is_none());
+        }
+        assert_eq!(
+            to_client_path(&Uri::from("file:/a/A%3F%23.java")).as_deref(),
+            Some(Path::new("/a/A?#.java"))
+        );
+        assert_eq!(library_path(&Uri::from("vlie-lib:/a/A%3F%23.kt")).as_deref(), Some("/a/A?#.kt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn literal_backslashes_in_posix_paths_round_trip() {
+        let path = Path::new(r"/workspace/A\B.java");
+        assert_eq!(from_path(path).0, "file:///workspace/A%5CB.java");
+        assert_eq!(to_path(&from_path(path)).as_deref(), Some(path));
     }
 }

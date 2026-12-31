@@ -29,24 +29,52 @@ use crate::server::{ServerState, WorkspaceData};
 /// for each protocol message or finite call, none within an analysis walk.
 type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>) + Send>;
 
-#[derive(Clone)]
 struct BufferSnapshot {
     reader: vlie_vfs::DiskReader,
     texts: Vec<(u64, PathBuf, Arc<str>)>,
-    /// How to name each attached connection to a user.
     sessions: FxHashMap<u64, String>,
     open: Vec<super::OpenBuffer>,
+    #[cfg(test)]
+    disk_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl BufferSnapshot {
-    /// Whether `text` differs from the file on disk, or can't be compared.
-    fn differs(&self, path: &Path, text: &str) -> bool {
+    fn new(workspace: &WorkspaceData) -> Self {
+        let sessions = workspace.session_names();
+        let open = workspace.commit_buffers_named(&sessions);
+        Self {
+            reader: workspace.vfs.disk_reader(),
+            texts: workspace.overlays.snapshot(),
+            sessions,
+            open,
+            #[cfg(test)]
+            disk_reads: Default::default(),
+        }
+    }
+
+    /// Hash of the saved text, or `None` when it cannot be compared.
+    fn saved_hash(&self, path: &Path) -> Option<vlie_common::ContentHash> {
+        #[cfg(test)]
+        self.disk_reads.fetch_add(1, Ordering::Relaxed);
         match self.reader.read(path) {
             Ok(vlie_vfs::DiskRead::Loaded {
-                hash, undecodable, ..
-            }) => hash != vlie_common::ContentHash::of(text) || undecodable.is_some(),
-            _ => true,
+                hash, undecodable: None, ..
+            }) => Some(hash),
+            _ => None,
         }
+    }
+
+    /// Each unsaved buffer across the connections, comparing a physical file
+    /// with the saved text read once for this inspection.
+    fn unsaved(&self) -> impl Iterator<Item = &(u64, PathBuf, Arc<str>)> {
+        let mut saved = FxHashMap::default();
+        self.texts.iter().filter(move |buffer| {
+            let (_, path, text) = *buffer;
+            let hash = saved
+                .entry(path.as_path())
+                .or_insert_with(|| self.saved_hash(path));
+            hash.is_none_or(|hash| hash != vlie_common::ContentHash::of(text))
+        })
     }
 }
 
@@ -56,7 +84,7 @@ pub struct WorkspaceActor {
     host: Option<Arc<crate::HostLink>>,
     scheduler: Option<Scheduler>,
     sharing: Option<WorkspaceSharing>,
-    buffers: Arc<Mutex<Option<BufferSnapshot>>>,
+    buffers: Arc<Mutex<Option<Arc<BufferSnapshot>>>>,
     commits: Mutex<()>,
 }
 
@@ -145,14 +173,16 @@ impl WorkspaceActor {
         let Some(snapshot) = self.buffers.lock().clone() else {
             return Vec::new();
         };
-        // The snapshot holds the latest change last, so it replaces the others.
+        // The snapshot holds the latest change last, so it replaces the
+        // others. Borrow its paths and texts until the choice is complete.
         let mut chosen = BTreeMap::new();
-        for (_, path, text) in &snapshot.texts {
-            if snapshot.differs(path, text) {
-                chosen.insert(path.clone(), text.clone());
-            }
+        for (_, path, text) in snapshot.unsaved() {
+            chosen.insert(path, text);
         }
-        chosen.into_iter().collect()
+        chosen
+            .into_iter()
+            .map(|(path, text)| (path.clone(), text.clone()))
+            .collect()
     }
 
     /// Every connection's buffer that differs from disk, each with the
@@ -163,9 +193,7 @@ impl WorkspaceActor {
             return Vec::new();
         };
         snapshot
-            .texts
-            .iter()
-            .filter(|(_, path, text)| snapshot.differs(path, text))
+            .unsaved()
             .map(|(owner, path, _)| UnsavedBuffer {
                 path: path.clone(),
                 session: snapshot
@@ -179,10 +207,8 @@ impl WorkspaceActor {
 
     /// The latest published connection-owned buffer versions and text.
     pub fn open_buffers(&self) -> Vec<super::OpenBuffer> {
-        self.buffers
-            .lock()
-            .as_ref()
-            .map_or_else(Vec::new, |snapshot| snapshot.open.clone())
+        let snapshot = self.buffers.lock().clone();
+        snapshot.map_or_else(Vec::new, |snapshot| snapshot.open.clone())
     }
 
     /// Serialize split commits without occupying the workspace writer turn.
@@ -256,12 +282,8 @@ impl WorkspaceActor {
                     None => std::mem::take(&mut router.state_mut().workspace),
                 });
                 if let Some(workspace) = workspace.as_mut() {
-                    *buffers.lock() = Some(BufferSnapshot {
-                        reader: workspace.vfs.disk_reader(),
-                        texts: workspace.overlays.snapshot(),
-                        sessions: workspace.session_names(),
-                        open: workspace.commit_buffers(),
-                    });
+                    let snapshot = Arc::new(BufferSnapshot::new(workspace));
+                    *buffers.lock() = Some(snapshot);
                 }
                 drop(sender.send(result));
             }))
@@ -437,6 +459,41 @@ impl Drop for SessionRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One disk read suffices for all owners of a physical file. Its most
+    /// recent unsaved editor wins over an even later saved buffer.
+    #[test]
+    fn inspecting_unsaved_buffers_reads_each_physical_file_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.java");
+        std::fs::write(&path, "saved").unwrap();
+        let mut state = ServerState::for_test();
+        for text in ["older", "newer", "saved"] {
+            let mut connection = ServerState::for_test();
+            std::mem::swap(&mut state.workspace, &mut connection.workspace);
+            connection.register_connection();
+            connection.workspace.overlays.set(
+                connection.connection_id,
+                path.clone(),
+                text.into(),
+                super::super::overlays::Document {
+                    uri: crate::uri::from_path(&path),
+                    version: 1,
+                    encoding: connection.encoding,
+                },
+            );
+            std::mem::swap(&mut state.workspace, &mut connection.workspace);
+        }
+        let snapshot = Arc::new(BufferSnapshot::new(&state.workspace));
+        let actor = WorkspaceActor::new().unwrap();
+        *actor.buffers.lock() = Some(snapshot.clone());
+        assert_eq!(actor.unsaved_buffers(), [(path.clone(), Arc::from("newer"))]);
+        assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 1);
+        let overlays = actor.unsaved_overlays();
+        assert_eq!(overlays.len(), 2);
+        assert!(overlays.iter().all(|buffer| buffer.path == path));
+        assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 2);
+    }
 
     #[tokio::test]
     async fn a_closed_writer_answers_the_request_with_an_error() {

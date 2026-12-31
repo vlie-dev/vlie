@@ -218,7 +218,7 @@ impl SessionEndpoint {
         let admitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let running = admitted.clone();
         let context = vlie_common::context::current();
-        crate::executor::workspace_turn(&client, move |state| {
+        let turn = crate::executor::workspace_turn(&client, move |state| {
             running.store(true, std::sync::atomic::Ordering::Release);
             if cancelled.is_cancelled() {
                 let _ = sender.send(Err(SessionError::Cancelled));
@@ -254,7 +254,11 @@ impl SessionEndpoint {
             let _ = sender.send(answer);
         })
         .map_err(|_| SessionError::Closed)?;
-        Ok(Pending { receiver, admitted })
+        Ok(Pending {
+            receiver,
+            admitted,
+            _turn: turn,
+        })
     }
 }
 
@@ -262,6 +266,7 @@ impl SessionEndpoint {
 struct Pending<T> {
     receiver: mpsc::Receiver<Result<T, SessionError>>,
     admitted: Arc<std::sync::atomic::AtomicBool>,
+    _turn: crate::executor::PendingTurn,
 }
 
 impl<T> Pending<T> {

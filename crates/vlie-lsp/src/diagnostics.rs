@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use gen_lsp_types::{
     Code, CodeDescription, Diagnostic as LspDiagnostic, DiagnosticRelatedInformation,
-    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, Location, MarkupContent, MarkupKind,
+    DiagnosticSeverity, DiagnosticTag as LspDiagnosticTag, MarkupContent, MarkupKind,
     Message,
 };
 use salsa::Database;
@@ -23,6 +23,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 
+use crate::convert::Converter;
 use crate::position::{Encoding, PositionCodec};
 use crate::server::{ModuleWorkingSets, UriMapper};
 
@@ -199,14 +200,14 @@ pub fn file_diagnostics_from_reports(
         let mut keep = keep.into_iter();
         merged.retain(|_| keep.next() == Some(true));
     }
+    let mut locations = Converter::new(db, uris, rendering.encoding);
     let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = merged
         .into_iter()
         .map(|merged| {
             let (diagnostic, severity) = merged.finding;
             let compilations = merged.compilations;
             let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
-            item.related_information =
-                related_information(db, &diagnostic, rendering.encoding, uris);
+            item.related_information = related_information(&mut locations, &diagnostic);
             let message = match &mut item.message {
                 Message::String(text) => text,
                 Message::MarkupContent(markup) => &mut markup.value,
@@ -346,10 +347,10 @@ pub(crate) fn descriptor_reports_in(
     stale: &BTreeSet<PathBuf>,
     working_sets: &ModuleWorkingSets,
 ) -> Descriptors {
-    let mut reports: BTreeMap<PathBuf, FileReport> =
-        compilation_reports_in(db, rendering, working_sets)
-            .into_iter()
-            .collect();
+    let mut reports = Descriptors::default();
+    for (path, report) in compilation_reports_in(db, rendering, working_sets) {
+        reports.insert(path, report);
+    }
     let lines = LineIndex::new("");
     let codec = PositionCodec::new(rendering.encoding, "", &lines);
     let diagnostic = Diagnostic::of_compilation(DiagnosticKind::ProjectModelStale, []);
@@ -361,28 +362,68 @@ pub(crate) fn descriptor_reports_in(
         {
             continue;
         }
-        let key = reports
-            .keys()
-            .find(|held| same_file(held, path))
-            .unwrap_or(path)
-            .clone();
-        let report = reports.entry(key).or_insert_with(FileReport::empty);
+        let report = reports.entry(path.clone());
         let severity = diagnostic.kind.default_severity();
         let item = convert(&diagnostic, severity, &codec, rendering.markup);
         report.append(vec![item], vec![diagnostic.clone()]);
     }
-    Descriptors(reports)
+    reports
 }
 
 /// The reports of [`descriptor_reports`], by build file.
 #[derive(Default)]
-pub struct Descriptors(BTreeMap<PathBuf, FileReport>);
+pub struct Descriptors(BTreeMap<PathBuf, (PathBuf, FileReport)>);
 
 impl Descriptors {
+    fn insert(&mut self, path: PathBuf, report: FileReport) {
+        let canonical = vlie_vfs::Vfs::canonical_path(&path);
+        match self.0.entry(canonical) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert((path, report));
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().1.append(report.items, report.sources);
+            }
+        }
+    }
+
+    /// Keep a canonical identity for lookup and the descriptor's own
+    /// spelling for delivery. Aliases share one report.
+    fn entry(&mut self, path: PathBuf) -> &mut FileReport {
+        let canonical = vlie_vfs::Vfs::canonical_path(&path);
+        &mut self.0.entry(canonical)
+            .or_insert_with(|| (path, FileReport::empty())).1
+    }
+
     /// Take the report of the file at `path`, however the path spells it.
     pub fn take(&mut self, path: &Path) -> Option<FileReport> {
-        let key = self.0.keys().find(|held| same_file(held, path))?.clone();
-        self.0.remove(&key)
+        if self.0.is_empty() {
+            return None;
+        }
+        let key = vlie_vfs::Vfs::canonical_path(path);
+        self.0.remove(&key).map(|(_, report)| report)
+    }
+
+    /// Merge a workspace source by its already canonical database path.
+    /// Avoid looking up filesystem metadata for every source in a pull.
+    pub(crate) fn merge_into_file(
+        &mut self,
+        db: &VlieDatabase,
+        file: vlie_common::FileId,
+        uri: &gen_lsp_types::Uri,
+        report: &mut FileReport,
+    ) {
+        if self.0.is_empty() {
+            return;
+        }
+        if let Some(source) = db.lookup_file(file) {
+            let key = vlie_common::path_from_logical(source.path(db).as_str());
+            if let Some((_, found)) = self.0.remove(&key) {
+                report.append(found.items, found.sources);
+            }
+        } else if let Some(path) = crate::uri::to_path(uri) {
+            self.merge_into(&path, report);
+        }
     }
 
     /// Add to `report`, the diagnostics of the source file at `path`, what
@@ -395,19 +436,10 @@ impl Descriptors {
 
     /// The reports left, by build file.
     pub fn into_reports(self) -> impl Iterator<Item = (PathBuf, FileReport)> {
-        self.0.into_iter()
+        let mut reports: Vec<_> = self.0.into_values().collect();
+        reports.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        reports.into_iter()
     }
-}
-
-/// Whether `a` and `b` name one file. A build file that is also a Kotlin
-/// script is named by the editor's path and by the workspace's.
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    a == b
-        || (a.file_name() == b.file_name()
-            && matches!(
-                (a.canonicalize(), b.canonicalize()),
-                (Ok(a), Ok(b)) if a == b
-            ))
 }
 
 /// `diagnostic` in protocol form at `severity`, with its code's tag and
@@ -461,26 +493,16 @@ fn convert(
 /// database holds it in, or `None` when it has none. A location whose file
 /// the database no longer holds is dropped.
 fn related_information(
-    db: &VlieDatabase,
+    converter: &mut Converter<'_>,
     diagnostic: &Diagnostic,
-    encoding: Encoding,
-    uris: &UriMapper,
 ) -> Option<Vec<DiagnosticRelatedInformation>> {
     let related: Vec<DiagnosticRelatedInformation> = diagnostic
         .related()
         .iter()
         .filter_map(|location| {
-            let source = db.lookup_file(location.file)?;
-            let text = source.content(db);
-            let lines = LineIndex::new(text);
-            let codec = PositionCodec::new(encoding, text, &lines);
-            let range = codec.range(
-                u32::from(location.range.start()),
-                u32::from(location.range.end()),
-            );
-            let uri = uris.uri_in(db, location.file)?;
+            let target = converter.range(location.file, location.range).ok()?;
             Some(DiagnosticRelatedInformation {
-                location: Location { uri, range },
+                location: target,
                 message: location.message.to_string(),
             })
         })
@@ -561,6 +583,22 @@ mod tests {
     use super::*;
     use vlie_common::DiagnosticKind;
     use vlie_salsa::DiagnosticsConfig;
+
+    #[cfg(unix)]
+    #[test]
+    fn descriptor_aliases_share_one_report() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("build.gradle.kts");
+        let alias = directory.path().join("alias.kts");
+        std::fs::write(&path, "plugins {}").unwrap();
+        std::os::unix::fs::symlink(&path, &alias).unwrap();
+        let mut descriptors = Descriptors::default();
+        let mut report = FileReport::empty();
+        report.items.push(LspDiagnostic::default());
+        descriptors.insert(path.clone(), report);
+        assert_eq!(descriptors.take(&alias).unwrap().items.len(), 1);
+        assert!(descriptors.take(&path).is_none());
+    }
 
     #[test]
     fn precomputed_findings_respect_the_configured_severity_floor() {

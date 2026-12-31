@@ -10,13 +10,13 @@
 //! The pipeline processes events on the VFS writer thread (LSP main loop in LSP mode).
 //! Watcher and scanner threads only push to channels; the main loop drains them.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{
     Arc,
     atomic::{AtomicU32, AtomicU64, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
 };
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use vlie_common::ContentHash;
 
@@ -48,10 +48,7 @@ pub struct PipelineMetrics {
     /// [`DiskSender`] of the pipeline's channel.
     pub events_dropped_backpressure: Arc<AtomicU64>,
     pub events_applied: AtomicU64,
-    pub protocol_violations: AtomicU64,
-    pub watcher_restarts: AtomicU64,
     pub last_batch_duration_ms: AtomicU64,
-    pub active_overlays: AtomicU32,
     pub total_files: AtomicU32,
 }
 
@@ -62,10 +59,7 @@ impl PipelineMetrics {
             events_deduplicated: AtomicU64::new(0),
             events_dropped_backpressure,
             events_applied: AtomicU64::new(0),
-            protocol_violations: AtomicU64::new(0),
-            watcher_restarts: AtomicU64::new(0),
             last_batch_duration_ms: AtomicU64::new(0),
-            active_overlays: AtomicU32::new(0),
             total_files: AtomicU32::new(0),
         }
     }
@@ -289,8 +283,8 @@ impl ChangePipeline {
             self.metrics.events_received.fetch_add(1, Ordering::Relaxed);
             if let Some(change) = self.apply_overlay(edit) {
                 self.pending.push(change);
+                self.metrics.events_applied.fetch_add(1, Ordering::Relaxed);
             }
-            self.metrics.events_applied.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -354,7 +348,10 @@ impl ChangePipeline {
         match edit {
             OverlayEdit::Set { file, content } => {
                 let file = self.vfs.file_of(file);
-                self.vfs.set_overlay(file, Arc::clone(&content));
+                if !self.vfs.set_overlay(file, Arc::clone(&content)) {
+                    tracing::warn!(?file, "overlay edit for an unregistered VFS file");
+                    return None;
+                }
                 Some(ValidatedChange {
                     file,
                     new_hash: ContentHash::of(&content),
@@ -431,37 +428,9 @@ impl ChangePipeline {
         self.metrics
             .events_applied
             .fetch_add(validation.changes.len() as u64, Ordering::Relaxed);
+        for path in validation.unread {
+            tracing::warn!(path = %path.display(), "could not validate a disk change");
+        }
         self.pending.extend(validation.changes);
-    }
-}
-
-/// Sentinel file health check: periodically touches `.bonaire/cache/.sentinel`
-/// so a dedicated watcher can detect if the main watcher has died.
-pub struct SentinelChecker {
-    sentinel_path: PathBuf,
-}
-
-impl SentinelChecker {
-    /// Create a checker that manages `.bonaire/cache/.sentinel` under `workspace_root`.
-    pub fn new(workspace_root: &Path) -> Self {
-        Self {
-            sentinel_path: workspace_root
-                .join(".bonaire")
-                .join("cache")
-                .join(".sentinel"),
-        }
-    }
-
-    /// Touch the sentinel file. Called from the VFS writer loop every ~30s.
-    pub fn touch(&self) {
-        if let Some(parent) = self.sentinel_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&self.sentinel_path)
-            .and_then(|f| f.set_modified(SystemTime::now()));
     }
 }

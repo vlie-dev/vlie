@@ -68,14 +68,21 @@ impl NativeWatcher {
         let watched: Arc<Mutex<Vec<Registration>>> = Arc::default();
         let roots = watched.clone();
         let handler: Handler = Arc::new(move |result: notify::Result<notify::Event>| {
-            let Ok(event) = result else {
-                for registration in roots.lock().clone() {
-                    tx.send(RawFileEvent {
-                        path: registration.recovery,
-                        kind: ChangeKind::Created,
-                    });
+            let event = match result {
+                Ok(event) if !event.need_rescan() => event,
+                other => {
+                    if let Err(error) = other {
+                        warn!(%error, "file watcher lost events; rescanning registrations");
+                    }
+                    let registrations = roots.lock().clone();
+                    for registration in registrations {
+                        tx.send(RawFileEvent {
+                            path: registration.recovery,
+                            kind: ChangeKind::Created,
+                        });
+                    }
+                    return;
                 }
-                return;
             };
             let kind = match event.kind {
                 EventKind::Create(_) => ChangeKind::Created,
@@ -165,8 +172,9 @@ impl NativeWatcher {
 
     /// Stop watching a directory tree.
     pub fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+        self.backend.unwatch(path)?;
         self.watched.lock().retain(|root| root.path != path);
-        self.backend.unwatch(path)
+        Ok(())
     }
 
     /// Whether the watcher polls, the platform's watcher being unavailable.
@@ -207,6 +215,19 @@ fn out_of_watches(error: &notify::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_watcher_rescan_flag_recovers_registered_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let (tx, rx) = crate::channel::disk_channel(64);
+        let mut watcher = NativeWatcher::forwarding(tx, |_| true).unwrap();
+        watcher.watch(&root).unwrap();
+        (watcher.handler)(Ok(notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)));
+        let event = rx.try_recv_event().unwrap();
+        assert_eq!(event.path, root);
+        assert_eq!(event.kind, ChangeKind::Created);
+    }
 
     #[test]
     fn only_running_out_of_watches_falls_back_to_polling() {

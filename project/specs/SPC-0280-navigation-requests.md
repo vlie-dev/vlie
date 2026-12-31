@@ -227,7 +227,10 @@ one symbol and read `symbol_at`, its first:
   `vlie_def::expect_actual::workspace_expect_actual_index(db)` by the
   declaration's `SourceLocation`; for a Kotlin `actual`, returns
   matching `expect` declaration locations. For all other symbols,
-  returns the definition location.
+  returns the definition location. The same location converter as
+  definition returns `LocationLink` with the origin selection when
+  the client declares `textDocument.declaration.linkSupport`, and
+  plain `Location` otherwise.
 - **Go to type definition (`REQ-8607`)**: When the cursor is on a
   declaration's own name (`declaration_symbol`), resolves that
   declaration's own type directly—the type itself (`DefKind::Type`), the

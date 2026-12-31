@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use ignore::gitignore::Gitignore;
-use rustc_hash::FxHashMap;
 
 const BUILTIN_PATTERNS: &[&str] = &[
     "build/",
@@ -33,8 +32,6 @@ fn is_generated_source(path: &Path) -> bool {
 pub struct ExclusionSet {
     gitignore: Option<Gitignore>,
     project_ignores: Vec<String>,
-    builtins: Vec<String>,
-    dir_cache: FxHashMap<PathBuf, bool>,
 }
 
 impl ExclusionSet {
@@ -42,8 +39,6 @@ impl ExclusionSet {
         Self {
             gitignore: None,
             project_ignores: Vec::new(),
-            builtins: BUILTIN_PATTERNS.iter().map(|s| (*s).to_string()).collect(),
-            dir_cache: FxHashMap::default(),
         }
     }
 
@@ -64,53 +59,19 @@ impl ExclusionSet {
     }
 
     pub fn is_excluded(&self, path: &Path) -> bool {
-        if self.is_build_config(path) {
-            return true;
-        }
-
-        // Generated *source* is source: it must be indexed and analyzed even
-        // though it sits under a build-output root.
-        if is_generated_source(path) {
-            return false;
-        }
-
-        let is_dir = self
-            .dir_cache
-            .get(path)
-            .copied()
-            .unwrap_or_else(|| path.is_dir());
-
-        for pattern in &self.builtins {
-            if glob_match(pattern, path, is_dir) {
-                return true;
-            }
-        }
-
-        if let Some(ref gitignore) = self.gitignore
-            && gitignore.matched(path, is_dir).is_ignore()
-        {
-            return true;
-        }
-
-        for pattern in &self.project_ignores {
-            if glob_match(pattern, path, is_dir) {
-                return true;
-            }
-        }
-
-        false
+        self.is_excluded_with_type(path, path.is_dir())
     }
 
     pub fn is_excluded_with_type(&self, path: &Path, is_dir: bool) -> bool {
-        if is_generated_source(path) {
-            return false;
-        }
-
         if self.is_build_config(path) {
             return true;
         }
 
-        for pattern in &self.builtins {
+        if is_generated_source(path) {
+            return false;
+        }
+
+        for pattern in BUILTIN_PATTERNS {
             if glob_match(pattern, path, is_dir) {
                 return true;
             }
@@ -174,9 +135,7 @@ impl ExclusionSet {
         self.is_excluded_with_type(&inside, true)
     }
 
-    pub fn cache_dir_status(&mut self, path: PathBuf, is_dir: bool) {
-        self.dir_cache.insert(path, is_dir);
-    }
+
 }
 
 impl Default for ExclusionSet {
@@ -281,6 +240,14 @@ fn glob_match(pattern: &str, path: &Path, is_dir: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_generated_source_build_config_is_excluded_with_or_without_type() {
+        let exclusions = ExclusionSet::new();
+        let path = Path::new("target/generated-sources/model/build.gradle.kts");
+        assert!(exclusions.is_excluded(path));
+        assert!(exclusions.is_excluded_with_type(path, false));
+    }
 
     #[test]
     fn builtins_exclude_directories() {
@@ -449,15 +416,6 @@ mod tests {
         let exclusions = ExclusionSet::new();
         let path = PathBuf::from("build/file.txt");
         assert!(exclusions.is_excluded_with_type(&path, true));
-    }
-
-    #[test]
-    fn cache_dir_status() {
-        let mut exclusions = ExclusionSet::new();
-        let path = PathBuf::from("/some/path");
-        exclusions.cache_dir_status(path.clone(), true);
-
-        assert_eq!(exclusions.dir_cache.get(&path), Some(&true));
     }
 
     #[test]

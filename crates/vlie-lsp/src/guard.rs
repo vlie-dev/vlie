@@ -65,13 +65,15 @@ impl Claim {
     }
 
     /// Drop the snapshot held in `slot` if no analysis thread has claimed it
-    /// yet.
-    pub(crate) fn release(slot: &ClaimSlot) {
+    /// yet. Returns whether it released a snapshot.
+    pub(crate) fn release(slot: &ClaimSlot) -> bool {
         if let Some(slot) = slot.upgrade() {
-            // The mutex holds only `Option<VlieDatabase>` and only ever runs
-            // a single `Option::take`, so recovering a poisoned lock cannot
-            // expose a partial update.
-            drop(slot.lock().take());
+            let snapshot = slot.lock().take();
+            // Drop outside the slot's lock; another thread can take it
+            // while the snapshot's storage is being released.
+            snapshot.is_some()
+        } else {
+            false
         }
     }
 }
@@ -141,7 +143,10 @@ pub(crate) struct Breach {
 pub(crate) struct SnapshotGuard {
     /// Each handed-off snapshot's slot. The run owns the slot, so one the
     /// runtime drops unrun drops its snapshot too.
-    unclaimed: Vec<Weak<Mutex<Option<VlieDatabase>>>>,
+    unclaimed: Vec<ClaimSlot>,
+    /// Purge expired weak slots when the list doubles what the previous
+    /// purge kept, making a burst of handoffs linear in its length.
+    purge_at: usize,
     breaches: VecDeque<Instant>,
     last_warned: Option<Instant>,
 }
@@ -150,7 +155,19 @@ impl SnapshotGuard {
     /// Hold `snapshot` for the run an analysis thread starts, so a breach
     /// can drop it while the run waits for a thread.
     pub(crate) fn hand_off(&mut self, snapshot: VlieDatabase) -> Claim {
-        self.unclaimed.retain(|slot| slot.strong_count() > 0);
+        if self.unclaimed.len() >= self.purge_at {
+            self.unclaimed.retain(|slot| {
+                slot.upgrade().is_some_and(|slot| slot.lock().is_some())
+            });
+            if self.unclaimed.len().saturating_mul(4) < self.unclaimed.capacity() {
+                self.unclaimed.shrink_to_fit();
+            }
+            self.purge_at = self
+                .unclaimed
+                .len()
+                .saturating_mul(2)
+                .max(MAX_OUTSTANDING_SNAPSHOTS);
+        }
         let slot = Arc::new(Mutex::new(Some(snapshot)));
         self.unclaimed.push(Arc::downgrade(&slot));
         Claim(slot)
@@ -159,17 +176,7 @@ impl SnapshotGuard {
     /// Drop every snapshot no analysis thread has claimed, and record the
     /// breach at `now`.
     pub(crate) fn breach(&mut self, now: Instant) -> Breach {
-        let released: Vec<VlieDatabase> = self
-            .unclaimed
-            .drain(..)
-            .filter_map(|slot| slot.upgrade())
-            .filter_map(|slot| {
-                // The mutex holds only `Option<VlieDatabase>` and only ever
-                // runs a single `Option::take`, so recovering a poisoned lock
-                // cannot expose a partial update.
-                slot.lock().take()
-            })
-            .collect();
+        let released = self.release_unclaimed();
         while self
             .breaches
             .front()
@@ -187,10 +194,25 @@ impl SnapshotGuard {
             self.last_warned = Some(now);
         }
         Breach {
-            released: released.len(),
+            released,
             breaches_in_window,
             warn_user,
         }
+    }
+
+    /// Release every queued snapshot and reset the handoff list.
+    fn release_unclaimed(&mut self) -> usize {
+        self.purge_at = MAX_OUTSTANDING_SNAPSHOTS;
+        std::mem::take(&mut self.unclaimed)
+            .into_iter()
+            .filter(Claim::release)
+            .count()
+    }
+}
+
+impl Drop for SnapshotGuard {
+    fn drop(&mut self) {
+        self.release_unclaimed();
     }
 }
 
@@ -547,6 +569,42 @@ pub(crate) mod tests {
         let expired = spread.breach(at(61));
         assert_eq!(expired.breaches_in_window, 2);
         assert!(!expired.warn_user);
+    }
+
+    /// Handing off a burst of live snapshots scans at most a geometric
+    /// series of slots, and a later purge discards dropped claims.
+    #[test]
+    fn handoff_purges_only_when_the_slots_double() {
+        let db = VlieDatabase::new();
+        let mut guard = SnapshotGuard::default();
+        let mut live = Vec::new();
+        let mut purges = 0;
+        for _ in 0..256 {
+            let before = guard.purge_at;
+            live.push(guard.hand_off(db.clone()));
+            if before != guard.purge_at {
+                purges += 1;
+            }
+        }
+        assert_eq!(purges, 5);
+        drop(live);
+        let queued = guard.hand_off(db.clone());
+        assert_eq!(guard.unclaimed.len(), 1);
+        assert_eq!(guard.purge_at, MAX_OUTSTANDING_SNAPSHOTS);
+        drop(queued);
+    }
+
+    /// Ending the workspace releases the queued snapshots before the writer
+    /// cancels its revision, even if all analysis threads are busy.
+    #[test]
+    fn dropping_the_guard_releases_queued_snapshots() {
+        let db = VlieDatabase::new();
+        let mut guard = SnapshotGuard::default();
+        let claim = guard.hand_off(db.clone());
+        assert_eq!(db.outstanding_snapshots(), 1);
+        drop(guard);
+        assert_eq!(db.outstanding_snapshots(), 0);
+        assert!(claim.take().is_none());
     }
 
     /// REQ-8796: a breach drops the snapshot of a run no thread claimed, so

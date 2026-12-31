@@ -53,6 +53,11 @@
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
 //! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
 //! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
+//! | Malformed version metadata quarantines the store before pruning. | error path | REQ-1162 | `tests::review_malformed_version_record_quarantines_store_before_pruning` |
+//! | Prefix retention and deletion preserve adjacent keys and other versions. | pure data structure or algorithm | REQ-1162 | `tests::review_prefix_retention_keeps_adjacent_matching_keys_and_other_versions` |
+//! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests::review_store_open_is_independent_of_another_directory` |
+//! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests::review_deserialization_failure_after_bytecheck_quarantines_store` |
+//! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests::review_map_growth_fails_when_capacity_cannot_double` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -79,11 +84,11 @@ use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
 use heed::types::Bytes;
 use heed::{Database, Env};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::rancor::Error;
 use rkyv::{Archive, Archived, Deserialize};
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 pub use self::maintenance::{
     CompactReport, StoreStatus, TableStatus, VersionStatus, clear, compact, inspect,
@@ -193,6 +198,32 @@ impl std::fmt::Debug for Store {
 static OPEN_STORES: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
     Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
 
+/// Canonical paths undergoing an open or explicit maintenance. The registry
+/// mutex never spans disk I/O, and operations on unrelated directories need
+/// not wait for each other's environment or process locks.
+static BUSY_PATHS: Mutex<FxHashSet<PathBuf>> = Mutex::new(FxHashSet::with_hasher(FxBuildHasher));
+static PATHS_AVAILABLE: Condvar = Condvar::new();
+
+struct StorePathGuard(PathBuf);
+
+impl StorePathGuard {
+    fn acquire(path: PathBuf) -> Self {
+        let mut busy = BUSY_PATHS.lock();
+        while busy.contains(&path) {
+            PATHS_AVAILABLE.wait(&mut busy);
+        }
+        busy.insert(path.clone());
+        Self(path)
+    }
+}
+
+impl Drop for StorePathGuard {
+    fn drop(&mut self) {
+        BUSY_PATHS.lock().remove(&self.0);
+        PATHS_AVAILABLE.notify_all();
+    }
+}
+
 impl Store {
     fn env(&self) -> &Env {
         self.environment.backing_cart()
@@ -298,27 +329,21 @@ impl Store {
         table: Table,
         prefix: &str,
     ) -> Result<(), StoreError> {
-        let mut declared: Vec<(u64, Vec<u8>)> = self
+        let mut declared: Vec<(u64, [u8; 4])> = self
             .meta()
             .prefix_iter(w.txn, prefix.as_bytes())?
             .map(|entry| {
-                entry.map(|(key, at)| {
-                    let at = at.try_into().map_or(0, u64::from_le_bytes);
-                    (at, key.to_vec())
-                })
+                let (key, at) = entry?;
+                let version = key[prefix.len()..].try_into().map_err(|_| StoreError::Corrupt { table: "meta" })?;
+                let at = at.try_into().map(u64::from_le_bytes).map_err(|_| StoreError::Corrupt { table: "meta" })?;
+                Ok((at, version))
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<_, StoreError>>()?;
         declared.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        for (_, key) in declared.into_iter().skip(RETAINED_VERSIONS) {
-            let old = &key[prefix.len()..];
+        for (_, version) in declared.into_iter().skip(RETAINED_VERSIONS) {
             let db = self.tables()[table.index()];
-            let doomed: Vec<Vec<u8>> = db
-                .prefix_iter(w.txn, old)?
-                .map(|entry| entry.map(|(k, _)| k.to_vec()))
-                .collect::<Result<_, _>>()?;
-            for k in doomed {
-                db.delete(w.txn, &k)?;
-            }
+            writer::retain_prefix(db, w.txn, &version, |_| false)?;
+            let key = [prefix.as_bytes(), &version].concat();
             self.meta().delete(w.txn, &key)?;
         }
         Ok(())
@@ -343,8 +368,14 @@ impl Store {
         Archived<T>: for<'a> rkyv::bytecheck::CheckBytes<HighValidator<'a, Error>>
             + Deserialize<T, HighDeserializer<Error>>,
     {
-        self.access::<T, _>(table, key, |v| rkyv::deserialize::<T, Error>(v).ok())
-            .flatten()
+        self.access::<T, _>(table, key, |v| match rkyv::deserialize::<T, Error>(v) {
+            Ok(value) => Some(value),
+            Err(_) => {
+                self.mark_corrupt(table.name());
+                None
+            }
+        })
+        .flatten()
     }
 
     /// Validate a type-erased index. A failed structural check invalidates the store.
@@ -569,7 +600,7 @@ impl Store {
         let mut gate = self.gate.write();
         self.guarded(*gate, || {
             self.check_extent()?;
-            let size = self.env().info().map_size * 2;
+            let size = doubled_map_size(self.env().info().map_size)?;
             // SAFETY: the exclusive gate waits for every transaction this
             // process opened through the store to end, and no other code
             // opens one.
@@ -676,6 +707,12 @@ impl Store {
             tracing::warn!(%error, "could not mark store corrupt");
         }
     }
+}
+
+/// A map that cannot double reports the same capacity error as LMDB.
+fn doubled_map_size(size: usize) -> Result<usize, StoreError> {
+    size.checked_mul(2)
+        .ok_or(StoreError::Lmdb(heed::Error::Mdb(heed::MdbError::MapFull)))
 }
 
 fn frame(payload: &[u8]) -> Vec<u8> {

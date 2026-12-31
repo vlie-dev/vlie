@@ -11,20 +11,37 @@ use gen_lsp_types::{
 
 use crate::document::Document;
 use crate::executor::on_document;
-use crate::position::Encoding;
 use crate::router::Router;
 use crate::server::ServerState;
 
-/// `text[..byte]`'s length in the negotiated encoding's code units, the
-/// unit a parameter's label offsets count in.
-fn units(text: &str, byte: u32, encoding: Encoding) -> u32 {
-    let prefix = text.get(..byte as usize).unwrap_or(text);
-    let count = match encoding {
-        Encoding::Utf8 => prefix.len(),
-        Encoding::Utf16 => prefix.encode_utf16().count(),
-        Encoding::Utf32 => prefix.chars().count(),
-    };
-    u32::try_from(count).unwrap_or(u32::MAX)
+/// The service records ordered byte ranges while rendering the signature.
+/// LSP ParameterInformation.label offsets count UTF-16 code units within
+/// that label, independently of the negotiated document position encoding.
+fn parameters(label: &str, ranges: &[(u32, u32)], offsets: bool) -> Vec<ParameterInformation> {
+    let mut previous_byte = 0;
+    let mut previous_unit = 0u32;
+    let units = |text: &str| u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX);
+    ranges
+        .iter()
+        .map(|&(start, end)| {
+            let (start, end) = (start as usize, end as usize);
+            let parameter = label.get(start..end).unwrap_or_default();
+            let label = if offsets {
+                let start_unit = if let Some(gap) = label.get(previous_byte..start) {
+                    previous_unit.saturating_add(units(gap))
+                } else {
+                    units(label.get(..start).unwrap_or_default())
+                };
+                let end_unit = start_unit.saturating_add(units(parameter));
+                previous_byte = end;
+                previous_unit = end_unit;
+                ParameterInformationLabel::Tuple((start_unit, end_unit))
+            } else {
+                ParameterInformationLabel::String(parameter.to_owned())
+            };
+            ParameterInformation { label, documentation: None }
+        })
+        .collect()
 }
 
 fn markdown(value: String) -> MarkupContent {
@@ -88,23 +105,8 @@ pub fn register(router: &mut Router<ServerState>) {
                     .signatures
                     .into_iter()
                     .map(|signature| {
-                        let parameters = signature
-                            .parameters
-                            .iter()
-                            .map(|&(start, end)| ParameterInformation {
-                                label: if offsets {
-                                    ParameterInformationLabel::Tuple((
-                                        units(&signature.label, start, text.encoding),
-                                        units(&signature.label, end, text.encoding),
-                                    ))
-                                } else {
-                                    ParameterInformationLabel::String(
-                                        signature.label[start as usize..end as usize].to_owned(),
-                                    )
-                                },
-                                documentation: None,
-                            })
-                            .collect::<Vec<_>>();
+                        let parameters =
+                            parameters(&signature.label, &signature.parameters, offsets);
                         // Past the last parameter of a signature with no
                         // vararg, no parameter is active (REQ-9878).
                         let past_the_end =
@@ -145,11 +147,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn label_offsets_count_in_the_negotiated_unit() {
-        let label = "f(é: Int)";
+    fn label_offsets_count_in_utf16_units() {
+        let label = "f(é😀: Int, b: Int)";
+        let first = label.find(',').unwrap() as u32;
+        let second = label.find("b: Int").unwrap() as u32;
         let end = label.find(')').unwrap() as u32;
-        assert_eq!(units(label, end, Encoding::Utf8), 9);
-        assert_eq!(units(label, end, Encoding::Utf16), 8);
-        assert_eq!(units(label, end, Encoding::Utf32), 8);
+        let ranges = [(2, first), (second, end)];
+        let encoded = parameters(label, &ranges, true);
+        assert_eq!(encoded[0].label, ParameterInformationLabel::Tuple((2, 10)));
+        assert_eq!(encoded[1].label, ParameterInformationLabel::Tuple((12, 18)));
+        let plain = parameters(label, &ranges, false);
+        assert_eq!(plain[0].label, ParameterInformationLabel::String("é😀: Int".into()));
     }
 }

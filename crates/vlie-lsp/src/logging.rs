@@ -437,24 +437,33 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
             return;
         }
         let _sending = Sending;
-        let mut sessions = SESSIONS.lock();
-        if let Some(kind) = typed_kind(metadata)
-            && sessions.iter().any(Session::hears_this_thread)
-        {
-            let mut fields = Fields::default();
-            event.record(&mut fields);
+        let kind = typed_kind(metadata);
+        // Keep only owned handles while formatting or sending. A fallback
+        // stderr sink may block, and must not hold up other sessions.
+        let sessions: Vec<_> = SESSIONS
+            .lock()
+            .iter()
+            .filter(|session| session.hears_this_thread())
+            .filter(|session| kind.is_some() || session.trace.get() != Trace::Off)
+            .map(|session| (session.client.clone(), session.trace.clone()))
+            .collect();
+        if sessions.is_empty() {
+            return;
+        }
+        let mut fields = Fields::default();
+        event.record(&mut fields);
+        let mut disconnected = Vec::new();
+        if let Some(kind) = kind {
             let message = format!("{}{}", fields.message, fields.rest);
-            sessions.retain(|session| {
-                !session.hears_this_thread()
-                    || session
-                        .client
-                        .notify::<LogMessageNotification>(LogMessageParams {
-                            kind,
-                            message: message.clone(),
-                        })
-                        .is_ok()
-            });
-            if !sessions.iter().any(Session::hears_this_thread) {
+            for (client, trace) in &sessions {
+                if client.notify::<LogMessageNotification>(LogMessageParams {
+                    kind,
+                    message: message.clone(),
+                }).is_err() {
+                    disconnected.push(trace);
+                }
+            }
+            if disconnected.len() == sessions.len() {
                 write_stderr(&FallbackRecord {
                     level: *metadata.level(),
                     target: metadata.target(),
@@ -462,36 +471,28 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
                     human: format_args!("{} {message}", metadata.level()),
                 });
             }
-            return;
-        }
-        // No session wants the event, so it isn't formatted.
-        if sessions
-            .iter()
-            .all(|session| !session.hears_this_thread() || session.trace.get() == Trace::Off)
-        {
-            return;
-        }
-        let mut fields = Fields::default();
-        event.record(&mut fields);
-        let message = format!("{} {}", metadata.level(), fields.message);
-        let verbose = format!("{}{}", metadata.target(), fields.rest);
-        sessions.retain(|session| {
-            if !session.hears_this_thread() {
-                return true;
-            }
-            let verbose = match session.trace.get() {
-                Trace::Off => return true,
-                Trace::Messages => None,
-                Trace::Verbose => Some(verbose.clone()),
-            };
-            session
-                .client
-                .notify::<LogTraceNotification>(LogTraceParams {
+        } else {
+            let message = format!("{} {}", metadata.level(), fields.message);
+            let verbose = format!("{}{}", metadata.target(), fields.rest);
+            for (client, trace) in &sessions {
+                let verbose = match trace.get() {
+                    Trace::Off => continue,
+                    Trace::Messages => None,
+                    Trace::Verbose => Some(verbose.clone()),
+                };
+                if client.notify::<LogTraceNotification>(LogTraceParams {
                     message: message.clone(),
                     verbose,
-                })
-                .is_ok()
-        });
+                }).is_err() {
+                    disconnected.push(trace);
+                }
+            }
+        }
+        if !disconnected.is_empty() {
+            SESSIONS.lock().retain(|session| {
+                !disconnected.iter().any(|trace| session.trace.is(trace))
+            });
+        }
     }
 }
 
@@ -714,6 +715,34 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn fallback_stderr_does_not_hold_the_session_registry() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        struct CheckRegistry;
+        impl io::Write for CheckRegistry {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                assert!(SESSIONS.try_lock_for(std::time::Duration::from_secs(5)).is_some());
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let _entered = Scope::new(CheckRegistry).context().enter();
+        let client = Client::new(
+            async_lsp::ClientSocket::new_closed(),
+            Arc::new(CapabilityFilter::new()),
+        );
+        let _attached = attach(client, SharedTrace::default());
+        let subscriber = tracing_subscriber::registry().with(ClientLog);
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!("fallback");
+        });
     }
 
     /// REQ-9956: with two sessions in one process, an event of one session's

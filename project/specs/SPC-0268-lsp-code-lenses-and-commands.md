@@ -146,6 +146,11 @@ Editor-specific commands belong to each editor integration under
 The main-loop handler for `RestartRequested` calls `ServerState::reload`
 (`REQ-1305`).
 
+`vlie.sync` and `vlie.openBuildFile` accept an omitted document URI or
+one file URI. A supplied non-file URI, non-string argument or extra
+argument returns `-32602 InvalidParams` before selecting any folder.
+Only the omitted argument selects folders without a document.
+
 ### Server-applied edits (`crates/vlie-lsp/src/actions.rs::apply`, `REQ-9871`, `REQ-9872`)
 
 `vlie.applyCodeAction` supports clients that cannot resolve

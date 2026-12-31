@@ -109,11 +109,7 @@ impl Delivery {
         self.mode = if pull { Mode::Pull } else { Mode::Push };
         self.rendering = Rendering {
             encoding,
-            markup: if pull {
-                negotiated.pull_markup
-            } else {
-                negotiated.publish_markup
-            },
+            markup: pull && negotiated.pull_markup,
         };
     }
 
@@ -466,10 +462,7 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
         let republish = uri::to_path(&uri).is_some_and(|path| {
             delivery.published_descriptors.remove(&path).is_some()
                 || crate::disk_sync::is_build_file(&path)
-                || delivery
-                    .stale
-                    .iter()
-                    .any(|stale| crate::diagnostics::same_file(stale, &path))
+                || delivery.stale.contains(state.workspace.vfs.file_path(file))
         });
         clear(&state.client, uri);
         if !in_working_set {
@@ -744,12 +737,13 @@ fn workspace_pull(
     let mut ordered: Vec<Target> = listed
         .into_iter()
         .filter_map(|file| {
+            let demand = scope.demand(file)?;
             Some(Target {
                 file,
                 views: state.workspace.vfs.ids_of(file),
                 uri: mapper.uri(file, state.workspace.vfs.file_path(file)),
                 version: versions.get(&file).copied(),
-                demand: scope.demand(file)?,
+                demand,
             })
         })
         .collect();
@@ -827,11 +821,9 @@ fn workspace_pull(
                             })
                             .collect();
                         let mut report = render_batch.render(db, &unit_reports);
-                        if let Some(path) = uri::to_path(&target.uri) {
-                            descriptors
-                                .get_or_insert_with(|| render_batch.descriptors(db))
-                                .merge_into(&path, &mut report);
-                        }
+                        descriptors
+                            .get_or_insert_with(|| render_batch.descriptors(db))
+                            .merge_into_file(db, target.file, &target.uri, &mut report);
                         pulled.emit(target.uri.clone(), target.version, report);
                         *next_emit += 1;
                     } else if let Some(report) = ready_uncached.remove(&idx) {
@@ -891,11 +883,9 @@ fn workspace_pull(
                             if complete {
                                 let target = &uncached_batch.targets[owner];
                                 let mut report = uncached_batch.render(db, &views);
-                                if let Some(path) = uri::to_path(&target.uri) {
-                                    descriptors
-                                        .get_or_insert_with(|| uncached_batch.descriptors(db))
-                                        .merge_into(&path, &mut report);
-                                }
+                                descriptors
+                                    .get_or_insert_with(|| uncached_batch.descriptors(db))
+                                    .merge_into_file(db, target.file, &target.uri, &mut report);
                                 ready_uncached.insert(uncached_order[owner], report);
                                 drain_ordered(
                                     db,
@@ -1016,11 +1006,13 @@ impl<'a> Pulled<'a> {
 /// (REQ-9827); the request then returns an empty final result.
 pub(crate) fn stream_partial<T: serde::Serialize>(
     client: &Client,
+    method: &str,
     token: &gen_lsp_types::ProgressToken,
     items: &[T],
 ) {
     for chunk in items.chunks(PARTIAL_CHUNK) {
-        let value = serde_json::to_value(chunk).unwrap_or_default();
+        let mut value = serde_json::to_value(chunk).unwrap_or_default();
+        client.filter().apply(method, &mut value);
         let _ = client.notify::<ProgressNotification>(ProgressParams {
             token: token.clone(),
             value,

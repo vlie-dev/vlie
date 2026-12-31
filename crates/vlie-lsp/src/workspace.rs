@@ -39,7 +39,6 @@ use crate::window::{self, SyncAccepted};
 
 pub(crate) use self::file_ops::FileOpsGuard;
 use self::file_ops::{SeedFinished, file_moves, moved_files_edit, seed_created_files, will_create};
-pub use self::file_ops::{new_file_text, package_of};
 pub use self::settings::{
     EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, request_configuration,
     settings_schema,

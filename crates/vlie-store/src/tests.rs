@@ -13,6 +13,92 @@ fn store() -> (tempfile::TempDir, Arc<Store>) {
 }
 
 #[test]
+fn review_map_growth_fails_when_capacity_cannot_double() {
+    assert_eq!(doubled_map_size(1024).unwrap(), 2048);
+    assert!(matches!(doubled_map_size(usize::MAX), Err(StoreError::Lmdb(heed::Error::Mdb(heed::MdbError::MapFull)))));
+}
+
+#[test]
+fn review_deserialization_failure_after_bytecheck_quarantines_store() {
+    #[derive(rkyv::Archive, rkyv::Serialize)]
+    struct Invalid(u8);
+
+    impl<D: rkyv::rancor::Fallible + ?Sized> Deserialize<Invalid, D> for ArchivedInvalid
+    where D::Error: rkyv::rancor::Source {
+        fn deserialize(&self, _: &mut D) -> Result<Invalid, D::Error> {
+            rkyv::rancor::fail!(std::io::Error::other("invalid semantic value"));
+        }
+    }
+
+    let (_dir, store) = store();
+    store.write(|w| w.put(Table::DeclIndex, b"invalid", &Invalid(7))).unwrap();
+    assert!(store.get::<Invalid>(Table::DeclIndex, b"invalid").is_none());
+    assert!(store.is_corrupt());
+}
+
+#[test]
+fn review_prefix_retention_keeps_adjacent_matching_keys_and_other_versions() {
+    let (_dir, store) = store();
+    store.use_table_version(Table::Stubs, u32::MAX).unwrap();
+    store.write(|w| {
+        for key in 0u8..20 {
+            w.put(Table::Stubs, &[0xff, key], &key)?;
+        }
+        w.put(Table::Stubs, &[0xfe, 0xff], &21u8)
+    }).unwrap();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    store.write(|w| w.put(Table::Stubs, &[0xff, 1], &99u8)).unwrap();
+    store.use_table_version(Table::Stubs, u32::MAX).unwrap();
+    store.write(|w| w.retain(Table::Stubs, |key| key[1].is_multiple_of(3))).unwrap();
+    for key in 0u8..20 {
+        assert_eq!(store.get::<u8>(Table::Stubs, &[0xff, key]), key.is_multiple_of(3).then_some(key));
+    }
+    assert_eq!(store.get::<u8>(Table::Stubs, &[0xfe, 0xff]), Some(21));
+    store.write(|w| w.delete_prefix(Table::Stubs, &[0xff])).unwrap();
+    for key in 0u8..20 {
+        assert_eq!(store.get::<u8>(Table::Stubs, &[0xff, key]), None);
+    }
+    assert_eq!(store.get::<u8>(Table::Stubs, &[0xfe, 0xff]), Some(21));
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, &[0xff, 1]), Some(99));
+}
+
+/// A slow operation on one canonical directory must leave other directories
+/// available for opens and inspection.
+#[test]
+fn review_store_open_is_independent_of_another_directory() {
+    let first = tempfile::tempdir().unwrap();
+    let path = format_path(first.path());
+    std::fs::create_dir_all(&path).unwrap();
+    let _opening = StorePathGuard::acquire(path.canonicalize().unwrap());
+    let second = tempfile::tempdir().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        let store = Store::shared(second.path()).unwrap();
+        tx.send(store.path().is_dir()).unwrap();
+    });
+    assert!(rx.recv_timeout(Duration::from_secs(30)).unwrap());
+    thread.join().unwrap();
+}
+
+/// A malformed version marker may never be used as a table-wide prefix.
+#[test]
+fn review_malformed_version_record_quarantines_store_before_pruning() {
+    let (_dir, store) = store();
+    for version in 1..=4 {
+        store.use_table_version(Table::Stubs, version).unwrap();
+        store.write(|w| w.put(Table::Stubs, b"entry", &version)).unwrap();
+    }
+    let prefix = format!("{META_USED}{}:", Table::Stubs.name());
+    store.write(|w| {
+        store.meta().put(w.txn, prefix.as_bytes(), &0u64.to_le_bytes())?;
+        Ok(())
+    }).unwrap();
+    assert!(matches!(store.use_table_version(Table::Stubs, 5), Err(StoreError::Corrupt { .. })));
+    assert!(store.is_corrupt());
+}
+
+#[test]
 fn invalid_archive_with_valid_checksum_quarantines_store() {
     let (_dir, store) = store();
     store

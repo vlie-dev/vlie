@@ -14,8 +14,8 @@ use parking_lot::RwLock;
 
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
 use crate::{
-    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, Table,
-    Tables, sys,
+    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, StorePathGuard, Table,
+    Tables, doubled_map_size, sys,
 };
 
 /// The map size an environment opens with.
@@ -66,12 +66,12 @@ impl Store {
         let dir = crate::format_path(dir);
         std::fs::create_dir_all(&dir)?;
         let key = dir.canonicalize()?;
-        let mut open = OPEN_STORES.lock();
-        if let Some(store) = open.get(&key) {
-            return Ok(store.clone());
+        let _opening = StorePathGuard::acquire(key.clone());
+        if let Some(store) = OPEN_STORES.lock().get(&key).cloned() {
+            return Ok(store);
         }
         let store = Arc::new(Store::open_new(&key, map_size)?);
-        open.insert(key, store.clone());
+        OPEN_STORES.lock().insert(key, store.clone());
         Ok(store)
     }
 
@@ -266,7 +266,7 @@ impl Store {
                     unsafe { env.resize(0)? };
                 }
                 Err(heed::Error::Mdb(heed::MdbError::MapFull)) => {
-                    let size = env.info().map_size * 2;
+                    let size = doubled_map_size(env.info().map_size)?;
                     // SAFETY: as above.
                     unsafe { env.resize(size)? };
                 }

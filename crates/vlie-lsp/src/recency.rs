@@ -15,7 +15,7 @@ use rustc_hash::FxHashMap;
 use vlie_service::symbol::SymbolId;
 
 /// How many accepted symbols the session remembers.
-pub const CAPACITY: usize = 200;
+const CAPACITY: usize = 200;
 
 /// The largest boost, which the most recently accepted symbol gets.
 const MAX_BOOST: i32 = 25;
@@ -41,13 +41,9 @@ impl Recency {
     }
 
     /// How many symbols are remembered.
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
         self.ranked.len()
-    }
-
-    /// Whether no symbol is remembered.
-    pub fn is_empty(&self) -> bool {
-        self.ranked.is_empty()
     }
 
     /// The score each remembered symbol gains, `25 * (1 - rank / 200)`
@@ -79,7 +75,7 @@ pub struct Boosts {
 
 impl Boosts {
     /// The boost of a symbol, zero when it was not accepted.
-    pub fn of(&self, symbol: Option<&SymbolId>) -> i32 {
+    fn of(&self, symbol: Option<&SymbolId>) -> i32 {
         symbol
             .and_then(|symbol| self.by_symbol.get(symbol))
             .copied()

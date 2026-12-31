@@ -263,6 +263,7 @@ on a newer version.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
+  crates/vlie-lsp/src/formatting.rs,
   crates/vlie-project/src/config.rs,
   crates/vlie-project/src/format/tests.rs, tests/it/daemon.rs,
   tests/it/daemon/management.rs, tests/it/doctor_cli.rs,

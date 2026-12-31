@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Declaration, the type and call hierarchies and monikers, adapted from
+//! The type and call hierarchies and monikers, adapted from
 //! `vlie-service` (ADR-0446).
 //!
 //! A hierarchy item's [`ResolveData`] carries its declaration's `SymbolId`,
@@ -17,7 +17,7 @@ use futures::future::Either;
 use gen_lsp_types::{
     CallHierarchyIncomingCall, CallHierarchyIncomingCallsRequest, CallHierarchyItem,
     CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsRequest, CallHierarchyPrepareRequest,
-    Declaration, DeclarationRequest, DeclarationResponse, MonikerKind, MonikerRequest,
+    MonikerKind, MonikerRequest,
     TypeHierarchyItem, TypeHierarchyPrepareRequest, TypeHierarchySubtypesRequest,
     TypeHierarchySupertypesRequest, UniquenessLevel, Uri,
 };
@@ -173,38 +173,8 @@ where
     async move { answered.await? }
 }
 
-/// Register the hierarchy, declaration and moniker handlers.
+/// Register the hierarchy and moniker handlers.
 pub fn register(router: &mut Router<ServerState>) {
-    router.request::<DeclarationRequest, _>(|state, params| {
-        let at = params.text_document_position_params;
-        let uris = state.uri_mapper();
-        let answered = on_document::<DeclarationRequest, _, _>(
-            state,
-            &at.text_document.uri,
-            Ok(None),
-            move |db, document, text| {
-                let offset = text.offset(at.position);
-                let found = match document {
-                    Document::Workspace(file) => vlie_service::declaration(db, *file, offset),
-                    Document::Library(library) => {
-                        vlie_service::library::library_definition(db, library, offset)
-                    }
-                };
-                let mut cx = Converter::new(db, &uris, text.encoding);
-                let locations = found
-                    .iter()
-                    .filter_map(|t| cx.location(t).transpose())
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(
-                    (!locations.is_empty()).then_some(DeclarationResponse::Declaration(
-                        Declaration::LocationList(locations),
-                    )),
-                )
-            },
-        );
-        async move { answered.await? }
-    });
-
     router.request::<TypeHierarchyPrepareRequest, _>(|state, params| {
         let at = params.text_document_position_params;
         let uris = state.uri_mapper();
@@ -305,7 +275,7 @@ pub fn register(router: &mut Router<ServerState>) {
         Either::Left(async move {
             match (&token, answered.await?) {
                 (Some(token), Some(calls)) => {
-                    crate::delivery::stream_partial(&client, token, &calls);
+                    crate::delivery::stream_partial(&client, "callHierarchy/incomingCalls", token, &calls);
                     Ok(Some(Vec::new()))
                 }
                 (_, calls) => Ok(calls),

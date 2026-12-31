@@ -147,7 +147,7 @@ mod tests {
                     let token = params["partialResultToken"].as_str().unwrap_or_default();
                     let token = ProgressToken::String(token.into());
                     for n in 0..3 {
-                        crate::delivery::stream_partial(&client, &token, &[n]);
+                        crate::delivery::stream_partial(&client, "test/stream", &token, &[n]);
                     }
                     if params["fails"] == json!(true) {
                         return Err(ResponseError::new(ErrorCode::CONTENT_MODIFIED, "changed"));

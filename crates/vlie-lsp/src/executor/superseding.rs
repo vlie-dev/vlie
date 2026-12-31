@@ -29,8 +29,8 @@ use tokio::sync::oneshot;
 
 use crate::guard::{Claim, ClaimSlot};
 
-/// The cancellation state a superseding request shares with the one it
-/// supersedes.
+/// Cancellation state shared by a request or job, its queued snapshot and
+/// its worker.
 ///
 /// [`CancelHandle::supersede`] marks the request cancelled, releases any
 /// unclaimed database snapshot waiting for an analysis thread, and wakes the
@@ -51,12 +51,20 @@ impl CancelHandle {
     /// A handle, and the receiver [`Self::supersede`] fires.
     fn new() -> (Self, oneshot::Receiver<()>) {
         let (abort, superseded) = oneshot::channel();
-        let handle = Self(Arc::new(CancelState {
+        (Self::with_abort(Some(abort)), superseded)
+    }
+
+    fn with_abort(abort: Option<oneshot::Sender<()>>) -> Self {
+        Self(Arc::new(CancelState {
             cancelled: AtomicBool::new(false),
             unclaimed: Mutex::new(None),
-            abort: Mutex::new(Some(abort)),
-        }));
-        (handle, superseded)
+            abort: Mutex::new(abort),
+        }))
+    }
+
+    /// A handle for work that no later request supersedes.
+    pub(super) fn untracked() -> Self {
+        Self::with_abort(None)
     }
 
     /// Whether the request was cancelled.
@@ -89,7 +97,7 @@ impl CancelHandle {
 
     /// Cancel the request's queued or running work without waking its
     /// future, for a future that is already being dropped.
-    fn cancel_work(&self) {
+    pub(super) fn cancel_work(&self) {
         self.0.cancelled.store(true, Ordering::Release);
         self.release_unclaimed();
     }

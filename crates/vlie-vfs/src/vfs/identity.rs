@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use rustc_hash::FxHashSet;
 use vlie_common::{ContentHash, FileId};
 
-use crate::types::{FileContent, FileLanguage, FileSource, VfsEntry};
+use crate::types::{FileContent, FileLanguage, VfsEntry};
 
 use super::Vfs;
 
@@ -172,7 +172,6 @@ impl Vfs {
         let entry = VfsEntry::new(
             FileContent::Lazy,
             ContentHash::UNKNOWN,
-            FileSource::Disk,
             language,
         );
 

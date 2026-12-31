@@ -114,8 +114,10 @@ flowchart LR
   (`REQ-9944`), applies configured severities through
   `FileDiagnosticsConfig::resolve` with each view's
   `vlie_salsa::source_origin`, drops disabled codes and converts byte
-  ranges with `PositionCodec`. Tags, code-description links and related
-  information pass through the client capability filter.
+  ranges with `PositionCodec`. Related locations share the request's
+  converter for the report, reading each related file's text and line
+  index once even when many findings refer to it. Tags, code-description
+  links and related information pass through the client capability filter.
 - **Internal-error logging (`delivery.rs::log_internal_errors`,
   `REQ-9822`)** checks the outgoing codes against
   `DiagnosticKind::JInternalError.code()` (`J90001`) and
@@ -140,12 +142,12 @@ flowchart LR
   the JSON-serialized `Vec<LspDiagnostic>` with `xxh3_64` (16 hex
   digits), so two revisions yielding identical diagnostics produce the
   same `resultId`.
-- **Markdown messages (`REQ-9877`)**: When the client declares
-  `markupMessageSupport` (`pull_markup` in pull mode, `publish_markup`
-  in push mode), `diagnostics::markdown_message` escapes template prose
+- **Markdown messages (`REQ-9877`)**: When the pull client declares
+  `textDocument.diagnostic.markupMessageSupport`,
+  `diagnostics::markdown_message` escapes template prose
   and wraps each interpolated argument in a CommonMark code span
   (stripping surrounding single quotes from placeholders such as
-  `'{0}'`).
+  `'{0}'`). Push reports carry plain-text messages.
 
 ### Working-set scope
 
@@ -255,7 +257,9 @@ module is in the working set (`ServerState::file_in_working_set`,
   current startup level, so no type, flow or semantic finding is
   published before `FullSemantic`. The main loop publishes open files
   before build descriptors, checks document versions (`REQ-1302`), and
-  suppresses matching result IDs (`REQ-8805`).
+  suppresses matching result IDs (`REQ-8805`). The version reaches
+  clients that declare `textDocument.publishDiagnostics.versionSupport`;
+  the server checks the version before publication for every push client.
 - **Poisoned documents (`REQ-9942`)**. Push delivery doesn't single out
   a poisoned document: a later publish computes it from the text the
   server holds. Its `didChange` is dropped, so it arms no debounce.
@@ -274,7 +278,8 @@ module is in the working set (`ServerState::file_in_working_set`,
   trigger, the main loop queues closed files with prior nonempty reports
   in file ID order. Each `publish-closed` snapshot job analyzes up to 16
   files together. The main loop sends changed reports without versions,
-  clears missing files, removes clean files from consideration and skips
+  clears missing files, removes clean files and their retained result
+  IDs from consideration and skips
   reopened files. A closed file is a delivery target only while it holds
   a prior report, as a `PriorReport` demand of the diagnostic scope
   (`SPC-0220`), so the full-CST diagnostics that recheck runs are the
@@ -332,7 +337,11 @@ module is in the working set (`ServerState::file_in_working_set`,
   workspace pull, and document pull, with duplicate module IDs across
   workspace folders kept independent by root-qualified compilation keys;
   workspace-level configuration advisories (`J33061` and `J33062`)
-  remain active. Push publishes descriptors only once `FullSemantic` is
+  remain active. Delivery indexes descriptor reports by canonical path,
+  grouping aliases that name the same file, and looks up source paths
+  directly in this index. It retains the descriptor's path spelling
+  for standalone reports and their order. Push publishes descriptors
+  only once `FullSemantic` is
   reached so an incomplete index never clears live descriptor reports,
   emits descriptors without a document version, and emits an empty
   report only to clear a prior non-empty one (including when a reload
@@ -349,7 +358,9 @@ module is in the working set (`ServerState::file_in_working_set`,
   `"model freshness"` disk job computes each workspace folder's
   `check_model` (`SPC-0160`) when indexing installs a scan, when a path
   its build inputs cover changes, after complete watch coverage recovery
-  (`SPC-0266`), and when a sync ends without reloading. Delivery
+  (`SPC-0266`), and when a sync ends without reloading. The job
+  canonicalizes the diagnostic anchor paths, so aliases share one
+  identity. Delivery
   publishes `J33063` with an empty range at `0:0` on each anchor of a
   stale folder (including the model itself when its recorded feature
   level is too low or hashes are missing), beside any compilation

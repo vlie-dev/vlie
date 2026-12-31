@@ -20,6 +20,7 @@ use gen_lsp_types::{
     DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
     TextDocumentContentChangeEvent,
 };
+use rustc_hash::FxHashMap;
 use salsa::Durability;
 use vlie_common::{FileId, Language};
 use vlie_parser::LineIndex;
@@ -143,6 +144,7 @@ impl ServerState {
             .map(|file| (self.workspace.vfs.file_path(file).to_path_buf(), file))
             .collect();
         documents.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let mut reapplied = FxHashMap::default();
         for (path, document) in documents {
             let Some(text) = self.overlay_text(document) else {
                 continue;
@@ -152,7 +154,7 @@ impl ServerState {
                 .workspace
                 .vfs
                 .intern_file(&path, file_language(language));
-            self.workspace.vfs.set_overlay(file, text.to_string());
+            self.workspace.vfs.set_overlay(file, text.clone());
             let ids = self.workspace.vfs.ids_of(file);
             if self.missing_from_db_or_workspace(&ids) {
                 self.before_db_mutation(Update::Document);
@@ -178,10 +180,11 @@ impl ServerState {
             } else {
                 self.set_text(file, &text, Durability::LOW);
             }
-            for (open_path, entry) in &mut self.open {
-                if Vfs::canonical_path(open_path) == path {
-                    entry.file = file;
-                }
+            reapplied.insert(path, file);
+        }
+        for (open_path, entry) in &mut self.open {
+            if let Some(&file) = reapplied.get(&Vfs::canonical_path(open_path)) {
+                entry.file = file;
             }
         }
     }
@@ -511,7 +514,7 @@ impl ServerState {
         self.before_db_mutation(Update::DocumentEdit);
         vlie_parser::queries::edit_open_document(&mut self.workspace.db, source, &edit);
         let updated = source.content(&self.workspace.db).clone();
-        self.workspace.vfs.set_overlay(file, updated.to_string());
+        self.workspace.vfs.set_overlay(file, updated.clone());
         // The views reparse the whole text; only the file reparses one body.
         let view_changes: Vec<VfsChange> = views
             .iter()

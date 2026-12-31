@@ -61,20 +61,21 @@ use gen_lsp_types::{Request, Uri};
 use tokio::sync::OwnedSemaphorePermit;
 use vlie_salsa::VlieDatabase;
 
-pub use self::jobs::Jobs;
+pub(crate) use self::jobs::Jobs;
 pub(crate) use self::jobs::{
     on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job, spawn_prepared,
     spawn_resuming_job,
 };
-pub use self::reruns::register;
+pub(crate) use self::reruns::register;
 pub(crate) use self::reruns::{
-    Rebuilds, Reruns, SnapshotVersion, indexed, indexing_failed, resume_waiting, workspace_turn,
+    PendingTurn, Rebuilds, Reruns, SnapshotVersion, indexed, indexing_failed, resume_waiting,
+    workspace_turn,
 };
 use self::resuming::Resume;
 pub(crate) use self::resuming::{Resuming, Snapshots};
 pub(crate) use self::superseding::{CancelHandle, Superseding, Ticket};
 use crate::cancellation::{
-    SERVER_CANCELLED, cancellation_error, is_cancellation, is_propagated, revision_cancelled,
+    cancellation_error, is_cancellation, is_propagated, revision_cancelled, server_cancellable,
     superseded,
 };
 use crate::document::{Document, Located};
@@ -210,10 +211,18 @@ where
     if lease.is_cancelled() {
         return Box::pin(std::future::ready(Run::Cancelled));
     }
-    let work = prepare(state);
     if let Some(resume) = &lease.resume {
         resume.started_at(state);
     }
+    // Preparation can run synchronously or in a deferred workspace event.
+    // Both paths must report its failure to this request or job.
+    let work = match catch_unwind(AssertUnwindSafe(|| prepare(state))) {
+        Ok(work) => work,
+        Err(payload) => {
+            let ended = unwound(&*payload, || revision_cancelled(&state.workspace.db));
+            return Box::pin(std::future::ready(ended));
+        }
+    };
     let snapshot = state.snapshot();
     start(snapshot, work, &mut state.workspace.snapshots, lease)
 }
@@ -426,7 +435,7 @@ where
 /// reruns after document edits alone, and one an internal change cancelled
 /// answers `ContentModified`.
 fn reruns_of<R: Request>(state: &ServerState) -> Reruns {
-    if cancellation_error(R::METHOD.as_str(), state.client.filter()).code == SERVER_CANCELLED {
+    if server_cancellable(R::METHOD.as_str(), state.client.filter()) {
         Reruns::NEVER
     } else if R::METHOD == gen_lsp_types::ExecuteCommandRequest::METHOD {
         Reruns::ALWAYS
@@ -712,6 +721,7 @@ pub(crate) mod tests {
         assert_eq!(reruns_of::<HoverRequest>(&state), Reruns::AFTER_EDITS);
     }
 
+    use crate::cancellation::SERVER_CANCELLED;
     use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, Update};
 
     /// The shared pool holds two threads per job and at least four.
@@ -945,6 +955,25 @@ pub(crate) mod tests {
         let db = write_within(db, file, "class B {}");
         drop(pending);
         drop(db);
+    }
+
+    /// REQ-1299: dropping an ordinary request must release its queued
+    /// snapshot even when no analysis worker is free.
+    #[test]
+    fn cancelling_an_ordinary_request_releases_its_queued_snapshot() {
+        use gen_lsp_types::HoverRequest;
+        use vlie_common::scheduler::Lane;
+
+        let (runtime, release) = occupied();
+        let _entered = runtime.enter(Lane::Interactive);
+        let mut state = ServerState::for_test();
+        let run = request_snapshot::<HoverRequest, _, _>(&mut state, |_| 42);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
+        drop(run);
+        let remaining = state.workspace.db.outstanding_snapshots();
+        // Release the workers before asserting, including on failure.
+        release.send(()).unwrap();
+        assert_eq!(remaining, 0);
     }
 
     /// REQ-1355: superseding a run still queued for a busy analysis thread

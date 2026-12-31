@@ -14,7 +14,7 @@ use heed::{CommitOrAbort, CompactionOption, Env, EnvFlags, EnvOpenOptions, RoTxn
 
 use crate::lock::{WRITE_LOCK_FILE, read_holder, record_holder};
 use crate::open::META_WRITER;
-use crate::{Db, META_USED, OPEN_STORES, StoreError, Table, format_path, sys};
+use crate::{Db, META_USED, OPEN_STORES, StoreError, StorePathGuard, Table, doubled_map_size, format_path, sys};
 
 const LAST_COMPACTION: &[u8] = b"last-compaction";
 
@@ -160,9 +160,10 @@ fn version_times(
         }
         .map_err(|_| corrupt_map())??;
         let Some((version, at)) = entry else { break };
-        if let Some(version) = version {
-            status.versions.entry(version).or_default().last_used = at;
-        }
+        let (Some(version), Some(at)) = (version, at) else {
+            return Err(StoreError::Corrupt { table: "meta" });
+        };
+        status.versions.entry(version).or_default().last_used = Some(at);
     }
     Ok(())
 }
@@ -302,6 +303,8 @@ pub fn inspect(dir: &Path) -> Result<StoreStatus, StoreError> {
         status.missing = true;
         return Ok(status);
     }
+    let key = path.canonicalize()?;
+    let _opening = StorePathGuard::acquire(key.clone());
     let _lease = lock(&path.join("recovery.lock"), LockMode::Shared)?;
     if !path.join("data.mdb").try_exists()? {
         status.missing = true;
@@ -320,9 +323,8 @@ pub fn inspect(dir: &Path) -> Result<StoreStatus, StoreError> {
     }
     status.corrupt =
         path.join("corrupt").try_exists()? || path.join("data.mdb").metadata()?.len() == 0;
-    let registry = OPEN_STORES.lock();
-    if let Some(store) = registry.get(&path.canonicalize()?).cloned() {
-        drop(registry);
+    let store = OPEN_STORES.lock().get(&key).cloned();
+    if let Some(store) = store {
         status.read_only = store.is_read_only();
         if status.corrupt {
             store.mark_corrupt("data.mdb");
@@ -379,9 +381,9 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
         report.missing = true;
         return Ok(report);
     }
-    let mut registry = OPEN_STORES.lock();
-    let (_writer, _lease) = exclusive_maintenance(&path, &mut registry)?;
-    drop(registry);
+    let key = path.canonicalize()?;
+    let _opening = StorePathGuard::acquire(key.clone());
+    let (_writer, _lease) = exclusive_maintenance(&path, &key)?;
     if !data.try_exists()? {
         report.missing = true;
         return Ok(report);
@@ -436,8 +438,9 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
             });
             match result {
                 Err(heed::Error::Mdb(heed::MdbError::MapFull)) => {
+                    let size = doubled_map_size(env.info().map_size)?;
                     // SAFETY: the failed transaction has ended and the temporary environment has no other users.
-                    unsafe { env.resize(env.info().map_size * 2)? };
+                    unsafe { env.resize(size)? };
                 }
                 other => {
                     other?;
@@ -471,16 +474,16 @@ fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<File>, StoreError> 
 
 fn exclusive_maintenance(
     path: &Path,
-    registry: &mut rustc_hash::FxHashMap<PathBuf, Arc<crate::Store>>,
+    key: &Path,
 ) -> Result<(Option<File>, File), StoreError> {
     let writer = writer_lock(path, LockMode::Exclusive)?;
-    let key = path.canonicalize()?;
-    if let Some(store) = registry.remove(&key) {
+    let store = OPEN_STORES.lock().remove(key);
+    if let Some(store) = store {
         // Claim the sole strong reference atomically against weak upgrades.
         match Arc::try_unwrap(store) {
             Ok(store) => drop(store),
             Err(store) => {
-                registry.insert(key, store);
+                OPEN_STORES.lock().insert(key.to_path_buf(), store);
                 return Err(StoreError::ReadOnly {
                     holder: std::process::id().to_string(),
                 });
@@ -504,9 +507,9 @@ pub fn clear(dir: &Path) -> Result<(), StoreError> {
     if !path.join("data.mdb").try_exists()? {
         return Ok(());
     }
-    let mut registry = OPEN_STORES.lock();
-    let (_writer, _lease) = exclusive_maintenance(&path, &mut registry)?;
-    drop(registry);
+    let key = path.canonicalize()?;
+    let _opening = StorePathGuard::acquire(key.clone());
+    let (_writer, _lease) = exclusive_maintenance(&path, &key)?;
     for name in ["data.mdb", "lock.mdb", "corrupt"] {
         match std::fs::remove_file(path.join(name)) {
             Ok(()) => {}

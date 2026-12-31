@@ -15,22 +15,17 @@
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use async_lsp::{
     AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, RequestId, ResponseError,
 };
 use futures::future::{AbortHandle, Abortable};
+use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use tower::{Layer, Service};
-
-/// The fewest tracked request handles at which finished entries are purged.
-///
-/// After each purge the next one waits until the map has doubled what the
-/// purge kept, so however many requests stay in flight, each scan is paid
-/// for by as many new requests as it scanned: amortized O(1) a request.
-const MIN_PURGE_AT: usize = 64;
 
 /// Parameters of a `$/cancelRequest` notification.
 #[derive(Deserialize)]
@@ -61,49 +56,52 @@ pub struct Concurrency<S> {
     ongoing: Ongoing,
 }
 
-/// The abort handles of the requests in flight, by id, with finished ones
-/// purged in amortized O(1) a request.
-struct Ongoing {
-    handles: FxHashMap<RequestId, AbortHandle>,
-    /// The map size at which the next purge of finished entries runs.
-    purge_at: usize,
-}
-
-impl Default for Ongoing {
-    fn default() -> Self {
-        Self {
-            handles: FxHashMap::default(),
-            purge_at: MIN_PURGE_AT,
-        }
-    }
-}
+/// Abort handles for requests that are still in flight. A request future
+/// owns its registration, so finishing or dropping it removes the handle.
+#[derive(Clone, Default)]
+struct Ongoing(Arc<Mutex<FxHashMap<RequestId, AbortHandle>>>);
 
 impl Ongoing {
-    /// Track request `id`'s `handle`, purging finished entries first when
-    /// the map reached the purge size.
-    fn track(&mut self, id: RequestId, handle: AbortHandle) {
-        if self.handles.len() >= self.purge_at {
-            self.handles.retain(|_, tracked| !tracked.is_aborted());
-            self.purge_at = self.handles.len().saturating_mul(2).max(MIN_PURGE_AT);
-        }
-        self.handles.insert(id, handle);
+    /// Whether a client already has a request in flight with this ID.
+    fn contains(&self, id: &RequestId) -> bool {
+        self.0.lock().contains_key(id)
     }
 
-    /// Abort request `id`, if it is in flight.
-    fn cancel(&mut self, id: &RequestId) {
-        if let Some(handle) = self.handles.remove(id) {
+    /// Register a request with an unused ID until the returned guard drops.
+    fn track(&self, id: RequestId, handle: AbortHandle) -> Registered {
+        self.0.lock().insert(id.clone(), handle);
+        Registered {
+            ongoing: self.clone(),
+            id,
+        }
+    }
+
+    /// Abort a request if it is in flight. Keep it registered until its
+    /// future drops, so another request cannot replace its ID prematurely.
+    fn cancel(&self, id: &RequestId) {
+        let handle = self.0.lock().get(id).cloned();
+        if let Some(handle) = handle {
             handle.abort();
         }
     }
 }
 
-/// Marks a request's [`AbortHandle`] finished when its future completes or is
-/// dropped so completed entries are reclaimed during periodic purges.
-struct AbortOnDrop(AbortHandle);
+/// Removes exactly this request's entry when the request future completes
+/// or drops, including on unwind.
+struct Registered {
+    ongoing: Ongoing,
+    id: RequestId,
+}
 
-impl Drop for AbortOnDrop {
+impl Drop for Registered {
     fn drop(&mut self) {
-        self.0.abort();
+        let mut handles = self.ongoing.0.lock();
+        handles.remove(&self.id);
+        // Reclaim the capacity of a burst as its requests finish, with
+        // geometrically spaced shrinks so the total work stays linear.
+        if handles.len().saturating_mul(4) < handles.capacity() {
+            handles.shrink_to_fit();
+        }
     }
 }
 
@@ -122,14 +120,21 @@ where
 
     fn call(&mut self, request: AnyRequest) -> Self::Future {
         let id = request.id.clone();
+        if self.ongoing.contains(&id) {
+            return Box::pin(async {
+                Err(ResponseError::new(
+                    ErrorCode::INVALID_REQUEST,
+                    "request ID is already in flight; use a unique ID",
+                ))
+            });
+        }
         // Dispatch before registering so a synchronous panic leaves no orphan
         // handle behind.
         let future = self.inner.call(request);
         let (handle, registration) = AbortHandle::new_pair();
-        self.ongoing.track(id, handle.clone());
-        let abort = AbortOnDrop(handle);
+        let registered = self.ongoing.track(id, handle);
         Box::pin(async move {
-            let _abort = abort;
+            let _registered = registered;
             match Abortable::new(future, registration).await {
                 Ok(result) => result,
                 Err(_) => Err(ResponseError::new(
@@ -148,8 +153,9 @@ where
 {
     fn notify(&mut self, notification: AnyNotification) -> ControlFlow<async_lsp::Result<()>> {
         if notification.method == "$/cancelRequest" {
-            if let Ok(params) = serde_json::from_value::<CancelParams>(notification.params) {
-                self.ongoing.cancel(&params.id);
+            match serde_json::from_value::<CancelParams>(notification.params) {
+                Ok(params) => self.ongoing.cancel(&params.id),
+                Err(error) => tracing::warn!(%error, "ignored malformed $/cancelRequest; supply a request ID"),
             }
             return ControlFlow::Continue(());
         }
@@ -171,7 +177,7 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::sync::Notify;
 
-    use super::{MIN_PURGE_AT, Ongoing};
+    use super::Ongoing;
     use crate::guard::tests::Wire;
 
     enum WaitRequest {}
@@ -192,34 +198,57 @@ mod tests {
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
 
-    /// REQ-1300: with every tracked request still in flight, each purge
-    /// doubles the size the next one waits for, so a burst of `n` requests
-    /// scans O(n) entries in all, and a purge drops the finished ones.
+    /// REQ-1300: finished registrations and their allocation do not stay
+    /// behind after a burst of concurrent requests ends.
     #[test]
-    fn purges_wait_for_the_map_to_double_what_they_kept() {
-        let mut ongoing = Ongoing::default();
+    fn finished_requests_release_their_registrations() {
+        let ongoing = Ongoing::default();
         let mut live = Vec::new();
-        let mut purges = 0;
         for id in 0..1_000 {
-            let before = ongoing.purge_at;
             let (handle, registration) = AbortHandle::new_pair();
-            live.push(registration);
-            ongoing.track(async_lsp::RequestId::Number(id), handle);
-            if ongoing.purge_at != before {
-                purges += 1;
-            }
+            live.push((ongoing.track(async_lsp::RequestId::Number(id), handle), registration));
         }
-        assert!(purges <= 5, "{purges} purges for 1000 live requests");
-        assert_eq!(ongoing.handles.len(), 1_000);
+        assert_eq!(ongoing.0.lock().len(), 1_000);
+        let (first, registration) = live.pop().unwrap();
+        let id = first.id.clone();
+        ongoing.cancel(&id);
+        assert!(registration.handle().is_aborted());
+        assert!(ongoing.contains(&id));
+        drop(first);
+        assert!(!ongoing.contains(&id));
+        drop(live);
+        let handles = ongoing.0.lock();
+        assert!(handles.is_empty());
+        assert_eq!(handles.capacity(), 0);
+    }
 
-        for handle in ongoing.handles.values() {
-            handle.abort();
-        }
-        let (handle, _registration) = AbortHandle::new_pair();
-        ongoing.purge_at = ongoing.handles.len();
-        ongoing.track(async_lsp::RequestId::Number(-1), handle);
-        assert_eq!(ongoing.handles.len(), 1, "only the new request is left");
-        assert_eq!(ongoing.purge_at, MIN_PURGE_AT);
+    /// A duplicate ID is malformed; it must not dispatch another handler
+    /// or replace the first request's cancellation handle.
+    #[tokio::test]
+    async fn duplicate_request_id_leaves_the_original_cancellable() {
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let entered = parking_lot::Mutex::new(Some(entered));
+        let mut wire = Wire::serve(move |router| {
+            router
+                .request::<WaitRequest, _>(move |_, _| {
+                    if let Some(entered) = entered.lock().take() {
+                        let _ = entered.send(());
+                    }
+                    std::future::pending::<Result<Value, async_lsp::ResponseError>>()
+                })
+                .request::<PingRequest, _>(|_, _| std::future::ready(Ok(json!("ping"))));
+        });
+        wire.initialize().await;
+        wire.send_request(1, "test/wait", json!(null)).await;
+        tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
+        wire.send_request(1, "test/ping", json!(null)).await;
+        let duplicate = wire.response(1).await;
+        assert_eq!(duplicate["error"]["code"], json!(async_lsp::ErrorCode::INVALID_REQUEST.0));
+        wire.notify("$/cancelRequest", json!({"id": 1})).await;
+        let original = wire.response(1).await;
+        assert_eq!(original["error"]["code"], json!(async_lsp::ErrorCode::REQUEST_CANCELLED.0));
+        wire.send_request(1, "test/ping", json!(null)).await;
+        assert_eq!(wire.response(1).await["result"], json!("ping"));
     }
 
     /// REQ-1299, REQ-1300: many concurrent in-flight requests (more than

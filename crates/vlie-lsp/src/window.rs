@@ -27,6 +27,7 @@ use gen_lsp_types::{
     WorkDoneProgressCreateParams, WorkDoneProgressCreateRequest, WorkDoneProgressEnd,
     WorkDoneProgressReport,
 };
+use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 
@@ -54,7 +55,7 @@ pub struct Window {
     /// for, so a file is asked about once per change (REQ-9824).
     asked: FxHashMap<PathBuf, vlie_common::ContentHash>,
     /// Cancellation flags of the work-done progress the server started.
-    progress: FxHashMap<String, Arc<AtomicBool>>,
+    progress: Arc<Mutex<ProgressFlags>>,
     next_token: u64,
 }
 
@@ -127,9 +128,26 @@ pub struct TelemetryEvent {
 impl Window {
     /// Cancel the work of every progress, as the client could.
     pub(crate) fn cancel_progress(&self) {
-        for cancelled in self.progress.values() {
+        for cancelled in self.progress.lock().values() {
             cancelled.store(true, Ordering::SeqCst);
         }
+    }
+
+    fn reserve_progress(&mut self, client: Client) -> (String, Progress) {
+        self.next_token += 1;
+        let name = format!("vlie/{}", self.next_token);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.progress.lock().insert(name.clone(), cancelled.clone());
+        let progress = Progress {
+            client,
+            registration: Some(Arc::new(ProgressRegistration {
+                name: name.clone(),
+                flags: self.progress.clone(),
+            })),
+            token: None,
+            cancelled,
+        };
+        (name, progress)
     }
 
     /// The trace level, telemetry choice and progress support the client
@@ -321,8 +339,10 @@ pub fn show_document(client: &Client, uri: Uri) {
                 selection: None,
             })
             .await;
-        if let Err(e) = shown {
-            tracing::warn!("the client didn't show a document: {e}");
+        match shown {
+            Ok(result) if result.success => (),
+            Ok(_) => log_warning(&client, "the client didn't show a document"),
+            Err(e) => log_warning(&client, format!("the client didn't show a document: {e}")),
         }
     });
 }
@@ -390,11 +410,32 @@ fn prompt_sync<E: Send + 'static>(state: &ServerState, message: String, accepted
     });
 }
 
+type ProgressFlags = FxHashMap<String, Arc<AtomicBool>>;
+
+/// Removes the cancellation entry when the last owner of a progress ends.
+struct ProgressRegistration {
+    name: String,
+    flags: Arc<Mutex<ProgressFlags>>,
+}
+
+impl ProgressRegistration {
+    fn finish(&self) -> bool {
+        self.flags.lock().remove(&self.name).is_some()
+    }
+}
+
+impl Drop for ProgressRegistration {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
 /// Work-done progress the server started, cancellable by the client
 /// (REQ-9826).
 #[derive(Clone)]
 pub struct Progress {
     client: Client,
+    registration: Option<Arc<ProgressRegistration>>,
     token: Option<ProgressToken>,
     cancelled: Arc<AtomicBool>,
 }
@@ -404,6 +445,7 @@ impl Progress {
     pub(crate) fn unreported(client: Client) -> Self {
         Progress {
             client,
+            registration: None,
             token: None,
             cancelled: Arc::new(AtomicBool::new(false)),
         }
@@ -441,6 +483,9 @@ impl Progress {
 
     /// End the progress with `message`.
     pub fn end(&self, message: impl Into<String>) {
+        if self.registration.as_ref().is_some_and(|registration| !registration.finish()) {
+            return;
+        }
         self.send(serde_json::to_value(WorkDoneProgressEnd {
             message: Some(message.into()),
         }));
@@ -469,18 +514,11 @@ pub struct ProgressReady<W> {
 /// reports nothing when the client doesn't support work-done progress.
 pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, work: W) {
     let client = state.client.clone();
+    let (name, mut progress) = state.window.reserve_progress(client.clone());
     if !state.window.progress_support {
-        let progress = Progress::unreported(client.clone());
         let _ = client.emit(ProgressReady { progress, work });
         return;
     }
-    let cancelled = Arc::new(AtomicBool::new(false));
-    state.window.next_token += 1;
-    let name = format!("vlie/{}", state.window.next_token);
-    state
-        .window
-        .progress
-        .insert(name.clone(), cancelled.clone());
     let token = ProgressToken::String(name);
     let title = title.to_owned();
     vlie_common::context::spawn(async move {
@@ -490,12 +528,7 @@ pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, w
             })
             .await;
         // A client that refuses the token gets the work without progress.
-        let token = created.ok().map(|_| token);
-        let progress = Progress {
-            client: client.clone(),
-            token,
-            cancelled,
-        };
+        progress.token = created.ok().map(|_| token);
         progress.send(serde_json::to_value(WorkDoneProgressBegin {
             title,
             cancellable: Some(true),
@@ -518,7 +551,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 ProgressToken::String(name) => name.clone(),
                 ProgressToken::Int(n) => n.to_string(),
             };
-            if let Some(flag) = state.window.progress.remove(&name) {
+            if let Some(flag) = state.window.progress.lock().get(&name) {
                 flag.store(true, Ordering::SeqCst);
             }
             ControlFlow::Continue(())
@@ -547,6 +580,25 @@ mod tests {
             .map(String::as_str)
             .collect();
         assert_eq!(keys, ["counts", "durations_ms", "event", "version"]);
+    }
+
+    #[test]
+    fn completed_and_abandoned_progress_release_their_flags() {
+        let state = ServerState::for_test();
+        let mut window = Window::default();
+        for _ in 0..100 {
+            let (_, progress) = window.reserve_progress(state.client.clone());
+            assert_eq!(window.progress.lock().len(), 1);
+            let worker = progress.clone();
+            progress.end("Done");
+            assert!(window.progress.lock().is_empty());
+            drop(worker);
+        }
+        let (_, silent) = window.reserve_progress(state.client.clone());
+        window.cancel_progress();
+        assert!(silent.is_cancelled());
+        drop(silent);
+        assert!(window.progress.lock().is_empty());
     }
 
     #[test]

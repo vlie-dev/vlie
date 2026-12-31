@@ -139,7 +139,7 @@ impl Workspace {
         let capabilities = if pull {
             json!({"textDocument": {"diagnostic": {}}})
         } else {
-            json!({})
+            json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}})
         };
         workspace
             .wire
@@ -321,13 +321,14 @@ fn routes(
         crate::window::log_info(&state.client, "held batch delivered".to_owned());
     });
     router.request::<HeldBatch, _>(move |state, _| {
+        let mapper = state.uri_mapper();
         let targets = state
             .open
             .values()
             .map(|document| Target {
                 file: document.file,
                 views: state.workspace.vfs.ids_of(document.file),
-                uri: state.client_uri(document.file),
+                uri: mapper.uri(document.file, state.workspace.vfs.file_path(document.file)),
                 version: Some(document.version),
                 demand: Demand::Open,
             })
