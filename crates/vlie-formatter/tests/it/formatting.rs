@@ -354,3 +354,21 @@ fn formatter_defines_no_salsa_query() {
         }
     }
 }
+
+#[test]
+fn whole_document_whitespace_options_preserve_layout_trivia() {
+    for language in [Language::Java, Language::Kotlin] {
+        let options = FormatOptions::default().with_whitespace(false, false, false);
+        for (source, expected) in [
+            ("class A {}  \n", "class A {}  \n"),
+            ("class A {}  \n\n", "class A {}  \n\n"),
+            ("class A {}  ", "class A {}  "),
+        ] {
+            let actual = format_source(source, language, &options).unwrap();
+            assert_eq!(actual.code, expected, "{language:?}");
+        }
+        let source = "class A {}\n\n";
+        let options = FormatOptions::default().with_whitespace(true, false, true);
+        assert_eq!(format_source(source, language, &options).unwrap().code, "class A {}\n");
+    }
+}

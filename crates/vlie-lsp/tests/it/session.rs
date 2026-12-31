@@ -10071,3 +10071,33 @@ async fn watch_coverage_unanswered_removal_recovers_external_build() {
     std::fs::write(&external, "<project><!-- changed again --></project>\n").unwrap();
     published_on(&mut client, "/company.xml", stale_notice).await;
 }
+
+#[tokio::test]
+async fn formatting_whitespace_options_follow_project_precedence() {
+    let absent = json!({"tabSize": 4, "insertSpaces": true});
+    let enabled = json!({"tabSize": 4, "insertSpaces": true,
+        "trimTrailingWhitespace": true, "insertFinalNewline": true, "trimFinalNewlines": true});
+    let disabled = json!({"tabSize": 4, "insertSpaces": true,
+        "trimTrailingWhitespace": false, "insertFinalNewline": false, "trimFinalNewlines": false});
+    let project_disabled = "[format]\ntrim_trailing_whitespace = false\ninsert_final_newline = false\ntrim_final_newlines = false";
+    let project_enabled = "[format]\ntrim_trailing_whitespace = true\ninsert_final_newline = true\ntrim_final_newlines = true";
+    for (name, language) in [("A.java", "java"), ("A.kt", "kotlin")] {
+        for (config, options, source, expected) in [
+            ("", &absent, "class  A {}  ", "class A {}\n"),
+            ("", &enabled, "class  A {}  ", "class A {}\n"),
+            ("", &disabled, "class  A {}  ", "class A {}  "),
+            ("", &enabled, "class  A {}  \n\n", "class A {}\n"),
+            ("", &disabled, "class  A {}  \n\n", "class A {}  \n\n"),
+            (project_disabled, &enabled, "class  A {}  ", "class A {}  "),
+            (project_enabled, &disabled, "class  A {}  \n\n", "class A {}\n"),
+        ] {
+            let (mut client, _workspace, uris) = session_on(
+                &[(name, source), (".vlie.toml", config)], json!({}),
+            ).await;
+            let response = client.request(2, "textDocument/formatting", json!({
+                "textDocument": {"uri": uris[0]}, "options": options
+            })).await;
+            assert_eq!(response["result"][0]["newText"], expected, "{language}: {response}");
+        }
+    }
+}

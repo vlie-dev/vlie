@@ -380,3 +380,75 @@ fn format_configs_explicit_file_replaces_discovery() {
     }
     assert!(FormatConfigs::new(Some(&root.join("missing.toml"))).is_err());
 }
+
+#[test]
+fn format_publication_rejects_replaced_generation_and_allows_other_readers() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    let config = first.join(".vlie.toml");
+    fs::write(&config, "[format]\nindent_width = 2").unwrap();
+    fs::write(second.join(".vlie.toml"), "[format]\nindent_width = 8").unwrap();
+    let configs = FormatConfigs::default();
+    let (parsed_tx, parsed_rx) = std::sync::mpsc::channel();
+    let (resume_tx, resume_rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(|| {
+            let resume_rx = resume_rx;
+            let first_load = std::cell::Cell::new(true);
+            configs.section_with_loader(
+                &first.join("A.java"),
+                |_, _| {
+                    let section = configs.section_for(&first.join("A.java")).unwrap();
+                    assert_eq!(section.shared.indent_width, Some(3));
+                },
+                |path| {
+                    let parsed = config::load(path);
+                    if first_load.replace(false) {
+                        parsed_tx.send(()).unwrap();
+                        resume_rx.recv().unwrap();
+                    }
+                    parsed
+                },
+            ).unwrap()
+        });
+        parsed_rx.recv().unwrap();
+        let (other_tx, other_rx) = std::sync::mpsc::channel();
+        scope.spawn(|| {
+            let other_tx = other_tx;
+            let section = configs.section_for(&second.join("B.kt")).unwrap();
+            other_tx.send(section.shared.indent_width).unwrap();
+        });
+        let other = other_rx.recv_timeout(std::time::Duration::from_secs(5));
+        let replacement = first.join("replacement.toml");
+        fs::write(&replacement, "[format]\nindent_width = 3").unwrap();
+        fs::rename(replacement, &config).unwrap();
+        resume_tx.send(()).unwrap();
+        assert_eq!(other.unwrap(), Some(8));
+        assert_eq!(reader.join().unwrap().shared.indent_width, Some(3));
+        assert_eq!(configs.section_for(&first.join("A.java")).unwrap().shared.indent_width, Some(3));
+    });
+    fs::remove_file(config).unwrap();
+    fs::write(dir.path().join(".vlie.toml"), "[format]\nindent_width = 6").unwrap();
+    assert_eq!(configs.section_for(&first.join("A.java")).unwrap().shared.indent_width, Some(6));
+}
+
+#[test]
+fn format_whitespace_settings_overlay_explicit_false() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".editorconfig"),
+        "root = true\n[*]\ntrim_trailing_whitespace = false\ninsert_final_newline = false\n").unwrap();
+    let section = section("[format]\ntrim_final_newlines = false\n[format.java]\ninsert_final_newline = true");
+    let editor = FormatOverrides {
+        trim_trailing_whitespace: Some(true),
+        insert_final_newline: Some(true),
+        trim_final_newlines: Some(true),
+        ..FormatOverrides::default()
+    };
+    let java = section.resolve(Language::Java, &dir.path().join("A.java"), editor);
+    let kotlin = section.resolve(Language::Kotlin, &dir.path().join("A.kt"), editor);
+    assert!(!java.trim_trailing_whitespace && java.insert_final_newline && !java.trim_final_newlines);
+    assert!(!kotlin.trim_trailing_whitespace && !kotlin.insert_final_newline && !kotlin.trim_final_newlines);
+}

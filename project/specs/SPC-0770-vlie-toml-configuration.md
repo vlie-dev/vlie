@@ -517,6 +517,9 @@ lower layer's value in force (`REQ-3313`).
 | `alias_imports`              | `"sorted"`, `"last"` | `"sorted"` | Where Kotlin aliased imports (`import a.B as C`) sit: among the other imports in path order (`"sorted"`) or after them, in a section of their own (`"last"`). Allowed in `[format]` and `[format.kotlin]`; `[format.java]` rejects it. Applies to the same import edits.                                                         |
 | `on_demand_threshold`        | integer `1`–`999`    | unset      | Organize imports collapses this many used Java single-type imports of one package or type into `.*`, and expands an on-demand import that supplies fewer (`SPC-0370`). Allowed in `[format]` and `[format.java]`; `[format.kotlin]` rejects it.                                                                                  |
 | `static_on_demand_threshold` | integer `1`–`999`    | unset      | The same for static imports of one type. Allowed in `[format]` and `[format.java]`; `[format.kotlin]` rejects it.                                                                                                                                                                                                                |
+| `trim_trailing_whitespace`   | bool                 | `true`     | Trim trailing layout trivia in whole-document formatting.                                                                                                                                                                                                                                                                        |
+| `insert_final_newline`       | bool                 | `true`     | Insert a final newline in a nonempty complete document.                                                                                                                                                                                                                                                                          |
+| `trim_final_newlines`        | bool                 | `true`     | Trim extra final newlines in whole-document formatting.                                                                                                                                                                                                                                                                          |
 | `use_editorconfig`           | `bool`               | `true`     | `false` ignores every `.editorconfig`. Allowed only in `[format]`; a language table that holds it is rejected.                                                                                                                                                                                                                   |
 
 Settings matrix: every layout key is shared, with a per-language
@@ -525,32 +528,34 @@ apply to one language's imports, so a value in `[format]` reaches only
 that language. An import key with a value outside its type or range, or
 that sits in the other language's table, fails loading with
 `InvalidSetting::Format`. Brace placement, continuation indentation,
-wrapping style, annotation placement, call-chain wrapping, lambda
-layout, `trim_trailing_whitespace`, and `insert_final_newline` are fixed
-by the canonical layout, because the formatter has one output for each
-syntax tree (`SPC-0340`). Star-import thresholds, custom import groups,
-and Kotlin trailing commas are not configurable. Collapsing imports into
-a star import, and grouping imports by whether a package belongs to the
-project, need semantic information (the names a package exports, the
-packages the project declares) that the formatter does not have, so no
-formatter option can offer them. Import order belongs to organize
-imports and the other import edits (`SPC-0370`), which follow
-`static_imports` and `alias_imports`; the formatter never reorders
-imports, and it has no trailing-comma rule.
+wrapping style, annotation placement, call-chain wrapping, lambda layout
+are fixed by the canonical layout (`SPC-0340`). The three whitespace
+keys are booleans available in all format tables. Star-import
+thresholds, custom import groups, and Kotlin trailing commas are not
+configurable. Collapsing imports into a star import, and grouping
+imports by whether a package belongs to the project, need semantic
+information (the names a package exports, the packages the project
+declares) that the formatter does not have, so no formatter option can
+offer them. Import order belongs to organize imports and the other
+import edits (`SPC-0370`), which follow `static_imports` and
+`alias_imports`; the formatter never reorders imports, and it has no
+trailing-comma rule.
 
 **Resolution (`vlie_project::FormatConfigs::resolve`, `REQ-3313`,
 `REQ-3308`, `REQ-8872`).** The effective settings of a file come from
 these layers, each property taken from the highest layer that sets it:
 
 1. Built-in defaults (four spaces, 120 columns).
-2. Editor-supplied options: the `tabSize` and `insertSpaces` of an LSP
-   formatting request. `vlie fmt` and `textDocument/willSaveWaitUntil`
-   supply none.
+2. Editor-supplied options: `tabSize`, `insertSpaces`,
+   `trimTrailingWhitespace`, `insertFinalNewline`, and
+   `trimFinalNewlines` of an LSP formatting request. Absent optional
+   fields leave the lower layer in effect. `vlie fmt` and
+   `textDocument/willSaveWaitUntil` supply none.
 3. `.editorconfig` properties `indent_style`, `indent_size`,
-   `tab_width`, and `max_line_length`, unless
-   `use_editorconfig = false`, as resolved under
-   [EditorConfig](#editorconfig). `indent_size = tab` and tab
-   indentation without `indent_size` use `tab_width`. A value the
+   `tab_width`, `max_line_length`, `trim_trailing_whitespace`, and
+   `insert_final_newline`, unless `use_editorconfig = false`, as
+   resolved under [EditorConfig](#editorconfig). `indent_size = tab` and
+   tab indentation without `indent_size` use `tab_width`. A value the
    formatter cannot use (out of range, `off`, `unset`, unrecognized) is
    ignored.
 4. `[format]`.
@@ -562,11 +567,18 @@ sets a property gets the same layout from `vlie fmt`,
 format-on-save, for every file: the nearest `.vlie.toml` is found per
 file after removing `.` and `..` components from its path, falling back
 to the user configuration, in any workspace folder and before indexing
-ends. `FormatConfigs` keeps each parsed configuration and reads it again
-when its modification time or length changes, so an edit applies to the
-next request without a restart. Where a project sets no property,
-`vlie fmt` uses the default and an editor request uses its own `tabSize`
-and `insertSpaces`, and format-on-save carries no editor options. Text
+ends. `FormatConfigs` keeps each parsed configuration in a per-path
+publication slot. The shared map lock only locates slots. Loading and
+parsing run outside both locks. A slot verifies the file generation
+(modification time, length, creation time and Unix file identity) before
+publishing; a changed file or ancestry causes resolution of the current
+selection. Concurrent readers can reuse a publication of the same
+generation. Malformed results invalidate the slot and are reported to
+the caller. Observers receive the accepted snapshot after all locks are
+released. An edit applies to the next request without a restart. Where a
+project sets no property, `vlie fmt` uses the default and an editor
+request uses its own `tabSize` and `insertSpaces` and optional
+whitespace fields, and format-on-save carries no editor options. Text
 that code actions and completion imports generate, and the quick fixes
 in the `fixes` of `vlie check --format json`, is normalized with the
 resolved settings of the file it edits, from the selected configuration

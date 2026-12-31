@@ -1309,7 +1309,8 @@ by push and by pull shows twice.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/src/format/tests.rs]
 
 `textDocument/rangesFormatting` MUST return edits that format each
 requested range exactly as `textDocument/rangeFormatting` would format

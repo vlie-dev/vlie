@@ -55,6 +55,9 @@ pub struct FormatOverrides {
     pub indent_style: Option<IndentStyle>,
     pub indent_width: Option<u8>,
     pub line_width: Option<u16>,
+    pub trim_trailing_whitespace: Option<bool>,
+    pub insert_final_newline: Option<bool>,
+    pub trim_final_newlines: Option<bool>,
     /// `static_imports` (Java).
     pub static_imports: Option<StaticImports>,
     /// `alias_imports` (Kotlin).
@@ -73,6 +76,9 @@ impl FormatOverrides {
             indent_style: higher.indent_style.or(self.indent_style),
             indent_width: higher.indent_width.or(self.indent_width),
             line_width: higher.line_width.or(self.line_width),
+            trim_trailing_whitespace: higher.trim_trailing_whitespace.or(self.trim_trailing_whitespace),
+            insert_final_newline: higher.insert_final_newline.or(self.insert_final_newline),
+            trim_final_newlines: higher.trim_final_newlines.or(self.trim_final_newlines),
             static_imports: higher.static_imports.or(self.static_imports),
             alias_imports: higher.alias_imports.or(self.alias_imports),
             on_demand_threshold: higher.on_demand_threshold.or(self.on_demand_threshold),
@@ -103,6 +109,9 @@ pub struct FormatSettings {
     pub indent_style: IndentStyle,
     pub indent_width: u8,
     pub line_width: u16,
+    pub trim_trailing_whitespace: bool,
+    pub insert_final_newline: bool,
+    pub trim_final_newlines: bool,
     /// Where Java `import static` declarations sort.
     pub static_imports: StaticImports,
     /// Where Kotlin aliased imports sort.
@@ -120,6 +129,9 @@ impl Default for FormatSettings {
             indent_style: IndentStyle::Spaces,
             indent_width: DEFAULT_INDENT_WIDTH,
             line_width: DEFAULT_LINE_WIDTH,
+            trim_trailing_whitespace: true,
+            insert_final_newline: true,
+            trim_final_newlines: true,
             static_imports: StaticImports::default(),
             alias_imports: AliasImports::default(),
             on_demand_threshold: None,
@@ -168,6 +180,9 @@ impl FormatSection {
             indent_style: layered.indent_style.unwrap_or(defaults.indent_style),
             indent_width: layered.indent_width.unwrap_or(defaults.indent_width),
             line_width: layered.line_width.unwrap_or(defaults.line_width),
+            trim_trailing_whitespace: layered.trim_trailing_whitespace.unwrap_or(defaults.trim_trailing_whitespace),
+            insert_final_newline: layered.insert_final_newline.unwrap_or(defaults.insert_final_newline),
+            trim_final_newlines: layered.trim_final_newlines.unwrap_or(defaults.trim_final_newlines),
             static_imports: layered.static_imports.unwrap_or(defaults.static_imports),
             alias_imports: layered.alias_imports.unwrap_or(defaults.alias_imports),
             on_demand_threshold: layered.on_demand_threshold,
@@ -351,7 +366,15 @@ fn overrides(table_name: &str, table: &toml::Table) -> Result<FormatOverrides, F
                 .ok_or_else(|| invalid("alias_imports", value, "\"sorted\" or \"last\"".to_owned()))
         })
         .transpose()?;
+    let boolean = |key: &str| {
+        table.get(key).map(|value| {
+            value.as_bool().ok_or_else(|| invalid(key, value, "a boolean".to_owned()))
+        }).transpose()
+    };
     Ok(FormatOverrides {
+        trim_trailing_whitespace: boolean("trim_trailing_whitespace")?,
+        insert_final_newline: boolean("insert_final_newline")?,
+        trim_final_newlines: boolean("trim_final_newlines")?,
         indent_style,
         static_imports,
         alias_imports,
@@ -383,36 +406,41 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-/// The identity of a configuration file as last read: a change to either field
-/// makes [`FormatConfigs`] read the file again.
+/// The observable generation of a configuration file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Stamp {
     modified: Option<SystemTime>,
+    created: Option<SystemTime>,
     len: u64,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
 }
 
 impl Stamp {
-    fn of(path: &Path) -> Self {
-        let metadata = fs::metadata(path).ok();
-        Self {
-            modified: metadata.as_ref().and_then(|m| m.modified().ok()),
-            len: metadata.map_or(0, |m| m.len()),
-        }
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+        Some(Self {
+            modified: metadata.modified().ok(),
+            created: metadata.created().ok(),
+            len: metadata.len(),
+            #[cfg(unix)]
+            identity: (metadata.dev(), metadata.ino(), metadata.ctime(), metadata.ctime_nsec()),
+        })
     }
 }
 
 /// Finds the configuration of each file (or uses an explicit file) and
-/// keeps its parsed `[format]` tables, so `vlie fmt` and `vlie lsp` give a file the same
-/// settings whichever workspace folder or directory it sits in. An edited
-/// configuration is read again on the next lookup. Clones share one cache.
+/// shares parsed format sections across requests.
 #[derive(Clone, Default)]
 pub struct FormatConfigs {
-    loaded: Arc<Mutex<FxHashMap<PathBuf, Loaded>>>,
+    loaded: Arc<Mutex<FxHashMap<PathBuf, Arc<Slot>>>>,
     explicit: Option<PathBuf>,
 }
 
-/// A parsed configuration and the stamp it was read at.
 type Loaded = (Stamp, Arc<FormatSection>, bool);
+type Slot = Mutex<Option<Loaded>>;
 
 impl FormatConfigs {
     /// Uses an explicit configuration file for all target paths, or discovers
@@ -453,9 +481,8 @@ impl FormatConfigs {
     }
 
     /// Resolve the nearest format section and report whether its file contains
-    /// ignored daemon settings. The observer sees cached and freshly read
-    /// entries alike, in the order they are read. It must not re-enter this
-    /// resolver while the cache is locked.
+    /// ignored daemon settings. The observer receives the accepted snapshot
+    /// after all cache locks have been released.
     ///
     /// # Errors
     /// Returns the configuration error of a malformed file.
@@ -464,51 +491,85 @@ impl FormatConfigs {
         path: &Path,
         observe: impl FnOnce(&Path, bool),
     ) -> Result<Arc<FormatSection>, ConfigError> {
-        let Some(config_path) = self.config_path_for(path) else {
-            return Ok(Arc::default());
-        };
-        vlie_common::filesystem::check_workspace(&config_path).map_err(|source| {
-            ConfigError::Io {
-                path: config_path.to_path_buf(),
-                source,
+        self.section_with_loader(path, observe, config::load)
+    }
+
+    fn section_with_loader(
+        &self,
+        path: &Path,
+        observe: impl FnOnce(&Path, bool),
+        load: impl Fn(&Path) -> Result<config::Config, ConfigError>,
+    ) -> Result<Arc<FormatSection>, ConfigError> {
+        loop {
+            let Some(config_path) = self.config_path_for(path) else {
+                return Ok(Arc::default());
+            };
+            vlie_common::filesystem::check_workspace(&config_path).map_err(|source| {
+                ConfigError::Io {
+                    path: config_path.clone(),
+                    source,
+                }
+            })?;
+            let slot = Arc::clone(
+                self.loaded.lock().entry(config_path.clone()).or_default(),
+            );
+            let stamp = {
+                let current = slot.lock();
+                let stamp = Stamp::of(&config_path);
+                if let Some((seen, section, ignored)) = current.as_ref()
+                    && Some(*seen) == stamp
+                {
+                    let (section, ignored) = (Arc::clone(section), *ignored);
+                    drop(current);
+                    observe(&config_path, ignored);
+                    return Ok(section);
+                }
+                stamp
+            };
+            let parsed = load(&config_path);
+            if self.config_path_for(path).as_ref() != Some(&config_path) {
+                continue;
             }
-        })?;
-        let stamp = Stamp::of(&config_path);
-        let mut loaded = self.loaded.lock();
-        if let Some((seen, section, ignored)) = loaded.get(&config_path)
-            && *seen == stamp
-        {
-            observe(&config_path, *ignored);
-            return Ok(Arc::clone(section));
+
+            let result = {
+                let mut current = slot.lock();
+                if Stamp::of(&config_path) != stamp {
+                    continue;
+                }
+                if let Some((seen, section, ignored)) = current.as_ref()
+                    && Some(*seen) == stamp
+                {
+                    Ok((Arc::clone(section), *ignored))
+                } else {
+                    *current = None;
+                    parsed.map(|config| {
+                        let section = Arc::new(config.format);
+                        if let Some(stamp) = stamp {
+                            *current = Some((stamp, Arc::clone(&section), config.daemon_ignored));
+                        }
+                        (section, config.daemon_ignored)
+                    })
+                }
+            };
+            observe(&config_path, result.as_ref().is_ok_and(|(_, ignored)| *ignored));
+            return result.map(|(section, _)| section);
         }
-        let config = match config::load(&config_path) {
-            Ok(config) => config,
-            Err(error) => {
-                loaded.remove(&config_path);
-                observe(&config_path, false);
-                return Err(error);
-            }
-        };
-        observe(&config_path, config.daemon_ignored);
-        let section = Arc::new(config.format);
-        loaded.insert(
-            config_path,
-            (stamp, Arc::clone(&section), config.daemon_ignored),
-        );
-        Ok(section)
     }
 
     /// Warnings for workspace configuration files read by this resolver.
     pub fn daemon_warnings(&self) -> Vec<String> {
-        let loaded = self.loaded.lock();
-        let mut paths: Vec<_> = loaded
-            .iter()
-            .filter(|(_, (_, _, ignored))| *ignored)
-            .map(|(path, _)| path)
+        let slots: Vec<_> = self.loaded.lock().iter()
+            .map(|(path, slot)| (path.clone(), Arc::clone(slot)))
+            .collect();
+        let mut paths: Vec<_> = slots.into_iter()
+            .filter_map(|(path, slot)| {
+                let current = slot.lock();
+                let (stamp, _, ignored) = current.as_ref()?;
+                (*ignored && Stamp::of(&path) == Some(*stamp)).then_some(path)
+            })
             .collect();
         paths.sort_unstable();
-        paths
-            .into_iter()
+        paths.into_iter()
             .map(|path| format!("{}: {}", path.display(), config::WORKSPACE_DAEMON_WARNING))
             .collect()
     }

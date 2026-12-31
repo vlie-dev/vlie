@@ -342,6 +342,26 @@ completion imports) normalize with the same resolved settings:
 `compute_fix` and `import_transaction`, which keep formatting
 configuration file reads in `vlie-lsp`.
 
+Whole-document formatting applies the three common whitespace settings
+after canonical layout. All default to true. False
+`trim_trailing_whitespace` retains source spaces and tabs following a
+mapped token when its line ending survives formatting. True
+`insert_final_newline` supplies the final newline for a nonempty complete
+document; false preserves its absence. False `trim_final_newlines`
+preserves the count of existing final newlines; true keeps at most one.
+These settings are independent. Literal, comment and recovery spans
+remain byte-identical, and EOF inside an unfinished token is preserved.
+The source map accounts for retained trivia. Range and on-type
+formatting and generated replacement edits use canonical scoped
+layout; whole-file formatting, including explicitly formatted staged
+source and created files, applies the whitespace policy.
+
+The project cache publishes parsed sections per configuration path only
+after verifying their file generation, with file reads and parsing
+outside cache locks and observers invoked after publication. Unrelated
+paths can load concurrently. The LSP warning registry and CLI consume
+the accepted sections (`SPC-0770`).
+
 ### Range formatting and line indentation (`crates/vlie-formatter/src/range.rs`)
 
 - **`format_range` (`REQ-1424`, `REQ-8206`)** formats the full CST and
@@ -419,7 +439,7 @@ configuration file reads in `vlie-lsp`.
 
 | LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                           |
 | -------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `textDocument/formatting`        | Advertised at `Lexical` (`documentFormattingProvider: true`)                           | Formats workspace documents via `vlie_service::format` using the resolved per-file settings, with LSP `FormattingOptions` (`tabSize`, `insertSpaces`) filling what neither `.vlie.toml` nor `.editorconfig` sets; returns `null` for library files |
+| `textDocument/formatting`        | Advertised at `Lexical` (`documentFormattingProvider: true`)                           | Formats workspace documents via `vlie_service::format` using the resolved per-file settings, with LSP `FormattingOptions` (`tabSize`, `insertSpaces`, optional whitespace fields) filling what neither `.vlie.toml` nor `.editorconfig` sets; returns `null` for library files |
 | `textDocument/rangeFormatting`   | Advertised at `Lexical` (`documentRangeFormattingProvider: {"rangesSupport": true}`)   | Formats the enclosing container via `vlie_service::format_range`; returns `null` for library files                                                                                                                                                 |
 | `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_service::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                         |
 | `textDocument/onTypeFormatting`  | Advertised at `Lexical` (`firstTriggerCharacter: "\n"`, `moreTriggerCharacter: ["}"]`) | Runs `vlie_service::on_type::indent_edit` backed by `vlie_formatter::line_indentation` (`REQ-9860`, `REQ-9972`); returns `null` for library files                                                                                                  |

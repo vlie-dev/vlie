@@ -149,12 +149,18 @@ MUST print the group in break mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/src/format/tests.rs]
 
 The formatter MUST read an indent style (tabs or spaces), an indent
 width defaulting to 4, and a line width defaulting to 120 from the
-`[format]` section of the project configuration.
+`[format]` section of the project configuration. Whole-document
+formatting MUST honor the resolved trailing-whitespace, final-newline
+insertion and final-newline trimming properties, each defaulting to
+true. Literal and recovery text MUST remain verbatim.
 
 ## REQ-8209
 

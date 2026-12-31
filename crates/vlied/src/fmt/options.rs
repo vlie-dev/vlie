@@ -49,7 +49,12 @@ fn options_of(settings: FormatSettings) -> FormatOptions {
         settings.indent_width,
         settings.line_width,
     )
-    .with_imports(
+    .with_whitespace(
+            settings.trim_trailing_whitespace,
+            settings.insert_final_newline,
+            settings.trim_final_newlines,
+        )
+        .with_imports(
         ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
             settings.on_demand_threshold,
             settings.static_on_demand_threshold,

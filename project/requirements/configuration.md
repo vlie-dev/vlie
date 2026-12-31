@@ -13,7 +13,8 @@ revised: 2026-12-29
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config.rs, tests/it/smoke.rs]
+  crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
 the checked project directory.

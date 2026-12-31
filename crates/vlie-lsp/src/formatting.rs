@@ -51,22 +51,32 @@ impl WorkspaceFormats {
 
     /// Forget notices for configuration files that have disappeared.
     pub(crate) fn clear_missing(&self) {
-        self.warned.lock().retain(|path| path.is_file());
+        let paths: Vec<_> = self.warned.lock().iter().cloned().collect();
+        let missing: Vec<_> = paths.into_iter().filter(|path| !path.is_file()).collect();
+        let mut warned = self.warned.lock();
+        for path in missing {
+            warned.remove(&path);
+        }
     }
 
     /// Announce a daemon table once per configuration file while it is present.
     pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool) {
         let path = vlie_vfs::Vfs::canonical_path(path);
-        let mut warned = self.warned.lock();
-        if !ignored {
-            warned.remove(&path);
-        } else if !warned.contains(&path) {
+        let announce = {
+            let mut warned = self.warned.lock();
+            if ignored {
+                warned.insert(path.clone())
+            } else {
+                warned.remove(&path);
+                false
+            }
+        };
+        if announce {
             let message = format!(
                 "{}: {}",
                 path.display(),
                 vlie_project::config::WORKSPACE_DAEMON_WARNING
             );
-            warned.insert(path);
             if self.client.filter().negotiated().show_message {
                 crate::window::show_warning(&self.client, message);
             } else {
@@ -122,6 +132,9 @@ impl FormatRequest {
             }),
             indent_width: u8::try_from(options.tab_size.clamp(1, 16)).ok(),
             line_width: None,
+            trim_trailing_whitespace: options.trim_trailing_whitespace,
+            insert_final_newline: options.insert_final_newline,
+            trim_final_newlines: options.trim_final_newlines,
             ..FormatOverrides::default()
         });
         Self {
@@ -146,6 +159,11 @@ impl FormatRequest {
             settings.indent_style,
             settings.indent_width,
             settings.line_width,
+        )
+        .with_whitespace(
+            settings.trim_trailing_whitespace,
+            settings.insert_final_newline,
+            settings.trim_final_newlines,
         )
         .with_imports(
             ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(

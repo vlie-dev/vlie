@@ -1332,18 +1332,19 @@ GitHub into cache directories under the workspace root.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-project/src/format/editorconfig/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
 
-The formatter MUST apply `indent_size`, `indent_style`, `tab_width`, and
-`max_line_length` from the nearest applicable `.editorconfig` sections
-(the formatter always trims trailing whitespace and ends a file with one
-newline, so `trim_trailing_whitespace` and `insert_final_newline` do not
-apply), with `.vlie.toml` `[format]` keys taking precedence and
-`[format].use_editorconfig = false` opting out.
+The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,
+`max_line_length`, `trim_trailing_whitespace`, and
+`insert_final_newline` from the nearest applicable
+`.editorconfig` sections, with `.vlie.toml` `[format]` keys taking
+precedence and `[format].use_editorconfig = false` opting out.
+Whitespace properties apply to whole-document formatting.
 
 ## REQ-8874
 

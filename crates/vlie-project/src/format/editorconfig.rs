@@ -277,6 +277,8 @@ fn overrides_of(properties: &EditorConfigProperties) -> FormatOverrides {
         indent_style,
         indent_width,
         line_width,
+        trim_trailing_whitespace: get("trim_trailing_whitespace").and_then(|raw| raw.parse().ok()),
+        insert_final_newline: get("insert_final_newline").and_then(|raw| raw.parse().ok()),
         ..FormatOverrides::default()
     }
 }

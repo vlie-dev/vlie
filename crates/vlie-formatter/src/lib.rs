@@ -89,6 +89,12 @@ pub struct FormatOptions {
     pub indent_width: u8,
     /// Maximum target line width in columns (default: `120`).
     pub line_width: u16,
+    /// Trim trailing whitespace in layout trivia.
+    pub trim_trailing_whitespace: bool,
+    /// Insert a final newline in a nonempty complete document.
+    pub insert_final_newline: bool,
+    /// Trim extra newlines at the end of a complete document.
+    pub trim_final_newlines: bool,
     /// How imports are ordered and grouped.
     pub imports: imports::ImportLayout,
 }
@@ -99,6 +105,9 @@ impl Default for FormatOptions {
             indent_style: IndentStyle::Spaces,
             indent_width: 4,
             line_width: 120,
+            trim_trailing_whitespace: true,
+            insert_final_newline: true,
+            trim_final_newlines: true,
             imports: imports::ImportLayout::default(),
         }
     }
@@ -112,11 +121,28 @@ impl FormatOptions {
             indent_style,
             indent_width,
             line_width,
+            trim_trailing_whitespace: true,
+            insert_final_newline: true,
+            trim_final_newlines: true,
             imports: imports::ImportLayout::new(
                 vlie_common::StaticImports::Last,
                 vlie_common::AliasImports::Sorted,
             ),
         }
+    }
+
+    /// Sets the whole-document whitespace policy.
+    #[must_use]
+    pub const fn with_whitespace(
+        mut self,
+        trim_trailing_whitespace: bool,
+        insert_final_newline: bool,
+        trim_final_newlines: bool,
+    ) -> Self {
+        self.trim_trailing_whitespace = trim_trailing_whitespace;
+        self.insert_final_newline = insert_final_newline;
+        self.trim_final_newlines = trim_final_newlines;
+        self
     }
 
     /// Returns these options with `imports` as the import layout.
@@ -211,7 +237,80 @@ pub fn format_node_with_source(
     options: &FormatOptions,
 ) -> Result<Printed, FormatError> {
     let comments = comments::Comments::from_root(root);
-    format_with_comments(root, source, language, options, &comments)
+    let mut printed = format_with_comments(root, source, language, options, &comments)?;
+    if !printed.code.is_empty() && !cst::ends_open(root, language) {
+        apply_whitespace(source, &mut printed, options);
+    }
+    Ok(printed)
+}
+
+/// Preserve layout trivia only at corresponding printed line endings.
+/// Mapped text (including literals, comments and recovery regions) is owned
+/// by the frontend and remains byte-identical.
+fn apply_whitespace(source: &str, printed: &mut Printed, options: &FormatOptions) {
+    if !options.trim_trailing_whitespace {
+        let mut insertions = Vec::new();
+        for [_, end] in printed.spans() {
+            let at = usize::from(end.output_offset);
+            let tail = &source[usize::from(end.source_offset)..];
+            let whitespace = &tail[..tail.len() - tail.trim_start_matches([' ', '\t']).len()];
+            let rest = &tail[whitespace.len()..];
+            if !whitespace.is_empty()
+                && (rest.is_empty() || rest.starts_with(['\r', '\n']))
+                && (at == printed.code.len() || printed.code[at..].starts_with('\n'))
+            {
+                insertions.push((at, whitespace));
+            }
+        }
+        insertions.sort_unstable_by_key(|(at, _)| *at);
+        insertions.dedup_by_key(|(at, _)| *at);
+        if !insertions.is_empty() {
+            let mut code = String::new();
+            let mut from = 0;
+            let mut shifts = Vec::new();
+            for (at, whitespace) in insertions {
+                code.push_str(&printed.code[from..at]);
+                code.push_str(whitespace);
+                shifts.push((at, code.len() - at));
+                from = at;
+            }
+            code.push_str(&printed.code[from..]);
+            for entry in &mut printed.source_map {
+                let at = usize::from(entry.output_offset);
+                let before = shifts.partition_point(|(offset, _)| *offset < at);
+                if let Some((_, shift)) = before.checked_sub(1).and_then(|index| shifts.get(index)) {
+                    entry.output_offset += TextSize::try_from(*shift).expect("formatted text fits in a TextSize");
+                }
+            }
+            printed.code = code;
+        }
+    }
+
+    if options.insert_final_newline && options.trim_final_newlines {
+        return;
+    }
+    // The source map bounds the text that may be changed at EOF.
+    let mapped_end = printed.source_map.iter()
+        .map(|entry| usize::from(entry.output_offset))
+        .max().unwrap_or(0);
+    let source_end = printed.source_map.iter()
+        .map(|entry| usize::from(entry.source_offset))
+        .max().unwrap_or(0);
+    let source_newlines = source[source_end..].bytes().filter(|byte| *byte == b'\n').count();
+    let output_newlines = printed.code[mapped_end..].bytes().filter(|byte| *byte == b'\n').count();
+    let mut desired = if options.trim_final_newlines { source_newlines.min(1) } else { source_newlines };
+    if options.insert_final_newline && !printed.code.is_empty() {
+        desired = desired.max(1);
+    }
+    // A mapped verbatim region may already end with a newline.
+    if printed.code[..mapped_end].ends_with('\n') {
+        desired = desired.saturating_sub(1);
+    }
+    if desired < output_newlines {
+        printed.code.truncate(printed.code.len() - (output_newlines - desired));
+    } else {
+        printed.code.extend(std::iter::repeat_n('\n', desired - output_newlines));
+    }
 }
 
 fn format_with_comments(
