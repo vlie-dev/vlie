@@ -472,4 +472,52 @@ mod tests {
             assert_eq!(streamed, [json!("file:///F0.java"), json!("file:///F1.java"), json!("file:///F2.java")], "fails: {fails}");
         }
     }
+
+    /// An absent partial token or an offered token with no streamed
+    /// chunks permits an ordinary final result. Malformed tokens are
+    /// rejected only on methods that define the field.
+    #[tokio::test]
+    async fn review_partial_token_validation_and_optional_streaming() {
+        use gen_lsp_types::{HoverRequest, Location, Range, ReferencesRequest, Uri};
+
+        let mut wire = Wire::serve(|router| {
+            router
+                .request::<ReferencesRequest, _>(|_, _| std::future::ready(Ok(Some(vec![Location {
+                    uri: Uri("file:///A.java".to_owned()), range: Range::default(),
+                }]))))
+                .request::<HoverRequest, _>(|_, _| std::future::ready(Ok(None)));
+        });
+        wire.initialize().await;
+        let refs = json!({
+            "textDocument": {"uri": "file:///A.java"},
+            "position": {"line": 0, "character": 0},
+            "context": {"includeDeclaration": true}
+        });
+        let mut id = 0;
+        for token in [Value::Null, json!(true), json!([]), json!({}), json!(0.5), json!(2147483648u64)] {
+            id += 1;
+            let mut params = refs.clone();
+            params["partialResultToken"] = token;
+            wire.send_request(id, "textDocument/references", params).await;
+            let response = wire.response(id).await;
+            assert_eq!(response["error"]["code"], -32602, "{response}");
+            assert!(response.get("result").is_none());
+        }
+        wire.forget_seen();
+        for token in [None, Some(json!(i32::MIN)), Some(json!("stream"))] {
+            id += 1;
+            let mut params = refs.clone();
+            if let Some(token) = token {
+                params["partialResultToken"] = token;
+            }
+            wire.send_request(id, "textDocument/references", params).await;
+            assert_eq!(wire.response(id).await["result"][0]["uri"], "file:///A.java");
+        }
+        id += 1;
+        let mut hover = refs;
+        hover["partialResultToken"] = json!(false);
+        wire.send_request(id, "textDocument/hover", hover).await;
+        assert_eq!(wire.response(id).await, json!({"jsonrpc": "2.0", "id": id, "result": null}));
+        assert!(!wire.seen().iter().any(|message| message["method"] == "$/progress"));
+    }
 }

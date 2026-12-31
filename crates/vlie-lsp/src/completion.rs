@@ -18,11 +18,12 @@
 //! Inline completion offers the first-ranked candidate as inline text
 //! (REQ-9836), through `vlie_service::inline_suggestion` on the same boosted list.
 
+use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{
-    Command, CompletionItem, CompletionItemKind, CompletionItemTag, CompletionItemTextEdit,
+    Command, CompletionItem, CompletionItemKind, CompletionItemTextEdit,
     CompletionList, CompletionRequest, CompletionResolveRequest, CompletionResponse, Documentation,
     InlineCompletionItem, InlineCompletionRequest, InlineCompletionResponse, InsertText,
-    InsertTextFormat, InsertTextMode, MarkupContent, MarkupKind, TextEdit,
+    InsertTextFormat, InsertTextMode, MarkupContent, MarkupKind, Range, TextEdit,
 };
 use vlie_service::CompletionKind;
 
@@ -47,6 +48,12 @@ fn kind(kind: CompletionKind) -> CompletionItemKind {
         CompletionKind::Keyword => CompletionItemKind::Keyword,
         CompletionKind::Snippet => CompletionItemKind::Snippet,
     }
+}
+
+/// LSP text edits can touch at either end, but they cannot overlap or
+/// insert two strings at the same position.
+fn overlaps(a: Range, b: Range) -> bool {
+    a == b || (a.start < b.end && b.start < a.end)
 }
 
 /// Register the completion handlers.
@@ -205,6 +212,9 @@ pub fn register(router: &mut Router<ServerState>) {
                             },
                         );
                     }
+                    if edits.iter().any(|edit| overlaps(edit.range, replace)) {
+                        continue;
+                    }
                     // A local's declaration is in this text; any other
                     // item is named by its symbol.
                     let local = item
@@ -227,10 +237,14 @@ pub fn register(router: &mut Router<ServerState>) {
                             .to_value()
                         })
                         .flatten();
+                    #[expect(
+                        deprecated,
+                        reason = "REQ-9820 retains deprecatedSupport for legacy clients; the capability filter promotes it to a tag"
+                    )]
                     items.push(CompletionItem {
                         label: item.label.to_string(),
                         kind: Some(kind(item.kind)),
-                        tags: item.deprecated.then(|| vec![CompletionItemTag::Deprecated]),
+                        deprecated: item.deprecated.then_some(true),
                         detail: item.detail,
                         // The server's own order, which the client keeps.
                         sort_text: Some(format!("{rank:04}")),
@@ -329,6 +343,21 @@ pub fn register(router: &mut Router<ServerState>) {
                 && let Some(result) = resolved.await?
             {
                 let (documentation, import) = result?;
+                let main_range = match &item.text_edit {
+                    Some(CompletionItemTextEdit::TextEdit(edit)) => Some(edit.range),
+                    Some(CompletionItemTextEdit::InsertReplaceEdit(edit)) => Some(edit.replace),
+                    None => None,
+                };
+                if main_range.is_some_and(|range| {
+                    import.as_ref().is_some_and(|edits| {
+                        edits.iter().any(|edit| overlaps(edit.range, range))
+                    })
+                }) {
+                    return Err(ResponseError::new(
+                        ErrorCode::CONTENT_MODIFIED,
+                        "the completion import overlaps its replacement range",
+                    ));
+                }
                 if let Some(markdown) = documentation {
                     item.documentation = Some(Documentation::MarkupContent(MarkupContent {
                         kind: MarkupKind::Markdown,

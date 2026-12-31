@@ -656,3 +656,60 @@ mod tests {
         assert_eq!(Trace::from_value(&TraceValue::Verbose), Trace::Verbose);
     }
 }
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+    use crate::guard::tests::Wire;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
+        for telemetry in [false, true] {
+            let mut wire = Wire::serve(|_| {});
+            wire.initialize_with(json!({"processId": null, "rootUri": null, "trace": "messages",
+                "initializationOptions": {"telemetry": telemetry},
+                "capabilities": {"window": {"workDoneProgress": true}, "textDocument": {
+                    "references": {"dynamicRegistration": true}
+                }}
+            })).await;
+            let create = wire.until(|message| message["method"] == "window/workDoneProgress/create").await;
+            let token = create["params"]["token"].clone();
+            assert!(token.as_str().is_some_and(|token| token.starts_with("vlie/")));
+            assert_eq!(create["params"], json!({"token": token}));
+            wire.send(json!({"jsonrpc": "2.0", "id": create["id"],
+                "error": {"code": -32603, "message": "declined"}})).await;
+            // Full-semantic references registration follows the indexing
+            // telemetry in the writer turn, establishing an output barrier.
+            let registered = wire.until(|message| message["method"] == "client/registerCapability").await;
+            assert!(registered["params"]["registrations"].as_array().unwrap().iter()
+                .any(|registration| registration["method"] == "textDocument/references"));
+            wire.send(json!({"jsonrpc": "2.0", "id": registered["id"], "result": null})).await;
+            assert!(!wire.seen().iter().any(|message| message["method"] == "$/progress" && message["params"]["token"] == token));
+            let events: Vec<_> = wire.seen().iter().filter(|message| message["method"] == "telemetry/event").collect();
+            assert_eq!(events.len(), usize::from(telemetry), "{events:?}");
+            if let Some(event) = events.first() {
+                let params = &event["params"];
+                assert_eq!(params.as_object().unwrap().len(), 4);
+                assert_eq!(params["event"], "indexed");
+                assert_eq!(params["version"], env!("CARGO_PKG_VERSION"));
+                assert!(params["counts"]["files"].is_u64());
+                assert!(params["durations_ms"]["indexing"].is_u64());
+                assert!(event.get("id").is_none());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn review_show_document_uses_focus_and_reports_client_failure() {
+        let (client, mut wire) = Wire::capture();
+        let uri = Uri("file:///workspace/pom.xml".to_owned());
+        show_document(&client, uri.clone());
+        let request = wire.until(|message| message["method"] == "window/showDocument").await;
+        assert_eq!(request["params"], json!({"uri": uri, "takeFocus": true}));
+        wire.send(json!({"jsonrpc": "2.0", "id": request["id"], "result": {"success": false}})).await;
+        let warning = wire.until(|message| message["method"] == "window/logMessage").await;
+        assert_eq!(warning["params"]["type"], 2);
+        assert!(warning["params"]["message"].as_str().unwrap().contains("didn't show a document"));
+    }
+}

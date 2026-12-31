@@ -820,9 +820,16 @@ collecting external telemetry:
   or by declaration offset for locals only when the document's content
   hash still matches.
   A resolve response preserves documentation and additional edits already
-  present in the incoming item.
+  present in the incoming item. Additional edits must not overlap the
+  main edit, including insertions at the same position. An eager
+  candidate with an overlapping edit is omitted. If a lazy import's
+  edit overlaps the incoming item's replacement, resolve returns
+  `ContentModified`, so the client requests a fresh completion list.
 - **Capability downgrading**: both `textDocument/completion` and
   `completionItem/resolve` pass through `CapabilityFilter::apply`.
+  A deprecated candidate carries the deprecated flag for a legacy
+  client that supports it, a deprecated tag for a client that supports
+  tags, and neither field when neither capability is declared.
 
 ### Session recency
 

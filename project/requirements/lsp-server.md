@@ -13,6 +13,7 @@ revised: 2026-12-25
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/lifecycle.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 The LSP server MUST reject a request that arrives before `initialize`
@@ -350,6 +351,7 @@ immediately, bypassing the edit debounce.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/src/workspace/protocol_tests.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
 The server MUST apply the changes of one `didChange` notification in
@@ -527,7 +529,8 @@ time.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/poison/tests.rs,
+- tests: [crates/vlie-lsp/src/bridge.rs,
+  crates/vlie-lsp/src/poison/tests.rs, crates/vlie-lsp/src/router.rs,
   crates/vlie-lsp/tests/it/conformance.rs]
 
 The LSP server MUST handle every request and notification that the LSP
@@ -911,6 +914,7 @@ can't know where the editor forwards the event.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/workspace/protocol_tests.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
@@ -926,7 +930,8 @@ an edit, such as a changed method signature.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When the client sends `textDocument/willSaveWaitUntil` and configuration
 enables format on save, the LSP server MUST return the edits that format
@@ -939,7 +944,8 @@ the whole document.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs]
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/workspace/protocol_tests.rs]
 
 When the client sends `textDocument/willSave` for a document, the LSP
 server MUST start computing the diagnostics of the document about to be
@@ -1271,7 +1277,9 @@ open document, the LSP server MUST send `workspace/inlineValue/refresh`.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/delivery/protocol_tests.rs,
+  crates/vlie-lsp/src/diagnostics.rs]
 
 `textDocument/diagnostic` MUST return the document's diagnostics with a
 `resultId`, and an `unchanged` report when they are the same as the
@@ -1284,6 +1292,7 @@ result the client's `previousResultId` names.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/delivery/protocol_tests.rs,
   crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
@@ -1377,6 +1386,7 @@ the specification and the record otherwise leave open.
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/src/watch/registration.rs,
+  crates/vlie-lsp/src/workspace/protocol_tests.rs,
   crates/vlie-lsp/src/watch.rs]
 
 When the client adds or removes a workspace folder, the LSP server MUST
@@ -1390,7 +1400,8 @@ of the watching connection from a shared workspace.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace/settings.rs]
+- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs,
+  crates/vlie-lsp/src/workspace/settings.rs]
 
 When the client supports `workspace/configuration`, the LSP server MUST
 read its editor settings for each workspace folder with that folder as
@@ -1405,7 +1416,8 @@ library beside a Java 25 service.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace/settings.rs]
+- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs,
+  crates/vlie-lsp/src/workspace/settings.rs]
 
 When the client sends `workspace/didChangeConfiguration`, the LSP server
 MUST apply the changed settings to every later result without a restart.
@@ -1468,6 +1480,7 @@ and the merged physical edit.
   crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
   crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/workspace/file_ops.rs,
+  crates/vlie-lsp/src/workspace/protocol_tests.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 
 When the client creates an empty `.java` or `.kt` file under a source
@@ -1504,6 +1517,7 @@ result it computes afterwards, without waiting for the file watcher.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/workspace/protocol_tests.rs]
 
 `workspace/willDeleteFiles` MUST answer with no edit.
 
@@ -1623,7 +1637,8 @@ provide documentation for every code action kind it offers.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/diagnostics.rs]
+- tests: [crates/vlie-lsp/src/delivery/protocol_tests.rs,
+  crates/vlie-lsp/src/diagnostics.rs]
 
 When a pull client supports Markdown diagnostic messages, a diagnostic
 message that quotes code, such as a type or a member name, MUST show
