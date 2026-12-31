@@ -380,3 +380,30 @@ fn derive_indentation_propagates_unset_per_spec_while_overrides_ignore_it() {
     assert_eq!(kt.get("tab_width"), Some("unset"));
     assert_eq!(editorconfig_overrides(&kt_path).indent_width, None);
 }
+
+#[test]
+fn ancestor_and_section_order_preserve_formatter_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let outer = dir.path();
+    let nested = outer.join("nested");
+    fs::create_dir(&nested).unwrap();
+    fs::write(
+        outer.join(".editorconfig"),
+        "root = true\n[*]\nindent_size = 8\ncustom = inherited\ntrim_trailing_whitespace = true\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join(".editorconfig"),
+        "[*]\nindent_size = 4\ncustom = unset\n[*.{java,kt}]\nindent_size = 2\ntrim_trailing_whitespace = false\n",
+    )
+    .unwrap();
+    for file in ["A.java", "A.kt"] {
+        let path = nested.join(file);
+        let properties = editorconfig_properties(&path);
+        assert_eq!(properties.get("indent_size"), Some("2"));
+        assert_eq!(properties.get("custom"), Some("unset"));
+        let overrides = editorconfig_overrides(&path);
+        assert_eq!(overrides.indent_width, Some(2));
+        assert_eq!(overrides.trim_trailing_whitespace, Some(false));
+    }
+}

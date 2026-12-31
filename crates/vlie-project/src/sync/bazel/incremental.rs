@@ -522,4 +522,44 @@ mod tests {
             assert!(new.changed_files(&old).is_none(), "{path}");
         }
     }
+    #[cfg(unix)]
+    #[test]
+    fn impact_query_retains_long_expression_file_until_command_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let bazel = root.join("bazel");
+        let expression = format!("set({})", "//app:app ".repeat(1700));
+        fs::write(root.join("expected"), &expression).unwrap();
+        vlie_test_support::write_executable(
+            &bazel,
+            r#"#!/bin/sh
+set -eu
+test "$1" = query
+case "$2" in
+  --query_file=*)
+    query_file=${2#--query_file=}
+    cmp "$query_file" expected
+    printf '%s' "$query_file" > query-path
+    ;;
+  //app:app) ;;
+  *) exit 1 ;;
+esac
+printf '//app:app\n'
+"#,
+        )
+        .unwrap();
+        let options = SyncOptions::new(root.to_path_buf())
+            .with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        let query = ImpactQuery {
+            bazel: &bazel,
+            root,
+            options: &options,
+        };
+        let expected = vec!["//app:app".to_owned()];
+        assert_eq!(query.run("//app:app").unwrap().as_ref(), Some(&expected));
+        assert!(!root.join("query-path").exists());
+        assert_eq!(query.run(&expression).unwrap().as_ref(), Some(&expected));
+        let query_file = PathBuf::from(fs::read_to_string(root.join("query-path")).unwrap());
+        assert!(!query_file.exists());
+    }
 }
