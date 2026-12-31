@@ -424,9 +424,8 @@ impl ImpactQuery<'_> {
 
     fn run(&self, expression: &str) -> Result<Option<Vec<String>>, SyncError> {
         let mut command = Command::new(self.bazel);
-        let query_file_guard;
         command.current_dir(self.root).arg("query");
-        if expression.len() > 16 * 1024 {
+        let query_file_guard = if expression.len() > 16 * 1024 {
             let Ok(tmp) = super::TempDirGuard::new("vlie-bazel-query") else {
                 self.options.report_warn(
                     "Bazel impact query could not stage query file; running full sync",
@@ -441,11 +440,11 @@ impl ImpactQuery<'_> {
                 return Ok(None);
             }
             command.arg(format!("--query_file={}", qfile.display()));
-            query_file_guard = Some(tmp);
+            Some(tmp)
         } else {
             command.arg(expression);
-            query_file_guard = None;
-        }
+            None
+        };
         command.args([
             "--output=label",
             "--universe_scope=//...",

@@ -171,6 +171,11 @@ impl Default for EditorConfigLookup {
     }
 }
 
+struct OwnedSection {
+    name: String,
+    pairs: Vec<(String, String)>,
+}
+
 impl EditorConfigLookup {
     /// Resolves every property that applies to the file at `path`, which need
     /// not exist. Files nearer the source win, later sections of one file win,
@@ -179,7 +184,7 @@ impl EditorConfigLookup {
     pub fn properties(&self, path: &Path) -> EditorConfigProperties {
         const MAX_EDITORCONFIG_BYTES: u64 = 1024 * 1024;
         let path = normalize_path(path);
-        let mut files: Vec<(&Path, Vec<(String, Vec<(String, String)>)>)> = Vec::new();
+        let mut files: Vec<(&Path, Vec<OwnedSection>)> = Vec::new();
         for dir in path.ancestors().skip(1) {
             if vlie_common::filesystem::check_workspace(dir).is_err() {
                 break;
@@ -204,18 +209,16 @@ impl EditorConfigLookup {
             };
             let parsed = parser::parse(&text);
             let root = parsed.root;
-            let owned_sections: Vec<(String, Vec<(String, String)>)> = parsed
+            let owned_sections: Vec<OwnedSection> = parsed
                 .sections
                 .into_iter()
-                .map(|section| {
-                    (
-                        section.name.to_owned(),
-                        section
-                            .pairs
-                            .into_iter()
-                            .map(|(k, v)| (k, v.to_owned()))
-                            .collect(),
-                    )
+                .map(|section| OwnedSection {
+                    name: section.name.to_owned(),
+                    pairs: section
+                        .pairs
+                        .into_iter()
+                        .map(|(k, v)| (k, v.to_owned()))
+                        .collect(),
                 })
                 .collect();
             files.push((dir, owned_sections));
@@ -228,9 +231,9 @@ impl EditorConfigLookup {
             let Some(relative) = relative_path(dir, &path) else {
                 continue;
             };
-            for (name, pairs) in sections {
-                if Glob::new(&name).matches(&relative) {
-                    for (key, value) in pairs {
+            for section in sections {
+                if Glob::new(&section.name).matches(&relative) {
+                    for (key, value) in section.pairs {
                         properties.set(key, &value);
                     }
                 }
