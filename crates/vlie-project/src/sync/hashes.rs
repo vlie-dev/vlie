@@ -18,10 +18,11 @@
 mod names;
 mod references;
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use rustc_hash::FxHashSet;
 use walkdir::WalkDir;
@@ -309,7 +310,7 @@ impl BuildFileCollector {
     /// Record the semantic sync table, keeping the configuration path watched.
     fn record_sync_settings(&mut self, path: &Path, settings: &crate::config::SyncSection) {
         let canonical = resolved(path);
-        self.inputs.add_file(own_path(path, &canonical));
+        self.inputs.add_file(path.to_path_buf());
         self.inputs.add_file(canonical.clone());
         if let Ok(bytes) = serde_json::to_vec(settings) {
             let digest = xxhash_rust::xxh3::xxh3_64(&bytes);
@@ -346,7 +347,7 @@ impl BuildFileCollector {
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         // A link is an input under its own path too.
-        self.inputs.add_file(own_path(path, &canonical));
+        self.inputs.add_file(path.to_path_buf());
         self.inputs.add_file(canonical.clone());
         if self.visited_files.insert(canonical.clone()) {
             let Ok(digest) = hash_file_xxh3(&canonical) else {
@@ -516,16 +517,17 @@ fn slash_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Resolve `path`'s parent directory canonically while keeping its own final
-/// file name, so symlink inputs stay indexed under their own path without
-/// retaining `..` or `.` segments.
-fn own_path(path: &Path, canonical: &Path) -> PathBuf {
-    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
-        && let Ok(canon_parent) = parent.canonicalize()
-    {
-        return strip_verbatim_prefix(&canon_parent).join(name);
+/// Normalize parent traversals for worktree comparisons. Resolve the parent
+/// through the filesystem, retaining the final file name and paths that
+/// already have no parent traversal so symlink aliases remain candidates.
+fn normalize_reference_path(path: &Path) -> Cow<'_, Path> {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return Cow::Borrowed(path);
     }
-    canonical.to_path_buf()
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        return Cow::Owned(resolved(parent).join(name));
+    }
+    Cow::Owned(resolved(path))
 }
 
 /// The root of the Gradle build that owns the script at `script`, which
@@ -555,7 +557,8 @@ fn owning_build_root(script: &Path, tree_root: &Path) -> PathBuf {
 /// version catalogs, applied scripts, parent and module POMs, Maven settings
 /// and imported Bazel options, plus configured Gradle init scripts. The result
 /// is relative to `root` and also holds the files of `build_files` that were
-/// read. No directory is walked.
+/// read. The result is sorted and deduplicated after resolving parent
+/// traversals. No directory is walked.
 pub fn referenced_build_inputs<'a>(
     root: &Path,
     build_files: impl IntoIterator<Item = &'a Path>,
@@ -581,11 +584,15 @@ pub fn referenced_build_inputs<'a>(
         }
     }
     collector.drain_worklists();
-    collector
+    let mut paths: Vec<_> = collector
         .inputs
         .files()
+        .map(normalize_reference_path)
         .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
-        .collect()
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
 }
 
 fn hash_file_xxh3(path: &Path) -> std::io::Result<String> {

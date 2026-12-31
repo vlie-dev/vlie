@@ -76,6 +76,8 @@
 //! | Directories named `pom.xml` or `build.gradle` are not selected as build systems | configuration, project-model or command-line parsing | REQ-8721 | `sync::selection::tests::directory_named_pom_or_build_gradle_is_not_selected_as_build_system` |
 //! | Non-standard compile tasks such as `compileJavaProto` and non-task Gradle failures are not dismissed as user compile errors | an error path that no source file can reach | REQ-8698 | `src/sync/gradle/generation_tests.rs::compile_java_proto_is_not_ignored_and_non_task_failure_fails_only_user_compile_check` |
 //! | Bare `.gradle` and bare `settings` prefixes are not matched as Gradle build inputs | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::dot_gradle_and_bare_settings_prefix_are_not_build_inputs` |
+//! | Named build inputs normalize parent references, including missing files. | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::referenced_build_inputs_normalizes_parent_references_for_existing_and_missing_files` |
+//! | Named build inputs retain symlink aliases for delta comparisons and notice directory link removal. | configuration, project-model or command-line parsing | REQ-1132 | `sync::hashes::tests::referenced_build_inputs_preserve_symlink_aliases_and_watch_removal` |
 
 #[cfg(test)]
 use vlie_test_support as _;

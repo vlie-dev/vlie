@@ -563,3 +563,35 @@ fn referenced_build_inputs_normalizes_parent_references_for_existing_and_missing
         ]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn referenced_build_inputs_preserve_symlink_aliases_and_watch_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = resolved(dir.path());
+    write(
+        &root,
+        "build.gradle",
+        "apply from: 'link/input.txt'\napply from: 'link/../extra.txt'\n",
+    );
+    write(&root, "shared/sub/input.txt", "// applied\n");
+    write(&root, "shared/extra.txt", "// applied\n");
+    std::os::unix::fs::symlink("shared/sub", root.join("link")).unwrap();
+
+    let found = referenced_build_inputs(&root, [Path::new("build.gradle")]);
+    assert_eq!(
+        found,
+        vec![
+            PathBuf::from("build.gradle"),
+            PathBuf::from("link/input.txt"),
+            PathBuf::from("shared/extra.txt"),
+            PathBuf::from("shared/sub/input.txt"),
+        ]
+    );
+
+    // The parent traversal alone still watches the directory link it uses.
+    write(&root, "build.gradle", "apply from: 'link/../extra.txt'\n");
+    let (_, inputs) = build_files_and_inputs(&root, None);
+    fs::remove_file(root.join("link")).unwrap();
+    assert!(inputs.affected_by(&root.join("link")));
+}

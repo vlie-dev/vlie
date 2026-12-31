@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-7930,
@@ -515,9 +515,13 @@ walk or from the synced model after a reload. The worktree delta
 (`SPC-0140`) uses the same discovery through `is_build_input`, for the
 inputs known by place and name, and `referenced_build_inputs`, for those
 that the scripts, POMs, Maven options and Bazel options of a tree name,
-without walking a directory. An applied script is read in the context of
-the build that applies it, and a script two builds apply is scanned once
-per build and hashed once.
+without walking a directory. The worktree comparison receives sorted,
+deduplicated relative paths with parent traversals resolved through the
+filesystem, retaining symlink aliases without parent traversals. The
+watched inputs retain the original spellings so removing a directory
+link used by a reference can invalidate the model. An applied script is
+read in the context of the build that applies it, and a script two
+builds apply is scanned once per build and hashed once.
 
 `sync`, `sync_gradle`, `sync_maven`, `sync_bazel`, and
 `ensure_model_current` hold an exclusive OS lock (`std::fs::File::lock`)
@@ -2515,7 +2519,10 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   failed nested build `classpath_incomplete: true`, and append a
   `FailedBuild` entry to `failed_builds` recording the build's
   root-relative `path` (rebased across recursive nested merges) and the
-  first 20 lines of the build tool's error (REQ-7067).
+  first 20 lines of the build tool's error (REQ-7067). Absolute source
+  roots inside the outer workspace are compared relative to that
+  workspace. External absolute paths cannot match a nested build's
+  relative path.
 - When the outer build owns all roots of a nested compilation and both
   views match in classpath, `javac` options, JDK, target platform, and
   model completeness (`incomplete_compilations`), and for Kotlin roots
