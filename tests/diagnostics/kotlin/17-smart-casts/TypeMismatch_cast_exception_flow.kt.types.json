@@ -116,8 +116,5 @@
 ["74:10-19","e","Sub?"],
 ["75:9-10","e","Sub!"],
 ["75:9-14","e","kotlin.Any?"]
-],
-"known_differences":[
-["6:5-12:6","e",["kotlin.Any!"],["kotlin.String!"],3757,"The common or joined type differs after branch, ordinary nested call or contextual constraint completion; preserve the actual jointly inferred result."]
 ]
 }

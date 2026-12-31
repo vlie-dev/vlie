@@ -567,6 +567,17 @@ impl<'db> InferenceFlow<'db> {
             .contains_key(&layer.aliases.representative(target))
     }
 
+    /// Whether `target` has an active type-test (`is T`) narrowing in the
+    /// current layer, excluding `NotNull`-only narrowings such as a safe call's
+    /// receiver non-null assumption.
+    pub(crate) fn has_type_narrowing(&self, target: &NarrowTarget<'db>) -> bool {
+        let layer = self.graph.current();
+        layer
+            .narrowings
+            .get(&layer.aliases.representative(target))
+            .is_some_and(|facts| facts.iter().any(|f| matches!(f, Narrowing::IsType(_))))
+    }
+
     /// Whether a fact about an implicit receiver itself is in force.
     pub(crate) fn narrows_receivers(&self) -> bool {
         self.graph

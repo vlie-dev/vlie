@@ -104,8 +104,6 @@
 ],
 "known_differences":[
 ["8:20-21","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["14:57-58","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["18:27-32","x",["f(;;kotlin.Int!)!"],[],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
-["24:62-63","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+["18:27-32","x",["f(;;kotlin.Int!)!"],[],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."]
 ]
 }

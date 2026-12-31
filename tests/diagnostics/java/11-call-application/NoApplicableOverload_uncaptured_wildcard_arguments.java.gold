@@ -63,5 +63,5 @@ class UncapturedWildcardArguments {
 J11002    NoApplicableOverload                 No suitable method 'accept' found for 'accept(List<Class<? extends Number>>)'. Adjust the argument types, or add a matching overload.  14:9..14:24   "accept(classes)"
 J11002    NoApplicableOverload                 No suitable method 'takeBox' found for 'takeBox(K)'. Adjust the argument types, or add a matching overload.  23:9..23:21   "takeBox(box)"
 J11002    NoApplicableOverload                 No suitable method 'num' found for 'num(Class<capture#1 of ? extends CharSequence>)'. Adjust the argument types, or add a matching overload.  40:9..40:20   "num(sub(c))"
-J11002    NoApplicableOverload                 No suitable method 'supplyNum' found for 'supplyNum(<error>)'. Adjust the argument types, or add a matching overload.  53:9..53:27   "supplyNum(() -> c)"
+J11002    NoApplicableOverload                 No suitable method 'supplyNum' found for 'supplyNum(lambda)'. Adjust the argument types, or add a matching overload.  53:9..53:27   "supplyNum(() -> c)"
 J10003    InferredTypeViolatesBounds           The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.  55:9..55:23   "mapNum(x -> c)"

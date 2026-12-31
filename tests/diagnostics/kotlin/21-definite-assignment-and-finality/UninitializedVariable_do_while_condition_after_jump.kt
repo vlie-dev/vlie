@@ -27,7 +27,7 @@ fun reassignedInCondition(c: Boolean): Int {
     do {
         return 1
     } while (if (c) { x = false; c } else x)
- //              ^ K20003
+ //          ^ K20003
  //                   ^ K21002
 }
 

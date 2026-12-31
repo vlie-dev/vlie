@@ -10,8 +10,8 @@
 ["7:16-32","x","java.lang.Object"]
 ],
 "known_differences":[
-["7:16-32","e",["java.util.Comparator<java.util.Map.Entry<'K,java.lang.Object>>"],["java.util.Comparator<java.util.Map.Entry<java.lang.Comparable<+java.lang.Comparable<*>>,java.lang.Object>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
-["7:16-32","t",["t('K,java.lang.Object)"],["t(java.lang.Comparable<+java.lang.Comparable<*>>,java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:16-32","e",["java.util.Comparator<java.util.Map.Entry<'K,java.lang.Object>>"],["java.util.Comparator<java.util.Map.Entry<java.lang.Comparable<*>,java.lang.Object>>"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
+["7:16-32","t",["t('K,java.lang.Object)"],["t(java.lang.Comparable<*>,java.lang.Object)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."],
 ["7:16-32","s",["f(;;java.util.Comparator<java.util.Map.Entry<'K,java.lang.Object>>)"],["f(;;java.util.Comparator<java.util.Map.Entry<'K,'V>>)"],3777,"Capture conversion, wildcard projection or generic substitution leaves a different attributed structural type or retained solved type-argument vector."]
 ]
 }

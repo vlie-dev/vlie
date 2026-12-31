@@ -1,7 +1,7 @@
 ## Source
 //! tests: K10004 java-generic-binary-overload-fallback
 //! verdict: kotlinc 2.5.0 accept h=3883e347a853dcb7
-//! expect: none
+//! at: K46001@17:5
 //! tests: K11003 platform-generic-fallback
 // ===== file: classpath/lib/review/Props.java =====
 package review;
@@ -18,4 +18,5 @@ fun <T : Any> use(p: Props, ind: Props.Key<T>, two: Props.OtherKey<T>, b: Base<T
     p.getValue(ind, null, false) ?: p.getValue(two, b.w, false)
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K46001    KPlatformTypeCoercion                Java platform type 'T!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  17:5..17:64   "p.getValue(ind, null, false) ?: p.getValue(two, b.w, false)"

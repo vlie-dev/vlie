@@ -28,7 +28,7 @@ fun reassignedInCondition(c: Boolean): Int {
     do {
         return 1
     } while (if (c) { x = false; c } else x)
- //              ^ K20003
+ //          ^ K20003
  //                   ^ K21002
 }
 
@@ -62,7 +62,7 @@ K21001    KUninitializedVariable               Variable 'x' is read before it is
 K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:14..10:15  "x"
 K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  19:14..19:15  "x"
 K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  19:14..19:15  "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  29:18..29:19  "c"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  29:14..29:44  "if (c) { x = false; c } else x"
 K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  29:23..29:32  "x = false"
 K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  39:14..39:15  "c"
 K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  42:9..42:16   "missing"

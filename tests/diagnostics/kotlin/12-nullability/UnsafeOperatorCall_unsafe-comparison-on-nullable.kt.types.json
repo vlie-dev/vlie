@@ -11,6 +11,6 @@
 ["3:42-43","x","kotlin.Int!"]
 ],
 "known_differences":[
-["3:42-43","x",["kotlin.Int!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
+["3:38-43","s",[],["f(;kotlin.Int!;kotlin.Int!)"],3783,"The convention call is represented at this written operator or indexed update range in the HIR attribution; FIR gives its generated call a synthetic source and supplies no corresponding real-source observation."]
 ]
 }

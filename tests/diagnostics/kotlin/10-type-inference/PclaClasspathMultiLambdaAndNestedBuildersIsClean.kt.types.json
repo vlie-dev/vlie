@@ -242,7 +242,6 @@
 ],
 "known_differences":[
 ["36:5-8","x",["kotlin.collections.MutableList<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["37:5-8","x",["kotlin.collections.MutableList<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
-["38:12-15","x",["kotlin.collections.List<'T>!"],["kotlin.collections.List<:error>!"],3790,"Resolution exposes a different attributed value or an extra erroneous qualifier observation; use resolved real value/qualifier classification and selected member types."]
+["37:5-8","x",["kotlin.collections.MutableList<'T>!"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."]
 ]
 }

@@ -57,7 +57,6 @@
 ],
 "known_differences":[
 [0,"7:54-11:10","e",["a(probe.TokenStream<'T>!)!"],["kotlin.Unit!","a(kotlin.Any!,probe.TokenStream<'T>!)!"],3792,"Anonymous/local classifier attribution differs in identity, supertypes, approximation or corresponding source value; retain the actual classifier/value type."],
-[0,"9:68-77","x",["'T"],[],662,"Kotlin contextual target publication differs from FIR at this expression; the owning expected-type framing of assignments, operands, returns and blocks needs to supply the attributed target."],
 [0,"16:55-115","e",["f(;;kotlin.Any!)!"],["f(;;kotlin.String!)!"],3763,"The attributed function/SAM callback descriptor differs from the selected target/body type publication; publish the selected descriptor with its actual parameters, receiver, nullability and result."],
 [0,"16:58-83","e",["kotlin.String!"],[],3783,"One source attribution path omits this written value observation; provide its real source-range mapping from the corresponding attributed expression."],
 [1,"3:22-33","e",[],["library.Event.ID"],3801,"Vlie’s enum initializer lowers an implicit synthetic creation at the constant name; javac has no written expression there or associates the actual creation elsewhere."]

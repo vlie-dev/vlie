@@ -6202,7 +6202,7 @@ pub(super) fn infer_field_access<'db>(
             !ctx.refinements.exclusions(&target).is_empty()
                 || super::narrow_places::unstable_alias(ctx, receiver_expr, &target)
                 || (ctx.safe_call_inner.contains_key(&expr_id)
-                    && ctx.refinements.has_narrowing(&target))
+                    && ctx.refinements.has_type_narrowing(&target))
         });
     if matches!(
         ctx.fim().language,

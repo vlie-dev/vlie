@@ -4988,26 +4988,25 @@ fn resolve_signature_type_ref<'db>(
     let view = scope.view;
     let local_lookup = scope.local_lookup;
     let resolve = |r: &TypeRef| resolve_signature_type_ref(db, scope, r, own, enclosing);
-    let is_method_tp_owner = |o: vlie_salsa::TypeId<'db>| {
+    let is_class_owner = |o: vlie_salsa::TypeId<'db>| {
         matches!(
             o.origin_ref(db),
-            vlie_salsa::DeclOrigin::MethodTypeParams { .. }
-                | vlie_salsa::DeclOrigin::BytecodeMethodTypeParams { .. }
-                | vlie_salsa::DeclOrigin::InnerMethodTypeParams { .. }
+            vlie_salsa::DeclOrigin::Source(_)
+                | vlie_salsa::DeclOrigin::Bytecode
+                | vlie_salsa::DeclOrigin::Local { .. }
+                | vlie_salsa::DeclOrigin::Anonymous { .. }
         )
     };
     // Nested types and member aliases belong to `enclosing`, not `own`: a
     // class header (`class Graph<N extends Node> { static class Node {} }`,
     // JLS 6.3) passes `Graph` as `own` and must not see `Graph.Node`.
-    let lexical = enclosing
-        .map(|(_, o)| o)
-        .filter(|&o| !is_method_tp_owner(o));
+    let lexical = enclosing.map(|(_, o)| o).filter(|&o| is_class_owner(o));
     // Enclosing class type-parameter lookup walks outward from `own` when
     // `own` is a class (respecting static/non-inner boundaries on `own`), or
-    // from `lexical` for a member/method scope.
+    // from `lexical` for a member/method/synthetic scope.
     let tp_scope_owner = own
         .map(|(_, o)| o)
-        .filter(|&o| !is_method_tp_owner(o))
+        .filter(|&o| is_class_owner(o))
         .or(lexical);
     match type_ref {
         TypeRef::Named {
@@ -5532,6 +5531,36 @@ mod tests {
         assert!(
             matches!(member_resolved.kind(db), TypeKind::Applied { base, .. } if *base == nested_node_tid),
             "expected p.Graph.Node in member scope, got {member_resolved:?}"
+        );
+
+        // Synthetic `DeclOrigin::Error` owner (such as `<ctor-subst>`): must
+        // fall back to `enclosing` class scope for outer type parameters.
+        let (mut kdb, ksf) =
+            TestDb::single_kotlin("package p\nclass Outer<E> { inner class Inner<T>(val x: E) }");
+        kdb.seal_workspace();
+        let kdb = kdb.db();
+        let kview = ClassViewKey::of_file(kdb, ksf.file_id(kdb));
+        let kfim = vlie_resolve::file_import_map(kdb, ksf);
+        let outer_tid = resolve_type_id_in_view(kdb, kview, "p", "Outer").expect("p.Outer");
+        let inner_tid =
+            declared_nested_type_id_in(kdb, kview, outer_tid, "Inner").expect("p.Outer.Inner");
+        let ctor_owner = vlie_salsa::TypeId::new(
+            kdb,
+            vlie_salsa::DeclOrigin::Error,
+            vlie_salsa::FqName::from_segments("p", &["Outer", "Inner", "<ctor-subst>"]),
+        );
+        let e_ref = vlie_def::TypeRef::named([], vlie_def::Name::new("E"));
+        let e_resolved = super::resolve_type_ref_with_type_params(
+            kdb,
+            &kfim,
+            &e_ref,
+            &[("T", 0)],
+            ctor_owner,
+            Some((&[], inner_tid)),
+        );
+        assert!(
+            matches!(e_resolved.kind(kdb), TypeKind::TypeParam { owner, index: 0, .. } if *owner == outer_tid),
+            "expected Outer.E via enclosing inner class scope, got {e_resolved:?}"
         );
 
         let missing_ref = vlie_def::TypeRef::named([], vlie_def::Name::new("MissingNested"));

@@ -43,7 +43,6 @@
 ["17:12-25","x","kotlin.String!"]
 ],
 "known_differences":[
-["10:12-20","x",["'G"],[],662,"Kotlin contextual target publication differs from FIR at the explicit return expression; retain the attributed target."],
 ["14:5-19","e",["i(kotlin.Enum<c(,kotlin.Enum<:ref>!)!>!,c(,kotlin.Enum<:ref>!)!)!"],["i(kotlin.Enum<+x(kotlin.Enum<*>!,kotlin.Enum<*>?)>!,x(kotlin.Enum<*>!,kotlin.Enum<*>?))!"],3754,"K2 retains the recursive receiver capture and its dependent upper-bound intersection in the completed call. Vlie applies call-exit capture approximation to a projected flexible Enum intersection."],
 ["14:5-19","t",["t(c(,kotlin.Enum<:ref>!)!,i(kotlin.Enum<c(,kotlin.Enum<:ref>!)!>!,c(,kotlin.Enum<:ref>!)!)!)"],["t(x(kotlin.Enum<*>!,kotlin.Enum<*>?),i(kotlin.Enum<+x(kotlin.Enum<*>!,kotlin.Enum<*>?)>!,x(kotlin.Enum<*>!,kotlin.Enum<*>?))!)"],3754,"K2 retains the recursive receiver capture and its dependent upper-bound intersection in the completed call. Vlie applies call-exit capture approximation to a projected flexible Enum intersection."],
 ["14:5-19","s",["f(kotlin.Enum<c(,kotlin.Enum<:ref>!)!>!;;i(kotlin.Enum<c(,kotlin.Enum<:ref>!)!>!,c(,kotlin.Enum<:ref>!)!)!)"],["f(kotlin.Enum<x(kotlin.Enum<*>!,kotlin.Enum<*>?)>!;;i(kotlin.Enum<+x(kotlin.Enum<*>!,kotlin.Enum<*>?)>!,x(kotlin.Enum<*>!,kotlin.Enum<*>?))!)"],3754,"K2 retains the recursive receiver capture and its dependent upper-bound intersection in the completed call. Vlie applies call-exit capture approximation to a projected flexible Enum intersection."],

@@ -1519,6 +1519,9 @@ pub(super) fn diagnose_call_application<'db>(
             {
                 return CallDiagnosis::none_applies();
             }
+            let prior_arg_targets = (created.is_some() && ctx.record_lowering_facts)
+                .then(|| ctx.call_arg_targets.get(&expr_id).cloned())
+                .flatten();
             record_invocation(
                 ctx,
                 expr_id,
@@ -1539,6 +1542,16 @@ pub(super) fn diagnose_call_application<'db>(
                     &judged,
                     &selection.type_args,
                 );
+            }
+            if let Some(solved_targets) = prior_arg_targets {
+                let entry = ctx.call_arg_targets.entry(expr_id).or_default();
+                for (leaf, formal) in solved_targets {
+                    if let Some((_, existing)) = entry.iter_mut().find(|(e, _)| *e == leaf) {
+                        *existing = formal;
+                    } else {
+                        entry.push((leaf, formal));
+                    }
+                }
             }
             if phase == Phase::Variable {
                 check_varargs_element_accessible(ctx, expr_id, method_name, sig);

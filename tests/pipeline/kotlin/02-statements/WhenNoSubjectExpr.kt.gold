@@ -408,7 +408,7 @@ Scopes {
   232..237    " null"               Literal             Nothing?
   197..247    ""                    Match               Nothing?
   195..253    " {"                  Block               Nothing?
-  146..253    ""                    Try                 String
+  146..253    ""                    Try                 String?
 
 ## FileImportMap
 language: Kotlin
