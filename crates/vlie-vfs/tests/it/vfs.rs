@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use rustc_hash::FxHashSet;
 use tempfile::TempDir;
-use vlie_vfs::{ChangeEvent, ChangeKind, FileId, FileLanguage, FileSource, OverlayRemoval, Vfs};
+use vlie_vfs::{ChangeEvent, ChangeKind, FileId, FileLanguage, OverlayRemoval, Vfs};
 
 #[test]
 fn vfs_intern_and_lookup() {
@@ -198,31 +198,6 @@ fn vfs_language() {
     let id = vfs.intern_file(&path, FileLanguage::Java);
 
     assert_eq!(vfs.language(id), FileLanguage::Java);
-}
-
-#[test]
-fn vfs_source_disk() {
-    let mut vfs = Vfs::new();
-    let tmp = TempDir::new().unwrap();
-    let path = tmp.path().join("test.txt");
-
-    std::fs::write(&path, "hello").unwrap();
-    let id = vfs.intern_file(&path, FileLanguage::Unknown);
-
-    assert_eq!(vfs.source(id), FileSource::Disk);
-}
-
-#[test]
-fn vfs_source_overlay() {
-    let mut vfs = Vfs::new();
-    let tmp = TempDir::new().unwrap();
-    let path = tmp.path().join("test.txt");
-
-    std::fs::write(&path, "original").unwrap();
-    let id = vfs.intern_file(&path, FileLanguage::Unknown);
-
-    vfs.set_overlay(id, "modified".to_string());
-    assert_eq!(vfs.source(id), FileSource::Overlay);
 }
 
 #[test]

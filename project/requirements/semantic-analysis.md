@@ -914,7 +914,9 @@ Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 
 The semantic token provider MUST answer
 `textDocument/semanticTokens/full/delta` with a delta against the token
-result last sent for the document.
+result last retained for the document, or with a full result if the
+requested result is unknown or evicted. Retaining results MUST be
+bounded by the number of documents and total size.
 
 ## REQ-8388
 

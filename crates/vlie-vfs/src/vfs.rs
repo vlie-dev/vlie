@@ -16,7 +16,7 @@ use crate::exclusion::ExclusionSet;
 use crate::reader::{DiskRead, DiskReader};
 use crate::scanner::{KnownFile, ScanSnapshot};
 use crate::types::{
-    ChangeEvent, ChangeKind, FileContent, FileLanguage, FileSource, RawFileEvent, VfsEntry,
+    ChangeEvent, ChangeKind, FileContent, FileLanguage, RawFileEvent, VfsEntry,
 };
 
 mod identity;
@@ -135,7 +135,7 @@ impl Vfs {
     pub fn read_for_edit(&self, path: &Path) -> std::io::Result<crate::EditableSource> {
         vlie_common::filesystem::check_workspace(path)?;
         let encoding = self.reader.encoding_for(&Self::canonical_path(path));
-        crate::EditableSource::decode(encoding, &std::fs::read(path)?)
+        crate::EditableSource::decode(encoding, &crate::read_bytes(path)?)
     }
 
     fn is_live_entry(&self, index: usize, entry: &VfsEntry) -> bool {
@@ -154,14 +154,7 @@ impl Vfs {
     }
 
     pub fn file_count(&self) -> usize {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(i, e)| {
-                e.as_ref()
-                    .is_some_and(|entry| self.is_live_entry(*i, entry))
-            })
-            .count()
+        self.live_paths.len()
     }
 
     /// Marks `file` as deleted on disk while keeping its session-stable
@@ -207,18 +200,6 @@ impl Vfs {
                 .is_some_and(|e| e.content == FileContent::Lazy && e.hash.is_unknown())
     }
 
-    pub fn source(&self, file: FileId) -> FileSource {
-        let file = self.file_of(file);
-        if self.overlays.contains_key(&file) {
-            return FileSource::Overlay;
-        }
-        self.entries
-            .get(file.index() as usize)
-            .and_then(|e| e.as_ref())
-            .map(|e| e.source)
-            .unwrap_or(FileSource::Disk)
-    }
-
     pub fn has_overlay(&self, file: FileId) -> bool {
         self.overlays.contains_key(&self.file_of(file))
     }
@@ -253,15 +234,20 @@ impl Vfs {
 
     /// Hold `content`, an editor's text, in place of `file`'s text on disk
     /// until [`Self::remove_overlay`]: disk events for the file are ignored
-    /// meanwhile (REQ-1085).
-    pub fn set_overlay(&mut self, file: FileId, content: impl Into<Arc<str>>) {
+    /// meanwhile (REQ-1085). Returns `false` without changing the table if
+    /// the file is unregistered.
+    pub fn set_overlay(&mut self, file: FileId, content: impl Into<Arc<str>>) -> bool {
         let file = self.file_of(file);
+        if !self.contains_file(file) {
+            return false;
+        }
         let was_deleted = self.is_deleted(file);
         self.overlays.insert(file, content.into());
         if was_deleted {
             self.live_paths
                 .insert(self.id_to_path[file.index() as usize].clone(), file);
         }
+        true
     }
 
     /// Removes the editor overlay for `file` and reloads its on-disk content.
@@ -372,7 +358,6 @@ impl Vfs {
             }
             entry.content = FileContent::Lazy;
             entry.hash = hash;
-            entry.source = FileSource::Disk;
             entry.language = language;
             entry.disk_mtime = mtime;
             entry.undecodable = None;
@@ -442,12 +427,23 @@ impl Vfs {
         }
     }
 
+    /// Read and install an interned file's disk content.
+    ///
+    /// # Errors
+    /// Returns an I/O error when the identity is unknown or the disk read fails.
     pub fn load_file(&mut self, file: FileId) -> std::io::Result<()> {
         let file = self.file_of(file);
+        if !self.contains_file(file) {
+            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "file id is not registered in the VFS"));
+        }
         let path = self.id_to_path[file.index() as usize].clone();
         let read = self.disk_reader().read(&path)?;
         self.install(file, read);
         Ok(())
+    }
+
+    fn contains_file(&self, file: FileId) -> bool {
+        self.entries.get(file.index() as usize).is_some_and(Option::is_some)
     }
 
     /// A reader with this VFS's file size limit, exclusions, trusted roots
@@ -489,6 +485,7 @@ impl Vfs {
             DiskRead::TooLarge => {
                 entry.content = FileContent::TooLarge;
                 entry.hash = ContentHash::UNKNOWN;
+                entry.disk_mtime = None;
                 entry.undecodable = None;
             }
             DiskRead::Loaded {
@@ -530,6 +527,21 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn review_oversized_entry_drops_old_disk_stamp() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("A.java");
+        std::fs::write(&path, "A").unwrap();
+        let mut vfs = Vfs::new().with_max_file_size(1);
+        let file = vfs.intern_file(&path, FileLanguage::Java);
+        vfs.load_file(file).unwrap();
+        assert!(vfs.disk_mtime(file).is_some());
+        std::fs::write(path, "AB").unwrap();
+        vfs.load_file(file).unwrap();
+        assert!(vfs.disk_mtime(file).is_none());
+        assert!(vfs.content_hash(file).is_unknown());
+    }
 
     #[test]
     fn indexed_physical_subtrees_follow_live_membership() {

@@ -537,13 +537,22 @@ async fn open_broken(capabilities: Value) -> (TestClient, tempfile::TempDir, Str
 /// (REQ-8797), with the document's version (REQ-1302).
 #[tokio::test]
 async fn a_push_client_gets_the_opened_documents_diagnostics() {
-    let (mut client, _workspace, document) = open_broken(json!({})).await;
-    let published = client.notification("textDocument/publishDiagnostics").await;
-    assert_eq!(published["params"]["uri"], json!(document));
-    assert_eq!(published["params"]["version"], 1);
-    let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
-    assert!(!diagnostics.is_empty(), "the syntax error is reported");
-    assert_eq!(diagnostics[0]["source"], "vlie");
+    for supports_version in [false, true] {
+        let capabilities = json!({"textDocument": {"publishDiagnostics": {
+            "versionSupport": supports_version
+        }}});
+        let (mut client, _workspace, document) = open_broken(capabilities).await;
+        let published = client.notification("textDocument/publishDiagnostics").await;
+        assert_eq!(published["params"]["uri"], json!(document));
+        if supports_version {
+            assert_eq!(published["params"]["version"], 1);
+        } else {
+            assert!(published["params"].get("version").is_none());
+        }
+        let diagnostics = published["params"]["diagnostics"].as_array().unwrap();
+        assert!(!diagnostics.is_empty(), "the syntax error is reported");
+        assert_eq!(diagnostics[0]["source"], "vlie");
+    }
 }
 
 /// REQ-7514: a catch-all file has a configuration warning but no unresolved diagnostic.
@@ -707,7 +716,7 @@ async fn missing_platform_is_reported_on_the_build_descriptor() {
         let capabilities = if pull {
             json!({"textDocument": {"diagnostic": {}}})
         } else {
-            json!({})
+            json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}})
         };
         let (mut client, _server) = start();
         client
@@ -4776,6 +4785,44 @@ async fn definition_crosses_files() {
     );
 }
 
+/// REQ-9819, REQ-9834: declaration chooses the requested link form,
+/// including the selection of the name in the requesting document.
+#[tokio::test]
+async fn declaration_honors_link_support() {
+    let java = [
+        ("A.java", "class A { Target field; }\n"),
+        ("Target.java", "class Target {}\n"),
+    ];
+    let kotlin = [
+        ("A.kt", "class A(val field: Target)\n"),
+        ("Target.kt", "class Target\n"),
+    ];
+    for files in [java, kotlin] {
+        for links in [false, true] {
+            let capabilities = json!({
+                "textDocument": {"declaration": {"linkSupport": links}}
+            });
+            let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+            let found = client
+                .request(
+                    2,
+                    "textDocument/declaration",
+                    json!({"textDocument": {"uri": uris[0]}, "position": position(files[0].1, "Target")}),
+                )
+                .await;
+            let item = &found["result"][0];
+            if links {
+                assert_eq!(item["targetUri"], json!(uris[1]), "{found}");
+                assert_eq!(item["targetSelectionRange"]["start"], json!({"line": 0, "character": 6}));
+                assert_eq!(item["originSelectionRange"]["start"], position(files[0].1, "Target"));
+            } else {
+                assert_eq!(item["uri"], json!(uris[1]), "{found}");
+                assert_eq!(item["range"]["start"], json!({"line": 0, "character": 6}));
+            }
+        }
+    }
+}
+
 /// REQ-7421, REQ-7028: definition reaches a class under each conventional
 /// generated-source directory, with no project model.
 #[tokio::test]
@@ -6781,6 +6828,27 @@ async fn workspace_symbols_stream_before_the_response() {
     }
 }
 
+/// REQ-9819, REQ-9827: a partial result carries the same capability-
+/// filtered symbols as the ordinary response.
+#[tokio::test]
+async fn streamed_symbols_honor_tag_support() {
+    for file in [
+        ("Widget.java", "@Deprecated class Widget {}\n"),
+        ("Widget.kt", "@Deprecated(\"Old\") class Widget\n"),
+    ] {
+        for tags in [json!([]), json!([1])] {
+            let capabilities = json!({"workspace": {"symbol": {"tagSupport": {"valueSet": tags}}}});
+            let (mut client, _workspace, _uris) = session_on(&[file], capabilities).await;
+            let query = json!({"query": "Widget"});
+            let whole = client.request(2, "workspace/symbol", query.clone()).await;
+            assert_eq!(whole["result"][0]["name"], json!("Widget"), "{whole}");
+            let (answer, partial) = client.streamed(3, "workspace/symbol", query).await;
+            assert_eq!(answer["result"], json!([]), "{answer}");
+            assert_eq!(partial, [whole["result"].clone()]);
+        }
+    }
+}
+
 /// REQ-9878: past the last parameter, `activeParameter` is `null` for a
 /// client that declares `noActiveParameterSupport` and absent otherwise.
 #[tokio::test]
@@ -6806,6 +6874,49 @@ async fn signature_help_marks_no_parameter_past_the_end() {
             signature.get("activeParameter").cloned(),
             expected,
             "declares: {declares}"
+        );
+    }
+}
+
+/// Parameter label offsets are UTF-16 even when document positions use
+/// UTF-8. Both Java and Kotlin labels include the written parameter name.
+#[tokio::test]
+async fn signature_label_offsets_are_always_utf16() {
+    for (name, source, second_parameter) in [
+        (
+            "A.java",
+            "class A { int m(int café, int next) { return next; }\n int f() { return m(1, 2); }}\n",
+            "int next",
+        ),
+        (
+            "A.kt",
+            "class A { fun m(café: Int, next: Int) = next\n fun f() = m(1, 2) }\n",
+            "next: Int",
+        ),
+    ] {
+        let capabilities = json!({
+            "general": {"positionEncodings": ["utf-8"]},
+            "textDocument": {"signatureHelp": {"signatureInformation": {
+                "parameterInformation": {"labelOffsetSupport": true}
+            }}}
+        });
+        let (mut client, _workspace, uris) = session_on(&[(name, source)], capabilities).await;
+        let help = client
+            .request(
+                2,
+                "textDocument/signatureHelp",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(source, "1, 2")}),
+            )
+            .await;
+        let signature = &help["result"]["signatures"][0];
+        let label = signature["label"].as_str().unwrap();
+        let start = label.find(second_parameter).unwrap();
+        let end = start + second_parameter.len();
+        assert!(label[..start].contains("café"), "{help}");
+        assert_eq!(
+            signature["parameters"][1]["label"],
+            json!([label[..start].encode_utf16().count(), label[..end].encode_utf16().count()]),
+            "{help}"
         );
     }
 }

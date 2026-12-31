@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Navigation requests, adapted from `vlie-service`: go to definition,
-//! type definition and implementation (SPC-0280), and find references
+//! declaration, type definition and implementation (SPC-0280), and find references
 //! (SPC-0290).
 
 use std::sync::Arc;
 
 use async_lsp::ResponseError;
 use gen_lsp_types::{
-    BaseSymbolInformation, Definition, DefinitionRequest, DefinitionResponse,
+    BaseSymbolInformation, Declaration, DeclarationRequest, DeclarationResponse,
+    Definition, DefinitionRequest, DefinitionResponse,
     ImplementationRequest, ImplementationResponse, Location, LocationLink, Range,
     ReferencesRequest, SymbolTag, TypeDefinitionRequest, TypeDefinitionResponse, WorkspaceSymbol,
     WorkspaceSymbolLocation, WorkspaceSymbolRequest, WorkspaceSymbolResolveRequest,
@@ -219,7 +220,7 @@ impl Partial {
             locations.retain(|location| sent.insert(location.clone()));
         }
         if !locations.is_empty() {
-            crate::delivery::stream_partial(&self.client, &self.token, &locations);
+            crate::delivery::stream_partial(&self.client, "textDocument/references", &self.token, &locations);
         }
     }
 }
@@ -273,7 +274,7 @@ pub fn register(router: &mut Router<ServerState>) {
         async move {
             let mut found = answered.await??;
             if let Some(token) = &token {
-                crate::delivery::stream_partial(&client, token, &found);
+                crate::delivery::stream_partial(&client, "workspace/symbol", token, &found);
                 found.clear();
             }
             Ok(Some(WorkspaceSymbolResponse::WorkspaceSymbolList(found)))
@@ -366,6 +367,19 @@ pub fn register(router: &mut Router<ServerState>) {
         |targets| match targets {
             Targets::Links(links) => DefinitionResponse::DefinitionLinkList(links),
             Targets::Locations(l) => DefinitionResponse::Definition(Definition::LocationList(l)),
+        },
+        |p| p.text_document_position_params,
+    );
+    go_to::<DeclarationRequest, _, _>(
+        router,
+        |n| n.declaration_links,
+        |db, file, offset| vlie_service::declaration(db, file, offset),
+        |db, document, offset| vlie_service::library::library_definition(db, document, offset),
+        |targets| match targets {
+            Targets::Links(links) => DeclarationResponse::DeclarationLinkList(links),
+            Targets::Locations(locations) => {
+                DeclarationResponse::Declaration(Declaration::LocationList(locations))
+            }
         },
         |p| p.text_document_position_params,
     );

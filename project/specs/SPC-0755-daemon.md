@@ -393,7 +393,8 @@ delimiter, and message bodies hold up to 64 MiB. The same limits apply
 when the delimiter spans IPC chunks. The framing cursor scans each
 header delimiter candidate once, retains the decoded length until its
 body is complete, and compacts the unread suffix once per input chunk.
-It maps file URIs in both message values and object keys, including
+It maps file URIs, including case variants of the file scheme, in both
+message values and object keys, including
 workspace edit maps, and recomputes the frame length. Legacy
 initialization `rootPath` is mapped. The scoped transport uses the
 connection to monitor the client and clears `initialize.processId`,
@@ -845,9 +846,13 @@ connection's buffer holds with text that differs from disk, with a
 description of the session: the editor's `clientInfo` name, its process
 ID, and its folders. The daemon asks every session it serves, with or
 without folders. Endpoints attached to the same in-process workspace
-writer share one overlay lookup in registration order. A connection's
-buffers go when it closes, so a lost language server leaves nothing
-behind.
+writer share one overlay lookup in registration order. An inspection
+holds an owned reference to the published buffer snapshot and releases
+its lock before reading disk. It reads a physical file's saved text
+once, comparing every connection's buffer to that same decoded hash.
+Unreadable or undecodable disk text cannot establish that a buffer is
+saved. A connection's buffers go when it closes, so a lost language
+server leaves nothing behind.
 
 A language server that runs in a worker holds its own buffers. Before it
 reads the editor's first message, it opens a connection to its daemon

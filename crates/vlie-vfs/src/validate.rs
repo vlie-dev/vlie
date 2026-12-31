@@ -115,6 +115,7 @@ impl DiskStage {
                     // non-admitted paths: ordinary directories are unheld and
                     // dropped by `Vfs::expand`, while a held source file
                     // replaced by a directory routes into `DiskValidation::unread`.
+                    stage.read_once(reader, &path);
                     stage.events.push(Staged::Path {
                         admitted: false,
                         event: RawFileEvent { path, kind: *kind },
@@ -126,9 +127,7 @@ impl DiskStage {
                 }),
                 ChangeKind::Created | ChangeKind::Modified => {
                     let source = FileLanguage::from_path(&path) != FileLanguage::Unknown;
-                    if source {
-                        stage.read_once(reader, &path);
-                    }
+                    stage.read_once(reader, &path);
                     stage.events.push(Staged::Path {
                         admitted: source && reader.admits_path(&path),
                         event: RawFileEvent { path, kind: *kind },
@@ -303,9 +302,8 @@ impl Vfs {
     /// The canonical path of every file the VFS holds, deleted ones left
     /// out, at or under `dir`.
     fn known_under<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
-        self.all_files()
+        self.files_at_or_under(dir)
             .map(|id| self.file_path(id))
-            .filter(move |path| path.starts_with(dir))
             .map(Path::to_path_buf)
     }
 
@@ -321,9 +319,10 @@ impl Vfs {
         if kind == ChangeKind::Deleted {
             return Ok(self.delete(&path, durability));
         }
-        // The stage reads source files only, so a file the VFS holds under
-        // another name, as an editor opened it, is read here.
-        let read = match read.unwrap_or_else(|| self.disk_reader().read(&path)) {
+        // Every non-deletion was read in the stage, including paths the VFS
+        // may hold despite their extension. Never read a newer revision here.
+        let Some(read) = read else { return Err(path) };
+        let read = match read {
             Ok(read) => read,
             Err(error) if crate::is_confirmed_absent(error.kind()) => {
                 return Ok(self.delete(&path, durability));
@@ -465,6 +464,22 @@ mod tests {
             path: path.to_path_buf(),
             kind,
         }
+    }
+
+    #[test]
+    fn review_staging_reads_held_non_source_before_application() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("source.txt");
+        std::fs::write(&path, "original").unwrap();
+        let mut vfs = Vfs::new();
+        let file = vfs.intern_file(&path, FileLanguage::Unknown);
+        vfs.load_file(file).unwrap();
+        std::fs::write(&path, "staged").unwrap();
+        let stage = DiskStage::read(&vfs.disk_reader(), &[event(&path, ChangeKind::Modified)]);
+        std::fs::write(&path, "later").unwrap();
+        let changes = vfs.apply_disk_stage(stage, |_| FileDurability::Medium).changes;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].new_content.as_ref(), "staged");
     }
 
     fn validate(vfs: &mut Vfs, events: impl AsRef<[RawFileEvent]>) -> Vec<(PathBuf, ChangeKind)> {

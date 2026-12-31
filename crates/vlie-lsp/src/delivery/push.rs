@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::FileId;
 use vlie_service::diagnostics::DiagnosticScope;
 
@@ -133,10 +133,8 @@ fn compute(
                 return None;
             }
             let mut report = batch.render(&db, &reports[range]);
-            if let Some(path) = uri::to_path(&target.uri)
-                && let Some(descriptors) = &mut descriptors
-            {
-                descriptors.merge_into(&path, &mut report);
+            if let Some(descriptors) = &mut descriptors {
+                descriptors.merge_into_file(&db, target.file, &target.uri, &mut report);
             }
             Some(ComputedReport {
                 file: target.file,
@@ -251,12 +249,12 @@ pub(super) fn tick(state: &mut ServerState) {
 }
 
 fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
+    let mut versions = FxHashMap::default();
+    for doc in state.open.values() {
+        versions.entry(doc.file).or_insert(doc.version);
+    }
     for computed in reports {
-        let current = state
-            .open
-            .values()
-            .find(|doc| doc.file == computed.file)
-            .map(|doc| doc.version);
+        let current = versions.get(&computed.file).copied();
         if current != computed.version
             // A closed file's job can predate a change of the working set.
             || current.is_none() && !state.file_in_working_set(computed.file)
@@ -265,9 +263,16 @@ fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
         }
         let empty = computed.report.items.is_empty();
         if empty {
-            state.delivery.prior_diagnostics.remove(&computed.file);
+            let had_prior = state.delivery.prior_diagnostics.remove(&computed.file).is_some();
+            if current.is_none() && !had_prior {
+                state.delivery.published.remove(&computed.file);
+                continue;
+            }
         }
         if state.delivery.published.get(&computed.file) == Some(&computed.report.result_id) {
+            if empty && current.is_none() {
+                state.delivery.published.remove(&computed.file);
+            }
             continue;
         }
         log_internal_errors(&state.client, &computed.uri, &computed.report);
@@ -286,10 +291,14 @@ fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
                     .prior_diagnostics
                     .insert(computed.file, computed.uri);
             }
-            state
-                .delivery
-                .published
-                .insert(computed.file, computed.report.result_id);
+            if empty && current.is_none() {
+                state.delivery.published.remove(&computed.file);
+            } else {
+                state
+                    .delivery
+                    .published
+                    .insert(computed.file, computed.report.result_id);
+            }
         }
     }
 }
@@ -304,11 +313,12 @@ fn publish_descriptors(
         state.delivery.published_descriptors.remove(path);
     }
     // A file that no longer is a build file with something on it is cleared.
+    let paths: FxHashSet<_> = descriptors.iter().map(|(path, _)| path).collect();
     let gone: Vec<PathBuf> = state
         .delivery
         .published_descriptors
         .keys()
-        .filter(|held| !descriptors.iter().any(|(path, _)| path == *held))
+        .filter(|held| !paths.contains(*held))
         .cloned()
         .collect();
     for path in gone {
@@ -432,6 +442,35 @@ mod tests {
                 version != Some(3)
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_cleared_closed_report_is_forgotten() {
+        let (client, mut wire) = crate::guard::tests::Wire::capture();
+        let mut state = ServerState::new(client);
+        let path = std::path::Path::new("/w/User.java");
+        let file = state.workspace.vfs.intern_file(path, vlie_vfs::FileLanguage::Java);
+        let uri = uri::from_path(path);
+        state.delivery.prior_diagnostics.insert(file, uri.clone());
+        state.delivery.published.insert(file, "held".into());
+        publish_computed(
+            &mut state,
+            vec![ComputedReport {
+                file,
+                uri,
+                version: None,
+                report: FileReport::empty(),
+            }],
+        );
+        let cleared = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            wire.until(|message| message["method"] == "textDocument/publishDiagnostics"),
+        )
+        .await
+        .expect("closed file's prior diagnostics are cleared");
+        assert_eq!(cleared["params"]["diagnostics"], serde_json::json!([]));
+        assert!(state.delivery.prior_diagnostics.is_empty());
+        assert!(state.delivery.published.is_empty());
     }
 
     /// REQ-9907: a working set that changes under a connection, as another

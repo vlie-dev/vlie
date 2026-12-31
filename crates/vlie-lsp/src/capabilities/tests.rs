@@ -208,3 +208,56 @@ fn declared_forms_pass_unchanged() {
         edit
     );
 }
+
+#[test]
+fn flat_document_symbols_use_the_document_symbol_capability() {
+    let capabilities = json!({
+        "textDocument": {"documentSymbol": {
+            "symbolKind": {"valueSet": [26]}, "tagSupport": {"valueSet": [1]}
+        }},
+        "workspace": {"symbol": {"symbolKind": {"valueSet": [5]}}}
+    });
+    let value = json!([{"name": "T", "kind": 26, "deprecated": true,
+        "location": {"uri": "file:///A.java", "range": {}}}]);
+    let document = filtered(Some(capabilities.clone()), "textDocument/documentSymbol", value.clone());
+    assert_eq!(document[0]["kind"], 26);
+    assert_eq!(document[0]["tags"], json!([1]));
+    assert!(document[0].get("deprecated").is_none());
+    let workspace = filtered(Some(capabilities), "workspace/symbol", value);
+    assert_eq!(workspace[0]["kind"], 5);
+    assert!(workspace[0].get("tags").is_none());
+}
+
+#[test]
+fn resolved_actions_filter_diagnostics_and_preference_like_offered_actions() {
+    let capabilities = json!({"textDocument": {"codeAction": {
+        "codeActionLiteralSupport": {}, "dataSupport": true
+    }}});
+    let action = json!({"title": "fix", "isPreferred": true, "data": 1,
+        "diagnostics": [{"message": {"kind": "markdown", "value": "text"}, "tags": [1]}]});
+    let offered = filtered(Some(capabilities.clone()), "textDocument/codeAction", json!([action.clone()]));
+    let resolved = filtered(Some(capabilities), "codeAction/resolve", action);
+    assert_eq!(resolved, offered[0]);
+    assert_eq!(resolved["diagnostics"][0], json!({"message": "text"}));
+    assert!(resolved.get("isPreferred").is_none());
+}
+
+#[test]
+fn dynamic_registration_is_scoped_to_the_actual_feature_path() {
+    let negotiated = Negotiated::of(&json!({"textDocument.hover": {"dynamicRegistration": true}}));
+    assert!(!negotiated.registers_dynamically(&["textDocument", "hover"]));
+    let negotiated = Negotiated::of(&json!({"textDocument": {"hover": {"dynamicRegistration": true}}}));
+    assert!(negotiated.registers_dynamically(&["textDocument", "hover"]));
+}
+
+#[test]
+fn kind_fallback_stays_in_a_restricted_client_value_set() {
+    let caps = json!({"textDocument": {
+        "documentSymbol": {"symbolKind": {"valueSet": [5]}},
+        "completion": {"completionItemKind": {"valueSet": [1]}}
+    }});
+    let symbols = filtered(Some(caps.clone()), "textDocument/documentSymbol", json!([{"kind": 6}]));
+    assert_eq!(symbols[0]["kind"], 5);
+    let completion = filtered(Some(caps), "textDocument/completion", json!([{"kind": 2}]));
+    assert_eq!(completion[0]["kind"], 1);
+}

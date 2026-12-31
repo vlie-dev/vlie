@@ -66,7 +66,7 @@ pub struct OpenDocument {
 /// from the server's state, so a request on another thread can name files.
 #[derive(Clone, Debug, Default)]
 pub struct UriMapper {
-    open: Vec<(FileId, PathBuf)>,
+    open: FxHashMap<FileId, PathBuf>,
     /// Each workspace folder as its canonical path and as the client gave it.
     roots: Vec<(PathBuf, PathBuf)>,
     /// How library documents are named (ADR-0448).
@@ -123,17 +123,16 @@ impl UriMapper {
 
     /// The client's URI for `file`, whose canonical path is `canonical`.
     pub fn uri(&self, file: FileId, canonical: &std::path::Path) -> gen_lsp_types::Uri {
-        if let Some((_, path)) = self.open.iter().find(|(f, _)| *f == file) {
+        if let Some(path) = self.open.get(&file) {
             return uri::from_path(path);
         }
         self.path_uri(canonical)
     }
 
-    /// The client's URI for `file`, from the path the database records.
-    pub fn uri_in(&self, db: &VlieDatabase, file: FileId) -> Option<gen_lsp_types::Uri> {
-        let source = db.lookup_file(file)?;
+    /// The client's URI for an existing source, using its recorded path.
+    pub(crate) fn source_uri(&self, db: &VlieDatabase, source: SourceFile) -> gen_lsp_types::Uri {
         let path = vlie_common::path_from_logical(source.path(db).as_str());
-        Some(self.uri(file, &path))
+        self.uri(source.file_id(db), &path)
     }
 }
 
@@ -556,17 +555,6 @@ impl ServerState {
             .contains_file(&self.workspace.db, file, path, language)
     }
 
-    /// The URI of `file` in the client's own form.
-    ///
-    /// The VFS stores canonical paths, which can differ from the paths the
-    /// client names files by, such as `/private/var` for `/var` on macOS. A
-    /// client matches URIs as strings, so every URI the server sends maps
-    /// the canonical path back under the workspace folder the client gave.
-    pub fn client_uri(&self, file: FileId) -> gen_lsp_types::Uri {
-        self.uri_mapper()
-            .uri(file, self.workspace.vfs.file_path(file))
-    }
-
     /// A [`UriMapper`] that a request can carry onto another thread.
     pub fn uri_mapper(&self) -> UriMapper {
         UriMapper {
@@ -578,9 +566,12 @@ impl ServerState {
                         .vfs
                         .ids_of(doc.file)
                         .into_iter()
-                        .map(move |id| (id, path.clone()))
+                        .map(move |id| (id, path))
                 })
-                .collect(),
+                .fold(FxHashMap::default(), |mut open, (id, path)| {
+                    open.entry(id).or_insert_with(|| path.clone());
+                    open
+                }),
             // This connection's own spelling of a folder comes before the
             // one another connection of the workspace gave it.
             roots: self
@@ -611,21 +602,7 @@ impl ServerState {
                 .as_ref()
                 .and_then(|general| general.position_encodings.as_deref()),
         );
-        self.roots = match &params.workspace_folders_initialize_params.workspace_folders {
-            Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders
-                .iter()
-                .filter_map(|folder| uri::to_path(&folder.uri))
-                .collect(),
-            _ => Vec::new(),
-        };
-        if self.roots.is_empty() {
-            #[expect(
-                deprecated,
-                reason = "a client that sends no workspace folders names its root only in the deprecated `rootUri`"
-            )]
-            self.roots
-                .extend(params.root_uri.as_ref().and_then(uri::to_path));
-        }
+        self.roots = initialization_roots(params);
         self.connection_roots = Some(self.roots.clone());
         self.workspace.rebuilds.indexing();
         if let Err(refused) = self.publish_roots() {
@@ -737,6 +714,31 @@ impl ServerState {
         }
         for file in open {
             delivery::document_changed(self, file);
+        }
+    }
+}
+
+/// Modern workspace folders take precedence over the legacy root fields.
+#[expect(deprecated, reason = "initialize accepts the legacy rootUri and rootPath fields")]
+fn initialization_roots(params: &InitializeParams) -> Vec<PathBuf> {
+    match &params.workspace_folders_initialize_params.workspace_folders {
+        Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders
+            .iter()
+            .filter_map(|folder| uri::to_path(&folder.uri))
+            .collect(),
+        Some(WorkspaceFolders::Null) => Vec::new(),
+        None => {
+            if let Some(root) = &params.root_uri {
+                return uri::to_path(root).into_iter().collect();
+            }
+            match &params.root_path {
+                Some(gen_lsp_types::RootPath::String(path))
+                    if Path::new(path).is_absolute() && !path.contains('\0') =>
+                {
+                    vec![PathBuf::from(path)]
+                }
+                _ => Vec::new(),
+            }
         }
     }
 }

@@ -106,12 +106,6 @@ fn checked_package_of(
     package_under(root, path, language, release)
 }
 
-/// The semantic package of a path under the deepest source root, using
-/// the default supported language level when no compilation is supplied.
-pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
-    checked_package_of(source_roots, path, JavaVersion::LATEST).map(|name| name.raw().to_owned())
-}
-
 fn source_language(path: &Path) -> Option<Language> {
     match FileLanguage::from_path(path) {
         FileLanguage::Java => Some(Language::Java),
@@ -203,13 +197,6 @@ fn starting_text(path: &Path, package: &PackageName, releases: &[JavaVersion]) -
         _ => return None,
     }
     Some(text)
-}
-
-/// Starting text for a new file under the deepest source root at the
-/// default supported language level.
-pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
-    let package = checked_package_of(source_roots, path, JavaVersion::LATEST)?;
-    starting_text(path, &package, &[JavaVersion::LATEST])
 }
 
 fn new_file_text_in_workspace(state: &ServerState, path: &Path) -> Option<String> {
@@ -568,32 +555,33 @@ mod tests {
     /// and a Java file with a class named after it.
     #[test]
     fn a_new_file_starts_with_its_package_and_class() {
-        let roots = [
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![
             PathBuf::from("/w/src/main/java"),
             PathBuf::from("/w/src/main/kotlin"),
         ];
         assert_eq!(
-            new_file_text(&roots, Path::new("/w/src/main/java/com/acme/Foo.java")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/com/acme/Foo.java")).as_deref(),
             Some("package com.acme;\n\npublic class Foo {\n}\n")
         );
         assert_eq!(
-            new_file_text(&roots, Path::new("/w/src/main/java/Top.java")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/Top.java")).as_deref(),
             Some("public class Top {\n}\n")
         );
         assert_eq!(
-            new_file_text(&roots, Path::new("/w/src/main/kotlin/com/acme/Util.kt")).as_deref(),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/kotlin/com/acme/Util.kt")).as_deref(),
             Some("package com.acme\n")
         );
         assert_eq!(
-            package_of(&roots, Path::new("/w/src/main/java/1bad/X.java")),
+            new_file_text_in_workspace(&state, Path::new("/w/src/main/java/1bad/X.java")),
             None
         );
         // A file whose name is no class name gets its package alone, so the
         // new file parses.
         for stem in ["bad-name", "class"] {
             assert_eq!(
-                new_file_text(
-                    &roots,
+                new_file_text_in_workspace(
+                    &state,
                     &PathBuf::from(format!("/w/src/main/java/com/acme/{stem}.java"))
                 )
                 .as_deref(),
@@ -603,7 +591,7 @@ mod tests {
         }
     }
 
-    /// REQ-9867: `package_of` resolves symlinked workspace paths through their
+    /// REQ-9867: package lookup resolves symlinked workspace paths through their
     /// canonical source root.
     #[cfg(unix)]
     #[test]
@@ -617,17 +605,19 @@ mod tests {
 
         let canonical_root = Vfs::canonical_path(&real_root);
         let aliased_file = link.join("src/main/java/com/acme/Foo.java");
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![canonical_root];
         assert_eq!(
-            package_of(std::slice::from_ref(&canonical_root), &aliased_file).as_deref(),
+            destination_package(&state, &aliased_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
             Some("com.acme")
         );
         assert_eq!(
-            new_file_text(&[canonical_root], &aliased_file).as_deref(),
+            new_file_text_in_workspace(&state, &aliased_file).as_deref(),
             Some("package com.acme;\n\npublic class Foo {\n}\n")
         );
     }
 
-    /// REQ-9867: `package_of` canonicalizes candidate source roots too, so a
+    /// REQ-9867: package lookup canonicalizes candidate source roots too, so a
     /// deeper non-canonical source root wins over a shallower canonical
     /// workspace catch-all root.
     #[cfg(unix)]
@@ -641,18 +631,19 @@ mod tests {
         let link = dir.path().join("alias");
         std::os::unix::fs::symlink(&real_workspace, &link).unwrap();
 
-        let roots = [
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![
             link.join("src/main/java"),
             Vfs::canonical_path(&real_workspace),
         ];
         let canonical_file = Vfs::canonical_path(&real_root).join("com/acme/Foo.java");
         assert_eq!(
-            package_of(&roots, &canonical_file).as_deref(),
+            destination_package(&state, &canonical_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
             Some("com.acme")
         );
     }
 
-    /// REQ-9867: `package_of` matches Windows short-name, ordinary, verbatim,
+    /// REQ-9867: package lookup matches Windows short-name, ordinary, verbatim,
     /// and differently cased drive-letter paths against non-canonical roots.
     #[cfg(windows)]
     #[test]
@@ -680,7 +671,8 @@ mod tests {
             PathBuf::from(format!("{toggled}{}", chars.as_str()))
         };
 
-        let roots = [ordinary_root.clone(), verbatim_ws.clone()];
+        let mut state = ServerState::for_test();
+        state.workspace.source_roots = vec![ordinary_root.clone(), verbatim_ws];
         let verbatim_file = java_root
             .canonicalize()
             .unwrap()
@@ -692,11 +684,11 @@ mod tests {
             .join("acme")
             .join("New.java");
         assert_eq!(
-            package_of(&roots, &verbatim_file).as_deref(),
+            destination_package(&state, &verbatim_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
             Some("com.acme")
         );
         assert_eq!(
-            package_of(&roots, &flipped_file).as_deref(),
+            destination_package(&state, &flipped_file).map(|(name, _)| name.raw().to_owned()).as_deref(),
             Some("com.acme")
         );
     }

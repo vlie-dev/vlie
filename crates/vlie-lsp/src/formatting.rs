@@ -19,7 +19,7 @@ use gen_lsp_types::{
 };
 use parking_lot::Mutex;
 use rowan::TextRange;
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 use vlie_common::{IndentStyle, Language};
 use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
 use vlie_service::formatting::{FormatOptions, ImportLayout};
@@ -36,7 +36,25 @@ use crate::structure::Text;
 pub(crate) struct WorkspaceFormats {
     configs: FormatConfigs,
     client: Client,
-    warned: Arc<Mutex<FxHashSet<PathBuf>>>,
+    warned: Arc<Mutex<Warned>>,
+}
+
+#[derive(Default)]
+struct Warned {
+    paths: FxHashMap<PathBuf, u64>,
+    next: u64,
+}
+
+impl Warned {
+    fn remove_missing(&mut self, missing: Vec<(PathBuf, u64)>) {
+        for (path, generation) in missing {
+            // A concurrent reader may have removed the old notice and
+            // observed a replacement file while this check read the disk.
+            if self.paths.get(&path) == Some(&generation) {
+                self.paths.remove(&path);
+            }
+        }
+    }
 }
 
 impl WorkspaceFormats {
@@ -51,7 +69,12 @@ impl WorkspaceFormats {
 
     /// Forget notices for configuration files that have disappeared.
     pub(crate) fn clear_missing(&self) {
-        self.warned.lock().retain(|path| path.is_file());
+        let paths = self.warned.lock().paths.clone();
+        let missing: Vec<_> = paths
+            .into_iter()
+            .filter(|(path, _)| !path.is_file())
+            .collect();
+        self.warned.lock().remove_missing(missing);
     }
 
     /// Announce a daemon table once per configuration file while it is present.
@@ -59,19 +82,25 @@ impl WorkspaceFormats {
         let path = vlie_vfs::Vfs::canonical_path(path);
         let mut warned = self.warned.lock();
         if !ignored {
-            warned.remove(&path);
-        } else if !warned.contains(&path) {
-            let message = format!(
-                "{}: {}",
-                path.display(),
-                vlie_project::config::WORKSPACE_DAEMON_WARNING
-            );
-            warned.insert(path);
-            if self.client.filter().negotiated().show_message {
-                crate::window::show_warning(&self.client, message);
-            } else {
-                crate::window::log_warning(&self.client, message);
-            }
+            warned.paths.remove(&path);
+            return;
+        }
+        if warned.paths.contains_key(&path) {
+            return;
+        }
+        let generation = warned.next;
+        warned.next = generation.wrapping_add(1);
+        warned.paths.insert(path.clone(), generation);
+        drop(warned);
+        let message = format!(
+            "{}: {}",
+            path.display(),
+            vlie_project::config::WORKSPACE_DAEMON_WARNING
+        );
+        if self.client.filter().negotiated().show_message {
+            crate::window::show_warning(&self.client, message);
+        } else {
+            crate::window::log_warning(&self.client, message);
         }
     }
 
@@ -86,6 +115,23 @@ impl WorkspaceFormats {
                 tracing::warn!(%error, config = %config.as_deref().unwrap_or(path).display(),
                 "using default format settings for malformed configuration");
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_config_check_preserves_a_replacement_notice() {
+        let replaced = PathBuf::from("/w/.vlie.toml");
+        let gone = PathBuf::from("/w/sub/.vlie.toml");
+        let mut warned = Warned::default();
+        warned.paths.insert(replaced.clone(), 2);
+        warned.paths.insert(gone.clone(), 3);
+        warned.remove_missing(vec![(replaced.clone(), 1), (gone.clone(), 3)]);
+        assert_eq!(warned.paths.get(&replaced), Some(&2));
+        assert!(!warned.paths.contains_key(&gone));
     }
 }
 

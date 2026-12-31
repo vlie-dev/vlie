@@ -121,10 +121,8 @@ impl ScanTrigger {
     /// several were, for one pass. Returns `false` when no running scanner
     /// listens.
     pub fn scan_now(&self) -> bool {
-        self.control
-            .lock()
-            .as_ref()
-            .is_some_and(|tx| tx.send(Control::Wake).is_ok())
+        let control = self.control.lock().clone();
+        control.is_some_and(|tx| tx.send(Control::Wake).is_ok())
     }
 
     fn listen(&self, tx: SyncSender<Control>) {

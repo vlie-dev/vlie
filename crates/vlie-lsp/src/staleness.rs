@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_project::BuildInputs;
 
 use crate::disk_sync::is_build_file;
@@ -76,16 +76,24 @@ pub(crate) fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
 /// build input of. A file can be an input of several folders.
 pub(crate) fn changed<'a>(state: &mut ServerState, paths: impl IntoIterator<Item = &'a Path>) {
     let mut roots: Vec<PathBuf> = Vec::new();
+    let mut selected = FxHashSet::default();
     for path in paths {
         for root in &state.roots {
+            if selected.contains(root.as_path()) {
+                continue;
+            }
             let affected = match state.workspace.staleness.folders.get(root) {
                 Some(folder) => folder.inputs.affected_by(path),
                 // Its inputs are not known yet.
                 None => path.starts_with(root),
             };
-            if affected && !roots.contains(root) {
+            if affected {
+                selected.insert(root.as_path());
                 roots.push(root.clone());
             }
+        }
+        if selected.len() == state.roots.len() {
+            break;
         }
     }
     refresh(state, roots);
@@ -97,7 +105,10 @@ fn check(root: PathBuf) -> (PathBuf, Folder) {
     let model = vlie_project::load_project_config(&root).ok().flatten();
     let (freshness, inputs) = vlie_project::check_model(&root, model.as_ref());
     let folder = Folder {
-        anchors: vlie_project::stale_anchors(&root, freshness.changed()),
+        anchors: vlie_project::stale_anchors(&root, freshness.changed())
+            .iter()
+            .map(|path| vlie_vfs::Vfs::canonical_path(path))
+            .collect(),
         inputs: Arc::new(inputs),
     };
     (root, folder)
@@ -134,9 +145,9 @@ fn install_checked(state: &mut ServerState, checked: Checked) {
             staleness.folders.insert(root, folder);
         }
     }
-    let roots = &state.roots;
-    staleness.folders.retain(|root, _| roots.contains(root));
-    staleness.latest.retain(|root, _| roots.contains(root));
+    let roots: FxHashSet<&Path> = state.roots.iter().map(PathBuf::as_path).collect();
+    staleness.folders.retain(|root, _| roots.contains(root.as_path()));
+    staleness.latest.retain(|root, _| roots.contains(root.as_path()));
     let stale = staleness
         .folders
         .values()
@@ -157,6 +168,27 @@ fn install_checked(state: &mut ServerState, checked: Checked) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stale-model anchors use the same physical path identity as source
+    /// files, even when the editor opened its workspace through a symlink.
+    #[cfg(unix)]
+    #[test]
+    fn stale_model_anchors_use_physical_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir_all(root.join(".vlie")).unwrap();
+        let model = root.join(".vlie/project.json");
+        std::fs::write(
+            &model,
+            r#"{"version": 3, "build_system": "gradle", "modules": [
+                {"id": ":app", "path": ".", "source_roots": []}]}"#,
+        )
+        .unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        let (_, folder) = check(alias);
+        assert_eq!(folder.anchors, [vlie_vfs::Vfs::canonical_path(&model)]);
+    }
 
     /// A check that began in a superseded watch generation cannot update
     /// the build coverage of the newly installed workspace.

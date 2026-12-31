@@ -116,26 +116,38 @@ pub fn options() -> ExecuteCommandOptions {
     }
 }
 
-/// The workspace folder that holds the document `arguments[0]` names, or
-/// every folder when it names none.
-fn folders_of(state: &ServerState, arguments: &[Value]) -> Vec<std::path::PathBuf> {
-    let document = arguments
-        .first()
-        .and_then(Value::as_str)
-        .and_then(|uri| crate::uri::to_path(&Uri::from(uri)));
-    match document {
-        Some(path) => crate::workspace::folder_holding(&state.roots, &path)
-            .into_iter()
-            .collect(),
-        None => state.roots.clone(),
-    }
+/// The workspace folder holding the optional document argument. Only
+/// omitting the argument requests every folder.
+fn folders_of(
+    state: &ServerState,
+    arguments: &[Value],
+) -> Result<Vec<std::path::PathBuf>, ResponseError> {
+    let argument = match arguments {
+        [] => return Ok(state.roots.clone()),
+        [argument] => argument,
+        _ => return Err(ResponseError::new(ErrorCode::INVALID_PARAMS, "expected at most one document URI")),
+    };
+    let path = argument
+        .as_str()
+        .and_then(|uri| crate::uri::to_path(&Uri::from(uri)))
+        .ok_or_else(|| ResponseError::new(
+            ErrorCode::INVALID_PARAMS,
+            "the command's document must be a file URI",
+        ))?;
+    Ok(crate::workspace::folder_holding(&state.roots, &path)
+        .into_iter()
+        .collect())
 }
 
 /// `vlie.sync [document]`: sync the project model of the folder holding
 /// the document, or of every folder. Untrusted folders are refused without
 /// starting a build process (REQ-0756).
 fn sync(state: &mut ServerState, arguments: &[Value]) -> Ran {
-    for root in folders_of(state, arguments) {
+    let roots = match folders_of(state, arguments) {
+        Ok(roots) => roots,
+        Err(error) => return done(Err(error)),
+    };
+    for root in roots {
         crate::sync::request(state, root);
     }
     done(Ok(Value::Null))
@@ -181,7 +193,11 @@ fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
         "BUILD.bazel",
         "BUILD",
     ];
-    let found = folders_of(state, arguments).into_iter().find_map(|root| {
+    let roots = match folders_of(state, arguments) {
+        Ok(roots) => roots,
+        Err(error) => return done(Err(error)),
+    };
+    let found = roots.into_iter().find_map(|root| {
         names.iter().find_map(|name| {
             let path = root.join(name);
             if !path.is_file() {
@@ -251,6 +267,22 @@ mod tests {
     use vlie_salsa::{VfsChange, apply_vfs_changes};
 
     use super::*;
+
+    #[tokio::test]
+    async fn malformed_folder_commands_do_not_select_all_folders() {
+        let mut state = ServerState::for_test();
+        state.roots.push("/workspace".into());
+        for arguments in [
+            vec![Value::Null],
+            vec![json!(true)],
+            vec![json!("https://example.invalid/Document.java")],
+            vec![json!("file:///workspace/A.java"), json!("extra")],
+        ] {
+            assert_eq!(sync(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
+            assert_eq!(open_build_file(&mut state, &arguments).await.unwrap_err().code, ErrorCode::INVALID_PARAMS);
+        }
+        assert_eq!(folders_of(&state, &[]).unwrap(), state.roots);
+    }
 
     /// REQ-1305: `workspace/executeCommand` for `vlie.restart` leaves the
     /// database untouched (neither cancelled nor replaced) and defers the

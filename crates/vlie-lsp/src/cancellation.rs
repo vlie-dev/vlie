@@ -42,16 +42,21 @@ use crate::capabilities::CapabilityFilter;
 /// `-32802 ServerCancelled`, new in 3.17 and absent from `async-lsp`.
 pub const SERVER_CANCELLED: ErrorCode = ErrorCode(-32802);
 
-/// The error a cancelled request with `method` gets.
-pub fn cancellation_error(method: &str, filter: &CapabilityFilter) -> ResponseError {
-    let server_cancellable = match method {
+/// Whether the protocol allows the server to cancel this client's request
+/// so the client asks again.
+pub(crate) fn server_cancellable(method: &str, filter: &CapabilityFilter) -> bool {
+    match method {
         "textDocument/diagnostic" | "workspace/diagnostic" => true,
         "textDocument/semanticTokens/full"
         | "textDocument/semanticTokens/full/delta"
         | "textDocument/semanticTokens/range" => filter.negotiated().semantic_server_cancel,
         _ => false,
-    };
-    if server_cancellable {
+    }
+}
+
+/// The error a cancelled request with `method` gets.
+pub fn cancellation_error(method: &str, filter: &CapabilityFilter) -> ResponseError {
+    if server_cancellable(method, filter) {
         ResponseError::new_with_data(
             SERVER_CANCELLED,
             "a newer revision cancelled the request",

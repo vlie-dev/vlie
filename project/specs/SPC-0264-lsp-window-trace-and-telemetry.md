@@ -158,7 +158,10 @@ progress from a lost daemon connection before replaying the editor state
   recursive logging.
 - `ClientLog` skips event formatting entirely when the event's session
   traces at `Off`, and detaches closed sessions via `Attached` drop
-  because `Off` sessions never attempt or fail a send.
+  because `Off` sessions never attempt or fail a send. Logging takes
+  owned handles to matching sessions before it formats or delivers an
+  event. It releases the session registry before any client send or
+  fallback stderr write.
 - `message` formats as `<LEVEL> <message>`.
 - At `Verbose`, `verbose` carries `<target>` followed by `name=value`
   event fields; at `Messages`, `verbose` is omitted.
@@ -252,7 +255,10 @@ progress from a lost daemon connection before replaying the editor state
   token's `AtomicBool`, which long-running loops (such as workspace
   indexing in `server/indexing.rs`) poll between phases. If the client
   lacks work-done progress support or refuses token creation, the work
-  runs with a silent `Progress`.
+  runs with a silent `Progress`. The active cancellation registry also
+  covers silent work. A completed progress removes its cancellation
+  entry immediately; dropping the final owner of unfinished progress
+  releases the entry. Session teardown cancels all remaining entries.
 - **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`,
   `REQ-9829`)**: `TelemetryEvent` contains only four fields —
   `event: &'static str`, `version: &'static str`,
@@ -271,5 +277,5 @@ progress from a lost daemon connection before replaying the editor state
 | Client lacks `window.workDoneProgress`          | Work runs immediately without progress notifications                                   |
 | Build-file sync prompt unanswered or declined   | The server records `(path, ContentHash)` and asks again when the file content changes. |
 | Failure prompt unanswered or dismissed          | The folder stays in the failed condition until a later sync publishes a model.         |
-| `window/showDocument` fails or is rejected      | Logged as a warning via `tracing::warn!`; command already returned `null`              |
+| `window/showDocument` fails, is rejected or returns `success: false` | Reported through `window/logMessage` at Warning; command already returned `null` |
 | Invalid `VLIE_LOG` / `RUST_LOG` filter          | Warning printed once to stderr; falls back to `warn`                                   |

@@ -67,19 +67,18 @@ impl FolderScan {
             .collect()
     }
 
-    fn probe_entries(&self) -> Vec<vlie_def::persist::StoreEntry> {
-        let raw = match self {
-            Self::Plain(scan) => scan.read_files(),
-            Self::Interned(prepared) => prepared.uncached_read_files(),
+    fn uncached_entries(&self) -> Option<Vec<vlie_def::persist::StoreEntry>> {
+        let Self::Interned(prepared) = self else {
+            return None;
         };
-        raw.into_iter()
+        Some(prepared.uncached_read_files().into_iter()
             .map(|file| vlie_def::persist::StoreEntry {
                 path: file.path,
                 compilation: file.compilation,
                 language: file.language,
                 content_hash: file.content_hash,
             })
-            .collect()
+            .collect())
     }
 }
 
@@ -129,7 +128,8 @@ impl FileProgress {
         if self.total == 0 {
             return 100;
         }
-        (self.read * 100 / self.total) as u32
+        // The quotient is at most 100; widening avoids overflow before division.
+        (self.read.min(self.total) as u128 * 100 / self.total as u128) as u32
     }
 
     /// Report the count as it stands.
@@ -144,7 +144,7 @@ impl FileProgress {
 
     /// Count one file read, and report when the percentage moved.
     fn read_one(&mut self) {
-        self.read += 1;
+        self.read = self.read.saturating_add(1);
         if self.reported != Some(self.percentage()) {
             self.report();
         }
@@ -270,8 +270,9 @@ impl ServerState {
                         // The scan knows every file this checkout holds, so
                         // what changed or went away since is given up here.
                         store.hold(&held);
-                        let entries = scan.probe_entries();
-                        let presence = vlie_def::persist::probe_paths(&store, &entries, &indexes);
+                        let uncached = scan.uncached_entries();
+                        let entries = uncached.as_deref().unwrap_or(&held);
+                        let presence = vlie_def::persist::probe_paths(&store, entries, &indexes);
                         Some((store, presence))
                     })
                     .collect();
@@ -674,5 +675,24 @@ impl ServerState {
             .unwrap_or_default();
         let jobs = delivery::analysis_jobs(self).threads();
         self.workspace.classpath_prefetch.replace(archives, jobs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indexing_percentage_handles_large_counts_and_clamps() {
+        let state = ServerState::for_test();
+        let mut files = FileProgress::new(Progress::unreported(state.client.clone()), usize::MAX);
+        files.read = usize::MAX / 2;
+        assert_eq!(files.percentage(), 49);
+        files.read = usize::MAX;
+        assert_eq!(files.percentage(), 100);
+        files.total = 1;
+        assert_eq!(files.percentage(), 100);
+        files.total = 0;
+        assert_eq!(files.percentage(), 100);
     }
 }

@@ -3,9 +3,9 @@
 
 //! Vlie's Language Server Protocol 3.18 server (SPC-0260).
 //!
-//! Requests pass seven middleware layers before the router, in this order:
+//! Requests pass eight middleware layers before the router, in this order:
 //! tracing, lifecycle, the client-process monitor, catch-unwind, concurrency,
-//! Salsa cancellation, and priority. Tracing, the client-process monitor, and
+//! partial results, Salsa cancellation, and priority. Tracing, the client-process monitor, and
 //! catch-unwind come from `async-lsp`; lifecycle, concurrency, cancellation,
 //! priority, and the typed router are Vlie's own.
 //!
@@ -88,6 +88,16 @@
 //! | An edit initializing an open source carries its version. | concurrency or cancellation | REQ-9867 | `tests/it/session.rs::did_create_files_versions_open_empty_buffers` |
 //! | An accepted build change checks trust again when the prompt is answered. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::an_accepted_build_change_does_not_sync_after_trust_revocation` |
 //! | Directory file operations settle before later editor requests compute results. | concurrency or cancellation | REQ-9868 | `tests/it/session.rs::directory_file_operations_settle_before_the_next_request` |
+//! | Malformed lifecycle requests do not advance the session phase. | an error path that no source file can reach | REQ-1296 | `lifecycle::tests::malformed_lifecycle_requests_leave_the_phase_unchanged` |
+//! | Flat document symbols use the document capability, and code action resolve uses the offer filter. | configuration, project-model or command-line parsing | REQ-9819 | `capabilities::tests::flat_document_symbols_use_the_document_symbol_capability`, `capabilities::tests::resolved_actions_filter_diagnostics_and_preference_like_offered_actions` |
+//! | Dynamic registration uses exact feature capability paths. | configuration, project-model or command-line parsing | REQ-8807 | `capabilities::tests::dynamic_registration_is_scoped_to_the_actual_feature_path` |
+//! | Explicit workspace folders override legacy roots. | configuration, project-model or command-line parsing | REQ-9813 | `server::tests::explicit_workspace_folder_selection_takes_precedence_over_legacy_roots` |
+//! | Long UTF-8 lines clamp at byte and character boundaries. | a pure data structure or algorithm | REQ-9815 | `position::tests::utf8_offsets_clamp_on_long_lines` |
+//! | URI queries, fragments and NUL bytes cannot name documents. | an error path that no source file can reach | REQ-9810 | `uri::review_tests::uri_paths_do_not_consume_queries_or_fragments` |
+//! | Progress completion and abandonment release cancellation flags. | a pure data structure or algorithm | REQ-9826 | `window::tests::completed_and_abandoned_progress_release_their_flags` |
+//! | Fallback logging releases the shared session registry before I/O. | concurrency or cancellation | REQ-9956 | `logging::tests::fallback_stderr_does_not_hold_the_session_registry` |
+//! | Indexing progress percentages clamp even for large counts. | a pure data structure or algorithm | REQ-8808 | `server::indexing::tests::indexing_percentage_handles_large_counts_and_clamps` |
+//! | Reloading baseline files in one directory marks one database change. | incremental recomputation | REQ-1269 | `server::project_config::tests::reloading_directory_baselines_batches_the_database_change` |
 
 #[cfg(test)]
 use vlie_test_support as _;

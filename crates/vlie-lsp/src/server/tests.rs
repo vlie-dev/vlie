@@ -1016,13 +1016,13 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
     let mapper = state.uri_mapper();
     // Outer file chooses `connection_roots` spelling over `state.roots` on tie.
     assert_eq!(
-        mapper.uri_in(&state.workspace.db, outer_id),
-        Some(uri::from_path(&client_outer.join("Outer.java")))
+        mapper.source_uri(&state.workspace.db, state.workspace.db.lookup_file(outer_id).unwrap()),
+        uri::from_path(&client_outer.join("Outer.java"))
     );
     // Inner file chooses the deepest matching root (`client_inner`), not `client_outer`.
     assert_eq!(
-        mapper.uri_in(&state.workspace.db, inner_id),
-        Some(uri::from_path(&client_inner.join("src").join("App.java")))
+        mapper.source_uri(&state.workspace.db, state.workspace.db.lookup_file(inner_id).unwrap()),
+        uri::from_path(&client_inner.join("src").join("App.java"))
     );
 
     // A not-yet-existing `CreateFile` target and its paired initial text edit
@@ -1052,4 +1052,23 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
         }
         other => panic!("expected TextDocumentEdit, got {other:?}"),
     }
+}
+
+#[test]
+fn explicit_workspace_folder_selection_takes_precedence_over_legacy_roots() {
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let uri = uri::from_path(root.path());
+    for folders in [json!([]), serde_json::Value::Null] {
+        let params: InitializeParams = serde_json::from_value(json!({
+            "processId": null, "capabilities": {},
+            "rootUri": uri.clone(), "workspaceFolders": folders
+        })).unwrap();
+        assert!(initialization_roots(&params).is_empty());
+    }
+    let params: InitializeParams = serde_json::from_value(json!({
+        "processId": null, "capabilities": {}, "rootPath": root.path()
+    })).unwrap();
+    assert_eq!(initialization_roots(&params), vec![root.path().to_path_buf()]);
 }

@@ -5,6 +5,7 @@
 //! archives that decides which library entries may exist.
 
 use heed::RwTxn;
+use heed::types::DecodeIgnore;
 use rkyv::Serialize;
 use rkyv::api::high::HighSerializer;
 use rkyv::rancor::Error;
@@ -13,7 +14,7 @@ use rkyv::util::AlignedVec;
 use rustc_hash::FxHashSet;
 
 use crate::read::unframe_copy;
-use crate::{Store, StoreError, Table, frame};
+use crate::{Db, Store, StoreError, Table, frame};
 
 /// The meta key prefix of a classpath location's content: the location's
 /// 16-byte identity, then the content hash it held when last scanned.
@@ -196,13 +197,7 @@ impl Writer<'_, '_> {
     pub fn delete_prefix(&mut self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
         let db = self.store.tables()[table.index()];
         let prefix = self.store.versioned(table, prefix);
-        let keys: Vec<Vec<u8>> = db
-            .prefix_iter(self.txn, &prefix)?
-            .map(|entry| entry.map(|(key, _)| key.to_vec()))
-            .collect::<Result<_, _>>()?;
-        for key in keys {
-            db.delete(self.txn, &key)?;
-        }
+        retain_prefix(db, self.txn, &prefix, |_| false)?;
         Ok(())
     }
 
@@ -219,16 +214,7 @@ impl Writer<'_, '_> {
     ) -> Result<(), StoreError> {
         let db = self.store.tables()[table.index()];
         let version = self.store.versioned(table, &[]);
-        let mut doomed = Vec::new();
-        for entry in db.prefix_iter(self.txn, &version)? {
-            let (key, _) = entry?;
-            if !keep(&key[version.len()..]) {
-                doomed.push(key.to_vec());
-            }
-        }
-        for key in doomed {
-            db.delete(self.txn, &key)?;
-        }
+        retain_prefix(db, self.txn, &version, |key| keep(&key[version.len()..]))?;
         Ok(())
     }
 
@@ -254,4 +240,25 @@ impl Writer<'_, '_> {
         self.store.tables()[table.index()].put(self.txn, &key, payload)?;
         Ok(())
     }
+}
+
+/// Filter a raw key prefix in one cursor traversal. Only unmodified key
+/// bytes are borrowed by the predicate; payloads are never decoded.
+pub(crate) fn retain_prefix(
+    db: Db<'_>,
+    txn: &mut RwTxn<'_>,
+    prefix: &[u8],
+    mut keep: impl FnMut(&[u8]) -> bool,
+) -> Result<(), StoreError> {
+    let mut keys = db.remap_data_type::<DecodeIgnore>().prefix_iter_mut(txn, prefix)?;
+    while let Some(entry) = keys.next() {
+        let (key, ()) = entry?;
+        if !keep(key) {
+            // SAFETY: the predicate's borrow and this iteration's key are
+            // finished before mutation; the cursor exclusively borrows the
+            // write transaction, so no mapped references survive deletion.
+            unsafe { keys.del_current()? };
+        }
+    }
+    Ok(())
 }

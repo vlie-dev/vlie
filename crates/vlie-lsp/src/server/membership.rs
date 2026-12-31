@@ -172,10 +172,8 @@ impl WorkspaceData {
 /// The editor's own name and process, from `initialize`. The name reaches
 /// terminals and logs, so it keeps no control characters.
 pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
-    let value = serde_json::to_value(params).unwrap_or_default();
-    let name: String = value["clientInfo"]["name"]
-        .as_str()
-        .unwrap_or_default()
+    let name: String = params.client_info.as_ref()
+        .map_or("", |info| info.name.as_str())
         .chars()
         .filter(|c| !c.is_control())
         .collect();
@@ -184,7 +182,7 @@ pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
     } else {
         name.as_str()
     };
-    match value["processId"].as_u64() {
+    match params.process_id.filter(|id| *id > 0) {
         Some(process) => format!("{name} (process {process})").into(),
         None => name.into(),
     }

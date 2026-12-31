@@ -248,9 +248,14 @@ semantic facts refine identifiers after indexing.
   returns only pieces wholly inside the requested range (`REQ-8546`).
 - **Delta caching (`textDocument/semanticTokens/full/delta`,
   `REQ-8387`)**: `ServerState.semantic` (`SemanticCache`, kept outside
-  Salsa) retains only the single last `full` or `full/delta`
-  `(result_id, Vec<u32>)` entry per open document until replaced or
-  evicted on `didClose` (`crates/vlie-lsp/src/document.rs:329`). `edit`
+  Salsa) retains the single last `full` or `full/delta`
+  `(result_id, Arc<[u32]>)` entry per document URI (library URIs with
+  either spelling of the empty authority share an entry). It evicts
+  oldest results until at most 128 documents and 4,000,000 encoded
+  integers remain. An individual result larger than that bound is
+  returned without retaining it. Closing a document forgets its result.
+  A delta request shares the retained array without copying it under
+  the mutex. `edit`
   computes an O(n) longest common prefix and suffix over whole 5-number
   groups and returns either no edits (when unchanged) or one middle
   `SemanticTokensEdit`. Vlie uses this single-span diff rather than a

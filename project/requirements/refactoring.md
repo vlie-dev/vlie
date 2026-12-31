@@ -181,6 +181,7 @@ silently overwritten.
 - tests: [tests/it/unsaved_buffers.rs,
   tests/it/unsaved_buffers/transactions.rs,
   tests/it/unsaved_buffers/transactions/snapshots.rs,
+  crates/vlie-lsp/src/session/actor.rs,
   crates/vlie-workspace/tests/it/write.rs,
   crates/vlied/src/daemon/editors.rs]
 

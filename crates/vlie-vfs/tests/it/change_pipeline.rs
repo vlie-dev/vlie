@@ -29,6 +29,31 @@ fn pipeline_over_dir(tmp: &TempDir) -> ChangePipeline {
     pipeline
 }
 
+/// A queued edit for an unregistered identity must not produce an overlay
+/// or a change, and the next valid edit must still be processed.
+#[test]
+fn review_pipeline_ignores_unknown_overlay_identity() {
+    let tmp = TempDir::new().unwrap();
+    let mut pipeline = pipeline_over_dir(&tmp);
+    let missing = vlie_vfs::FileId::new(u32::MAX);
+    pipeline.submit(ChangeEvent::Overlay(OverlayEdit::Set {
+        file: missing,
+        content: Arc::from("invalid"),
+    }));
+    assert!(pipeline.drain().is_empty());
+    assert!(!pipeline.vfs().has_overlay(missing));
+    assert!(pipeline.vfs_mut().load_file(missing).is_err());
+
+    let file = pipeline.vfs_mut().intern_file(tmp.path().join("Valid.kt"), FileLanguage::Kotlin);
+    pipeline.submit(ChangeEvent::Overlay(OverlayEdit::Set {
+        file,
+        content: Arc::from("class Valid"),
+    }));
+    let changes = pipeline.drain();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].file, file);
+}
+
 // ── Disk Modified ─────────────────────────────────────────────────────────────
 
 #[test]

@@ -17,7 +17,7 @@ use crate::server::ServerState;
 /// Each kind of background job's latest generation, so the main loop drops
 /// a result a later job of the same kind superseded (REQ-9923).
 #[derive(Default)]
-pub struct Jobs {
+pub(crate) struct Jobs {
     generations: rustc_hash::FxHashMap<&'static str, u64>,
 }
 

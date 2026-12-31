@@ -314,7 +314,7 @@ fn translate_value(
 ) -> io::Result<()> {
     match value {
         Value::String(text) => {
-            if text.starts_with("file:") {
+            if vlie_lsp::uri::is_file_uri(text) {
                 *text = translate_uri(text, paths, direction, workspace)?;
             }
         }
@@ -326,7 +326,7 @@ fn translate_value(
         Value::Object(object) => {
             let previous = std::mem::take(object);
             for (key, mut value) in previous {
-                let key = if key.starts_with("file:") {
+                let key = if vlie_lsp::uri::is_file_uri(&key) {
                     translate_uri(&key, paths, direction, workspace)?
                 } else {
                     key
@@ -685,6 +685,19 @@ mod tests {
         let decoded: Value =
             serde_json::from_str(reverse.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(decoded, value);
+    }
+
+    #[test]
+    fn file_uri_scheme_case_cannot_bypass_path_translation() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = unmapped_paths(directory.path());
+        let ordinary = vlie_lsp::uri::from_path(&directory.path().join("A.java")).0;
+        let alternate = ordinary.replacen("file:", "FILE:", 1);
+        let mut message = serde_json::json!({"uri": alternate, "changes": {(alternate): []}});
+        translate_message(&mut message, &paths, Direction::Incoming).unwrap();
+        let canonical = vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+        assert_eq!(message["uri"], canonical);
+        assert!(message["changes"].get(&canonical).is_some());
     }
 
     #[test]

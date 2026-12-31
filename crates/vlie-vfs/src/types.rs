@@ -41,19 +41,9 @@ impl FileLanguage {
     }
 }
 
-/// Source of a file's content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum FileSource {
-    Disk,
-    Overlay,
-    Generated,
-    Virtual,
-}
-
 /// File content state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FileContent {
+pub(crate) enum FileContent {
     Loaded(Arc<str>),
     Lazy,
     /// The file is gone from disk.
@@ -66,23 +56,14 @@ impl FileContent {
     pub fn is_loaded(&self) -> bool {
         matches!(self, Self::Loaded(_))
     }
-
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Loaded(s) => s,
-            _ => "",
-        }
-    }
 }
 
 /// Metadata and content for a single file in the VFS.
 #[derive(Debug, Clone)]
-pub struct VfsEntry {
+pub(crate) struct VfsEntry {
     pub content: FileContent,
     pub hash: ContentHash,
-    pub source: FileSource,
     pub language: FileLanguage,
-    pub version: u32,
     pub disk_mtime: Option<std::time::SystemTime>,
     /// The byte sequences the file's encoding couldn't map when it was last
     /// read from disk (REQ-8269).
@@ -93,23 +74,15 @@ impl VfsEntry {
     pub fn new(
         content: FileContent,
         hash: ContentHash,
-        source: FileSource,
         language: FileLanguage,
     ) -> Self {
         Self {
             content,
             hash,
-            source,
             language,
-            version: 1,
             disk_mtime: None,
             undecodable: None,
         }
-    }
-
-    pub fn with_mtime(mut self, mtime: std::time::SystemTime) -> Self {
-        self.disk_mtime = Some(mtime);
-        self
     }
 }
 
