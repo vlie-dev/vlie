@@ -420,6 +420,14 @@ impl ServerState {
         self.workspace.layout = vlie_workspace::SourceLayout::default();
         self.workspace.working_sets.clear();
         self.workspace.usages.clear();
+        if let Some(workspace) = self.workspace.db.workspace_handle() {
+            let previous: Vec<_> = workspace
+                .files(&self.workspace.db)
+                .iter()
+                .filter_map(|&id| self.workspace.db.lookup_file(id))
+                .collect();
+            vlie_def::persist::detach(&mut self.workspace.db, &previous);
+        }
         let old_partitions: Vec<_> = self
             .workspace
             .retentions

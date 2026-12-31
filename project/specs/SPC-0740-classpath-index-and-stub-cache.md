@@ -523,9 +523,30 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
 
 ### Persistent LMDB cache
 
-Stub and archive index misses enqueue writes on the same background
-thread (SPC-0170). The writer checks for retired hashes inside each
-transaction.
+Stub, archive index, symbol index, class reference, Kotlin-class flag,
+and JDK module descriptor misses acquire a mandatory `PublisherLease`
+from the open library store when decoding begins and enqueue writes with
+that lease and the archive's location identity on the background cache
+writer thread (SPC-0170); when no tracked lease can be acquired,
+queueing is skipped. Inside each commit transaction, the writer groups
+batches by open store instance, rejects any write where
+`archive_retired(hash)` is true or `archive:<location>` is already
+registered to different content (preventing both delayed publishers and
+stale `JarId` snapshots from resurrecting retired content even after a
+retirement marker has been pruned, while keeping unregistered standalone
+archives cacheable), prunes eligible retirement markers from earlier
+retirements, and drops its publisher leases when the transaction
+finishes or fails.
+
+`vlie_workspace::scan_classpath` opens the shared library store via
+`vlie_stubs::open_stub_cache`, carries the resulting `LibraryCacheLease`
+in `ClasspathScan`, and `apply_classpath` attaches it to `VlieDatabase`
+(cloned onto Salsa snapshots and copied across `rebuild_into`).
+Query-time lookups in `disk_cache` and `symbol_cache` acquire a
+short-lived `ReaderLease` for each read. Dropping a database and its
+snapshots releases the session lease so idle library environments retire
+once no session, prefetch worker, reader, or publisher lease remains
+(`SPC-0175`).
 
 The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 `default_cache_dir(None)`: `$XDG_CACHE_HOME/vlie/stubs` when
@@ -656,10 +677,13 @@ any syntax node; workers receive owned `JarEntry` values:
 - **Cancellation.** `Prefetch::cancel` empties the queue. It is
   idempotent and non-blocking, and dropping the handle cancels it
   without waiting. An archive a worker has claimed finishes, so the memo
-  never holds a partial index and completed entries stay usable.
-  `Prefetch::join` waits for admitted workers to finish and cancels
-  nothing while they run. The demand path builds archives left unclaimed
-  when background admission is unavailable.
+  never holds a partial index and completed entries stay usable. The
+  default prefetch pool holds a `LibraryCacheLease` only while
+  background workers are active and drops it outside its state lock when
+  the last worker exits or an idle pool is cancelled. `Prefetch::join`
+  waits for admitted workers to finish and cancels nothing while they
+  run. The demand path builds archives left unclaimed when background
+  admission is unavailable.
 - **Replacement.** `Prefetch::replace` swaps the queue without waiting.
   Live workers take the new list over after the archive in hand, and
   only missing ones are admitted, so no more than `min(4, jobs)`

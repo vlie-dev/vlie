@@ -12,10 +12,13 @@ use heed::types::Bytes;
 use heed::{CommitOrAbort, Env, EnvOpenOptions};
 use parking_lot::RwLock;
 
+#[cfg(test)]
+use crate::lease::LeaseCounters;
+use crate::lease::{PublisherRegistry, RecoveryLease};
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
 use crate::{
-    Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles, StorePathGuard, Table,
-    Tables, doubled_map_size, sys,
+    Db, LeaseKind, ReaderLease, STORE_FORMAT_VERSION, Store, StoreEnv, StoreError, StoreHandles,
+    StoreLease, Table, Tables, doubled_map_size, registry, sys,
 };
 
 /// The map size an environment opens with.
@@ -31,11 +34,33 @@ const META_FORMAT: &[u8] = b"format";
 /// The meta key naming the Vlie version that last opened the store.
 pub(super) const META_WRITER: &[u8] = b"writer";
 impl Store {
-    /// The store at `dir`, shared by every caller in this process.
+    /// Open or attach to the store at `dir` with an explicit [`StoreLease`]
+    /// for `kind`. Dropping the last lease retires the environment from the
+    /// process-local registry.
     ///
-    /// LMDB allows one open environment per path in a process, so every
-    /// caller naming the same directory gets the same store. Explicit
-    /// maintenance can close an idle environment before replacement.
+    /// # Errors
+    ///
+    /// Returns `Err` when the directory can't be created or LMDB refuses to
+    /// open it.
+    pub fn open_lease(dir: &Path, kind: LeaseKind) -> Result<StoreLease, StoreError> {
+        let store = Store::shared(dir)?;
+        Ok(store.lease(kind))
+    }
+
+    /// Acquire a [`ReaderLease`] on the environment at `dir` only if this
+    /// process already holds it open, without creating directories or opening
+    /// LMDB.
+    pub fn live_reader(dir: &Path) -> Option<ReaderLease> {
+        let key = crate::format_path(dir).canonicalize().ok()?;
+        let store = registry::live_store(&key)?;
+        Some(store.reader_lease())
+    }
+
+    /// The store at `dir`, shared by every live lease in this process.
+    ///
+    /// LMDB allows one open environment per path in a process, so every live
+    /// lease naming the same directory shares one handle. The registry holds
+    /// only weak references and retires the handle once all leases drop.
     ///
     /// # Errors
     ///
@@ -61,45 +86,21 @@ impl Store {
     }
 
     fn shared_with_map_size(dir: &Path, map_size: usize) -> Result<Arc<Store>, StoreError> {
-        // The registry holds only fully opened stores, so a thread that
-        // unwinds while opening one leaves every entry valid.
+        // The registry holds only live weak references to fully opened stores,
+        // so a thread that fails or unwinds while opening leaves no entry or
+        // lease behind.
         let dir = crate::format_path(dir);
         std::fs::create_dir_all(&dir)?;
         let key = dir.canonicalize()?;
-        let _opening = StorePathGuard::acquire(key.clone());
-        if let Some(store) = OPEN_STORES.lock().get(&key).cloned() {
-            return Ok(store);
-        }
-        let store = Arc::new(Store::open_new(&key, map_size)?);
-        OPEN_STORES.lock().insert(key, store.clone());
-        Ok(store)
+        registry::open_or_get(key, |path| Store::open_new(path, map_size))
     }
 
     /// Open the environment at `dir`, clearing it when a previous run found
     /// it corrupt.
     fn open_new(dir: &Path, map_size: usize) -> Result<Store, StoreError> {
-        let lease = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("recovery.lock"))?;
+        let mut recovery_lease = RecoveryLease::open_shared(dir)?;
         let marker = dir.join("corrupt");
-        lease.try_lock_shared().map_err(std::io::Error::from)?;
-        if marker.try_exists()? {
-            lease.unlock()?;
-            lease.try_lock().map_err(std::io::Error::from)?;
-            if marker.try_exists()? {
-                for name in ["data.mdb", "lock.mdb", "corrupt"] {
-                    match std::fs::remove_file(dir.join(name)) {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                        _ => {}
-                    }
-                }
-            }
-            lease.unlock()?;
-            lease.try_lock_shared().map_err(std::io::Error::from)?;
-        }
+        recovery_lease.recover_if_corrupt(dir, &marker)?;
         let mut options = EnvOpenOptions::new();
         // Every table and the meta table.
         options
@@ -148,18 +149,23 @@ impl Store {
                 }
             }
         })?;
+        let publishers = PublisherRegistry::open(dir)?;
         let gate = RwLock::new(guard.mapping(environment.backing_cart()));
         let store = Store {
-            environment,
+            environment: Some(environment),
             gate,
             corrupt: AtomicBool::new(false),
             guard,
-            _lease: lease,
+            recovery_lease: Some(recovery_lease),
             write_lock,
             read_only: AtomicBool::new(false),
             stale_readers,
             versions: std::array::from_fn(|_| AtomicU32::new(0)),
             retire: std::array::from_fn(|_| OnceLock::new()),
+            #[cfg(test)]
+            leases: LeaseCounters::default(),
+            publishers,
+            registered: AtomicBool::new(false),
             path: dir.to_path_buf(),
         };
         store.record_format()?;

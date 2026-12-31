@@ -1083,3 +1083,79 @@ fn explicit_workspace_folder_selection_takes_precedence_over_legacy_roots() {
         vec![root.path().to_path_buf()]
     );
 }
+
+/// Reloading and tearing down an LSP `ServerState` releases workspace store
+/// leases, persisted `ReaderLease` handles on `SourceFile`s, and the session's
+/// library cache lease so idle environments retire cleanly.
+#[tokio::test]
+async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_leases() {
+    use vlie_salsa::Db as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    let ws_store_dir = tmp.path().join("ws-store");
+    let lib_cache_dir = tmp.path().join("lib-cache");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let source_path = root.join("src/A.java");
+    std::fs::write(&source_path, "class A {}\n").unwrap();
+
+    let mut state = ServerState::for_test();
+    let ws_store = vlie_def::persist::CheckoutStore::from_lease(
+        vlie_store::Store::open_lease(&ws_store_dir, vlie_store::LeaseKind::Worktree).unwrap(),
+        &root,
+    );
+    let ws_weak = Arc::downgrade(ws_store.shared());
+    open(&mut state, &source_path, "class A {}\n");
+    let file_id = state.workspace.vfs.lookup(&source_path).unwrap();
+    let source = state.workspace.db.lookup_file(file_id).unwrap();
+    let indexes = vlie_service::workspace_indexes();
+    let _ = vlie_def::persist::persist(&state.workspace.db, &ws_store, &[source], &indexes);
+    let presence = vlie_def::persist::probe(&state.workspace.db, &ws_store, &[source], &indexes);
+    vlie_def::persist::attach(&mut state.workspace.db, &ws_store, &[source], &presence);
+    state
+        .workspace
+        .usages
+        .add_store(&root, ws_store, vec![file_id]);
+
+    let lib_lease = vlie_stubs::open_stub_cache_at(&lib_cache_dir).unwrap();
+    let lib_weak = Arc::downgrade(lib_lease.store());
+    state
+        .workspace
+        .db
+        .set_library_cache_lease(Some(Arc::new(lib_lease)));
+
+    assert!(ws_weak.upgrade().is_some());
+    assert!(lib_weak.upgrade().is_some());
+    assert!(vlie_store::Store::live_reader(&ws_store_dir).is_some());
+    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_some());
+
+    // Reloading replaces the database and clears workspace usages, retiring
+    // both persisted ReaderLeases, the CheckoutStore lease, and the library lease.
+    state.reload();
+    assert!(
+        lib_weak.upgrade().is_none(),
+        "reload must retire the previous library cache lease"
+    );
+    assert!(
+        ws_weak.upgrade().is_none(),
+        "reload must retire the previous workspace store and persisted reader leases"
+    );
+    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
+    assert!(vlie_store::Store::live_reader(&ws_store_dir).is_none());
+
+    // Re-attach a fresh library lease and verify teardown/drop retires it.
+    let lib_lease2 = vlie_stubs::open_stub_cache_at(&lib_cache_dir).unwrap();
+    let lib_weak2 = Arc::downgrade(lib_lease2.store());
+    state
+        .workspace
+        .db
+        .set_library_cache_lease(Some(Arc::new(lib_lease2)));
+    assert!(lib_weak2.upgrade().is_some());
+    drop(state.flush_workspace_stores());
+    drop(state);
+    assert!(
+        lib_weak2.upgrade().is_none(),
+        "dropping ServerState must retire the library cache store"
+    );
+    assert!(vlie_store::Store::live_reader(&lib_cache_dir).is_none());
+}

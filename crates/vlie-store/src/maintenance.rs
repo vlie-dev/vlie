@@ -6,15 +6,16 @@
 use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use heed::types::{Bytes, DecodeIgnore};
 use heed::{CommitOrAbort, CompactionOption, Env, EnvFlags, EnvOpenOptions, RoTxn};
 
+use crate::lease::RecoveryLease;
 use crate::lock::{WRITE_LOCK_FILE, read_holder, record_holder};
 use crate::open::META_WRITER;
-use crate::{Db, META_USED, OPEN_STORES, StoreError, StorePathGuard, Table, doubled_map_size, format_path, sys};
+use crate::registry::{self, BusyGuard, InspectAccess};
+use crate::{Db, META_USED, StoreError, Table, doubled_map_size, format_path, sys};
 
 const LAST_COMPACTION: &[u8] = b"last-compaction";
 
@@ -288,6 +289,20 @@ fn snapshot(
     report_corruption(result, status)
 }
 
+fn collect_file_totals(path: &Path, status: &mut StoreStatus) -> Result<(), StoreError> {
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            let metadata = std::fs::symlink_metadata(entry.path())?;
+            if metadata.is_file() {
+                status.size += metadata.len();
+                status.file_count += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Inspect the current format without creating a missing cache.
 ///
 /// # Errors
@@ -304,60 +319,67 @@ pub fn inspect(dir: &Path) -> Result<StoreStatus, StoreError> {
         return Ok(status);
     }
     let key = path.canonicalize()?;
-    let _opening = StorePathGuard::acquire(key.clone());
-    let _lease = lock(&path.join("recovery.lock"), LockMode::Shared)?;
-    if !path.join("data.mdb").try_exists()? {
-        status.missing = true;
-        return Ok(status);
-    }
-    drop(writer_lock(&path, LockMode::Shared)?);
-    for entry in std::fs::read_dir(&path)? {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            let metadata = std::fs::symlink_metadata(entry.path())?;
-            if metadata.is_file() {
-                status.size += metadata.len();
-                status.file_count += 1;
+    match registry::enter_inspect(key) {
+        InspectAccess::Live(store) => {
+            let reader = store.reader_lease();
+            drop(store);
+            let _lease = RecoveryLease::lock_existing_shared(&path)?;
+            if !path.join("data.mdb").try_exists()? {
+                status.missing = true;
+                return Ok(status);
+            }
+            drop(writer_lock(&path, LockMode::Shared)?);
+            collect_file_totals(&path, &mut status)?;
+            status.corrupt =
+                path.join("corrupt").try_exists()? || path.join("data.mdb").metadata()?.len() == 0;
+            status.read_only = reader.store().is_read_only();
+            if status.corrupt {
+                reader.store().mark_corrupt("data.mdb");
+            }
+            status.corrupt |= reader.store().is_corrupt();
+            if !status.corrupt {
+                let result = live_counts(reader.store(), &mut status);
+                if result.as_ref().is_err_and(is_corruption) {
+                    reader.store().mark_corrupt("data.mdb");
+                }
+                report_corruption(result, &mut status)?;
             }
         }
-    }
-    status.corrupt =
-        path.join("corrupt").try_exists()? || path.join("data.mdb").metadata()?.len() == 0;
-    let store = OPEN_STORES.lock().get(&key).cloned();
-    if let Some(store) = store {
-        status.read_only = store.is_read_only();
-        if status.corrupt {
-            store.mark_corrupt("data.mdb");
-        }
-        status.corrupt |= store.is_corrupt();
-        if !status.corrupt {
-            let result = live_counts(&store, &mut status);
-            if result.as_ref().is_err_and(is_corruption) {
-                store.mark_corrupt("data.mdb");
+        InspectAccess::Transient(_opening) => {
+            let _lease = RecoveryLease::lock_existing_shared(&path)?;
+            if !path.join("data.mdb").try_exists()? {
+                status.missing = true;
+                return Ok(status);
             }
-            report_corruption(result, &mut status)?;
-        }
-    } else if !status.corrupt {
-        // Serialize a transient environment against Store::shared for this path.
-        match environment(&path, OpenMode::ReadOnly) {
-            Ok(env) => {
-                let guard = sys::Guard::new(&path, &env)?;
-                loop {
-                    let mapping = guard.mapping(&env);
-                    match snapshot(&env, &guard, mapping, &mut status) {
-                        Err(StoreError::Lmdb(heed::Error::Mdb(heed::MdbError::MapResized))) => {
-                            // SAFETY: this transient environment is not registered, and its failed transaction has ended.
-                            unsafe { env.resize(0)? };
-                        }
-                        result => {
-                            result?;
-                            break;
+            drop(writer_lock(&path, LockMode::Shared)?);
+            collect_file_totals(&path, &mut status)?;
+            status.corrupt =
+                path.join("corrupt").try_exists()? || path.join("data.mdb").metadata()?.len() == 0;
+            if !status.corrupt {
+                // Serialize a transient environment against Store::shared for this path.
+                match environment(&path, OpenMode::ReadOnly) {
+                    Ok(env) => {
+                        let guard = sys::Guard::new(&path, &env)?;
+                        loop {
+                            let mapping = guard.mapping(&env);
+                            match snapshot(&env, &guard, mapping, &mut status) {
+                                Err(StoreError::Lmdb(heed::Error::Mdb(
+                                    heed::MdbError::MapResized,
+                                ))) => {
+                                    // SAFETY: this transient environment is not registered, and its failed transaction has ended.
+                                    unsafe { env.resize(0)? };
+                                }
+                                result => {
+                                    result?;
+                                    break;
+                                }
+                            }
                         }
                     }
+                    Err(error) if is_corruption(&error) => status.corrupt = true,
+                    Err(error) => return Err(error),
                 }
             }
-            Err(error) if is_corruption(&error) => status.corrupt = true,
-            Err(error) => return Err(error),
         }
     }
     Ok(status)
@@ -382,8 +404,7 @@ pub fn compact(dir: &Path) -> Result<CompactReport, StoreError> {
         return Ok(report);
     }
     let key = path.canonicalize()?;
-    let _opening = StorePathGuard::acquire(key.clone());
-    let (_writer, _lease) = exclusive_maintenance(&path, &key)?;
+    let (_opening, _writer, _lease) = exclusive_maintenance(&path, key)?;
     if !data.try_exists()? {
         report.missing = true;
         return Ok(report);
@@ -474,27 +495,15 @@ fn writer_lock(path: &Path, mode: LockMode) -> Result<Option<File>, StoreError> 
 
 fn exclusive_maintenance(
     path: &Path,
-    key: &Path,
-) -> Result<(Option<File>, File), StoreError> {
+    key: PathBuf,
+) -> Result<(BusyGuard, Option<File>, RecoveryLease), StoreError> {
+    let busy = registry::enter_exclusive(key)?;
     let writer = writer_lock(path, LockMode::Exclusive)?;
-    let store = OPEN_STORES.lock().remove(key);
-    if let Some(store) = store {
-        // Claim the sole strong reference atomically against weak upgrades.
-        match Arc::try_unwrap(store) {
-            Ok(store) => drop(store),
-            Err(store) => {
-                OPEN_STORES.lock().insert(key.to_path_buf(), store);
-                return Err(StoreError::ReadOnly {
-                    holder: std::process::id().to_string(),
-                });
-            }
-        }
-    }
-    let lease = lock(&path.join("recovery.lock"), LockMode::Exclusive)?;
+    let lease = RecoveryLease::lock_existing_exclusive(path)?;
     if let Some(writer) = &writer {
         record_holder(writer)?;
     }
-    Ok((writer, lease))
+    Ok((busy, writer, lease))
 }
 
 /// Clear the current format of a closed store, leaving its lock files.
@@ -508,8 +517,7 @@ pub fn clear(dir: &Path) -> Result<(), StoreError> {
         return Ok(());
     }
     let key = path.canonicalize()?;
-    let _opening = StorePathGuard::acquire(key.clone());
-    let (_writer, _lease) = exclusive_maintenance(&path, &key)?;
+    let (_opening, _writer, _lease) = exclusive_maintenance(&path, key)?;
     for name in ["data.mdb", "lock.mdb", "corrupt"] {
         match std::fs::remove_file(path.join(name)) {
             Ok(()) => {}

@@ -7,21 +7,26 @@
 //! branches brings content back, and [`Store::reclaim`] removes it once its
 //! content was last taken up or given up longer ago than the limit.
 //!
-//! The pass finds its candidates in a read transaction, so no writer waits
-//! while it scans, and decides each again in the write transaction that
-//! removes it, so an entry a checkout took up since then stays.
+//! Reclaim walks gone checkouts, file-keyed tables, stale `touch:` records,
+//! and untimed entries in bounded cursor steps rather than collecting every
+//! candidate or live reference up front. Ownership checks use the `cref:`
+//! reverse reference index in O(log N) time and O(1) memory, and every write
+//! transaction rechecks ownership and touch timestamps before deleting or
+//! rewriting any key, so an entry taken up since the read pass stays and a
+//! failed step leaves the store consistent.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use heed::RoTxn;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use crate::references::{
-    META_CHECKOUT, META_REFERENCE, META_TOUCH, checkout_key, millis, now, time, touch_key,
+    META_CHECKOUT, META_REFERENCE, META_TOUCH, checkout_key, millis, now, path_reference, time,
+    touch_key,
 };
 use crate::table::Keying;
-use crate::{CheckoutId, FileReference, Store, StoreError, Table, Writer};
+use crate::{CheckoutId, Store, StoreError, Table, Writer};
 
 /// How long an entry no checkout references stays before
 /// [`Store::reclaim_if_due`] removes it. A week keeps a branch warm over a
@@ -35,12 +40,19 @@ const RECLAIM_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// starting one, after which it counts as dead.
 const RECLAIM_LEASE: Duration = Duration::from_secs(60 * 60);
 
-/// The entries one write transaction of a pass removes, so a peer never waits
-/// for the whole pass.
+/// Maximum candidates processed in one reclaim step (both in memory and in
+/// each write transaction), so a peer never waits for the whole pass.
 const RECLAIM_BATCH: usize = 4096;
+
+/// Maximum keys inspected in one read step as a multiple of the step size,
+/// bounding read-transaction duration even across mostly live tables.
+const SCAN_LIMIT_MULTIPLIER: usize = 16;
 
 /// The bytes of a table's version in front of each of its keys.
 const VERSION_LEN: usize = 4;
+
+/// Exact length of a `checkout:<id:16>` meta key.
+const CHECKOUT_KEY_LEN: usize = META_CHECKOUT.len() + 16;
 
 /// The meta key naming the time of the last complete pass.
 const META_RECLAIMED: &[u8] = b"reclaimed";
@@ -54,42 +66,6 @@ const META_RECLAIMING: &[u8] = b"reclaiming";
 /// function with [`Store::retire_claims_with`]. The value of an unchanged
 /// claim set must encode to the bytes it was stored as.
 pub type RetireClaims = fn(&[u8], &FxHashSet<CheckoutId>) -> Result<Option<Vec<u8>>, StoreError>;
-
-/// Every reference of the store: the contents some checkout holds, and which
-/// file holds which.
-#[derive(Default)]
-struct Live {
-    contents: FxHashSet<[u8; 16]>,
-    files: FxHashSet<FileReference>,
-}
-
-/// The file an entry of a path-keyed table is of, from its key without the
-/// version.
-fn path_reference(key: &[u8]) -> Option<FileReference> {
-    Some(FileReference {
-        identity: *key.first_chunk()?,
-        content: *key.last_chunk()?,
-    })
-}
-
-impl Live {
-    /// Whether a checkout references the entry of `table` under `key`, a key
-    /// without its version, and the content hash the entry is of. `None` for
-    /// a table whose entries belong to no file.
-    fn holds(&self, table: Table, key: &[u8]) -> Option<(bool, [u8; 16])> {
-        match table.keying() {
-            Keying::Content => {
-                let content = *key.first_chunk()?;
-                Some((self.contents.contains(&content), content))
-            }
-            Keying::Path => {
-                let file = path_reference(key)?;
-                Some((self.files.contains(&file), file.content))
-            }
-            Keying::Other => None,
-        }
-    }
-}
 
 /// When a pass started, and how old it lets unreferenced content get.
 #[derive(Copy, Clone)]
@@ -126,18 +102,42 @@ enum Claimed {
     Nothing,
 }
 
-/// What the scan of a pass found, each to be decided again when it goes.
-#[derive(Default)]
-struct Candidates {
-    /// Entries no checkout references, by table and versioned key.
-    unreferenced: Vec<(Table, Vec<u8>)>,
-    /// Referenced entries that hold a part only checkouts claimed that gave
-    /// the content up.
-    reduced: Vec<(Table, Vec<u8>)>,
-    /// Contents no checkout holds, whose touch time is past the limit.
+/// Bounded result of one gone-checkout read step.
+struct GoneCheckoutStep {
+    gone: Vec<CheckoutId>,
+    next_cursor: Option<Vec<u8>>,
+    exhausted: bool,
+    #[cfg(test)]
+    scanned: usize,
+}
+
+/// Bounded result of one table read step.
+struct TableStep {
+    unreferenced: Vec<Vec<u8>>,
+    reduced: Vec<Vec<u8>>,
+    saw_untimed: bool,
+    next_cursor: Option<Vec<u8>>,
+    exhausted: bool,
+    #[cfg(test)]
+    scanned: usize,
+}
+
+/// Bounded result of one stale-touch read step.
+struct TouchStep {
     stale: Vec<[u8; 16]>,
-    /// Contents of unreferenced entries that have no touch time.
+    next_cursor: Option<Vec<u8>>,
+    exhausted: bool,
+    #[cfg(test)]
+    scanned: usize,
+}
+
+/// Bounded result of one untimed-entry read step.
+struct UntimedStep {
     untimed: FxHashSet<[u8; 16]>,
+    next_cursor: Option<Vec<u8>>,
+    exhausted: bool,
+    #[cfg(test)]
+    scanned: usize,
 }
 
 impl Store {
@@ -153,22 +153,121 @@ impl Store {
     /// went. An entry that stays loses what only checkouts claimed that gave
     /// up its content, by the same limit.
     ///
-    /// A checkout whose directory is gone gives up its references first, as
-    /// of the time it last loaded. An entry with no recorded time counts from
-    /// this pass on. Entries of every table version are covered, because all
-    /// builds of one store format key a file alike.
+    /// Reclaim walks gone checkouts, file-keyed tables, stale `touch:`
+    /// records, and untimed entries in bounded cursor steps of 4,096 entries,
+    /// running one bounded read step followed by one write transaction that
+    /// rechecks ownership via the `cref:` reverse index and timestamps. A
+    /// checkout whose directory is gone gives up its references first in
+    /// bounded batches, as of the time it last loaded. An entry with no
+    /// recorded time counts from this pass on. Entries of every table version
+    /// are covered, because all builds of one store format key a file alike.
     ///
     /// # Errors
     ///
-    /// Returns `Err` when a transaction fails. What earlier batches removed
-    /// stays removed.
+    /// Returns `Err` when a step's transaction fails. Earlier committed steps
+    /// remain consistent, the failed step rolls back atomically, and the next
+    /// pass finishes the remaining entries.
     pub fn reclaim(&self, limit: Duration) -> Result<usize, StoreError> {
-        for checkout in self.read(|txn| self.gone_checkouts(txn))? {
-            self.release_if_gone(&checkout)?;
+        self.reclaim_core(Limit::new(limit), RECLAIM_BATCH)
+    }
+
+    fn reclaim_core(&self, limit: Limit, step_size: usize) -> Result<usize, StoreError> {
+        let step_size = step_size.max(1);
+        let mut checkout_cursor: Option<Vec<u8>> = None;
+        loop {
+            let step = self.read(|txn| {
+                self.scan_gone_checkouts_step(txn, checkout_cursor.as_deref(), step_size)
+            })?;
+            for checkout in &step.gone {
+                self.release_if_gone(checkout, step_size)?;
+            }
+            if step.exhausted {
+                break;
+            }
+            checkout_cursor = step.next_cursor;
+            if checkout_cursor.is_none() {
+                break;
+            }
         }
-        let limit = Limit::new(limit);
-        let found = self.read(|txn| self.candidates(txn, limit))?;
-        self.remove(&found, limit)
+
+        let mut removed = 0;
+        let mut saw_untimed = false;
+
+        for table in Table::ALL {
+            if table.keying() == Keying::Other {
+                continue;
+            }
+            let mut cursor: Option<Vec<u8>> = None;
+            loop {
+                let step = self.read(|txn| {
+                    self.scan_table_step(txn, table, cursor.as_deref(), limit, step_size)
+                })?;
+                saw_untimed |= step.saw_untimed;
+                if !step.unreferenced.is_empty() || !step.reduced.is_empty() {
+                    removed +=
+                        self.apply_table_step(table, &step.unreferenced, &step.reduced, limit)?;
+                }
+                if step.exhausted {
+                    break;
+                }
+                cursor = step.next_cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+        }
+
+        // Delete expired touch records before stamping newly found untimed
+        // content so an untimed entry survives the pass that discovers it even
+        // when `limit` is zero.
+        let mut touch_cursor: Option<Vec<u8>> = None;
+        loop {
+            let step = self.read(|txn| {
+                self.scan_stale_touch_step(txn, touch_cursor.as_deref(), limit, step_size)
+            })?;
+            if !step.stale.is_empty() {
+                self.apply_stale_touch_step(&step.stale, limit)?;
+            }
+            if step.exhausted {
+                break;
+            }
+            touch_cursor = step.next_cursor;
+            if touch_cursor.is_none() {
+                break;
+            }
+        }
+
+        if saw_untimed {
+            for table in Table::ALL {
+                if table.keying() == Keying::Other {
+                    continue;
+                }
+                let mut cursor: Option<Vec<u8>> = None;
+                loop {
+                    let step = self.read(|txn| {
+                        self.scan_untimed_step(txn, table, cursor.as_deref(), step_size)
+                    })?;
+                    if !step.untimed.is_empty() {
+                        self.apply_untimed_step(&step.untimed, limit)?;
+                    }
+                    if step.exhausted {
+                        break;
+                    }
+                    cursor = step.next_cursor;
+                    if cursor.is_none() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        self.write(|writer| {
+            self.meta()
+                .put(writer.txn, META_RECLAIMED, &limit.started.to_le_bytes())?;
+            self.meta().delete(writer.txn, META_RECLAIMING)?;
+            Ok(())
+        })?;
+        Ok(removed)
     }
 
     /// Run only the read-transaction scans of [`Store::reclaim`], for testing
@@ -179,9 +278,51 @@ impl Store {
     /// Returns `Err` when a read transaction fails.
     #[doc(hidden)]
     pub fn scan_reclaim_for_test(&self, limit: Duration) -> Result<(), StoreError> {
-        let _gone = self.read(|txn| self.gone_checkouts(txn))?;
+        let mut checkout_cursor: Option<Vec<u8>> = None;
+        loop {
+            let step = self.read(|txn| {
+                self.scan_gone_checkouts_step(txn, checkout_cursor.as_deref(), RECLAIM_BATCH)
+            })?;
+            if step.exhausted {
+                break;
+            }
+            checkout_cursor = step.next_cursor;
+            if checkout_cursor.is_none() {
+                break;
+            }
+        }
         let limit = Limit::new(limit);
-        let _found = self.read(|txn| self.candidates(txn, limit))?;
+        for table in Table::ALL {
+            if table.keying() == Keying::Other {
+                continue;
+            }
+            let mut cursor: Option<Vec<u8>> = None;
+            loop {
+                let step = self.read(|txn| {
+                    self.scan_table_step(txn, table, cursor.as_deref(), limit, RECLAIM_BATCH)
+                })?;
+                if step.exhausted {
+                    break;
+                }
+                cursor = step.next_cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+        }
+        let mut touch_cursor: Option<Vec<u8>> = None;
+        loop {
+            let step = self.read(|txn| {
+                self.scan_stale_touch_step(txn, touch_cursor.as_deref(), limit, RECLAIM_BATCH)
+            })?;
+            if step.exhausted {
+                break;
+            }
+            touch_cursor = step.next_cursor;
+            if touch_cursor.is_none() {
+                break;
+            }
+        }
         Ok(())
     }
 
@@ -252,104 +393,350 @@ impl Store {
         Ok(true)
     }
 
-    /// The recorded checkouts whose directory no longer exists. One that
-    /// can't be looked at counts as there.
-    fn gone_checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
+    /// Scan at most `step_size` gone checkouts from `META_CHECKOUT` starting
+    /// strictly after `after`, inspecting at most `step_size * SCAN_LIMIT_MULTIPLIER`
+    /// records so memory and read duration stay bounded regardless of checkout count.
+    fn scan_gone_checkouts_step(
+        &self,
+        txn: &RoTxn<'_>,
+        after: Option<&[u8]>,
+        step_size: usize,
+    ) -> Result<GoneCheckoutStep, StoreError> {
+        let max_scan = step_size.saturating_mul(SCAN_LIMIT_MULTIPLIER);
         let mut gone = Vec::new();
-        let mut iter = self.prefix_cursor(self.meta(), txn, META_CHECKOUT)?;
-        while let Some((key, record)) = self.step_prefix(&mut iter)? {
-            let id = self.last_chunk_16(key)?;
+        let mut last_key = None;
+        let mut scanned = 0usize;
+        let mut exhausted = true;
+
+        let mut iter = self.prefix_range_cursor(self.meta(), txn, META_CHECKOUT, after)?;
+        while let Some((key, record)) = self.step_prefix_range(&mut iter)? {
+            let key_copy = self.copy_mapped(key)?;
             let record = self.copy_mapped(record)?;
-            if let Some(id) = id
-                && gone_since(&record).is_some()
-            {
+            if key_copy.len() != CHECKOUT_KEY_LEN || record.len() < 8 {
+                return Err(StoreError::Corrupt { table: "meta" });
+            }
+            let id: CheckoutId = key_copy[META_CHECKOUT.len()..]
+                .try_into()
+                .map_err(|_| StoreError::Corrupt { table: "meta" })?;
+            scanned += 1;
+            last_key = Some(key_copy);
+            if gone_since(&record).is_some() {
                 gone.push(id);
             }
-        }
-        Ok(gone)
-    }
-
-    /// Drop the record and the references of `checkout` if its directory is
-    /// gone. A checkout that came back since the caller looked keeps them: it
-    /// records its files under the write lock this transaction holds.
-    fn release_if_gone(&self, checkout: &CheckoutId) -> Result<(), StoreError> {
-        self.write(|writer| {
-            let record = self.meta().get(writer.txn, &checkout_key(checkout))?;
-            let Some(seen) = record.and_then(gone_since) else {
-                return Ok(());
-            };
-            let prefix = [META_REFERENCE, checkout].concat();
-            let keys: Vec<Vec<u8>> = self
-                .meta()
-                .prefix_iter(writer.txn, &prefix)?
-                .map(|entry| entry.map(|(key, _)| key.to_vec()))
-                .collect::<Result<_, _>>()?;
-            for key in keys {
-                writer.give_up(&key, seen)?;
+            if gone.len() >= step_size || scanned >= max_scan {
+                exhausted = false;
+                break;
             }
-            self.meta().delete(writer.txn, &checkout_key(checkout))?;
-            Ok(())
+        }
+        Ok(GoneCheckoutStep {
+            gone,
+            next_cursor: last_key,
+            exhausted,
+            #[cfg(test)]
+            scanned,
         })
     }
 
-    /// Scan every file-keyed table for what a pass with `limit` may remove.
-    fn candidates(&self, txn: &RoTxn<'_>, limit: Limit) -> Result<Candidates, StoreError> {
-        let live = self.live(txn)?;
-        let checkouts = self.checkouts(txn)?;
-        let mut touched = FxHashMap::default();
-        let mut touch_iter = self.prefix_cursor(self.meta(), txn, META_TOUCH)?;
-        while let Some((key, at)) = self.step_prefix(&mut touch_iter)? {
-            if let (Some(content), Some(at)) = (self.last_chunk_16(key)?, self.read_u64_le(at)?) {
-                touched.insert(content, at);
+    /// Release one bounded batch of `step_size` references of `checkout` inside
+    /// an active write transaction, rechecking absence first and deleting the
+    /// checkout record only when no references remain. Returns `Ok(true)` if
+    /// more references remain for subsequent batches.
+    fn release_checkout_batch(
+        &self,
+        writer: &mut Writer<'_, '_>,
+        checkout: &CheckoutId,
+        step_size: usize,
+    ) -> Result<bool, StoreError> {
+        let record = self.meta().get(writer.txn, &checkout_key(checkout))?;
+        let Some(seen) = record.and_then(gone_since) else {
+            return Ok(false);
+        };
+        let prefix = [META_REFERENCE, checkout].concat();
+        let mut keys = Vec::new();
+        let mut has_more = false;
+        for entry in self.meta().prefix_iter(writer.txn, &prefix)? {
+            let (key, _) = entry?;
+            if keys.len() == step_size {
+                has_more = true;
+                break;
+            }
+            keys.push(key.to_vec());
+        }
+        for key in &keys {
+            writer.give_up(key, seen)?;
+        }
+        if !has_more {
+            self.meta().delete(writer.txn, &checkout_key(checkout))?;
+        }
+        Ok(has_more)
+    }
+
+    /// Drop the references and record of `checkout` in bounded batches of
+    /// `step_size` if its directory is gone. A checkout that came back since
+    /// the caller looked keeps its remaining references: each write transaction
+    /// rechecks the checkout record and directory before mutating anything.
+    fn release_if_gone(&self, checkout: &CheckoutId, step_size: usize) -> Result<(), StoreError> {
+        loop {
+            let more =
+                self.write(|writer| self.release_checkout_batch(writer, checkout, step_size))?;
+            if !more {
+                break;
             }
         }
-        let mut found = Candidates::default();
-        for table in Table::ALL {
-            if table.keying() == Keying::Other {
-                continue;
-            }
-            // Only a value that records claims is read, so the pass faults in
-            // no other payload page.
-            let mut key_iter = self.key_cursor(self.tables()[table.index()], txn)?;
-            while let Some(key) = self.step_keys(&mut key_iter)? {
-                let key = self.copy_mapped(key)?;
-                let Some((held, content)) = key
-                    .get(VERSION_LEN..)
-                    .and_then(|unversioned| live.holds(table, unversioned))
-                else {
-                    continue;
-                };
-                let at = touched.get(&content).copied();
-                if held {
-                    if limit.passed(at)
-                        && !matches!(self.claimed(txn, &checkouts, table, &key)?, Claimed::All)
-                    {
-                        found.reduced.push((table, key));
-                    }
-                } else if at.is_none() {
-                    found.untimed.insert(content);
-                } else if limit.passed(at) {
-                    found.unreferenced.push((table, key));
+        Ok(())
+    }
+
+    /// Scan at most `step_size` expired or reducible candidates from `table`
+    /// starting strictly after `after`.
+    fn scan_table_step(
+        &self,
+        txn: &RoTxn<'_>,
+        table: Table,
+        after: Option<&[u8]>,
+        limit: Limit,
+        step_size: usize,
+    ) -> Result<TableStep, StoreError> {
+        let max_scan = step_size.saturating_mul(SCAN_LIMIT_MULTIPLIER);
+        let mut unreferenced = Vec::new();
+        let mut reduced = Vec::new();
+        let mut saw_untimed = false;
+        let mut last_key = None;
+        let mut scanned = 0usize;
+        let mut exhausted = true;
+
+        let mut key_iter = self.key_range_cursor(self.tables()[table.index()], txn, after)?;
+        while let Some(key) = self.step_key_range(&mut key_iter)? {
+            let key = self.copy_mapped(key)?;
+            scanned += 1;
+            let held_info = match key.get(VERSION_LEN..) {
+                Some(unversioned) => self.holds_entry(txn, table, unversioned)?,
+                None => None,
+            };
+            let Some((held, content)) = held_info else {
+                last_key = Some(key);
+                if scanned >= max_scan {
+                    exhausted = false;
+                    break;
                 }
+                continue;
+            };
+            let at = self.db_get_u64_le(self.meta(), txn, &touch_key(&content))?;
+            if held {
+                if limit.passed(at) && !matches!(self.claimed(txn, table, &key)?, Claimed::All) {
+                    last_key = Some(key.clone());
+                    reduced.push(key);
+                } else {
+                    last_key = Some(key);
+                }
+            } else if at.is_none() {
+                saw_untimed = true;
+                last_key = Some(key);
+            } else if limit.passed(at) {
+                last_key = Some(key.clone());
+                unreferenced.push(key);
+            } else {
+                last_key = Some(key);
+            }
+            if unreferenced.len() + reduced.len() >= step_size || scanned >= max_scan {
+                exhausted = false;
+                break;
             }
         }
-        found.stale = touched
-            .into_iter()
-            .filter(|(content, at)| !live.contents.contains(content) && limit.passed(Some(*at)))
-            .map(|(content, _)| content)
-            .collect();
-        Ok(found)
+        Ok(TableStep {
+            unreferenced,
+            reduced,
+            saw_untimed,
+            next_cursor: last_key,
+            exhausted,
+            #[cfg(test)]
+            scanned,
+        })
+    }
+
+    /// Transaction body for one table reclaim step: rechecks ownership via
+    /// `cref:` and touch timestamps before deleting or reducing each key.
+    fn apply_table_step_in_txn(
+        &self,
+        writer: &mut Writer<'_, '_>,
+        table: Table,
+        unreferenced: &[Vec<u8>],
+        reduced: &[Vec<u8>],
+        limit: Limit,
+    ) -> Result<usize, StoreError> {
+        let mut removed = 0;
+        let db = self.tables()[table.index()];
+        for key in unreferenced {
+            let held_info = match key.get(VERSION_LEN..) {
+                Some(unversioned) => self.holds_entry(writer.txn, table, unversioned)?,
+                None => None,
+            };
+            let Some((false, content)) = held_info else {
+                continue;
+            };
+            // Content taken up and given up again starts a new wait.
+            if limit.passed(writer.touched(&content)?) {
+                removed += usize::from(db.delete(writer.txn, key)?);
+            }
+        }
+        if !reduced.is_empty() {
+            removed += self.reduce_table(writer, table, reduced, limit)?;
+        }
+        Ok(removed)
+    }
+
+    /// Recheck ownership and touch timestamps in one write transaction for a
+    /// single table step's candidates and apply removals and claim reductions.
+    fn apply_table_step(
+        &self,
+        table: Table,
+        unreferenced: &[Vec<u8>],
+        reduced: &[Vec<u8>],
+        limit: Limit,
+    ) -> Result<usize, StoreError> {
+        self.write(|writer| {
+            self.apply_table_step_in_txn(writer, table, unreferenced, reduced, limit)
+        })
+    }
+
+    /// Scan at most `step_size` expired unreferenced `touch:` records starting
+    /// strictly after `after`.
+    fn scan_stale_touch_step(
+        &self,
+        txn: &RoTxn<'_>,
+        after: Option<&[u8]>,
+        limit: Limit,
+        step_size: usize,
+    ) -> Result<TouchStep, StoreError> {
+        let max_scan = step_size.saturating_mul(SCAN_LIMIT_MULTIPLIER);
+        let mut stale = Vec::new();
+        let mut last_key = None;
+        let mut scanned = 0usize;
+        let mut exhausted = true;
+
+        let mut iter = self.prefix_range_cursor(self.meta(), txn, META_TOUCH, after)?;
+        while let Some((key, at)) = self.step_prefix_range(&mut iter)? {
+            let key_copy = self.copy_mapped(key)?;
+            let content = self.last_chunk_16(key)?;
+            let at = self.read_u64_le(at)?;
+            scanned += 1;
+            last_key = Some(key_copy);
+            if let (Some(content), Some(at)) = (content, at)
+                && !self.content_is_held(txn, &content)?
+                && limit.passed(Some(at))
+            {
+                stale.push(content);
+            }
+            if stale.len() >= step_size || scanned >= max_scan {
+                exhausted = false;
+                break;
+            }
+        }
+        Ok(TouchStep {
+            stale,
+            next_cursor: last_key,
+            exhausted,
+            #[cfg(test)]
+            scanned,
+        })
+    }
+
+    /// Transaction body for one stale-touch step: rechecks ownership and touch
+    /// timestamps before deleting each `touch:` record.
+    fn apply_stale_touch_step_in_txn(
+        &self,
+        writer: &mut Writer<'_, '_>,
+        stale: &[[u8; 16]],
+        limit: Limit,
+    ) -> Result<(), StoreError> {
+        for content in stale {
+            if !self.content_is_held(writer.txn, content)? && limit.passed(writer.touched(content)?)
+            {
+                self.meta().delete(writer.txn, &touch_key(content))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Recheck live references and touch timestamps in one write transaction
+    /// and delete stale `touch:` keys from one bounded step.
+    fn apply_stale_touch_step(&self, stale: &[[u8; 16]], limit: Limit) -> Result<(), StoreError> {
+        self.write(|writer| self.apply_stale_touch_step_in_txn(writer, stale, limit))
+    }
+
+    /// Scan at most `step_size` distinct unreferenced content hashes lacking a
+    /// `touch:` record in `table`, starting strictly after `after`.
+    fn scan_untimed_step(
+        &self,
+        txn: &RoTxn<'_>,
+        table: Table,
+        after: Option<&[u8]>,
+        step_size: usize,
+    ) -> Result<UntimedStep, StoreError> {
+        let max_scan = step_size.saturating_mul(SCAN_LIMIT_MULTIPLIER);
+        let mut untimed = FxHashSet::default();
+        let mut last_key = None;
+        let mut scanned = 0usize;
+        let mut exhausted = true;
+
+        let mut key_iter = self.key_range_cursor(self.tables()[table.index()], txn, after)?;
+        while let Some(key) = self.step_key_range(&mut key_iter)? {
+            let key = self.copy_mapped(key)?;
+            scanned += 1;
+            let held_info = match key.get(VERSION_LEN..) {
+                Some(unversioned) => self.holds_entry(txn, table, unversioned)?,
+                None => None,
+            };
+            if let Some((false, content)) = held_info
+                && self
+                    .db_get_u64_le(self.meta(), txn, &touch_key(&content))?
+                    .is_none()
+            {
+                untimed.insert(content);
+            }
+            last_key = Some(key);
+            if untimed.len() >= step_size || scanned >= max_scan {
+                exhausted = false;
+                break;
+            }
+        }
+        Ok(UntimedStep {
+            untimed,
+            next_cursor: last_key,
+            exhausted,
+            #[cfg(test)]
+            scanned,
+        })
+    }
+
+    /// Transaction body for stamping untimed content hashes from one bounded
+    /// step, rechecking ownership and touch presence inside the write txn.
+    fn apply_untimed_step_in_txn(
+        &self,
+        writer: &mut Writer<'_, '_>,
+        untimed: &FxHashSet<[u8; 16]>,
+        limit: Limit,
+    ) -> Result<(), StoreError> {
+        for content in untimed {
+            if !self.content_is_held(writer.txn, content)? && writer.touched(content)?.is_none() {
+                writer.touch(content, limit.started)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stamp `touch:` timestamps for untimed content hashes from one bounded
+    /// step, rechecking inside the write transaction.
+    fn apply_untimed_step(
+        &self,
+        untimed: &FxHashSet<[u8; 16]>,
+        limit: Limit,
+    ) -> Result<(), StoreError> {
+        self.write(|writer| self.apply_untimed_step_in_txn(writer, untimed, limit))
     }
 
     /// What is left of the value of `table` under the versioned `key` without
     /// the claims of checkouts that don't hold its file.
-    fn claimed(
-        &self,
-        txn: &RoTxn<'_>,
-        checkouts: &[CheckoutId],
-        table: Table,
-        key: &[u8],
-    ) -> Result<Claimed, StoreError> {
+    fn claimed(&self, txn: &RoTxn<'_>, table: Table, key: &[u8]) -> Result<Claimed, StoreError> {
         let Some(retire) = self.retire[table.index()].get() else {
             return Ok(Claimed::All);
         };
@@ -363,7 +750,7 @@ impl Store {
         let Some(payload) = self.db_get_verified(table, txn, key)? else {
             return Ok(Claimed::All);
         };
-        let holders = self.holders_among(txn, checkouts, &file)?;
+        let holders = self.holders_of(txn, &file)?;
         Ok(match retire(&payload, &holders)? {
             None => Claimed::Nothing,
             Some(left) if left == payload => Claimed::All,
@@ -371,90 +758,34 @@ impl Store {
         })
     }
 
-    /// Remove what of `found` is still unreferenced and past `limit`, and
-    /// record the pass as complete.
-    fn remove(&self, found: &Candidates, limit: Limit) -> Result<usize, StoreError> {
-        let mut removed = 0;
-        for batch in found.unreferenced.chunks(RECLAIM_BATCH) {
-            removed += self.write(|writer| {
-                let live = self.live(writer.txn)?;
-                let mut removed = 0;
-                for (table, key) in batch {
-                    let Some((false, content)) = live.holds(*table, &key[VERSION_LEN..]) else {
-                        continue;
-                    };
-                    // Content taken up and given up again starts a new wait.
-                    if limit.passed(writer.touched(&content)?) {
-                        let db = self.tables()[table.index()];
-                        removed += usize::from(db.delete(writer.txn, key)?);
-                    }
-                }
-                Ok(removed)
-            })?;
-        }
-        for batch in found.reduced.chunks(RECLAIM_BATCH) {
-            removed += self.write(|writer| self.reduce(writer, batch, limit))?;
-        }
-        self.write(|writer| {
-            let live = self.live(writer.txn)?;
-            for content in &found.stale {
-                if !live.contents.contains(content) && limit.passed(writer.touched(content)?) {
-                    self.meta().delete(writer.txn, &touch_key(content))?;
-                }
-            }
-            for content in &found.untimed {
-                writer.touch(content, limit.started)?;
-            }
-            self.meta()
-                .put(writer.txn, META_RECLAIMED, &limit.started.to_le_bytes())?;
-            self.meta().delete(writer.txn, META_RECLAIMING)?;
-            Ok(())
-        })?;
-        Ok(removed)
-    }
-
-    /// Write back each entry of `batch` without the claims of checkouts that
-    /// gave its content up, and return how many had none left and went.
-    fn reduce(
+    /// Write back each entry of `batch` in `table` without the claims of
+    /// checkouts that gave its content up, and return how many had none left
+    /// and went.
+    fn reduce_table(
         &self,
         writer: &mut Writer<'_, '_>,
-        batch: &[(Table, Vec<u8>)],
+        table: Table,
+        batch: &[Vec<u8>],
         limit: Limit,
     ) -> Result<usize, StoreError> {
-        let checkouts = self.checkouts(writer.txn)?;
         let mut removed = 0;
-        for (table, key) in batch {
+        let db = self.tables()[table.index()];
+        for key in batch {
             let Some(content) = key.last_chunk() else {
                 continue;
             };
             if !limit.passed(writer.touched(content)?) {
                 continue;
             }
-            match self.claimed(writer.txn, &checkouts, *table, key)? {
+            match self.claimed(writer.txn, table, key)? {
                 Claimed::All => {}
-                Claimed::Part(left) => writer.put_raw(*table, &key[VERSION_LEN..], &left)?,
+                Claimed::Part(left) => writer.put_raw(table, &key[VERSION_LEN..], &left)?,
                 Claimed::Nothing => {
-                    let db = self.tables()[table.index()];
                     removed += usize::from(db.delete(writer.txn, key)?);
                 }
             }
         }
         Ok(removed)
-    }
-
-    fn live(&self, txn: &RoTxn<'_>) -> Result<Live, StoreError> {
-        let mut live = Live::default();
-        let mut iter = self.prefix_cursor(self.meta(), txn, META_REFERENCE)?;
-        while let Some((key, content)) = self.step_prefix(&mut iter)? {
-            let (Some(identity), Some(content)) =
-                (self.last_chunk_16(key)?, self.first_chunk_16(content)?)
-            else {
-                continue;
-            };
-            live.contents.insert(content);
-            live.files.insert(FileReference { identity, content });
-        }
-        Ok(live)
     }
 }
 

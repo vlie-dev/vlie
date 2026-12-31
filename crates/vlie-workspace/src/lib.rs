@@ -51,6 +51,7 @@
 //! | `place_arrivals` skips unloaded lazy entries and `reconcile_membership` loads real disk text when admitting them | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::lazy_nonmember_loads_real_text_on_reconcile_and_place_arrivals_skips_unloaded` |
 //! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/it/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
 //! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
+//! | Temporary source revisions preserve and release persisted store reader leases on return and unwind | concurrency or cancellation | REQ-6223 | `tests/it/lazy_text.rs::temporary_sources_preserve_and_release_persisted_reader_leases` |
 //! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/it/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
 
 #[cfg(test)]

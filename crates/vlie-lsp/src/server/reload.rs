@@ -37,6 +37,7 @@ impl ServerState {
         self.workspace.rebuilds.reloaded();
         self.workspace.db = VlieDatabase::new();
         self.workspace.vfs = Vfs::new();
+        self.workspace.usages.clear();
         self.workspace.project_configs.clear();
         self.workspace.working_sets.clear();
         let mut renumbered = Vec::with_capacity(texts.len());

@@ -14,11 +14,19 @@
 
 use crate::queries::INDEX_SCHEMA_VERSION;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use parking_lot::Mutex;
-use rustc_hash::{FxBuildHasher, FxHashMap};
-use vlie_store::{Store, Table};
+use vlie_store::{PublisherLease, Table};
+
+#[cfg(test)]
+pub(crate) use crate::cache_lifecycle::clear_cache;
+pub use crate::cache_lifecycle::{
+    LibraryCacheLease, clear_library_cache, compact_library_cache, library_cache_status,
+    open_stub_cache, open_stub_cache_at,
+};
+pub(crate) use crate::cache_lifecycle::{
+    begin_library_publisher, open_library_store, opened_library_session_lease, opened_library_store,
+};
 
 use crate::class_stub::ClassStub;
 use crate::jar::JarClassIndex;
@@ -147,7 +155,7 @@ pub(crate) const CACHE_FORMAT_VERSION: u32 = 85;
 // 56: multi-release indexes ignore versioned entries below Java 9 and
 // consult only the main manifest section for the multi-release flag.
 // 58: an index holds the source sets of a composite metadata archive.
-const DECL_INDEX_FORMAT_VERSION: u32 = 58;
+pub(crate) const DECL_INDEX_FORMAT_VERSION: u32 = 58;
 
 /// Error type for cache operations.
 #[derive(Debug, thiserror::Error)]
@@ -163,69 +171,6 @@ pub enum CacheError {
     Store(#[from] vlie_store::StoreError),
 }
 
-/// The stores this process opened and brought to this build's table
-/// versions, by cache directory.
-fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Weak<Store>>> {
-    static READY: Mutex<FxHashMap<PathBuf, Weak<Store>>> =
-        Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-    &READY
-}
-
-/// The store at `cache_dir`, opened and brought to this build's table
-/// versions once per process. Opening writes the store (its tables, its
-/// format and each table version's use), so only code outside every Salsa
-/// query calls it: [`open_stub_cache`], the stub cache's writer thread, and
-/// the cache's maintenance calls (REQ-3114).
-pub(crate) fn open_library_store(cache_dir: &Path) -> Result<Arc<Store>, CacheError> {
-    if let Some(store) = opened_library_store(cache_dir) {
-        return Ok(store);
-    }
-    let store = Store::shared(cache_dir)?;
-    store.use_table_version(Table::Stubs, CACHE_FORMAT_VERSION)?;
-    store.use_table_version(Table::DeclIndex, DECL_INDEX_FORMAT_VERSION)?;
-    let key = cache_dir.canonicalize()?;
-    let mut ready = ready_stores().lock();
-    ready.retain(|_, store| store.strong_count() > 0);
-    ready.insert(key, Arc::downgrade(&store));
-    ready.insert(cache_dir.to_path_buf(), Arc::downgrade(&store));
-    Ok(store)
-}
-
-/// The store at `cache_dir` when this process already opened it, else
-/// `None`. A read inside a Salsa query goes through it, so the read neither
-/// opens nor writes the store; a store no one opened yet reads as empty, and
-/// the writer thread opens it with its first write.
-pub(crate) fn opened_library_store(cache_dir: &Path) -> Option<Arc<Store>> {
-    {
-        let mut ready = ready_stores().lock();
-        ready.retain(|_, store| store.strong_count() > 0);
-        if let Some(store) = ready.get(cache_dir).and_then(Weak::upgrade) {
-            return Some(store);
-        }
-        if ready.is_empty() {
-            return None;
-        }
-    }
-    let key = cache_dir.canonicalize().ok()?;
-    let mut ready = ready_stores().lock();
-    let store = ready.get(&key).and_then(Weak::upgrade)?;
-    ready.insert(cache_dir.to_path_buf(), Arc::downgrade(&store));
-    Some(store)
-}
-
-/// Open the library cache under the default cache directory, outside every
-/// Salsa query, so the queries that read stubs, archive indexes and JDK
-/// module descriptors read it from their first call. A process calls it
-/// once it knows its classpath and before it analyzes anything; the cache
-/// is best effort, so a store that can't be opened leaves the queries to
-/// decode the archives (REQ-3114).
-pub fn open_stub_cache() {
-    let dir = default_cache_dir(None);
-    if let Err(e) = open_library_store(&dir) {
-        tracing::debug!("the library cache at {} didn't open: {e}", dir.display());
-    }
-}
-
 /// Read a `ClassStub` from the cache.
 ///
 /// Returns `Ok(None)` if the cache holds no entry for the class.
@@ -236,23 +181,70 @@ pub fn read_class_stub_from_cache(
 ) -> Result<Option<ClassStub>, CacheError> {
     // Nothing to serve, and a read must not bring a cache directory into
     // existence just by looking at it.
-    let Some(store) = opened_library_store(cache_dir) else {
+    let Some(reader) = opened_library_store(cache_dir) else {
         return Ok(None);
     };
-    Ok(store.get(Table::Stubs, &stub_key(&jar_hash, fqn)))
+    Ok(reader.store().get(Table::Stubs, &stub_key(&jar_hash, fqn)))
+}
+
+/// One class stub queued for persistence under its archive hash and optional
+/// classpath location identity.
+pub(crate) struct StubEntry<'a> {
+    pub(crate) location: Option<[u8; 16]>,
+    pub(crate) hash: [u8; 16],
+    pub(crate) fqn: &'a str,
+    pub(crate) stub: &'a ClassStub,
+}
+
+/// One archive class index queued for persistence under its archive hash,
+/// target release, and optional classpath location identity.
+pub(crate) struct ArchiveIndexEntry<'a> {
+    pub(crate) location: Option<[u8; 16]>,
+    pub(crate) hash: [u8; 16],
+    pub(crate) release: Option<u16>,
+    pub(crate) index: &'a JarClassIndex,
 }
 
 /// Write every stub of `stubs`, each with its archive hash and dotted class
 /// name, to the cache in one write transaction (REQ-3114).
+#[cfg(test)]
 pub(crate) fn write_class_stubs_to_cache(
     stubs: &[([u8; 16], &str, &ClassStub)],
     cache_dir: &Path,
 ) -> Result<(), CacheError> {
-    let store = open_library_store(cache_dir)?;
-    store.write(|w| {
-        for (hash, fqn, stub) in stubs {
-            if !w.archive_retired(hash)? {
-                w.put(Table::Stubs, &stub_key(hash, fqn), *stub)?;
+    let lease = open_library_store(cache_dir)?;
+    let publisher = lease.publisher()?;
+    let entries: Vec<_> = stubs
+        .iter()
+        .map(|&(hash, fqn, stub)| StubEntry {
+            location: None,
+            hash,
+            fqn,
+            stub,
+        })
+        .collect();
+    write_class_stubs_with_leases(&entries, vec![publisher])
+}
+
+/// Write `stubs` under mandatory `publishers` (all belonging to one open
+/// library store) in one write transaction, pruning any retirement markers
+/// that no remaining publisher lease can still need.
+///
+/// Each entry carries its optional classpath location identity; on commit,
+/// `Writer::archive_publishable` rejects entries whose content is retired or
+/// whose location is already registered to a different content hash.
+pub(crate) fn write_class_stubs_with_leases(
+    stubs: &[StubEntry<'_>],
+    publishers: Vec<PublisherLease>,
+) -> Result<(), CacheError> {
+    let Some(first) = publishers.first() else {
+        return Ok(());
+    };
+    let store = Arc::clone(first.store());
+    store.publish_with_leases(publishers, |w| {
+        for entry in stubs {
+            if w.archive_publishable(entry.location.as_ref(), &entry.hash)? {
+                w.put(Table::Stubs, &stub_key(&entry.hash, entry.fqn), entry.stub)?;
             }
         }
         Ok(())
@@ -265,8 +257,9 @@ pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> st
     if !cache_dir.exists() {
         return Ok(());
     }
-    let store = open_library_store(cache_dir).map_err(std::io::Error::other)?;
-    store
+    let lease = open_library_store(cache_dir).map_err(std::io::Error::other)?;
+    lease
+        .store()
         .write(|w| {
             for table in [Table::Stubs, Table::DeclIndex] {
                 w.retain(table, |key| {
@@ -279,66 +272,12 @@ pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> st
         .map_err(std::io::Error::other)
 }
 
-/// Maintain the cache without holding the readiness registry across I/O.
-fn maintain_library<R>(
-    cache_dir: &Path,
-    operation: impl FnOnce(&Path) -> Result<R, vlie_store::StoreError>,
-) -> Result<R, vlie_store::StoreError> {
-    let ready_path = opened_library_store(cache_dir).map(|store| store.path().to_path_buf());
-    let result = operation(cache_dir);
-    if let Some(path) = ready_path
-        && result.is_err()
-        && !matches!(&result, Err(vlie_store::StoreError::Corrupt { .. }))
-        && opened_library_store(cache_dir).is_none()
-        && path.join("data.mdb").is_file()
-        && !path.join("corrupt").exists()
-    {
-        // A refused recovery lease can close an idle local environment.
-        // Restore its readiness outside query execution, without
-        // recreating a cleared cache or recovering a quarantined mapping.
-        if let Err(error) = open_library_store(cache_dir) {
-            tracing::debug!(%error, "could not restore library cache readiness");
-        }
-    }
-    result
-}
-
-/// Drop every cached stub and archive index.
-///
-/// # Errors
-/// Returns a store error when maintenance fails.
-pub fn clear_cache(cache_dir: &Path) -> Result<(), vlie_store::StoreError> {
-    maintain_library(cache_dir, vlie_store::clear)
-}
-
-/// Inspect the shared library cache.
-///
-/// # Errors
-/// Returns a store error when inspection fails.
-pub fn library_cache_status() -> Result<vlie_store::StoreStatus, vlie_store::StoreError> {
-    vlie_store::inspect(&default_cache_dir(None))
-}
-
-/// Clear the shared library cache.
-///
-/// # Errors
-/// Returns an error when maintenance fails.
-pub fn clear_library_cache() -> Result<(), vlie_store::StoreError> {
-    clear_cache(&default_cache_dir(None))
-}
-
-/// Physically compact the shared library cache.
-///
-/// # Errors
-/// Returns a store error when maintenance fails.
-pub fn compact_library_cache() -> Result<vlie_store::CompactReport, vlie_store::StoreError> {
-    maintain_library(&default_cache_dir(None), vlie_store::compact)
-}
-
 /// The cached class index of the archive with this content and target release.
 pub(crate) fn read_archive_index(hash: &[u8; 16], release: Option<u16>) -> Option<JarClassIndex> {
-    let store = opened_library_store(&default_cache_dir(None))?;
-    store.get(Table::DeclIndex, &archive_index_key(hash, release))
+    let reader = opened_library_store(&default_cache_dir(None))?;
+    reader
+        .store()
+        .get(Table::DeclIndex, &archive_index_key(hash, release))
 }
 
 /// The cached JDK module descriptors with `fingerprint` in the cache under
@@ -347,36 +286,59 @@ pub(crate) fn read_jdk_module_descriptors(
     fingerprint: u64,
     cache_dir: &Path,
 ) -> Option<Vec<ModuleDescriptor>> {
-    let store = opened_library_store(cache_dir)?;
-    store.get(Table::DeclIndex, &jdk_modules_key(fingerprint))
+    let reader = opened_library_store(cache_dir)?;
+    reader
+        .store()
+        .get(Table::DeclIndex, &jdk_modules_key(fingerprint))
 }
 
 /// Cache the JDK module descriptors with `fingerprint` under `cache_dir` in
 /// one write transaction. Only the stub cache's writer thread calls it, so no
 /// Salsa query writes the store (REQ-3114).
+#[cfg(test)]
 pub(crate) fn write_jdk_module_descriptors(
     fingerprint: u64,
     descriptors: &[ModuleDescriptor],
     cache_dir: &Path,
 ) -> Result<(), CacheError> {
-    let store = open_library_store(cache_dir)?;
+    let lease = open_library_store(cache_dir)?;
+    let publisher = lease.publisher()?;
+    write_jdk_module_descriptors_with_lease(fingerprint, descriptors, publisher)
+}
+
+/// Cache JDK module descriptors under a mandatory `publisher` lease, releasing
+/// it on commit or error.
+pub(crate) fn write_jdk_module_descriptors_with_lease(
+    fingerprint: u64,
+    descriptors: &[ModuleDescriptor],
+    publisher: PublisherLease,
+) -> Result<(), CacheError> {
     let key = jdk_modules_key(fingerprint);
     let descriptors = descriptors.to_vec();
-    store.write(|w| w.put(Table::DeclIndex, &key, &descriptors))?;
+    publisher.publish(|w| w.put(Table::DeclIndex, &key, &descriptors))?;
     Ok(())
 }
 
-/// Write every one of `indexes`, each an archive's content hash, target
-/// release and class index, to the shared user cache in one transaction
-/// (REQ-3114). An index of content a classpath scan retired is skipped.
-pub(crate) fn write_archive_indexes(
-    indexes: &[([u8; 16], Option<u16>, &JarClassIndex)],
+/// Write every one of `indexes`, each an archive's location identity, content
+/// hash, target release and class index, under mandatory `publishers` (all
+/// belonging to one open library store) in one transaction (REQ-3114). An
+/// index of retired or superseded content is skipped.
+pub(crate) fn write_archive_indexes_with_leases(
+    indexes: &[ArchiveIndexEntry<'_>],
+    publishers: Vec<PublisherLease>,
 ) -> Result<(), CacheError> {
-    let store = open_library_store(&default_cache_dir(None))?;
-    store.write(|w| {
-        for (hash, release, index) in indexes {
-            if !w.archive_retired(hash)? {
-                w.put(Table::DeclIndex, &archive_index_key(hash, *release), *index)?;
+    let Some(first) = publishers.first() else {
+        return Ok(());
+    };
+    let store = Arc::clone(first.store());
+    store.publish_with_leases(publishers, |w| {
+        for entry in indexes {
+            if w.archive_publishable(entry.location.as_ref(), &entry.hash)? {
+                w.put(
+                    Table::DeclIndex,
+                    &archive_index_key(&entry.hash, entry.release),
+                    entry.index,
+                )?;
             }
         }
         Ok(())
@@ -418,6 +380,13 @@ fn jdk_modules_key(fingerprint: u64) -> Vec<u8> {
     key
 }
 
+/// The 16-byte location identity for a classpath archive path, shared by
+/// [`record_archives`] and queued archive writes so commit transactions can
+/// reject stale snapshots whose location has moved on.
+pub(crate) fn archive_location(path: &Path) -> [u8; 16] {
+    *vlie_common::ContentHash::of_bytes(path.as_os_str().as_encoded_bytes()).as_bytes()
+}
+
 /// Reconcile the shared cache with newly observed classpath content.
 ///
 /// # Errors
@@ -429,18 +398,12 @@ pub fn record_archives(
     let archives: Vec<_> = entries
         .iter()
         .filter(|e| e.hash != [0; 16])
-        .map(|e| {
-            (
-                *vlie_common::ContentHash::of_bytes(e.path.as_os_str().as_encoded_bytes())
-                    .as_bytes(),
-                e.hash,
-            )
-        })
+        .map(|e| (archive_location(&e.path), e.hash))
         .collect();
     if !archives.is_empty() {
-        let store = open_library_store(cache_dir)?;
-        if !store.archives_registered(&archives) {
-            store.write(|w| w.update_archives(&archives))?;
+        let lease = open_library_store(cache_dir)?;
+        if !lease.store().archives_registered(&archives) {
+            lease.store().write(|w| w.update_archives(&archives))?;
         }
     }
     Ok(())
@@ -534,6 +497,7 @@ mod tests {
         use crate::class_stub::UnreadableClass;
 
         let tmp = TempDir::new().unwrap();
+        let _lease = open_library_store(tmp.path()).unwrap();
         let jar_hash = [1; 16];
         for (fqn, path, unreadable) in [
             (
@@ -576,6 +540,7 @@ mod tests {
         use std::io::Write;
 
         let db = vlie_salsa::VlieDatabase::new();
+        let _lease = crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
         let original = tmp.path().join("original.jar");
         // The class name is new on every run, so is the content hash, and no
@@ -610,7 +575,8 @@ mod tests {
     fn replacing_an_archive_preserves_other_paths_and_evicts_all_releases() {
         let tmp = TempDir::new().unwrap();
         let dir = tmp.path();
-        let store = open_library_store(dir).unwrap();
+        let lease = open_library_store(dir).unwrap();
+        let store = lease.store();
         let entry = |name: &str, hash| vlie_salsa::JarEntry::new(dir.join(name), [hash; 16]);
         record_archives(dir, &[entry("a", 1), entry("copy", 1), entry("other", 2)]).unwrap();
         for hash in [[1; 16], [2; 16]] {
@@ -657,11 +623,25 @@ mod tests {
         };
         record_archives(dir, &[entry("a", 3)]).unwrap();
         assert!(present([1; 16]));
+        // A publisher started before the last path changed holds a publisher lease.
+        let delayed = lease.publisher().unwrap();
         record_archives(dir, &[entry("copy", 3)]).unwrap();
         assert!(!present([1; 16]));
-        // A batch queued before the last path changed can arrive after eviction.
-        write_class_stub_to_cache([1; 16], "A", &ClassStub::new("A".into()), dir).unwrap();
+        assert!(store.write(|w| w.archive_retired(&[1; 16])).unwrap());
+        // The delayed batch arrives after eviction and is rejected, pruning its marker.
+        let stale = ClassStub::new("A".into());
+        write_class_stubs_with_leases(
+            &[StubEntry {
+                location: None,
+                hash: [1; 16],
+                fqn: "A",
+                stub: &stale,
+            }],
+            vec![delayed],
+        )
+        .unwrap();
         assert!(!present([1; 16]));
+        assert!(!store.write(|w| w.archive_retired(&[1; 16])).unwrap());
         assert!(present([2; 16]));
         invalidate_stale_cache(dir, &[[3; 16]]).unwrap();
         assert!(!present([2; 16]));
@@ -679,6 +659,7 @@ mod tests {
     fn write_and_read_class_stub() {
         let tmp = TempDir::new().unwrap();
         let cache_dir = tmp.path();
+        let _lease = open_library_store(cache_dir).unwrap();
         let jar_hash = [1u8; 16];
 
         let mut stub = ClassStub::new(SmolStr::from("java.lang.String"));
@@ -734,6 +715,7 @@ mod tests {
         );
 
         let stub = ClassStub::new(SmolStr::from("p.Cold"));
+        let lease = open_library_store(&cache_dir).unwrap();
         write_class_stub_to_cache([3; 16], "p.Cold", &stub, &cache_dir).unwrap();
         write_jdk_module_descriptors(7, &[], &cache_dir).unwrap();
         assert!(opened_library_store(&cache_dir).is_some());
@@ -743,6 +725,8 @@ mod tests {
                 .is_some()
         );
         assert_eq!(read_jdk_module_descriptors(7, &cache_dir), Some(Vec::new()));
+        drop(lease);
+        assert!(opened_library_store(&cache_dir).is_none());
     }
 
     #[test]
@@ -761,6 +745,7 @@ mod tests {
     fn invalidate_stale_cache_removes_old() {
         let tmp = TempDir::new().unwrap();
         let cache_dir = tmp.path();
+        let _lease = open_library_store(cache_dir).unwrap();
         let (kept, dropped) = ([1u8; 16], [2u8; 16]);
 
         write_class_stub_to_cache(kept, "A", &ClassStub::new(SmolStr::from("A")), cache_dir)
@@ -791,7 +776,7 @@ mod tests {
 
         clear_cache(cache_dir).unwrap();
         assert!(vlie_store::inspect(cache_dir).unwrap().missing);
-        open_library_store(cache_dir).unwrap();
+        let _lease = open_library_store(cache_dir).unwrap();
 
         assert!(
             read_class_stub_from_cache([3; 16], "A", cache_dir)
@@ -804,6 +789,7 @@ mod tests {
     fn library_maintenance_wrappers_preserve_reads_on_failure() {
         let dir = default_cache_dir(None);
         let hash = [19; 16];
+        let lease = open_library_store(&dir).unwrap();
         write_class_stub_to_cache(
             hash,
             "Maintenance",
@@ -814,7 +800,6 @@ mod tests {
         let status = library_cache_status().unwrap();
         assert_eq!(status.tables["stubs"].entries, 1);
         let alias = dir.join("..").join(dir.file_name().unwrap());
-        let store = opened_library_store(&dir).unwrap();
         assert!(matches!(
             clear_cache(&alias),
             Err(vlie_store::StoreError::ReadOnly { .. })
@@ -832,13 +817,13 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+        let format_dir = lease.store().path().to_path_buf();
         let writer = std::fs::File::options()
             .read(true)
             .write(true)
-            .open(store.path().join("writer.lock"))
+            .open(format_dir.join("writer.lock"))
             .unwrap();
         writer.try_lock().unwrap();
-        drop(store);
         assert!(matches!(
             library_cache_status(),
             Err(vlie_store::StoreError::ReadOnly { .. })
@@ -857,37 +842,27 @@ mod tests {
                 .is_some()
         );
         writer.unlock().unwrap();
-        let store = opened_library_store(&dir).unwrap();
-        let lease = std::fs::File::open(store.path().join("recovery.lock")).unwrap();
-        lease.try_lock_shared().unwrap();
-        drop(store);
+        let peer_lease = std::fs::File::open(format_dir.join("recovery.lock")).unwrap();
+        peer_lease.try_lock_shared().unwrap();
+        drop(lease);
         assert!(matches!(
             compact_library_cache(),
             Err(vlie_store::StoreError::ReadOnly { .. })
         ));
-        assert!(
-            read_class_stub_from_cache(hash, "Maintenance", &dir)
-                .unwrap()
-                .is_some()
-        );
         assert!(matches!(
             clear_cache(&alias),
             Err(vlie_store::StoreError::ReadOnly { .. })
         ));
-        assert!(
-            read_class_stub_from_cache(hash, "Maintenance", &dir)
-                .unwrap()
-                .is_some()
-        );
-        lease.unlock().unwrap();
+        peer_lease.unlock().unwrap();
         assert!(!compact_library_cache().unwrap().missing);
         assert!(library_cache_status().unwrap().last_compaction.is_some());
-        open_library_store(&dir).unwrap();
+        let lease = open_library_store(&dir).unwrap();
         assert!(
             read_class_stub_from_cache(hash, "Maintenance", &dir)
                 .unwrap()
                 .is_some()
         );
+        drop(lease);
         clear_library_cache().unwrap();
         assert!(library_cache_status().unwrap().missing);
         assert!(
@@ -922,6 +897,7 @@ mod tests {
     fn concurrent_writes_of_one_entry_stay_readable() {
         let tmp = TempDir::new().unwrap();
         let cache_dir = tmp.path().to_path_buf();
+        let _lease = open_library_store(&cache_dir).unwrap();
         let jar_hash = [7u8; 16];
 
         std::thread::scope(|s| {
@@ -938,5 +914,38 @@ mod tests {
             .unwrap()
             .expect("the entry must exist and deserialize");
         assert_eq!(found.fqn, "java.lang.String");
+    }
+
+    #[test]
+    fn library_cache_lease_retires_when_dropped_and_reopens_cleanly() {
+        let tmp = TempDir::new().unwrap();
+        let cache_dir = tmp.path();
+        let lease = open_library_store(cache_dir).unwrap();
+        let weak = Arc::downgrade(lease.store());
+        let stub = ClassStub::new(SmolStr::from("p.Leased"));
+        write_class_stub_to_cache([9; 16], "p.Leased", &stub, cache_dir).unwrap();
+
+        let reader = opened_library_store(cache_dir).expect("live reader lease");
+        drop(lease);
+        assert!(weak.upgrade().is_some(), "reader lease keeps store alive");
+        assert_eq!(
+            read_class_stub_from_cache([9; 16], "p.Leased", cache_dir).unwrap(),
+            Some(stub.clone())
+        );
+
+        drop(reader);
+        assert!(
+            weak.upgrade().is_none(),
+            "idle store retires once last lease drops"
+        );
+        assert!(opened_library_store(cache_dir).is_none());
+        assert!(!vlie_store::compact(cache_dir).unwrap().missing);
+
+        let reopened = open_library_store(cache_dir).unwrap();
+        assert_eq!(
+            read_class_stub_from_cache([9; 16], "p.Leased", cache_dir).unwrap(),
+            Some(stub)
+        );
+        drop(reopened);
     }
 }

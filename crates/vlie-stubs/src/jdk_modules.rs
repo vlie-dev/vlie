@@ -265,13 +265,16 @@ fn load_jdk_module_descriptors(
         {
             return Arc::from(cached);
         }
+        let publisher = crate::disk_cache::begin_library_publisher(cache_dir);
         let descriptors: Arc<[ModuleDescriptor]> =
             Arc::from(decode_jdk_descriptors(source.path, source.release));
-        if !descriptors.is_empty() {
+        if !descriptors.is_empty()
+            && let Some(publisher) = publisher
+        {
             crate::cache_writer::queue_jdk_modules(
                 fingerprint,
                 Arc::clone(&descriptors),
-                Arc::from(cache_dir),
+                publisher,
             );
         }
         descriptors

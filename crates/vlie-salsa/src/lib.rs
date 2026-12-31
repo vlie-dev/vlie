@@ -294,6 +294,13 @@ pub trait Db: salsa::Database {
     fn set_extension_config_files(&mut self, files: ExtensionConfigFiles);
     /// Install a single diagnostic configuration for all files.
     fn set_diagnostics_config(&mut self, config: DiagnosticsConfig);
+    /// Retain or replace an opaque library-cache lease alongside this database
+    /// and its snapshots until dropped.
+    fn set_library_cache_lease(
+        &mut self,
+        _lease: Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+    ) {
+    }
 }
 
 /// Whether the check that reports `kind` runs on `file`.

@@ -138,15 +138,40 @@ fn load_class_stub_through(
     if let Some(decoded) = memoized() {
         return Ok(Some(decoded.stub));
     }
-    let loaded = match stub_memo().get(jar_hash, path_str) {
-        Some(decoded) => Some(decoded),
-        None => crate::timing::measure_decode(|| decode_class_stub(reader, jar_hash, path_str))?,
-    };
+    let location = Some(disk_cache::archive_location(reader.path));
+    if let Some(mut decoded) = stub_memo().get(jar_hash, path_str) {
+        if !decoded.stored
+            && decoding == Decoding::Lookup
+            && let Some(publisher) = disk_cache::begin_library_publisher(&shared_cache_dir())
+        {
+            crate::cache_writer::queue(
+                location,
+                jar_hash,
+                path_str,
+                decoded.stub.clone(),
+                publisher,
+            );
+            decoded.stored = true;
+            stub_memo().insert(jar_hash, path_str, decoded.clone());
+        }
+        return Ok(Some(decoded.stub));
+    }
+    let publisher = disk_cache::begin_library_publisher(&shared_cache_dir());
+    let loaded = crate::timing::measure_decode(|| decode_class_stub(reader, jar_hash, path_str))?;
     let Some(mut decoded) = loaded else {
         return Ok(None);
     };
-    if !decoded.stored && decoding == Decoding::Lookup {
-        crate::cache_writer::queue(jar_hash, path_str, decoded.stub.clone(), shared_cache_dir());
+    if !decoded.stored
+        && decoding == Decoding::Lookup
+        && let Some(publisher) = publisher
+    {
+        crate::cache_writer::queue(
+            location,
+            jar_hash,
+            path_str,
+            decoded.stub.clone(),
+            publisher,
+        );
         decoded.stored = true;
     }
     stub_memo().insert(jar_hash, path_str, decoded.clone());
@@ -616,6 +641,9 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // Miss: build from the archive, then persist for other processes. The
     // entry is opened first, which costs no `stat`; only a path that fails
     // to open is asked whether it is a class directory, whatever its name.
+    let publisher = (hash != [0; 16])
+        .then(|| disk_cache::begin_library_publisher(&default_cache_dir(None)))
+        .flatten();
     CLASS_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
     let mut failure = None;
     let index = match build_file_index(archive, release) {
@@ -639,8 +667,18 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // An archive read without a class, a manifest-only jar, is stored as the
     // empty index it is, so a restart does not read it again; only an
     // archive that could not be read stays out of the store.
-    if current && failure.is_none() && hash != [0; 16] {
-        crate::cache_writer::queue_index(hash, release, index.clone());
+    if current
+        && failure.is_none()
+        && hash != [0; 16]
+        && let Some(publisher) = publisher
+    {
+        crate::cache_writer::queue_index(
+            Some(disk_cache::archive_location(archive)),
+            hash,
+            release,
+            index.clone(),
+            publisher,
+        );
     }
     BuiltIndex {
         index,
@@ -770,6 +808,9 @@ fn has_kotlin_classes(
     {
         return known;
     }
+    let publisher = (hash != [0; 16])
+        .then(|| disk_cache::begin_library_publisher(&default_cache_dir(None)))
+        .flatten();
     KOTLIN_SEARCHES.fetch_add(1, Ordering::Relaxed);
     let mut reader = ClassReader::new(archive);
     let mut found = false;
@@ -796,8 +837,14 @@ fn has_kotlin_classes(
         && hash != [0; 16]
         && vlie_common::ContentHash::of_classpath_entry(archive)
             .is_ok_and(|now| *now.as_bytes() == hash)
+        && let Some(publisher) = publisher
     {
-        crate::cache_writer::queue_kotlin_classes(hash, found);
+        crate::cache_writer::queue_kotlin_classes(
+            Some(disk_cache::archive_location(archive)),
+            hash,
+            found,
+            publisher,
+        );
     }
     found || !complete
 }
@@ -877,6 +924,9 @@ fn build_archive_symbols(
             current: true,
         };
     }
+    let publisher = (hash != [0; 16])
+        .then(|| disk_cache::begin_library_publisher(&default_cache_dir(None)))
+        .flatten();
     SYMBOL_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
     // The archive opens once for every class its stub cache misses.
     let mut reader = ClassReader::new(archive);
@@ -930,12 +980,17 @@ fn build_archive_symbols(
         && (hash == [0; 16]
             || vlie_common::ContentHash::of_classpath_entry(archive)
                 .is_ok_and(|now| *now.as_bytes() == hash));
-    if current && hash != [0; 16] {
+    if current
+        && hash != [0; 16]
+        && let Some(publisher) = publisher
+    {
         crate::cache_writer::queue_archive_value(
+            Some(disk_cache::archive_location(archive)),
             hash,
             release,
             source_set.cloned(),
             ArchiveValue::Symbols(index.clone()),
+            publisher,
         );
     }
     BuiltSymbols { index, current }
@@ -956,6 +1011,9 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
     {
         return Arc::new(references);
     }
+    let publisher = (hash != [0; 16])
+        .then(|| disk_cache::begin_library_publisher(&default_cache_dir(None)))
+        .flatten();
     let mut reader = ClassReader::new(archive);
     let mut collector = crate::class_references::Collector::default();
     let mut complete = true;
@@ -986,12 +1044,15 @@ pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassR
         && hash != [0; 16]
         && vlie_common::ContentHash::of_classpath_entry(archive)
             .is_ok_and(|now| *now.as_bytes() == hash)
+        && let Some(publisher) = publisher
     {
         crate::cache_writer::queue_archive_value(
+            Some(disk_cache::archive_location(archive)),
             hash,
             release,
             source_set.clone(),
             ArchiveValue::References(references.clone()),
+            publisher,
         );
     }
     references
@@ -2047,7 +2108,7 @@ pub(crate) mod tests {
     /// as the empty index it is, so a restart builds nothing for it.
     #[test]
     fn an_archive_without_nameable_classes_is_stored_empty() {
-        crate::open_stub_cache();
+        let _lease = crate::open_stub_cache();
         let db = VlieDatabase::new();
         for entries in [&[][..], &["sun/internal/Hidden.class"][..]] {
             let tmp = TempDir::new().unwrap();
@@ -2068,7 +2129,7 @@ pub(crate) mod tests {
     /// parse its class again.
     #[test]
     fn a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it() {
-        crate::open_stub_cache();
+        let _lease = crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
         // The last one is an anonymous class, which the build passes over.
         let names = ["bulk/Early", "bulk/Later", "bulk/Never", "bulk/Never$1"];
@@ -2120,7 +2181,7 @@ pub(crate) mod tests {
     /// the next lookup builds again.
     #[test]
     fn an_index_built_around_an_unreadable_class_is_not_stored() {
-        crate::open_stub_cache();
+        let _lease = crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
         let (path, hash) = unique_jar(tmp.path(), &["p/Gone.class"]);
         let classes = JarClassIndex::build_from_path(&path, None).unwrap();
@@ -2166,6 +2227,7 @@ pub(crate) mod tests {
     #[test]
     fn a_cold_index_lookup_waits_for_no_writer() {
         let _guard = WRITE_LOCK_TEST_MUTEX.lock();
+        let _lease = crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("lib.jar");
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -2203,6 +2265,66 @@ pub(crate) mod tests {
         assert!(disk_cache::read_archive_index(&hash, None).is_some());
     }
 
+    /// REQ-1155, REQ-3108: retiring an archive with no publisher active and
+    /// pruning its marker still prevents a stale `JarId` from storing replaced
+    /// bytes under the old hash, because the queued write carries the archive's
+    /// location identity and commit checks `archive:<location>`.
+    #[test]
+    fn stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash() {
+        let _guard = WRITE_LOCK_TEST_MUTEX.lock();
+        let lease = crate::open_stub_cache().expect("shared stub cache opens");
+        let cache_dir = shared_cache_dir();
+        let tmp = TempDir::new().unwrap();
+        let (jar_path, old_hash) = jar_of_classes(
+            tmp.path(),
+            &[("stale/Target.class", &minimal_class("stale/Target"))],
+        );
+        let old_entry = JarEntry::new(jar_path.clone(), old_hash);
+        disk_cache::record_archives(&cache_dir, std::slice::from_ref(&old_entry)).unwrap();
+
+        // Replace the archive on disk at the exact same path with different bytes
+        // and retire `old_hash` with no publisher active, then prune the marker.
+        let replacement_bytes = minimal_class("stale/Target");
+        {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar_path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("stale/Target.class", opts).unwrap();
+            std::io::Write::write_all(&mut zip, &replacement_bytes).unwrap();
+            zip.start_file("stale/Extra.class", opts).unwrap();
+            std::io::Write::write_all(&mut zip, &minimal_class("stale/Extra")).unwrap();
+            zip.finish().unwrap();
+        }
+        let new_hash = *vlie_common::ContentHash::of_classpath_entry(&jar_path)
+            .unwrap()
+            .as_bytes();
+        assert_ne!(new_hash, old_hash);
+        disk_cache::record_archives(&cache_dir, &[JarEntry::new(jar_path, new_hash)]).unwrap();
+        // Prune the marker in a subsequent write transaction with no publisher active.
+        assert!(lease.store().prune_retired_archives().unwrap() >= 1);
+        assert!(
+            !lease
+                .store()
+                .write(|w| w.archive_retired(&old_hash))
+                .unwrap(),
+            "retirement marker must be pruned before stale JarId lookup"
+        );
+
+        // An older database snapshot still holding `JarId(jar_path, old_hash)`
+        // runs `lookup_class_stub`; nothing may be stored under `old_hash`.
+        let db = VlieDatabase::new();
+        let stale_jar = old_entry.jar_id(&db);
+        let class_path = InternedPath::new(&db, SmolStr::from("stale/Target.class"));
+        let _ = lookup_class_stub(&db, stale_jar, class_path);
+        crate::drain_stub_cache();
+
+        assert!(
+            disk_cache::read_class_stub_from_cache(old_hash, "stale/Target.class", &cache_dir)
+                .unwrap()
+                .is_none(),
+            "stale JarId lookup must never persist replaced bytes under the retired hash"
+        );
+    }
+
     /// REQ-3114: while another writer holds the store, `jar_class_index` and
     /// `lookup_class_stub` build and return their results without waiting
     /// for it and leave the store untouched, so neither query writes the
@@ -2211,7 +2333,7 @@ pub(crate) mod tests {
     #[test]
     fn the_stub_queries_write_no_disk_cache_inside_a_query() {
         let _guard = WRITE_LOCK_TEST_MUTEX.lock();
-        crate::open_stub_cache();
+        let _lease = crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
         let (path, hash) = jar_of_classes(
             tmp.path(),

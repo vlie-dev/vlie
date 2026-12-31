@@ -58,17 +58,32 @@
 //! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests::review_store_open_is_independent_of_another_directory` |
 //! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests::review_deserialization_failure_after_bytecheck_quarantines_store` |
 //! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests::review_map_growth_fails_when_capacity_cannot_double` |
+//! | Worktree and configuration churn keeps open environments bounded by live leases. | concurrency or cancellation | REQ-6223 | `tests::worktree_and_configuration_churn_keeps_open_environments_bounded_by_live_leases` |
+//! | Concurrent live readers and other format versions survive idle handle retirement. | concurrency or cancellation | REQ-0772, REQ-9899 | `tests::concurrent_live_readers_and_other_format_versions_survive_idle_handle_retirement` |
+//! | Concurrent last-drop, reopen, and inspect calls serialize cleanly without deadlock or duplicate opens. | concurrency or cancellation | REQ-9899 | `tests::concurrent_last_drop_reopen_and_inspect_never_deadlock_or_duplicate` |
+//! | Failed opens and failed writes leave no lease or registry entry behind. | error path | REQ-9899 | `tests::failed_open_and_failed_write_leave_no_lease_behind` |
+//! | Delayed publishers keep retired content rejected until their leases end and markers prune. | concurrency or cancellation | REQ-1155 | `tests::delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease_ends` |
+//! | A publisher registering between archive-retirement scan and commit sees the retirement both in process and across processes. | concurrency or cancellation | REQ-1155 | `tests::publisher_registering_between_update_archives_scan_and_commit_sees_retirement` |
+//! | Staging a new environment's publisher lock prevents concurrent peer scans from unlinking a live opener. | concurrency or cancellation | REQ-1155 | `tests::publisher_registry_open_racing_peer_scans_never_loses_liveness_lock` |
+//! | Malformed retirement sequence and marker metadata fail as corrupt. | error path | REQ-1155 | `tests::malformed_retirement_metadata_fails_as_corrupt` |
+//! | Archive retirement markers stay bounded across repeated retirement and publication. | pure data structure or algorithm | REQ-1155 | `tests::retirement_markers_stay_bounded_across_repeated_retirement_and_publication` |
+//! | Reclaim bounds per-step scanned keys, candidates, and write mutations over many live and stale entries. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_bounds_step_batch_and_transaction_size_across_many_candidates` |
+//! | Ownership take-up between stale-touch read and write preserves the touch record. | concurrency or cancellation | REQ-6223 | `reclaim::tests::stale_touch_taken_up_between_read_and_write_stays` |
+//! | Malformed reference values in a gone checkout fail cleanly instead of spinning. | error path | REQ-6223 | `reclaim::tests::malformed_ref_value_in_gone_checkout_fails_instead_of_spinning` |
+//! | A failed reclaim step rolls back partial mutations, leaves the store consistent, and lets the next pass finish. | error path | REQ-6223 | `reclaim::tests::failed_reclaim_step_leaves_store_consistent_and_next_pass_finishes` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 mod format_version;
+mod lease;
 mod lock;
 mod maintenance;
 mod open;
 mod read;
 mod reclaim;
 mod references;
+mod registry;
 mod retention;
 pub mod rkyv_with;
 mod sys;
@@ -76,20 +91,23 @@ mod table;
 mod writer;
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+#[cfg(test)]
+use self::lease::LeaseCounters;
+use self::lease::{PublisherRegistry, RecoveryLease};
 use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
 use heed::types::Bytes;
 use heed::{Database, Env};
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::RwLock;
 use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::rancor::Error;
 use rkyv::{Archive, Archived, Deserialize};
-use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
+pub use self::lease::{LeaseKind, PublisherLease, ReaderLease, StoreLease};
 pub use self::maintenance::{
     CompactReport, StoreStatus, TableStatus, VersionStatus, clear, compact, inspect,
 };
@@ -162,15 +180,16 @@ type StoreEnv = yoke::Yoke<StoreHandles<'static>, Box<Env>>;
 
 /// One open LMDB environment and its tables.
 pub struct Store {
-    // The environment and its handles close before the recovery lease.
-    environment: StoreEnv,
+    // Dropped first in `Drop::drop` so the LMDB mapping closes before
+    // releasing the recovery lease.
+    environment: Option<StoreEnv>,
     /// Held shared by every transaction and exclusively by a map resize,
     /// because LMDB resizes the map only with no transaction active.
     gate: RwLock<sys::Mapping>,
     corrupt: AtomicBool,
     guard: sys::Guard,
     // Prevent recovery from replacing files underneath a live peer.
-    _lease: std::fs::File,
+    recovery_lease: Option<RecoveryLease>,
     /// The write lock file, locked by the one writer of every process at a
     /// time; the mutex serializes this process's threads, because one file
     /// handle can't tell them apart.
@@ -185,7 +204,41 @@ pub struct Store {
     versions: [AtomicU32; Table::ALL.len()],
     /// How the reclaim pass drops claims from each table that records them.
     retire: [OnceLock<RetireClaims>; Table::ALL.len()],
+    /// Active typed leases held on this environment in this process.
+    #[cfg(test)]
+    leases: LeaseCounters,
+    /// Active archive publisher leases and retirement sequence tracking.
+    publishers: PublisherRegistry,
+    /// Whether this environment is tracked in the process-local registry.
+    registered: AtomicBool,
     path: PathBuf,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let registered = self.registered.load(Ordering::Acquire);
+        if registered {
+            registry::begin_close(&self.path);
+        }
+        struct FinishClose<'a> {
+            path: &'a Path,
+            registered: bool,
+        }
+        impl Drop for FinishClose<'_> {
+            fn drop(&mut self) {
+                if self.registered {
+                    registry::finish_close(self.path);
+                }
+            }
+        }
+        let _finish = FinishClose {
+            path: &self.path,
+            registered,
+        };
+        drop(self.environment.take());
+        self.publishers.release_files();
+        drop(self.recovery_lease.take());
+    }
 }
 
 impl std::fmt::Debug for Store {
@@ -194,47 +247,23 @@ impl std::fmt::Debug for Store {
     }
 }
 
-/// Fully initialized environments shared by this process.
-static OPEN_STORES: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
-    Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
-
-/// Canonical paths undergoing an open or explicit maintenance. The registry
-/// mutex never spans disk I/O, and operations on unrelated directories need
-/// not wait for each other's environment or process locks.
-static BUSY_PATHS: Mutex<FxHashSet<PathBuf>> = Mutex::new(FxHashSet::with_hasher(FxBuildHasher));
-static PATHS_AVAILABLE: Condvar = Condvar::new();
-
-struct StorePathGuard(PathBuf);
-
-impl StorePathGuard {
-    fn acquire(path: PathBuf) -> Self {
-        let mut busy = BUSY_PATHS.lock();
-        while busy.contains(&path) {
-            PATHS_AVAILABLE.wait(&mut busy);
-        }
-        busy.insert(path.clone());
-        Self(path)
-    }
-}
-
-impl Drop for StorePathGuard {
-    fn drop(&mut self) {
-        BUSY_PATHS.lock().remove(&self.0);
-        PATHS_AVAILABLE.notify_all();
-    }
-}
-
 impl Store {
+    fn environment(&self) -> &StoreEnv {
+        self.environment
+            .as_ref()
+            .expect("invariant: Store environment stays live until Drop")
+    }
+
     fn env(&self) -> &Env {
-        self.environment.backing_cart()
+        self.environment().backing_cart()
     }
 
     fn tables(&self) -> &Tables<'_> {
-        &self.environment.get().tables
+        &self.environment().get().tables
     }
 
     fn meta(&self) -> Db<'_> {
-        self.environment.get().meta
+        self.environment().get().meta
     }
 
     /// The directory the environment lives in.
@@ -301,7 +330,7 @@ impl Store {
     ///
     /// Returns every maintenance failure after attempting all open stores.
     pub fn compact_open_stores() -> Vec<StoreError> {
-        let stores: Vec<_> = OPEN_STORES.lock().values().cloned().collect();
+        let stores = registry::live_stores();
         stores
             .into_iter()
             .filter_map(|store| store.compact().err())
@@ -315,6 +344,7 @@ impl Store {
                 let prefix = format!("{META_USED}{}:", table.name());
                 self.prune_versions(writer, table, &prefix)?;
             }
+            writer.prune_retired_archives()?;
             Ok(())
         })?;
         self.reclaim(UNREFERENCED_RETENTION)?;
@@ -334,8 +364,13 @@ impl Store {
             .prefix_iter(w.txn, prefix.as_bytes())?
             .map(|entry| {
                 let (key, at) = entry?;
-                let version = key[prefix.len()..].try_into().map_err(|_| StoreError::Corrupt { table: "meta" })?;
-                let at = at.try_into().map(u64::from_le_bytes).map_err(|_| StoreError::Corrupt { table: "meta" })?;
+                let version = key[prefix.len()..]
+                    .try_into()
+                    .map_err(|_| StoreError::Corrupt { table: "meta" })?;
+                let at = at
+                    .try_into()
+                    .map(u64::from_le_bytes)
+                    .map_err(|_| StoreError::Corrupt { table: "meta" })?;
                 Ok((at, version))
             })
             .collect::<Result<_, StoreError>>()?;

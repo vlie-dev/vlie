@@ -270,7 +270,7 @@ fn library_index_survives_a_restart() {
         let start = Instant::now();
         let cache = vlie_stubs::default_cache_dir(None);
         assert_eq!(cache.exists(), phase == "warm");
-        vlie_stubs::open_stub_cache();
+        let _library_cache = vlie_stubs::open_stub_cache();
         let mut db = TestDb::new();
         let (kotlin, _) = db.add_kotlin("package u\n");
         db.seal_workspace();

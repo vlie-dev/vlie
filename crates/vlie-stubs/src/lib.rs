@@ -22,11 +22,16 @@
 //! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
 //! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
+//! | Library cache leases keep the shared store open for readers and retire it when dropped. | concurrency or cancellation | REQ-6214 | `disk_cache::tests::library_cache_lease_retires_when_dropped_and_reopens_cleanly` |
+//! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `cache_writer::tests::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
+//! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `queries::tests::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
+//! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `prefetch::tests::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 mod automatic_module;
+mod cache_lifecycle;
 mod cache_writer;
 mod class_parser;
 mod class_references;
@@ -141,8 +146,9 @@ pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 /// Disk cache for parsed stubs.
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};
 pub use disk_cache::{
-    CacheError, clear_library_cache, compact_library_cache, default_cache_dir,
-    invalidate_stale_cache, library_cache_status, open_stub_cache, record_archives,
+    CacheError, LibraryCacheLease, clear_library_cache, compact_library_cache, default_cache_dir,
+    invalidate_stale_cache, library_cache_status, open_stub_cache, open_stub_cache_at,
+    record_archives,
 };
 
 /// Error type for stub parsing failures.

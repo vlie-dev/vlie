@@ -15,5 +15,5 @@ pub const STORE_FORMAT_VERSION: u32 = if option_env!("VLIE_TEST_UPGRADE_BUILD").
     // Reserved for the alternate build in the platform upgrade fixture.
     u32::MAX
 } else {
-    2
+    3
 };

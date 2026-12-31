@@ -45,6 +45,9 @@ pub struct VlieDatabase {
     /// or load failure, so concurrent workers observing `PropagatedPanic` in
     /// the same revision classify it as a cancellation rather than a panic.
     stale_load_revision: Arc<Mutex<Option<salsa::Revision>>>,
+    /// Opaque library-cache lease kept alive while this database and its
+    /// snapshots remain live.
+    library_cache_lease: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -146,6 +149,7 @@ impl VlieDatabase {
             handles: None,
             extension_host: Arc::new(vlie_ext_abi::NoExtensions),
             stale_load_revision: Arc::new(Mutex::new(None)),
+            library_cache_lease: None,
         };
         let handles = Handles::builder(
             None,
@@ -750,6 +754,10 @@ impl crate::Db for VlieDatabase {
     fn set_extension_config_files(&mut self, files: crate::ExtensionConfigFiles) {
         VlieDatabase::set_extension_config_files(self, files);
     }
+
+    fn set_library_cache_lease(&mut self, lease: Option<Arc<dyn std::any::Any + Send + Sync>>) {
+        self.library_cache_lease = lease;
+    }
 }
 
 impl Clone for VlieDatabase {
@@ -763,6 +771,7 @@ impl Clone for VlieDatabase {
             handles: self.handles,
             extension_host: Arc::clone(&self.extension_host),
             stale_load_revision: Arc::clone(&self.stale_load_revision),
+            library_cache_lease: self.library_cache_lease.clone(),
         };
         db.set_call(self.call.clone());
         db

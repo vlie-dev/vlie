@@ -34,11 +34,15 @@ pub fn bootstrap_classpath_roots<D: Db>(
 }
 
 /// The classpath scanning the workspace roots found, each archive hashed,
-/// before it becomes the database's input. Hashing every archive is the
-/// costly part, so the language server scans on a background job
-/// (ADR-0457).
+/// before it becomes the database's input, together with the library-cache
+/// lease opened for the scan. Hashing every archive is the costly part, so
+/// the language server scans on a background job (ADR-0457).
 #[must_use = "pass to apply_classpath and report every ClasspathWarning (REQ-8661)"]
-pub struct ClasspathScan(Vec<JarEntry>, Vec<ClasspathWarning>);
+pub struct ClasspathScan(
+    Vec<JarEntry>,
+    Vec<ClasspathWarning>,
+    Option<vlie_stubs::LibraryCacheLease>,
+);
 
 impl ClasspathScan {
     /// The scan of `jars`, with the library caches brought in line with
@@ -52,6 +56,7 @@ impl ClasspathScan {
         warnings: Vec<ClasspathWarning>,
         workspace_roots: &[PathBuf],
         shared_cache_dir: &Path,
+        library_cache: Option<vlie_stubs::LibraryCacheLease>,
     ) -> Self {
         if let Err(error) = vlie_stubs::record_archives(shared_cache_dir, &jars) {
             tracing::warn!(%error, "shared classpath cache unavailable");
@@ -65,13 +70,13 @@ impl ClasspathScan {
                 tracing::warn!(%error, "project classpath cache unavailable");
             }
         }
-        Self(jars, warnings)
+        Self(jars, warnings, library_cache)
     }
 }
 
-/// Set the scanned classpath as the one [`ClasspathInput`], and return each
-/// warning the scan raised, for the caller to report where its user reads
-/// warnings.
+/// Set the scanned classpath as the one [`ClasspathInput`], transfer the
+/// scan's library-cache lease to `db`, and return each warning the scan
+/// raised, for the caller to report where its user reads warnings.
 #[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
 pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathWarning> {
     let jars_arc: Arc<[JarEntry]> = Arc::from(scan.0);
@@ -79,6 +84,10 @@ pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathW
         .durability(vlie_salsa::Durability::HIGH)
         .new(db);
     db.set_classpath(classpath);
+    db.set_library_cache_lease(
+        scan.2
+            .map(|lease| Arc::new(lease) as Arc<dyn std::any::Any + Send + Sync>),
+    );
     db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
     scan.1
 }
@@ -86,10 +95,10 @@ pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathW
 /// Find the JDK view, the Kotlin stdlib and every root's dependency
 /// archives, and hash each, touching no database.
 pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
-    // The library cache opens here, outside every query, so the queries
-    // reading the classpath's stubs and indexes read it from their first
-    // call and never open the store themselves (REQ-3114).
-    vlie_stubs::open_stub_cache();
+    // The library cache opens here, outside every query, and travels with the
+    // scan into `apply_classpath` so the database and its snapshots hold the
+    // lease while queries read stubs and indexes (REQ-3114).
+    let library_cache = vlie_stubs::open_stub_cache();
     let mut jars: Vec<JarEntry> = Vec::new();
     let mut warnings: Vec<ClasspathWarning> = Vec::new();
     let mut seen_toolchains: FxHashSet<PathBuf> = FxHashSet::default();
@@ -258,6 +267,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         warnings,
         workspace_roots,
         &vlie_stubs::default_cache_dir(None),
+        library_cache,
     )
 }
 

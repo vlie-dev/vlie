@@ -50,7 +50,7 @@ mod workspace;
 pub use batch::{BATCH_FILES, Batch, Fresh, persist};
 pub use checkout::{CheckoutStore, StoreEntry};
 use checkout::{canonical, entry_key, reading};
-pub use handles::{Presence, attach, load, present_masks, probe, probe_paths};
+pub use handles::{Presence, attach, detach, load, present_masks, probe, probe_paths};
 pub use workspace::{
     workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in,
 };
@@ -418,19 +418,21 @@ pub fn open_workspace_store_for_model_in(
     let directory =
         workspace::directory_for_model(project_root, cache, model, jdk.path(), stdlib.as_deref());
     let checkout = Checkout::new(&canonical(project_root));
-    let opened = Store::shared_retained(&directory, &checkout).and_then(|store| {
+    let opened = Store::open_worktree(&directory, &checkout).and_then(|lease| {
         Store::remove_legacy_workspace_store(project_root);
         Store::remove_project_keyed_stores(cache, project_root, vlie_store::UNREFERENCED_RETENTION);
         for index in indexes {
-            store.use_table_version(index.table(), index.version())?;
+            lease
+                .store()
+                .use_table_version(index.table(), index.version())?;
             if let Some(retire) = index.retire() {
-                store.retire_claims_with(index.table(), retire);
+                lease.store().retire_claims_with(index.table(), retire);
             }
         }
-        Ok(store)
+        Ok(lease)
     });
     match opened {
-        Ok(store) => Some(CheckoutStore::new(store, project_root)),
+        Ok(lease) => Some(CheckoutStore::from_lease(lease, project_root)),
         Err(e) => {
             tracing::warn!("workspace store unavailable: {e}");
             None

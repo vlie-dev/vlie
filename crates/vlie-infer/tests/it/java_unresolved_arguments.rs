@@ -17,7 +17,7 @@ fn call_types(source: &str, name: &str) -> Option<Vec<Option<String>>> {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return None;
     };
-    vlie_stubs::open_stub_cache();
+    let _library_cache = vlie_stubs::open_stub_cache();
     let (mut db, file) = TestDb::single_java(source);
     let classpath = ClasspathInput::new(db.db(), Arc::from([jdk.clone()]));
     db.db_mut().set_classpath(classpath);

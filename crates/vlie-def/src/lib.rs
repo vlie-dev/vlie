@@ -41,6 +41,7 @@
 //! | The Java bytecode view excludes Kotlin-only members while preserving member indices. | pure data structure or algorithm | REQ-3102 | `decl_provider::tests::bytecode_jvm_view_excludes_kotlin_only_members` |
 //! | Annotation facts gate properties and preserve experimental APIs. | pure data structure or algorithm | REQ-2515 | `decl_provider::kotlin_api::tests::annotation_facts_gate_properties_and_preserve_experimental_apis` |
 //! | Internal overload annotations resolve package identity through imports and aliases without matching user-declared classes. | pure data structure or algorithm | REQ-6054 | `kotlin_internal_annotations::tests::internal_overload_annotations_resolve_identity_with_imports_and_aliases` |
+//! | Worktree and configuration churn retires idle checkout stores while attached persisted readers stay live until detached. | concurrency or cancellation | REQ-6223 | `persist::tests::worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_live` |
 
 #[cfg(test)]
 use vlie_test_support as _;
