@@ -105,7 +105,7 @@ jobs:
         run: mise run license-headers
       - name: Test Python file policy
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p vlie-xtask-verify -p vlie-xtask-tests check_python
+        run: cargo test --locked -p vlie-xtask-tests check_python
       - name: Check tracked Python files
         if: ${{ !cancelled() }}
         run: mise run check-python

@@ -88,7 +88,7 @@ fn root_mise_has_no_python_and_policies_workflow_enforces_check_python() -> Resu
     let policies = fs::read_to_string(root.join(".github/workflows/policies.yml"))?;
     assert!(
         policies
-            .contains("cargo test --locked -p vlie-xtask-verify -p vlie-xtask-tests check_python")
+            .contains("cargo test --locked -p vlie-xtask-tests check_python")
     );
     assert!(
         policies.contains("mise run check-python"),
@@ -121,15 +121,8 @@ fn no_vlie_xtask_rust_source_launches_python3() -> Result<()> {
                 .strip_prefix(&tools_root)?
                 .to_string_lossy()
                 .replace('\\', "/");
-            // `license_headers/tests.rs` only feeds an in-memory Python header
-            // byte slice to the SPDX insertion logic; it never spawns Python.
-            // `check_python.rs` tests the search for the word itself.
-            if matches!(
-                rel.as_str(),
-                "vlie-xtask-verify/src/license_headers/tests.rs"
-                    | "vlie-xtask-verify/src/check_python.rs"
-                    | "tests/it/check_python.rs"
-            ) {
+            // The policy implementation recognizes the word itself.
+            if rel == "vlie-xtask-verify/src/check_python.rs" {
                 continue;
             }
             let text = fs::read_to_string(&path)?;

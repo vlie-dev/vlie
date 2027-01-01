@@ -137,7 +137,7 @@ for Java files, with diagnostics, completion, definition, hover, and
 - verification: behavioural
 - tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
   editors/zed/src/settings.rs, editors/zed/src/lib.rs,
-  crates/tools/vlie-xtask-verify/src/check_zed.rs]
+  tests/crates/vlie-xtask-tests/tests/it/policy_api.rs]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
 provide Tree-sitter highlighting, format on save, and a sync task, and
@@ -185,7 +185,7 @@ Vlie completions below the IDE's own.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-verify/src/check_zed.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/policy_api.rs,
   editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
   crates/tools/vlie-xtask-editor-checks/src/editor_test/neovim.rs]
