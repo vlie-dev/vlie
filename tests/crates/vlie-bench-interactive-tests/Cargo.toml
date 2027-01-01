@@ -1,0 +1,19 @@
+[package]
+name = "vlie-bench-interactive-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Public contract tests for vlie-bench-interactive"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+clap = { version = "4", features = ["derive"] }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-bench-interactive = { path = "../../../crates/tools/vlie-bench-interactive" }
+vlie-test-support = { path = "../vlie-test-support" }

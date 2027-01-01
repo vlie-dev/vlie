@@ -5,23 +5,6 @@ use super::sample::METHODS;
 use super::*;
 use vlie_bench_harness::facts::Facts;
 
-/// A corpus under a directory named `build` still has files to measure;
-/// only a `build` directory inside the project is skipped.
-#[test]
-fn a_measured_file_skips_only_the_projects_own_build_directory() {
-    let tmp = std::env::temp_dir().join(format!("vlie-bench-{}", std::process::id()));
-    let project = tmp.join("build/project");
-    std::fs::create_dir_all(project.join("src")).unwrap();
-    std::fs::create_dir_all(project.join("build")).unwrap();
-    std::fs::write(project.join("src/A.java"), "class A {}\n").unwrap();
-    std::fs::write(project.join("build/B.java"), "class B {}\nclass C {}\n").unwrap();
-
-    let found = measured_file(&project, "java").unwrap();
-    std::fs::remove_dir_all(&tmp).unwrap();
-
-    assert_eq!(found, Some(project.join("src/A.java")));
-}
-
 /// A project the command names fails the run when it isn't there, before
 /// anything is measured, also beside one that is. A probe is left out, and the
 /// gate reports the failure in its record.
@@ -62,28 +45,6 @@ fn a_missing_project_the_command_names_fails_the_run() {
     assert_eq!(found(gated).unwrap(), 1);
 }
 
-/// The server's configuration request takes one value per item asked.
-#[test]
-fn a_configuration_request_is_answered_per_item() {
-    let request = json!({
-        "id": 3,
-        "method": "workspace/configuration",
-        "params": {"items": [{"section": "vlie"}, {"section": "java"}]}
-    });
-    assert_eq!(reply_to(&request), json!([null, null]));
-    let other = json!({"id": 4, "method": "window/workDoneProgress/create"});
-    assert_eq!(reply_to(&other), Value::Null);
-}
-
-#[test]
-fn a_file_uri_is_absolute_and_encoded() {
-    let dir = std::env::temp_dir().join("vlie bench dir");
-    std::fs::create_dir_all(&dir).unwrap();
-    let uri = file_uri(&dir);
-    assert!(uri.starts_with("file:///"), "{uri}");
-    assert!(uri.ends_with("vlie%20bench%20dir"), "{uri}");
-}
-
 /// The private-symbol request asks only where the measured file uses a
 /// private member or a local, against 20 ms (REQ-3900).
 #[test]
@@ -121,26 +82,6 @@ fn a_private_symbol_position_comes_from_the_facts_in_the_20_ms_class() {
         .map(|&(_, class, _)| class)
         .unwrap();
     assert_eq!(class.budget(), Some(Bound::below(0.020)));
-}
-
-#[test]
-fn a_percentile_is_the_sample_at_its_rank() {
-    let samples = [5.0, 1.0, 3.0, 2.0, 4.0];
-    assert_eq!(percentile(&samples, 0.5), 3.0);
-    assert_eq!(percentile(&samples, 0.95), 5.0);
-}
-
-/// REQ-3949: the keystroke count puts the p95 below the slowest sample, so
-/// one outlier doesn't move it.
-#[test]
-fn a_keystroke_p95_is_not_the_slowest_sample() {
-    const { assert!(KEYSTROKES >= 20) };
-    let mut samples: Vec<f64> = (1..=KEYSTROKES).map(|rank| rank as f64).collect();
-    samples.reverse();
-    let p95 = percentile(&samples, 0.95);
-    assert_eq!(p95, 24.0);
-    samples[0] = 1_000.0;
-    assert_eq!(percentile(&samples, 0.95), p95);
 }
 
 /// One lookup that errs, finds nothing or answers elsewhere leaves the record
@@ -556,41 +497,3 @@ fn readiness_fails_on_persistent_cancellation_or_other_errors() {
     }
 }
 
-#[test]
-fn run_rejects_zero_runs_and_zero_positions() {
-    let hooks = LspHooks {
-        default_probes: &[],
-        language_for: |_| None,
-        keystroke_line: |_, text| text.lines().count() / 2,
-        kotlin_sites: |_, _| Vec::new(),
-    };
-    let base = |runs, positions, gate| LspArgs {
-        project: Some("hikaricp".into()),
-        corpus: None,
-        workspace: None,
-        dir: Vec::new(),
-        runs,
-        positions,
-        max_unresolved: 0,
-        label: None,
-        gate,
-    };
-    assert!(
-        run(base(0, 1, false), &hooks)
-            .unwrap_err()
-            .to_string()
-            .contains("--runs")
-    );
-    assert!(
-        run(base(1, 0, false), &hooks)
-            .unwrap_err()
-            .to_string()
-            .contains("--positions")
-    );
-    assert!(
-        run(base(2, 1, true), &hooks)
-            .unwrap_err()
-            .to_string()
-            .contains("--runs 1")
-    );
-}

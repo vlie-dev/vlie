@@ -5027,6 +5027,7 @@ dependencies = [
  "vlie-analysis-suppression",
  "vlie-analysis-symbols",
  "vlie-binary-archives",
+ "vlie-binary-declarations",
  "vlie-cfg-queries",
  "vlie-core",
  "vlie-declaration-index",
@@ -5116,6 +5117,7 @@ dependencies = [
  "tempfile",
  "vlie-analysis",
  "vlie-bench-harness",
+ "vlie-bench-interactive",
  "vlie-bench-servers",
  "vlie-cfg-queries",
  "vlie-core",
@@ -5186,6 +5188,30 @@ dependencies = [
  "vlie-test-support",
  "walkdir",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlie-bench-interactive"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "tempfile",
+ "vlie-bench-harness",
+ "vlie-test-support",
+ "walkdir",
+]
+
+[[package]]
+name = "vlie-bench-interactive-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "clap",
+ "serde_json",
+ "tempfile",
+ "vlie-bench-interactive",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5540,9 +5566,11 @@ name = "vlie-declaration-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
+ "rkyv",
  "salsa",
  "smol_str",
  "tempfile",
+ "text-size",
  "vlie-binary-archives",
  "vlie-binary-declarations",
  "vlie-core",
@@ -5553,9 +5581,11 @@ dependencies = [
  "vlie-fixtures",
  "vlie-item-tree",
  "vlie-metadata-kotlin",
+ "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-store",
+ "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-type-model",
  "zip",
@@ -5960,6 +5990,7 @@ dependencies = [
  "smallvec",
  "smol_str",
  "text-size",
+ "vlie-binary-declarations",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
@@ -7097,6 +7128,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-syntax-kind",
  "vlie-test-support",
+ "vlie-type-display",
  "vlie-type-hierarchy",
  "vlie-type-model",
  "vlie-type-nullability-java",
@@ -7618,6 +7650,7 @@ dependencies = [
  "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-statement-flow",
  "vlie-store",
  "vlie-syntax-kind",
  "vlie-test-support",
@@ -7686,14 +7719,10 @@ dependencies = [
 name = "vlie-parse-queries"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "parking_lot 0.13.0",
- "proptest",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
  "smol_str",
- "text-size",
- "ungrammar",
  "vlie-ast-java",
  "vlie-ast-kotlin",
  "vlie-core",
@@ -8097,6 +8126,7 @@ dependencies = [
  "vlie-ide-edit",
  "vlie-ide-extract-local",
  "vlie-ide-parameter-edits",
+ "vlie-ide-quick-fixes",
  "vlie-ide-rename",
  "vlie-ide-view",
  "vlie-inference-bodies",
