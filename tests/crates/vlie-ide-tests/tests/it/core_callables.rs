@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use vlie_salsa::{
@@ -16,13 +15,7 @@ use vlie_salsa::{FileId, SourceFile};
 use vlie_type_model::Type;
 
 use vlie_ide_symbol_queries::callables::{CallableLookup, CallableTarget, kotlin_callables};
-use vlie_ide_tests::test_fixtures::{use_archives, use_fixture_archives};
-
-fn fixture(name: &str) -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures")
-        .join(name)
-}
+use vlie_ide_tests::test_fixtures::{fixture, use_archives, use_fixture_archives};
 
 /// Give each of `files` the module and the compilation `main` of its
 /// name, or the module alone where `assigned` is false, over the given

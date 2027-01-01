@@ -18,7 +18,8 @@ pub const ELEMENT_VALUES: &str = "package q;\n\
     class U {\n  @A(x = C.class) int f;\n  \
     @A(y = Outer.Inner.K) void m(@A(y = Outer.Inner.K) int p) {}\n}";
 
-fn fixture(name: &str) -> PathBuf {
+/// Path of a binary library fixture, shared by classpath and compilation inputs.
+pub fn fixture(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vlie-binary-library-tests/tests/fixtures")
         .join(name)
