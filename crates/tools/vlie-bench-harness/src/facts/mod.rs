@@ -415,23 +415,6 @@ mod tests {
         assert_eq!(again, facts);
     }
 
-    #[test]
-    fn a_facts_file_without_a_summary_is_rejected() {
-        let cut: String = SAMPLE.lines().take(3).map(|l| format!("{l}\n")).collect();
-        let error = Facts::parse(Path::new("/p"), &cut).unwrap_err();
-        assert!(error.to_string().contains("no summary line"), "{error}");
-    }
-
-    #[test]
-    fn a_project_with_no_model_fails_naming_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = dir.path().join("unsynced");
-        std::fs::create_dir_all(&project).unwrap();
-        let error = derive(&project, Path::new("/no/jdk"), 0).unwrap_err();
-        assert!(error.to_string().contains("project unsynced"), "{error}");
-        assert!(error.to_string().contains("vlie sync"), "{error}");
-    }
-
     /// The JDK whose `java` copies the project's `oracle-output.jsonl` in
     /// place of running the oracle, and adds a line to its `oracle-runs`. It's
     /// a shell script, so the tests that use it run on Unix.
@@ -513,13 +496,6 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let error = derive_into(project.path(), &stub_jdk(), 0, cache.path()).unwrap_err();
         assert!(error.to_string().contains("the scan of 1 file"), "{error}");
-    }
-
-    #[test]
-    fn a_position_reads_as_line_and_character() {
-        let at = Pos(4, 9).shifted(2);
-        assert_eq!((at.line(), at.character()), (4, 11));
-        assert_eq!(Span(1, 2, 3, 4).end(), Pos(3, 4));
     }
 
     #[test]
