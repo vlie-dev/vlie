@@ -15,10 +15,10 @@ use vlie_core::{ContentHash, FileId};
 use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
-use super::correspond::{Change, Finding, introduced, resolved_count};
+use vlie_ide_edit::diagnostic_correspondence::{Change, Finding, introduced, resolved_count};
 use super::diagnostic::{Site, site_edits};
 use super::{
-    CodeActionKind, CodeActionData, CodeActionProvider, PROVIDERS, SourceContext, actions_of, indices,
+    CodeActionKind, CodeActionData, CodeActionProvider, SourceContext, actions_of, indices,
     diagnostic_code_action_allowed,
 };
 use crate::formatting::{FormatOptions, ImportLayout};
@@ -355,7 +355,7 @@ pub fn run_fixpoint(
     options: &FixpointOptions,
     analyze: impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
 ) -> FixpointResult {
-    run_fixpoint_with(PROVIDERS, db, targets, options, analyze)
+    super::CodeActionRegistry::default().run_fixpoint(db, targets, options, analyze)
 }
 
 struct TargetSnapshot {
@@ -395,7 +395,7 @@ enum Verdict {
     },
 }
 
-fn run_fixpoint_with(
+pub(super) fn run_fixpoint_with(
     registry: &[&dyn CodeActionProvider],
     db: &mut VlieDatabase,
     targets: &[FixpointTarget],
@@ -754,9 +754,3 @@ fn finding(file: usize, diagnostic: &Diagnostic) -> Finding {
     }
 }
 
-#[cfg(test)]
-#[path = "batch_import_tests.rs"]
-mod import_tests;
-#[cfg(test)]
-#[path = "batch_tests.rs"]
-mod tests;

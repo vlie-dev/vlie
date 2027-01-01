@@ -52,7 +52,7 @@ states:
 | Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates | `vlie-ide-code-actions` (`crates/ide/vlie-ide-code-actions/src/code_actions.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/batch.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/correspond.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/import.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/qualify.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/diagnostic.rs`, `crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
+| Owning crates | `vlie-ide-code-actions` (`crates/ide/vlie-ide-code-actions/src/code_actions.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/batch.rs`, `crates/ide/vlie-ide-edit/src/diagnostic_correspondence.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/import.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/qualify.rs`, `crates/ide/vlie-ide-code-actions/src/code_actions/diagnostic.rs`, `crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
 
@@ -696,7 +696,7 @@ The extract-local conditions are exercised by
 and
 `crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/movement.rs`,
 the provider fixtures in
-`crates/ide/vlie-ide-code-actions/src/code_actions/harness/fixtures.rs`, and the
+`tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`, and the
 session checks in
 `tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs`.
 
@@ -914,7 +914,7 @@ parameter types, such as `{@link Box#size(int, int)}`, stays as written.
 The conditions are exercised by
 `crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/`, the
 provider fixtures in
-`crates/ide/vlie-ide-code-actions/src/code_actions/harness/fixtures.rs`, and the
+`tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`, and the
 session checks in
 `tests/crates/vlie-lsp-tests/tests/it/session/diagnostic_code_actions.rs`.
 
@@ -1233,7 +1233,7 @@ The conditions are exercised by
 `crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs`,
 `crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs`, and
 the provider fixtures in
-`crates/ide/vlie-ide-code-actions/src/code_actions/harness/fixtures.rs`.
+`tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1555,7 +1555,7 @@ entered is always plain text.
 ### Verification contract
 
 The apply-and-reanalyze harness in the `vlie-ide-code-actions` tests
-(`crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs`) checks every
+(`tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs`) checks every
 registered provider. For each fixture it offers the provider's actions,
 computes each transaction through the offering provider (using the full
 registry for Fix All), applies it to a fresh in-memory copy of the
@@ -1576,7 +1576,7 @@ and after. A fixture fails when:
 
 A finding of the result is one the original had only when file, code and
 arguments agree and the edits account for its place
-(`crates/ide/vlie-ide-code-actions/src/code_actions/correspond.rs`). Outside
+(`crates/ide/vlie-ide-edit/src/diagnostic_correspondence.rs`). Outside
 replaced text, it stands at the range the edits move the original to.
 Inside replaced text, it stands in what the same edit wrote, on lines
 with the same text at the same column, as a reordered import line does.

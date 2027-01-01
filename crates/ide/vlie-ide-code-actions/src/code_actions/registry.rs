@@ -47,12 +47,29 @@ impl CodeActionRegistry {
         CodeActionRegistry(providers)
     }
 
+    /// The providers of this registry, for composing the built-in actions
+    /// with additional providers while retaining their registration order.
+    pub fn providers(self) -> &'static [&'static dyn CodeActionProvider] {
+        self.0
+    }
+
+    /// Run the same validated diagnostic repair fixpoint with this registry.
+    pub fn run_fixpoint(
+        self,
+        db: &mut VlieDatabase,
+        targets: &[super::FixpointTarget],
+        options: &super::FixpointOptions,
+        analyze: impl FnMut(&VlieDatabase, vlie_core::FileId) -> super::AnalyzedDiagnostics,
+    ) -> super::FixpointResult {
+        super::batch::run_fixpoint_with(self.providers(), db, targets, options, analyze)
+    }
+
     /// The kinds the registry's providers offer, once each in registry
     /// order, which the editor server registers, so a new provider's kind
     /// is registered with it.
     pub fn offered_kinds(self) -> Vec<CodeActionKind> {
         let mut kinds = Vec::new();
-        for provider in self.0 {
+        for provider in self.providers() {
             if !kinds.contains(&provider.kind()) {
                 kinds.push(provider.kind());
             }

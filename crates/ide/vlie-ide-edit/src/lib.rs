@@ -25,6 +25,7 @@ use vlie_test_support as _;
 
 pub mod add_override;
 pub mod code_action_api;
+pub mod diagnostic_correspondence;
 pub mod formatting;
 pub mod importable;
 pub mod imports;

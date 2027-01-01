@@ -359,7 +359,7 @@ LSP 3.18 sections:
 - tests:
   [tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
@@ -2689,7 +2689,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp/src/actions.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 A diagnostic-backed code action MUST be offered only for a diagnostic
@@ -2851,7 +2851,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   crates/app/vlied-format/src/organize.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
@@ -2883,13 +2883,13 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/batch_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/batch_import_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The LSP server MUST offer a `source.fixAll` code action for a Java,

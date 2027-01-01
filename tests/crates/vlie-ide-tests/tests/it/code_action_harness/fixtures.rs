@@ -6,10 +6,9 @@
 use std::any::type_name;
 
 use super::{Fixture, Trigger};
-use crate::add_override::AddOverride;
-use crate::code_actions::{AddImport, FixAll, OrganizeImports, RemoveImport};
-use crate::imports::expand::{ExpandOnDemandImport, ExpandStaticImport};
-use crate::replace_text::ReplaceText;
+use vlie_ide_edit::add_override::AddOverride;
+use vlie_ide_edit::imports::expand::{ExpandOnDemandImport, ExpandStaticImport};
+use vlie_ide_edit::replace_text::ReplaceText;
 
 const fn quick(
     provider: fn() -> &'static str,
@@ -33,10 +32,10 @@ const fn file(provider: fn() -> &'static str, name: &'static str, source: &'stat
     }
 }
 
-const ADD_IMPORT: fn() -> &'static str = type_name::<AddImport>;
-const REMOVE_IMPORT: fn() -> &'static str = type_name::<RemoveImport>;
-const ORGANIZE: fn() -> &'static str = type_name::<OrganizeImports>;
-const FIX_ALL: fn() -> &'static str = type_name::<FixAll>;
+const ADD_IMPORT: fn() -> &'static str = super::add_import_name;
+const REMOVE_IMPORT: fn() -> &'static str = || "vlie_ide_code_actions::code_actions::builtin::RemoveImport";
+const ORGANIZE: fn() -> &'static str = || "vlie_ide_code_actions::code_actions::OrganizeImports";
+const FIX_ALL: fn() -> &'static str = || "vlie_ide_code_actions::code_actions::FixAll";
 const ADD_OVERRIDE: fn() -> &'static str = type_name::<AddOverride>;
 const REPLACE_TEXT: fn() -> &'static str = type_name::<ReplaceText>;
 

@@ -494,7 +494,7 @@ or misaligned TextEdit cannot ship undetected.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs]
 
 When a fixture applies a `quickfix` code action's `WorkspaceEdit`, Vlie MUST
 NOT report the diagnostic code that offered the CodeAction at the edited

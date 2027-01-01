@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
@@ -6,8 +6,11 @@ use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
-use super::*;
-use crate::code_actions::CodeActionContext;
+use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::formatting::FormatOptions;
+use vlie_salsa::{Db, VlieDatabase};
+use vlie_core::FileId;
+use vlie_diagnostics::Diagnostic;
 
 fn analyze_full(db: &VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
     let Some(sf) = db.lookup_file(file_id) else {
@@ -98,8 +101,7 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
-    let result = run_fixpoint_with(
-        REGISTRY,
+    let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions::default(),
@@ -114,8 +116,7 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     );
 
     // Second run changes nothing (REQ-8882).
-    let second = run_fixpoint_with(
-        REGISTRY,
+    let second = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions::default(),
@@ -207,8 +208,7 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
         format: FormatOptions::default(),
     }];
     // Cap at 1 round: only `a` is accepted, so `p.HelperB` MUST NOT be imported.
-    let one_round = run_fixpoint_with(
-        REGISTRY,
+    let one_round = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions { max_rounds: 1 },
@@ -227,8 +227,7 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
     );
 
     // Next round applies `b` and adds `p.HelperB`.
-    let round_2 = run_fixpoint_with(
-        REGISTRY,
+    let round_2 = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions::default(),
@@ -304,8 +303,7 @@ fn fixpoint_counts_only_resolved_diagnostics() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
-    let result = run_fixpoint_with(
-        REGISTRY,
+    let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions::default(),
@@ -367,8 +365,7 @@ fn fixpoint_drops_pass_that_introduces_an_error() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
-    let result = run_fixpoint_with(
-        REGISTRY,
+    let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions::default(),
@@ -404,8 +401,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
     }];
 
     // max_rounds = 0 does nothing.
-    let zero = run_fixpoint_with(
-        REGISTRY,
+    let zero = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions { max_rounds: 0 },
@@ -415,8 +411,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
     assert!(zero.changed_files.is_empty());
 
     // max_rounds = 1 stops after resolving only the first overlapping fix.
-    let one = run_fixpoint_with(
-        REGISTRY,
+    let one = CodeActionRegistry::new(REGISTRY).run_fixpoint(
         db.db_mut(),
         &targets,
         &FixpointOptions { max_rounds: 1 },

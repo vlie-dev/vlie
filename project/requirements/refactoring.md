@@ -558,7 +558,7 @@ references in the declaring callable’s documentation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 When one action provider fails or panics, the engine MUST still return
@@ -617,7 +617,7 @@ MUST skip providers whose category does not match.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -632,8 +632,8 @@ includes lowercase names from both source files and the classpath.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/harness/qualify.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -676,7 +676,7 @@ missing `@Override`, MUST carry that edit as a fix.
 - verification: behavioural
 - tests: [crates/app/vlied-output/src/output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs]
 
@@ -690,9 +690,9 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-code-actions/src/code_actions/batch_import_tests.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/harness/qualify.rs,
+  [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/callers.rs,
@@ -715,7 +715,7 @@ edited file with no error-level diagnostic it didn't have before.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs]
@@ -774,8 +774,8 @@ this baseline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/harness/qualify.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_harness/qualify.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
 offered for.

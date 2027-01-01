@@ -1077,7 +1077,7 @@ types.
   the correctness pass
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 The import fix and completion MUST offer an accessible member type, such
@@ -1095,7 +1095,7 @@ the same simple name.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 The import fix MUST offer only types on the classpath of the compilation

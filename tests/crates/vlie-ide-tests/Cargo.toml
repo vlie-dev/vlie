@@ -66,7 +66,7 @@ vlie-gold = { path = "../vlie-gold" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-ide-parameter-edits = { path = "../../../crates/ide/vlie-ide-parameter-edits" }
 vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion" }
-vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit", features = ["test-utils"] }
 vlie-ide-extract-local = { path = "../../../crates/ide/vlie-ide-extract-local" }
 vlie-ide-change-signature = { path = "../../../crates/ide/vlie-ide-change-signature" }
 vlie-ide-rename = { path = "../../../crates/ide/vlie-ide-rename" }

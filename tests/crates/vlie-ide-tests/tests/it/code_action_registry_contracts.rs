@@ -1,13 +1,45 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use rowan::TextSize;
-use vlie_core::{JavaVersion, KotlinVersion};
-use vlie_salsa::{TestDb, VlieDatabase};
+use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
+use vlie_core::{JavaVersion, KotlinVersion, Language};
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
 use vlie_formatter::imports::ImportLayout;
 
-use super::*;
+use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::{formatting::FormatOptions, transaction::{RefactoringTransaction, TransactionError, apply}};
+
+fn builtin(name: &str) -> &'static dyn CodeActionProvider {
+    *CodeActionRegistry::default().providers().iter().find(|provider| provider.type_name().rsplit("::").next() == Some(name)).expect("registered provider")
+}
+
+fn import_candidates(db: &VlieDatabase, file: SourceFile, name: &str) -> Vec<SmolStr> {
+    let kind = if file.language(db).is_kotlin() { DiagnosticKind::KUnresolvedTypeRef } else { DiagnosticKind::UnresolvedTypeRef };
+    let diagnostic = Diagnostic::with_args(kind, TextRange::default(), [SmolStr::new(name)]);
+    builtin("AddImport").offer(&mut CodeActionContext::new(db, file), &diagnostic).into_iter().filter_map(|(_, data)| match data {
+        CodeActionData::AddImport { fqn } | CodeActionData::QualifyName { fqn, .. } => Some(fqn),
+        _ => None,
+    }).collect()
+}
+
+// A registry of fixture providers is composed through the same public interface as a session.
+fn registry(providers: &[&'static dyn CodeActionProvider]) -> CodeActionRegistry {
+    CodeActionRegistry::new(Box::leak(providers.to_vec().into_boxed_slice()))
+}
+
+struct SourceContext<'a> {
+    shown: &'a [Diagnostic],
+    layout: &'a dyn Fn() -> ImportLayout,
+}
+fn actions_of(registry: CodeActionRegistry, db: &VlieDatabase, file: SourceFile, range: Option<TextRange>, diagnostics: &[Diagnostic], source: &SourceContext<'_>, wanted: &dyn Fn(CodeActionKind) -> bool) -> Vec<CodeAction> {
+    registry.code_actions(db, file, &Listing { range, diagnostics, shown: source.shown, layout: source.layout, wanted })
+}
+fn compute_with(registry: CodeActionRegistry, db: &VlieDatabase, file: SourceFile, data: &CodeActionData, options: &FormatOptions) -> Result<RefactoringTransaction, TransactionError> {
+    registry.compute_code_action(db, file, data, options)
+}
 
 fn unresolved(name: &str, at: u32) -> Diagnostic {
     Diagnostic::with_args(
@@ -287,7 +319,7 @@ fn a_refactoring_offers_for_the_requested_range() {
     let java = db.add_java("class A {}").0;
     let kotlin = db.add_kotlin("class A").0;
     db.seal_workspace();
-    let registry: &[&dyn CodeActionProvider] = &[&Refactoring, &OrganizeImports];
+    let registry = registry(&[&Refactoring, builtin("OrganizeImports")]);
     for file in [java, kotlin] {
         let at = Some(TextRange::empty(TextSize::from(0)));
         let offered = |range| {
@@ -313,7 +345,7 @@ fn a_panicking_provider_is_skipped() {
     let (file, _) = db.add_java(user);
     db.seal_workspace();
     let at = user.find("Helper").unwrap() as u32;
-    let registry: &[&dyn CodeActionProvider] = &[&Panicking, &AddImport];
+    let registry = registry(&[&Panicking, builtin("AddImport")]);
     let actions = actions_of(
         registry,
         db.db(),
@@ -376,8 +408,8 @@ fn a_transaction_lays_generated_text_out_with_the_options_it_is_given() {
         thresholds: false,
     };
     let laid_out = |options: &FormatOptions| {
-        let tx = compute_with(&[&InsertMember], db.db(), file, &data, options).unwrap();
-        crate::transaction::apply(text, &tx.file_edits[0].edits)
+        let tx = compute_with(registry(&[&InsertMember]), db.db(), file, &data, options).unwrap();
+        apply(text, &tx.file_edits[0].edits)
     };
     assert_eq!(
         laid_out(&two_spaces()),
@@ -450,11 +482,11 @@ impl CodeActionProvider for LevelBounded {
 fn language_level_bounds_gate_offer_and_resolve() {
     let (mut db, file) = TestDb::single_java("class A {}");
     let id = file.file_id(db.db());
-    let provider = LevelBounded(
+    static PROVIDER: LevelBounded = LevelBounded(
         LanguageLevel::Java(JavaVersion(14)),
         LanguageLevel::Java(JavaVersion(16)),
     );
-    let registry: &[&dyn CodeActionProvider] = &[&provider];
+    let registry = registry(&[&PROVIDER]);
     let data = CodeActionData::OrganizeImports {
         remove: Vec::new(),
         add: Vec::new(),
@@ -503,11 +535,11 @@ fn language_level_bounds_use_kotlin_language_version_including_scripts() {
         db.add_java("class A {}").0,
     ];
     db.seal_workspace();
-    let provider = LevelBounded(
+    static PROVIDER: LevelBounded = LevelBounded(
         LanguageLevel::Kotlin(KotlinVersion::V2_1),
         LanguageLevel::Kotlin(KotlinVersion::V2_3),
     );
-    let registry: &[&dyn CodeActionProvider] = &[&provider];
+    let registry = registry(&[&PROVIDER]);
     let data = CodeActionData::OrganizeImports {
         remove: Vec::new(),
         add: Vec::new(),
@@ -568,7 +600,7 @@ impl CodeActionProvider for GatedCodeAction {
     }
 
     fn handles_diagnostic_code_action(&self, data: &CodeActionData) -> bool {
-        RemoveImport.handles_diagnostic_code_action(data)
+        builtin("RemoveImport").handles_diagnostic_code_action(data)
     }
 
     fn offer(
@@ -576,7 +608,7 @@ impl CodeActionProvider for GatedCodeAction {
         context: &mut CodeActionContext<'_>,
         diagnostic: &Diagnostic,
     ) -> Vec<(String, CodeActionData)> {
-        RemoveImport.offer(context, diagnostic)
+        builtin("RemoveImport").offer(context, diagnostic)
     }
 }
 
@@ -585,7 +617,7 @@ fn language_level_bounds_gate_shared_code_action_engine() {
     let text = "import java.util.List;\nclass A {}";
     let (mut db, file) = TestDb::single_java(text);
     let id = file.file_id(db.db());
-    let registry: &[&dyn CodeActionProvider] = &[&GatedCodeAction];
+    let registry = registry(&[&GatedCodeAction]);
     let diagnostic = Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
         TextRange::at(0.into(), TextSize::of("import java.util.List;")),
@@ -625,7 +657,7 @@ fn language_level_bounds_gate_shared_code_action_engine() {
         if release == 14 {
             let tx = result.unwrap();
             assert_eq!(
-                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                apply(text, &tx.file_edits[0].edits),
                 "class A {}"
             );
         } else {
@@ -651,14 +683,14 @@ fn each_registered_code_action_has_one_owner() {
             import: None,
         },
     ] {
-        assert!(quick_owner(PROVIDERS, &data).is_some(), "{data:?}");
+        assert_eq!(CodeActionRegistry::default().providers().iter().filter(|provider| provider.handles_diagnostic_code_action(&data)).count(), 1, "{data:?}");
     }
 }
 
 #[test]
 fn ambiguous_code_action_ownership_refuses_stale_data() {
     let (mut db, file) = TestDb::single_java("import java.util.List;\nclass A {}");
-    let registry: &[&dyn CodeActionProvider] = &[&GatedCodeAction, &RemoveImport];
+    let registry = registry(&[&GatedCodeAction, builtin("RemoveImport")]);
     let data = CodeActionData::RemoveImport { start: 0, end: 22 };
     let diagnostic = Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
@@ -697,7 +729,7 @@ fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
     let text = "import java.util.List;\nclass A {}";
     let (mut db, file) = TestDb::single_java(text);
     let id = file.file_id(db.db());
-    let registry: &[&dyn CodeActionProvider] = &[&GatedCodeAction, &FixAll];
+    let registry = registry(&[&GatedCodeAction, builtin("FixAll")]);
     let shown = [Diagnostic::with_args(
         DiagnosticKind::UnusedImport,
         TextRange::at(0.into(), TextSize::of("import java.util.List;")),
@@ -735,7 +767,7 @@ fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
         if release == 14 {
             let tx = result.unwrap();
             assert_eq!(
-                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                apply(text, &tx.file_edits[0].edits),
                 "class A {}"
             );
         } else {

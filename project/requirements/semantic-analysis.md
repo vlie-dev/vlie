@@ -1102,9 +1102,9 @@ existing name by fuzzy match.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/code_action_imports.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an unresolved name exists in the project or a library but is not

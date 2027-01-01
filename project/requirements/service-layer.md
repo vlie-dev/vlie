@@ -195,7 +195,7 @@ applying them.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
 Code actions SHOULD be returned lightweight, with their edits computed
@@ -301,7 +301,7 @@ MUST still show its signature.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
@@ -319,7 +319,7 @@ or qualifies the use when the import conflicts (REQ-1466).
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -335,7 +335,7 @@ deleting other text on the same line.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions.rs,
-  crates/ide/vlie-ide-code-actions/src/code_actions/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/core/add_override_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,

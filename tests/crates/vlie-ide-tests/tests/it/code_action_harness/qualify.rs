@@ -42,7 +42,7 @@ val prop: Int = 1
         ("User.kt", source)
     };
     Fixture {
-        provider: std::any::type_name::<AddImport>,
+        provider: add_import_name,
         name,
         source: Box::leak(source.into_boxed_str()),
         trigger: Trigger::Diagnostics,
@@ -83,7 +83,7 @@ fn a_qualified_name_resolves_wherever_it_stands() {
     let mut failures = Vec::new();
     for (language, users) in [(Language::Java, JAVA), (Language::Kotlin, KOTLIN)] {
         for user in users {
-            let failed = verify(&AddImport, &conflict(user, language));
+            let failed = verify(add_import(), &conflict(user, language));
             failures.extend(failed.into_iter().map(|f| format!("{user}: {f}")));
         }
     }
@@ -145,11 +145,11 @@ fn a_name_that_cannot_be_qualified_offers_nothing() {
         (Language::Kotlin, "val x = ::prop"),
     ] {
         let fixture = conflict(user, language);
-        let (diagnostics, actions) = offers(&AddImport, &fixture, &fixture.writer());
+        let (diagnostics, actions) = offers(add_import(), &fixture, &fixture.writer());
         let names = ["Helper", "helper", "prop"];
         assert!(
             diagnostics.iter().any(|d| {
-                AddImport.codes().contains(&d.kind) && d.args.iter().any(|a| names.contains(&&**a))
+                add_import().codes().contains(&d.kind) && d.args.iter().any(|a| names.contains(&&**a))
             }),
             "{user} has no unresolved name: {diagnostics:?}"
         );
@@ -171,12 +171,12 @@ public class Helper {{}}
 "
         );
         let fixture = Fixture {
-            provider: std::any::type_name::<AddImport>,
+            provider: add_import_name,
             name: "User.kt",
             source: Box::leak(source.into_boxed_str()),
             trigger: Trigger::Diagnostics,
         };
-        let failures: Vec<String> = verify(&AddImport, &fixture)
+        let failures: Vec<String> = verify(add_import(), &fixture)
             .into_iter()
             .map(|failed| failed.to_string())
             .collect();

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! The apply-and-reanalyze harness (SPC-0370): every registered provider's
@@ -15,12 +15,26 @@ use vlie_gold::GoldWriter;
 use vlie_parse_queries::ParseMode;
 use vlie_salsa::AvailabilityLevel;
 
-use super::correspond::{Change, Edits, Finding, introduced, stands_at};
-use super::*;
-use crate::transaction::apply;
+use vlie_ide_edit::diagnostic_correspondence::{Change, Edits, Finding, introduced};
+use rowan::TextRange;
+use smol_str::SmolStr;
+use vlie_core::Language;
+use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::{formatting::FormatOptions, transaction::{TransactionError, apply}};
+use vlie_formatter::imports::ImportLayout;
+use super::diagnostic_correspondence::stands_at;
 
 mod fixtures;
 mod qualify;
+
+fn providers() -> &'static [&'static dyn CodeActionProvider] {
+    CodeActionRegistry::default().providers()
+}
+
+fn add_import_name() -> &'static str { "vlie_ide_code_actions::code_actions::builtin::AddImport" }
+fn add_import() -> &'static dyn CodeActionProvider {
+    *providers().iter().find(|provider| provider.type_name() == add_import_name()).expect("registered add-import provider")
+}
 
 /// What makes a provider offer its actions on a fixture.
 #[derive(Copy, Clone)]
@@ -173,7 +187,7 @@ impl std::fmt::Display for Failed {
 /// Applies `action` to a fresh copy of `fixture` and re-analyzes it, giving
 /// each way the result is wrong.
 fn verify_action(
-    registry: &[&dyn CodeActionProvider],
+    registry: CodeActionRegistry,
     fixture: &Fixture,
     action: &CodeAction,
     fixed: Option<&Diagnostic>,
@@ -197,7 +211,7 @@ fn verify_action(
             options.insert(SmolStr::new(k), SmolStr::new(v));
         }
     }
-    let transaction = match compute_with(registry, db, primary, &data, &FormatOptions::default()) {
+    let transaction = match registry.compute_code_action(db, primary, &data, &FormatOptions::default()) {
         Ok(transaction) => transaction,
         Err(error) => return vec![failed(Failure::Compute(error), old_texts[0].clone())],
     };
@@ -259,14 +273,11 @@ fn verify_action(
 
 /// The registry `provider` offers from: `single`, holding it alone, or every
 /// provider for Fix all, which collects the others' fixes.
-fn registry_of<'a>(
-    provider: &'static dyn CodeActionProvider,
-    single: &'a [&'static dyn CodeActionProvider; 1],
-) -> &'a [&'static dyn CodeActionProvider] {
+fn registry_of(provider: &'static dyn CodeActionProvider) -> CodeActionRegistry {
     if provider.kind() == CodeActionKind::FixAll {
-        PROVIDERS
+        CodeActionRegistry::default()
     } else {
-        single
+        CodeActionRegistry::new(Box::leak(Box::new([provider])))
     }
 }
 
@@ -292,20 +303,14 @@ fn offers(
         Trigger::File | Trigger::Cursor(_) | Trigger::CursorWithOptions(_, _) => &[],
     };
     let layout = ImportLayout::default;
-    let source = SourceContext {
+    let listing = Listing {
+        range,
+        diagnostics: offered,
         shown: &diagnostics,
         layout: &layout,
+        wanted: &|kind| kind == provider.kind(),
     };
-    let single = [provider];
-    let actions = actions_of(
-        registry_of(provider, &single),
-        db,
-        file,
-        range,
-        offered,
-        &source,
-        &|kind| kind == provider.kind(),
-    );
+    let actions = registry_of(provider).code_actions(db, file, &listing);
     (diagnostics, actions)
 }
 
@@ -314,8 +319,7 @@ fn offers(
 fn verify(provider: &'static dyn CodeActionProvider, fixture: &Fixture) -> Vec<Failed> {
     let writer = fixture.writer();
     let (diagnostics, actions) = offers(provider, fixture, &writer);
-    let single = [provider];
-    let registry = registry_of(provider, &single);
+    let registry = registry_of(provider);
     if actions.is_empty() {
         return vec![Failed {
             title: String::new(),
@@ -352,7 +356,7 @@ fn unverified(registry: &[&dyn CodeActionProvider]) -> Vec<(&'static str, Langua
 
 #[test]
 fn every_registered_provider_has_its_fixtures() {
-    assert_eq!(unverified(PROVIDERS), []);
+    assert_eq!(unverified(providers()), []);
 }
 
 /// REQ-9802, REQ-9806, REQ-9410: every action of every registered provider
@@ -362,7 +366,7 @@ fn every_applied_action_survives_reanalysis() {
     let mut failures = Vec::new();
     for fixture in fixtures::FIXTURES {
         let name = (fixture.provider)();
-        let provider = PROVIDERS
+        let provider = providers()
             .iter()
             .find(|provider| provider.type_name() == name)
             .expect("a fixture names a registered provider");
@@ -380,7 +384,7 @@ fn every_applied_action_survives_reanalysis() {
 #[test]
 fn every_provider_keeps_its_identifiers() {
     let mut identifiers = std::collections::BTreeSet::new();
-    for provider in PROVIDERS {
+    for provider in providers() {
         let name = provider.type_name();
         for fixture in fixtures::FIXTURES {
             if (fixture.provider)() != name {
@@ -624,7 +628,7 @@ fun f() {
 #[test]
 fn a_provider_without_a_fixture_is_reported() {
     static UNCOVERED: Broken = Broken::new("");
-    let registry: &[&dyn CodeActionProvider] = &[&AddImport, &UNCOVERED];
+    let registry: &[&dyn CodeActionProvider] = &[add_import(), &UNCOVERED];
     let broken = std::any::type_name::<Broken>();
     assert_eq!(
         unverified(registry),

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! The imports a batch leaves: what an accepted edit names stays imported,
@@ -8,8 +8,11 @@ use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
-use super::*;
-use crate::code_actions::{CodeActionContext, RemoveImport};
+use vlie_ide_code_actions::code_actions::*;
+use vlie_ide_edit::formatting::FormatOptions;
+use vlie_salsa::Db;
+use vlie_diagnostics::Diagnostic;
+use vlie_ide_edit::transaction::{apply, TransactionError};
 
 /// Removes the import `line` of `text`, the `nth` of its spelling.
 fn remove(text: &str, line: &str, nth: usize) -> CodeActionData {
@@ -41,7 +44,7 @@ fn batched(text: &str, language: Language, mut fixes: Vec<CodeActionData>) -> St
     let (file, _) = db.add_file_at(name, text, language);
     db.seal_workspace();
     let mut run = || {
-        let tx = combine(db.db(), file, &fixes, &FormatOptions::default()).unwrap();
+        let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.clone() }, &FormatOptions::default()).unwrap();
         fixes.reverse();
         apply(text, &tx.file_edits[0].edits)
     };
@@ -140,7 +143,7 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
         replace(class, "return 0;", "return Helper.a();", "p.Helper"),
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
     ];
-    let tx = combine(db.db(), file, &fixes, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.clone() }, &FormatOptions::default()).unwrap();
     assert_eq!(
         apply(class, &tx.file_edits[0].edits),
         "import p.Helper;\n\n\
@@ -152,7 +155,7 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
     let (db, file) = TestDb::single_java(&bound);
     let clash = replace(&bound, "return 1;", "return Helper.b();", "q.Helper");
     assert!(matches!(
-        combine(db.db(), file, &[clash], &FormatOptions::default()),
+        compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: vec![clash] }, &FormatOptions::default()),
         Err(TransactionError::StaleContent(_))
     ));
     let (db, file) = TestDb::single_java(class);
@@ -162,7 +165,7 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
         },
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
     ];
-    let tx = combine(db.db(), file, &fixes, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.clone() }, &FormatOptions::default()).unwrap();
     assert_eq!(
         apply(class, &tx.file_edits[0].edits),
         format!("import p.Helper;\n\n{class}")
@@ -208,7 +211,8 @@ impl CodeActionProvider for HelperProvider {
 /// with every name resolved.
 #[test]
 fn fixpoint_keeps_an_unused_import_that_a_replacement_needs() {
-    static REGISTRY: &[&dyn CodeActionProvider] = &[&RemoveImport, &HelperProvider];
+    let remove = CodeActionRegistry::default().providers().iter().copied().find(|provider| provider.codes().contains(&DiagnosticKind::UnusedImport)).expect("remove import provider");
+    let registry = CodeActionRegistry::new(Box::leak(Box::new([remove, &HelperProvider])));
     let class = "class A { int x = missing; }\n";
     for import in ["import p.*;\n", "import p.Helper;\n"] {
         let mut db = TestDb::new();
@@ -229,8 +233,7 @@ fn fixpoint_keeps_an_unused_import_that_a_replacement_needs() {
             views: vec![file],
             format: FormatOptions::default(),
         }];
-        let result = run_fixpoint_with(
-            REGISTRY,
+        let result = registry.run_fixpoint(
             db.db_mut(),
             &targets,
             &FixpointOptions::default(),

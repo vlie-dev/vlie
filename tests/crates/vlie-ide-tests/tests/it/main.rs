@@ -98,3 +98,8 @@ mod view_library_copies;
 mod view_library_documents;
 mod view_library_sources;
 mod workspace_symbols;
+mod code_action_fixpoint;
+mod code_action_batch_imports;
+mod diagnostic_correspondence;
+mod code_action_harness;
+mod code_action_registry_contracts;

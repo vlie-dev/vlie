@@ -15,14 +15,11 @@ use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
-#[cfg(test)]
-use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 mod batch;
 mod builtin;
 mod compute;
-mod correspond;
 mod import;
 mod organize;
 mod qualify;
@@ -232,22 +229,3 @@ impl CodeActionProvider for FixAll {
         Some(batch::compute(registry, db, file, fixes, options))
     }
 }
-
-/// The qualified names of the types named `name` that `file` can import.
-#[cfg(test)]
-fn import_candidates(db: &VlieDatabase, file: SourceFile, name: &str) -> Vec<SmolStr> {
-    let kind = if file.language(db).is_kotlin() {
-        DiagnosticKind::KUnresolvedTypeRef
-    } else {
-        DiagnosticKind::UnresolvedTypeRef
-    };
-    import::import_candidates(db, file, None, kind, TextRange::default(), name)
-        .into_iter()
-        .map(|candidate| candidate.fqn)
-        .collect()
-}
-
-#[cfg(test)]
-mod harness;
-#[cfg(test)]
-mod tests;
