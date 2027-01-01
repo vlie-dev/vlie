@@ -13,7 +13,7 @@ use vlie_declaration_index::{ClassViewKey, TypeAliasLoc};
 use vlie_declaration_types::ItemLoc;
 use vlie_diagnostics::Diagnostic;
 use vlie_hir_queries::FunctionLoc;
-use vlie_name_resolution::types::CompletionCandidateKind;
+use vlie_name_completion::CompletionCandidateKind;
 use vlie_name_resolution::types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource,
 };

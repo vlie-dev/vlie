@@ -232,7 +232,7 @@ member of `C` named `member` into scope.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  crates/infer/vlie-inference-bodies/src/lib.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfIterableExtremaIsClean.kt,
@@ -627,7 +627,7 @@ resolved prefix.
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_from_friends_ancestor.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_through_refined_friend.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_internal_across_compilations.kt,
-  crates/base/vlie-salsa/src/kotlinc_options.rs]
+  tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs]
 
 A Kotlin `internal` declaration MUST be visible in its compilation, in
 source sets that refine it, and from a compilation that names it as a
@@ -647,8 +647,8 @@ boundary.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/multiplatform.rs,
-  crates/base/vlie-salsa/src/declaring.rs,
-  crates/base/vlie-salsa/src/refinement.rs,
+  tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
+  tests/crates/vlie-salsa-tests/tests/it/refinement.rs,
   crates/frontend/vlie-declaration-index/src/actuals.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
   crates/ide/vlie-service/src/multiplatform_tests.rs]
@@ -685,7 +685,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryAmbiguityIsFlagged.kt,

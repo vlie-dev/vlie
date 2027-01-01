@@ -2433,7 +2433,7 @@ type parameters the same way.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 

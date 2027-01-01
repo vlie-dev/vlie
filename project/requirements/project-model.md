@@ -520,7 +520,7 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
 - verification: behavioural
 - tests:
   [crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs,
-  crates/infer/vlie-inference-bodies/src/lib.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java,
@@ -828,7 +828,7 @@ without invoking the build tool again.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/fmt.rs,
+- tests: [tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 On `vlie lsp`, `vlie check`, and `vlie fmt` startup, and after
@@ -1092,7 +1092,8 @@ code, and compiler flags that the build itself compiles with.
 - tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
   crates/workspace/vlie-project-model/src/config/sync.rs,
   crates/workspace/vlie-sync-bazel/src/tests.rs,
-  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, src/cli.rs]
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, src/cli.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs]
 
 `vlie sync` MUST allow limiting Bazel workspace import to a
 user-supplied Bazel target pattern.

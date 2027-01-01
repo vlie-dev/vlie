@@ -62,7 +62,7 @@ requests, cancellation, and internal failures.
   crates/app/vlie-lsp-session/src/delivery/push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics/cache.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs,
+  tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
   crates/app/vlied-engine/src/fmt/organize.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
@@ -176,7 +176,7 @@ top-level class.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  crates/app/vlied-engine/src/transaction.rs,
+  tests/crates/vlied-tests/tests/it/transaction_engine.rs,
   crates/app/vlied-engine/src/refactor/tests.rs]
 
 A refactoring MUST be able to return its edits as a preview without

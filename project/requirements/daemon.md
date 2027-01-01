@@ -53,6 +53,7 @@ down the daemon cleanly without manually locating and killing processes.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
@@ -76,7 +77,8 @@ resolve every candidate file from scratch.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs, src/client/relay/lsp.rs, src/client/relay/mirror.rs,
+  src/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs, src/client/relay/lsp.rs, src/client/relay/mirror.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
   crates/app/vlied/src/daemon.rs, crates/app/vlied/src/daemon/listen.rs,
   crates/app/vlied/src/invocation.rs,
@@ -105,7 +107,7 @@ The owner wants an agent never to think about the daemon's lifecycle
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs, src/client.rs,
-  crates/base/vlie-config/src/lib.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,
   tests/crates/vlied-tests/tests/it/main.rs]
@@ -124,7 +126,7 @@ that leave no background daemon process running after the command exits.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
-  crates/base/vlie-config/src/lib.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 A daemon (`vlied`) that has served no call for its configured idle
@@ -147,7 +149,8 @@ have been loaded.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs, crates/app/vlied/src/daemon/log.rs,
+  src/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs, crates/app/vlied/src/daemon/log.rs,
   crates/app/vlied/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the
@@ -215,7 +218,7 @@ unsaved overlay is open.
   src/client/relay/lsp/tests.rs, src/client/relay/mirror.rs,
   crates/app/vlie-lsp-session/src/session.rs,
   crates/app/vlied/src/daemon/editors.rs,
-  crates/app/vlied-output/src/output/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   crates/app/vlied-engine/src/worker_client.rs,
   crates/app/vlied/src/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
@@ -243,6 +246,7 @@ text version produced the answer.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlie-tests/tests/it/daemon/parity.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
@@ -281,7 +285,8 @@ engine file differ from the daemon's.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/crates/vlie-ipc-tests/tests/it/local.rs,
-  crates/base/vlie-ipc/src/sys/unix.rs]
+  tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs]
 
 The channel between a client and its daemon MUST work on macOS, Linux,
 and Windows for a workspace at any path depth.
@@ -298,9 +303,11 @@ named pipes on Windows.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/base/vlie-ipc/src/address.rs,
+- tests: [tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
   crates/base/vlie-ipc/src/sys/unix.rs,
   crates/base/vlie-ipc/src/sys/windows.rs,
+  tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
+  tests/crates/vlie-ipc-tests/tests/it/windows_endpoint_permissions.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs]
@@ -325,6 +332,8 @@ descriptor with peer-SID verification on Windows named pipes.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   src/client/relay/lsp.rs, crates/base/vlie-ipc/src/sys/unix.rs,
+  tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
+  tests/crates/vlie-ipc-tests/tests/it/unix_endpoint_permissions.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
   tests/crates/vlie-ipc-tests/tests/it/remote.rs]
 
@@ -344,6 +353,7 @@ cleaning it up, and starting a live daemon.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/tests.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
@@ -401,7 +411,8 @@ millisecond budgets are established.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon/trace.rs,
-  crates/app/vlied/src/daemon/trace.rs, src/daemon.rs]
+  crates/app/vlied/src/daemon/trace.rs, src/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon_public.rs]
 
 Each request handled by the `vlied` daemon MUST carry one correlation
 identifier recorded by the client, the daemon, and any worker process

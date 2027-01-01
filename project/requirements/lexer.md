@@ -468,7 +468,7 @@ cache MUST fall back to a full re-lex.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session/changes.rs,
-  crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   crates/syntax/vlie-syntax/src/token_cache/tests.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 

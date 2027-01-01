@@ -12,7 +12,7 @@ revised: 2026-12-28
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 A lint MUST be emitted from the existing stage query that already has
@@ -53,7 +53,7 @@ diagnostic already detects.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   crates/workspace/vlie-project-model/src/config/rules.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
@@ -68,7 +68,7 @@ optional `level` key (same five values) and typed per-rule parameters
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 Release v0.0.1 MUST NOT ship a `--fix` option on `vlie check`.
@@ -82,7 +82,7 @@ This v0.0.1 restriction no longer applies to later releases, which ship
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 A quick-fix implementation MUST live in the code-action layer keyed by
@@ -119,7 +119,7 @@ their build does, and javac builds its root `Lint` that way
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When `.vlie.toml` sets a javac warning's code to a level or `"off"`
@@ -138,7 +138,7 @@ the build they share.
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-1289]
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_nowarn_negative.java,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
@@ -193,10 +193,10 @@ every declaration's comment whatever its access.
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   crates/workspace/vlie-project-model/src/config/lint.rs,
   crates/workspace/vlie-project-model/src/config.rs,
-  crates/base/vlie-salsa/src/lint_scope.rs,
+  tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs,
   crates/ide/vlie-service/src/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlie-tests/tests/it/list_groups.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
@@ -283,7 +283,7 @@ table stakes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 A user SHOULD be able to map any configurable diagnostic rule to any

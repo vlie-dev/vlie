@@ -12,7 +12,7 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_values-are-called-through-their-invoke.kt,

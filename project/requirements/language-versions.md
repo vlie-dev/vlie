@@ -92,7 +92,7 @@ old.
 - tests: [crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
-  crates/base/vlie-salsa/src/kotlinc_options.rs,
+  tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs]
 
 The project model MUST record the version of the Kotlin compiler that

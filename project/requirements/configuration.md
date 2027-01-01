@@ -12,7 +12,7 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -30,7 +30,7 @@ observer callbacks.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   crates/workspace/vlie-project-model/src/config/compiler.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -45,7 +45,7 @@ disabled, no overrides, latest language versions) and report no error.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   crates/workspace/vlie-project-model/src/config.rs,
@@ -73,7 +73,7 @@ with a partial configuration.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   crates/workspace/vlie-project-model/src/config/compiler.rs,
   crates/workspace/vlie-project-model/src/config/rules.rs]
 
@@ -134,7 +134,7 @@ winning on same-tier overlap and `"off"` losing to any level), else
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 `[lint.categories]` MUST key each override by the kebab-case form of a
 category name from the diagnostics category table, such as `nullability`
@@ -158,7 +158,7 @@ the `.vlie.toml` value MUST win.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 At the default `[analysis] memo_scale = 1`, analysis MUST leave every
 query's declared memoization capacity as compiled and set no capacity.
@@ -169,7 +169,7 @@ query's declared memoization capacity as compiled and set no capacity.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/base/vlie-runtime/src/counters.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   crates/workspace/vlie-project-model/src/config/compiler.rs]
 
@@ -196,7 +196,7 @@ detected from Gradle or Maven keep precedence.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs]
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 A diagnostic that configuration disables MUST NOT reach an output
 formatter, and a diagnostic whose severity configuration overrides is

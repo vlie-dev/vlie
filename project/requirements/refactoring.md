@@ -166,7 +166,7 @@ broken, uncompilable state.
 - verification: behavioural
 - tests: [tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
-  crates/app/vlied-engine/src/transaction.rs,
+  tests/crates/vlied-tests/tests/it/transaction_engine.rs,
   tests/crates/vlied-tests/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after

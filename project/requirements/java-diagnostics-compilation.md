@@ -330,7 +330,7 @@ find.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs,
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java]
 
@@ -350,7 +350,7 @@ checks alone.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs,
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java,
   tests/diagnostics/java/33-compilation/OptionRemovedTarget_below_source_negative.java]
@@ -1119,7 +1119,7 @@ nothing more and compiles nothing.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs]
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs]
 
 Each compilation-level check of a build module, the option checks, the
 level checks, processor discovery, what each processor supports, the

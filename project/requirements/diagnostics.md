@@ -500,7 +500,7 @@ diagnostic it corresponds to or that it has none.
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs,
+  tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
 
@@ -587,7 +587,7 @@ warning, information or hint.
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs]
+  tests/crates/vlied-tests/tests/it/diagnostics_engine.rs]
 
 A user MUST be able to silence any diagnostic whose condition the
 reference compiler doesn't report as an error.
@@ -843,7 +843,7 @@ flicker.
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs,
+  tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/diagnostics/java/33-compilation/IncompleteClasspath.java,
   tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt,
   tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java,

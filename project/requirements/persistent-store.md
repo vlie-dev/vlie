@@ -13,6 +13,7 @@ revised: 2026-12-30
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/tests.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/cache_writer.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs]
@@ -69,7 +70,7 @@ and navigation ranges MUST reflect its current position.
 - verification: static
 - tests: [tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   crates/workspace/vlie-vfs/src/text_source.rs,
-  crates/base/vlie-salsa/src/text_source.rs,
+  tests/crates/vlie-salsa-tests/tests/it/text_source.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs]
 
 The warm-start VFS snapshot MUST NOT store Salsa query results; it
@@ -84,6 +85,7 @@ verified by hash.
 - verification: behavioural
 - elaborates: SPC-0175
 - tests: [crates/base/vlie-store/src/tests.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs]
 
@@ -101,6 +103,7 @@ declaration MUST fail integrity validation before it can erase entries.
 - elaborates: SPC-0175
 - tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
   crates/base/vlie-store/src/tests.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs]
 
 The CLI SHOULD offer `cache status` (location, size, file count, last
@@ -126,6 +129,7 @@ unless `--force` is given.
 - elaborates: SPC-0175
 - tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
   crates/base/vlie-store/src/tests.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs]
 
 When the cache directory does not exist or is locked, a cache subcommand
@@ -165,6 +169,7 @@ that cache until a lookup requests its class.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/fs.rs,
+  tests/crates/vlie-runtime-tests/tests/it/atomic_files.rs,
   crates/workspace/vlie-project-model/src/trust.rs,
   crates/workspace/vlie-sync-maven/src/unpacked.rs,
   crates/workspace/vlie-sync-gradle/src/generation_tests.rs]
@@ -180,7 +185,8 @@ Linux.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/tests.rs,
-  crates/base/vlie-store/src/rkyv_with.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
+  tests/crates/vlie-store-tests/tests/it/archived_coordinates.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs]
 
 A cache file with a bad checksum, truncated content, or a structurally
@@ -291,12 +297,14 @@ path identify the same files.
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
-  crates/app/vlie-lsp/src/wire_tests/delivery_batch_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
   crates/app/vlie-lsp-session/src/executor/resuming.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
   crates/app/vlie-lsp-session/src/usages/write_back.rs,
   crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
 
 The memory the server holds for files that aren't open MUST stay within
@@ -337,6 +345,7 @@ the session, and the user can't see the cause.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-store/src/tests.rs,
+  tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs]
 
@@ -352,7 +361,7 @@ maintenance operations on unrelated directories MUST be independent.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/wire_tests/usages_contention.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   crates/app/vlie-lsp-session/src/usages/write_back.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs]
 

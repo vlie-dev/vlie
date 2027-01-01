@@ -108,7 +108,7 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs,
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java]
@@ -261,7 +261,8 @@ hides which one moved.
   tests/crates/vlie-oracle-tests/tests/it/out_flag.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdicts.rs,
   tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs,
-  crates/app/vlied-engine/src/check/tests.rs]
+  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
 MUST report whether `javac` or `kotlinc` accepts the file and whether
@@ -551,7 +552,7 @@ rules of its own release, as javac 27 applies them for that release.
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlie-testsuite/tests/it/compilation_views.rs,
-  crates/infer/vlie-inference-bodies/src/lib.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-inference-tests/tests/it/companion_value_properties.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   tests/diagnostics/kotlin/06-resolution/ExplicitImportOutranksDefaultNamedImport.kt,
@@ -1376,7 +1377,7 @@ local declarations.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_renamed.java,
@@ -1888,7 +1889,7 @@ Errors javac reports and reports Errors on code javac accepts.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs]
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs]
 
 Java name resolution MUST NOT reach a classpath member that is synthetic
 or a bridge, or one whose access, read from the member's flags and, for
@@ -1908,7 +1909,7 @@ compiles under Vlie today and fails under javac.
 - tests: [crates/frontend/vlie-declaration-index/src/decl_provider.rs,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java,
   tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk.java,
-  crates/infer/vlie-inference-bodies/src/lib.rs]
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs]
 
 Every Java check that uses a fact of a source type MUST get the same
 fact from a classpath type, read from its `Exceptions`,
@@ -1930,7 +1931,7 @@ library is source and nothing when the same library is a jar.
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/platform/selection_tests.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs]
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs]
 
 For a module whose release is N, Vlie MUST read the JDK's classes and
 each multi-release jar's entries as `javac --release N` selects them:

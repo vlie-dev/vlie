@@ -104,6 +104,7 @@ how long and for whom each result may be cached.
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   crates/app/vlied-engine/src/overlay.rs,
+  tests/crates/vlied-tests/tests/it/overlay_engine.rs,
   crates/app/vlied-engine/src/overlay/staged.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/gate.rs]
@@ -361,9 +362,10 @@ deterministic file-position order preserves reproducible output.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
-  tests/crates/vlie-tests/tests/it/exit_codes.rs, src/usage.rs,
+  tests/crates/vlie-tests/tests/it/exit_codes.rs, tests/crates/vlie-tests/tests/it/usage_public.rs,
   crates/app/vlied/src/main.rs,
   crates/app/vlied-engine/src/refactor/tests.rs, src/cli.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
@@ -412,8 +414,9 @@ formats.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/exit_codes.rs, src/usage.rs,
-  src/cli.rs, tests/crates/vlied-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-tests/tests/it/exit_codes.rs, tests/crates/vlie-tests/tests/it/usage_public.rs,
+  src/cli.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs, tests/crates/vlied-tests/tests/it/main.rs]
 
 Every CLI command MUST report a usage error by printing
 `vlie: <what was wrong>` and the command's one-line usage to standard
@@ -435,6 +438,7 @@ diagnostic code space reserved for source diagnostics.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
   crates/app/vlied-engine/src/fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
 
@@ -510,8 +514,9 @@ transitively and terminate even on cyclic declarations.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs, src/terminal.rs,
-  src/cli.rs, tests/crates/vlie-tests/tests/it/check_cli.rs]
+  tests/crates/vlie-tests/tests/it/trust_cli.rs, tests/crates/vlie-tests/tests/it/terminal_public.rs,
+  src/cli.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs, tests/crates/vlie-tests/tests/it/check_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When its standard input or output is not a terminal, a command MUST NOT
@@ -528,7 +533,7 @@ prompt hangs its session until a timeout (the owner's instruction of
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs, src/terminal.rs]
+  tests/crates/vlie-tests/tests/it/trust_cli.rs, tests/crates/vlie-tests/tests/it/terminal_public.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When standard output is not a terminal and the caller has not explicitly
@@ -753,7 +758,7 @@ set risk being rejected or renamed unpredictably by MCP clients.
 - verification: behavioural
 - tests: [crates/app/vlie-mcp/src/result/tests.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs,
-  crates/app/vlied-engine/src/transaction.rs]
+  tests/crates/vlied-tests/tests/it/transaction_engine.rs]
 
 When an MCP tool that can change files is asked to stage changes without
 an explicit request to write (`mode: "dry_run"`), it MUST return the
@@ -771,7 +776,7 @@ decide whether to apply them without re-reading the target source files.
 - verifier: person
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs,
+  tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Every `vlie` CLI subcommand MUST delegate analysis to the same shared
@@ -802,7 +807,7 @@ without a JVM.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/fmt.rs,
+- tests: [tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie fmt` MUST exit with `0` on success or when check mode finds
@@ -974,7 +979,7 @@ identifier.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 Every output format MUST print file paths relative to the project root,
@@ -1010,7 +1015,7 @@ mark a node at the cap with `"truncated": true` and no children.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/cst_dump.rs,
+- tests: [tests/crates/vlied-tests/tests/it/cst_dump_engine.rs,
   tests/crates/vlie-tests/tests/it/check_cli.rs]
 
 When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON
@@ -1098,9 +1103,11 @@ exit codes of file-based mode.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlie-runtime-tests/tests/it/publication.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   crates/app/vlied/src/daemon/call/streams.rs,
   crates/app/vlied-engine/src/load/tests.rs,
+  tests/crates/vlied-tests/tests/it/load_engine.rs,
   crates/app/vlied/src/main.rs, tests/crates/vlied-tests/tests/it/output_streams.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
@@ -1168,11 +1175,11 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/app/vlied-engine/src/script/transaction.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
-  crates/app/vlied-engine/src/transaction.rs,
+  tests/crates/vlied-tests/tests/it/transaction_engine.rs,
   crates/base/vlie-core/src/path.rs,
   crates/workspace/vlie-workspace-writes/src/write/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
-  crates/app/vlied-engine/src/fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
   crates/app/vlied-engine/src/refactor/tests.rs,
   crates/app/vlied-engine/src/script/analysis.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
@@ -1282,7 +1289,7 @@ binary can report.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/app/vlied/src/main.rs,
-  crates/app/vlied-engine/src/fmt.rs,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/check_cli.rs]
 
@@ -1300,7 +1307,7 @@ for a file on disk and taking the language from its extension unless
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/app/vlied/src/main.rs,
-  crates/app/vlied-engine/src/fmt.rs,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 CLI file discovery MUST respect `.gitignore` and accept glob patterns.
@@ -1457,7 +1464,7 @@ GitHub into cache directories under the workspace root.
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
-  crates/app/vlied-engine/src/fmt.rs,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/workspace/vlie-project-model/src/format/editorconfig/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -1494,7 +1501,7 @@ level with `--verbose`.
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
-  crates/base/vlie-salsa/src/inputs.rs,
+  tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/analysis/vlie-analysis/src/driver/pool.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs]
 
@@ -1521,12 +1528,13 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/stage_spans.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/stage_spans.rs,
   tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   crates/app/vlied/src/logging.rs,
   crates/app/vlie-lsp-protocol/src/logging.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -1559,6 +1567,7 @@ context MUST NOT change the output or performance of the other formats.
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1575,6 +1584,7 @@ diagnostics whose codes have no fix.
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1589,6 +1599,7 @@ output changes nothing.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1625,6 +1636,7 @@ before analysis.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   crates/app/vlied-engine/src/watch/session.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -1679,8 +1691,8 @@ from the other makes the plugin's parser depend on which command it ran.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/app/vlied-engine/src/check/toolchain_tests.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
+  tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 When a build module's compilation has a diagnostic javac reports with no
@@ -1717,6 +1729,7 @@ builds or filesystem writes.
 - verification: behavioural
 - tests: [crates/base/vlie-release-check/src/release.rs,
   tests/crates/vlie-release-check-tests/tests/it/release.rs, src/cli.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/workspace/vlie-project-model/src/config.rs,

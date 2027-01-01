@@ -99,7 +99,7 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  crates/app/vlied-engine/src/fmt.rs,
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie fmt` MUST offer a `--check` mode and a `--diff` mode.
@@ -155,7 +155,7 @@ MUST print the group in break mode.
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
-  crates/app/vlied-engine/src/fmt.rs]
+  tests/crates/vlied-tests/tests/it/fmt_engine.rs]
 
 The formatter MUST read an indent style (tabs or spaces), an indent
 width defaulting to 4, and a line width defaulting to 120 from the

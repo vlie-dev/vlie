@@ -494,7 +494,7 @@ open file appear in it.
 - verification: behavioural
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
   crates/syntax/vlie-parse-queries/src/queries/token_cache_tests.rs,
-  crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
   crates/syntax/vlie-syntax/src/token_cache/tests.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
@@ -2077,7 +2077,7 @@ the glued identifier run without an unrelated cascade.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,

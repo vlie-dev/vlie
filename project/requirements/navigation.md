@@ -24,7 +24,7 @@ queried name; it may over-include.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/workspace_symbols.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs]
 
 Declaration-index search MUST be case-insensitive in exact, prefix, and
 fuzzy subsequence modes.
@@ -265,7 +265,7 @@ declares `Class<?>`.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/ide/vlie-ide-view/src/workspace_symbols.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs]
 
 A workspace symbol whose name's capital letters match a query of
 capitals in order MUST rank above a symbol matched only by a
@@ -320,7 +320,8 @@ ranked, whatever order they were found in.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/completion.rs,
-  crates/app/vlie-lsp-protocol/src/recency.rs]
+  crates/app/vlie-lsp-protocol/src/recency.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_recency.rs]
 
 Accepting a completion MUST NOT invalidate any Salsa query.
 
@@ -618,7 +619,7 @@ on any of them.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/scale.rs,
-  crates/ide/vlie-ide-view/src/workspace_symbols.rs,
+  crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   crates/frontend/vlie-library-index/src/symbol_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_symbols.rs]
@@ -634,7 +635,7 @@ restart, so that a warm start does not rebuild them.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
-  crates/ide/vlie-ide-view/src/text_search/tests.rs,
+  tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
   crates/ide/vlie-ide-view/src/library/copy_tests.rs,
@@ -663,7 +664,7 @@ find-references on Java and Kotlin workspaces of 50K or more files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/workspace_symbols.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs]
 
 Workspace symbol search MUST support exact, prefix, fuzzy (edit distance
 up to 2), and camel-case subsequence matching, ranked by relevance.
@@ -675,7 +676,7 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/frontend/vlie-item-tree/src/module_units.rs,
-  crates/ide/vlie-ide-view/src/workspace_symbols.rs,
+  crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be

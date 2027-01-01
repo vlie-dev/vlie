@@ -253,6 +253,7 @@ introduced by the edit.
   tests/crates/vlied-tests/tests/it/script.rs,
   crates/analysis/vlie-analysis/src/driver.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
+  tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
@@ -949,6 +950,7 @@ on-type indentation handled by the server).
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-protocol/src/logging.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   editors/vscode/test/integration/documents.test.ts,
@@ -1422,7 +1424,7 @@ core binary.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/lib.rs,
-  crates/base/vlie-runtime/src/counters.rs]
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 A bundled annotation-processor plugin MUST run for a Java file if and
 only if `.vlie.toml`'s `[extensions].disable` does not name it and
@@ -1525,7 +1527,7 @@ which one and why, instead of failing inside the plugin.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
-  crates/base/vlie-salsa/src/inputs.rs,
+  tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs]
 
@@ -1546,7 +1548,7 @@ when their trust decisions agree.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/lib.rs,
-  crates/base/vlie-runtime/src/counters.rs]
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 Vlie MUST load an extension that `.vlie.toml`'s `[extensions.sources]`
 names by a remote reference, such as `github:owner/repo@v1.2.0//path`,
@@ -1685,7 +1687,7 @@ method `String get(int)` so `del.get(0)` resolves.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/inputs.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
 
@@ -1919,7 +1921,7 @@ notices.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/inputs.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
 

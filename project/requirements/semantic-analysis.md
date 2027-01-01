@@ -12,7 +12,7 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/db.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/database.rs]
 
 Every Salsa query MUST record every input it reads as a dependency, so
 that a changed input invalidates each result derived from it.
@@ -64,7 +64,7 @@ every `Schedule`.
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   crates/app/vlie-lsp-session/src/delivery/push.rs,
-  crates/app/vlie-lsp/src/wire_tests/delivery_batch_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs]
 
 `vlie check`, the LSP server, the MCP server and the workspace daemon
 MUST share the multi-file diagnostic driver in `vlie-analysis`. MCP and
@@ -580,7 +580,7 @@ and resolution.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_generated_source.kt,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -599,7 +599,7 @@ regardless of configuration.
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
-  crates/app/vlied-engine/src/check/tests.rs]
+  tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 Configurable diagnostics (lints and warnings) on generated source files
 MUST be controlled by a setting that is off by default.
@@ -685,8 +685,8 @@ project.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/workspace_symbols.rs,
-  crates/ide/vlie-ide-view/src/text_search/tests.rs,
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
 When a file changes, the symbol index MUST update only the entries of
@@ -932,7 +932,7 @@ bounded by the number of documents and total size.
 - verification: behavioural
 - tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
-  crates/base/vlie-salsa/src/vfs_bridge.rs]
+  tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
 
 The durability assigned to a Salsa input MUST NOT increase across
 revisions.
@@ -1171,7 +1171,7 @@ check narrows regardless of unrelated assignments in the loop.
   crates/frontend/vlie-item-tree/src/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
-  crates/infer/vlie-type-hierarchy/src/declared_bounds.rs,
+  tests/crates/vlie-inference-tests/tests/it/declared_bounds.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk_entry.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_annotated-array-element-nullability.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_j-specify-array-element-nullability.kt,
@@ -1826,7 +1826,7 @@ Salsa input, re-queries, and compares the result with a fresh database.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/base/vlie-salsa/src/declaring.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/declaring.rs,
   crates/frontend/vlie-library-index/src/queries.rs]
 
 The analysis pool SHOULD NOT make any benchmark project slower than a
@@ -1936,8 +1936,9 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   crates/base/vlie-runtime/src/depth.rs,
+  tests/crates/vlie-runtime-tests/tests/it/depth.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
-  crates/frontend/vlie-type-model/src/kind/tests.rs,
+  tests/crates/vlie-type-tests/tests/type_kind_model.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
   crates/analysis/vlie-cfg-queries/src/exhaustiveness/java/tests.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,

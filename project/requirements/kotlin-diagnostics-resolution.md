@@ -261,7 +261,7 @@ type inference MUST report K06007 FunctionExpected.
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
   tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs,
-  crates/infer/vlie-inference-bodies/src/lib.rs,
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,

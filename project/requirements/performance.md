@@ -92,7 +92,7 @@ that entered it, so a phase's figure is the same at `--jobs 1` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/check/tests.rs]
+- tests: [tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 Above one worker, `vlie check` MUST print stub decode as thread time and
 file analysis as wall time separately, and compute lines per second
@@ -104,8 +104,8 @@ against the phase's wall time, never against `analysis - decode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-runtime/src/counters.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+- tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -145,7 +145,7 @@ re-executes.
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/check.rs,
   crates/tools/vlie-bench/src/bench/probe.rs,
-  crates/app/vlied-engine/src/check/tests.rs]
+  tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 A memory measurement of `vlie check` MUST report the peak resident set,
 the memory Salsa's memos hold once analysis ends, and the stub cache's
@@ -166,7 +166,7 @@ difference.
   [crates/analysis/vlie-analysis-modules/src/module_graph/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlie-testsuite/tests/folder_diagnostics.rs,
-  crates/base/vlie-runtime/src/counters.rs]
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs]
 
 A diagnostic check that configuration turns off MUST NOT run, so its
 counted executions are zero and it stores no memo.
@@ -183,9 +183,9 @@ left analysis at 4.99 to 5.05 s, the same as with every warning shown.
 - verification: evaluation
 - tests:
   [crates/analysis/vlie-analysis-modules/src/module_graph/diagnostics.rs,
-  crates/base/vlie-runtime/src/counters.rs,
+  tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
-  crates/infer/vlie-inference-bodies/src/lib.rs]
+  tests/crates/vlie-inference-tests/tests/it/body_inference.rs]
 
 On every probe project, the executions of each diagnostic check, as the
 counters of the crate that runs it count them, MUST NOT exceed the
@@ -204,7 +204,7 @@ exposes it.
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/check.rs,
   crates/tools/vlie-bench-harness/src/compare.rs,
-  crates/base/vlie-runtime/src/phase_spans.rs]
+  tests/crates/vlie-runtime-tests/tests/it/phase_spans.rs]
 
 A comparison of phase timings MUST use runs at `--jobs 1`, which leaves
 the default worker count to comparisons of whole-run wall time and peak
@@ -1215,7 +1215,7 @@ the cache during what the record calls a cold run.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/usages/tests.rs,
-  crates/app/vlie-lsp/src/wire_tests/usages_contention.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs]
 
 When an edit cancels background collection of the workspace's symbol
 usages, the server MUST resume and complete usage collection once edits

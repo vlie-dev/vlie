@@ -182,7 +182,7 @@ file list in place rather than create a new `Workspace` input.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/vfs_bridge.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
 
 When a file is deleted, its `SourceFile` content MUST become empty
@@ -302,6 +302,7 @@ checkout cause no redundant work.
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
   crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
@@ -479,7 +480,7 @@ module's `-encoding` decides only how its Java files read.
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-core-tests/tests/undecodable.rs,
   tests/crates/vlie-parser-tests/tests/it/edit_durability.rs,
-  crates/app/vlie-lsp/src/wire_tests/document_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs]
 
 A source file's Salsa input MUST hold the undecodable byte sequences the
 VFS recorded for its text from disk, set on every path that sets the

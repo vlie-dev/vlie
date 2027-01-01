@@ -6,7 +6,7 @@
 //!
 //! # Testing
 //!
-//! | Invariant | Category | Requirement | Test |
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Format-preserving patching keeps comments and unrelated entries across JSON, JSONC, TOML, and YAML, is idempotent, and round-trips on remove | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_patch.rs::golden_patch_upsert_idempotency_and_remove_roundtrip_for_every_format` |
 //! | All 15 coding-agent adapters pass golden patch, idempotency, and unpatch round-trips | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_agents.rs::golden_patch_idempotency_and_unpatch_roundtrip_for_all_15_agents` |

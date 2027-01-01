@@ -83,7 +83,7 @@ Because an array type's members belong to the scope of its element class
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs,
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/04-visibility-and-access,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_header.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_member_class_import.java,

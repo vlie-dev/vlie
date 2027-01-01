@@ -986,7 +986,7 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/tools/vlie-corpus/src/check_corpus/check/tests.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlie-xtask-tests/tests/it/nightly_workflow.rs]
 
 One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,

@@ -226,7 +226,7 @@ to a classpath made only of JARs.
   crates/frontend/vlie-binary-archives/src/jar.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
-  crates/app/vlied-engine/src/check/toolchain_tests.rs,
+  tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
 
 For an archive declaring `Multi-Release: true` in its main manifest
@@ -296,6 +296,7 @@ decoded values.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/archive_memo.rs,
+  tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 When several threads miss the archive index memo for one archive at the
@@ -324,6 +325,7 @@ different one.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/archive_memo.rs,
+  tests/crates/vlie-runtime-tests/tests/it/archive_memo.rs,
   crates/frontend/vlie-library-index/src/queries.rs]
 
 When an archive index build unwinds, by a panic or a Salsa cancellation,
@@ -396,7 +398,7 @@ abandon its unclaimed queue.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk_func.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-read-is-typed-by-its-metadata.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-of-other-type.kt,
@@ -519,7 +521,8 @@ that depends on the same archive.
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/analysis/vlie-analysis/src/driver/pool.rs,
-  crates/base/vlie-runtime/src/scheduler.rs]
+  crates/base/vlie-runtime/src/scheduler.rs,
+  tests/crates/vlie-runtime-tests/tests/it/scheduler.rs]
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT
 exceed the configured `jobs` value.

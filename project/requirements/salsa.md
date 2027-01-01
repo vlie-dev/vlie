@@ -13,6 +13,7 @@ revised: 2026-12-23
 - revised: 2026-12-31
 - verification: static
 - tests: [crates/base/vlie-salsa/src/lib.rs,
+  tests/crates/vlie-salsa-tests/tests/it/database_queries.rs,
   tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
@@ -37,7 +38,7 @@ mutate database inputs; request handlers read from snapshots.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace/src/bootstrap/apply/tests.rs,
-  crates/base/vlie-salsa/src/vfs_bridge.rs]
+  tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
 
 The system MUST NOT create a second `SourceFile` input for a `FileId`
 that already has one; an existing input is updated through its setters.
@@ -48,13 +49,13 @@ that already has one; an existing input is updated through its setters.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/vfs_bridge.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs,
   tests/crates/vlie-parser-tests/tests/it/edit_durability.rs,
-  crates/base/vlie-salsa/src/db.rs,
-  crates/base/vlie-salsa/src/db/rebuild.rs,
+  tests/crates/vlie-salsa-tests/tests/it/database.rs,
+  tests/crates/vlie-salsa-tests/tests/it/rebuild.rs,
   tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs,
-  crates/app/vlie-lsp/src/wire_tests/document_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs]
 
 Input writes MUST carry the durability of their source: `LOW` for editor
 overlays, `MEDIUM` for saved files and `DiagnosticsConfig`, and `HIGH`
@@ -328,7 +329,7 @@ even though no query panicked.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/base/vlie-salsa/src/db.rs,
+- tests: [tests/crates/vlie-salsa-tests/tests/it/database.rs,
   tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
@@ -456,7 +457,7 @@ backdating.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/app/vlie-lsp/src/wire_tests/cancellation_tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   crates/app/vlie-lsp-session/src/executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/requests.rs]
@@ -476,7 +477,8 @@ diagnostics for the document until the next edit.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/app/vlie-lsp-protocol/src/logging.rs]
+- tests: [crates/app/vlie-lsp-protocol/src/logging.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs]
 
 When a query panics inside a Salsa cycle, the server MUST log the
 panic's message and source location once, before any request that
