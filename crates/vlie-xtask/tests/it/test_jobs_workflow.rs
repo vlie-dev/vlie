@@ -206,6 +206,32 @@ fn a_job_restores_only_the_layers_its_tests_read() -> Result<()> {
     Ok(())
 }
 
+/// No run may have saved a layer when the coverage jobs start, beside the job
+/// that saves it. Such a job fills what is missing, and activates what it has
+/// instead of restoring it once more.
+#[test]
+fn a_coverage_job_activates_the_layers_it_restored_or_filled() -> Result<()> {
+    let measure = &jobs(".github/workflows/coverage.yml")?["measure"];
+    let steps = steps(measure)?;
+    let uses_setup = |step: &Value| text(step, "uses").ends_with("/setup-test-environment");
+    assert!(!steps.iter().any(uses_setup));
+    let activate = steps
+        .iter()
+        .find(|step| text(step, "run").contains("ci:prepare-env --activate"))
+        .context("the step that activates")?;
+    let layers = text(&activate["env"], "LAYERS");
+    for layer in ["jdk", "gold"] {
+        let filled = format!("ci:prepare-env --layer {layer} ");
+        assert!(steps.iter().any(|step| text(step, "run").contains(&filled)));
+        assert!(layers.contains(&format!("--layer {layer}")), "{layers}");
+    }
+    assert_eq!(
+        text(&activate["env"], "TEST_ENVIRONMENT"),
+        "${{ runner.temp }}/test-environment"
+    );
+    Ok(())
+}
+
 /// The action that restores a layer names the key that `prepare` saved it
 /// under, or no job would find it.
 #[test]
