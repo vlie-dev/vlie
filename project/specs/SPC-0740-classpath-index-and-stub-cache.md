@@ -838,8 +838,8 @@ the class it requests.
   `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs`
   and unit tests in `crates/frontend/vlie-library-index/src/queries.rs`
   and
-  `crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs`,
-  `crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs`,
+  `tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs`,
+  `tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs`,
   and
   `crates/frontend/vlie-declaration-visibility/src/archive_views.rs`.
   Tests of `kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,

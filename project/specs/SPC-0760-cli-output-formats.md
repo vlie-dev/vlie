@@ -221,8 +221,8 @@ optionally written to a file via `vlie check --output <FILE>` (`-o`).
   formats (`compact`, `json`, `sarif`, `agent`, `github`, `gitlab`) keep
   their diagnostic schemas stable across minor versions, guarded by
   exact field-key snapshot tests in
-  `crates/app/vlied-output/src/output/tests.rs` and
-  `crates/app/vlied-output/src/agent/tests.rs`.
+  `tests/crates/vlied-tests/tests/it/output_formats.rs` and
+  `tests/crates/vlied-tests/tests/it/agent_output.rs`.
 
 ### Result limit
 
@@ -483,8 +483,8 @@ document has the following structure.
   `"warning"`, and both `information` and `hint` → `"note"`.
 - **Structural verification**: SARIF 2.1.0 output is validated
   structurally by parsing with `serde_json` and pinning exact object
-  field sets in `crates/app/vlied-output/src/output/tests.rs` and
-  `tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated
+  field sets in `tests/crates/vlied-tests/tests/it/output_formats.rs` and
+  `tests/crates/vlie-tests/tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated
   `rules`, `ruleId`, `partialFingerprints`, `level`, `message`, `tags`,
   `module`, `relatedLocations`, and 1-indexed `locations`) rather than
   validating against a vendored SARIF JSON Schema via a `jsonschema`

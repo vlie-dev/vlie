@@ -769,7 +769,7 @@ admit fails at that call, and the message names `script_api`.
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_code_action`, `format`, `organize_imports`, `check` |
 | `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                     |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `codeActions`                                                                                       |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `code_actions`                                                                                       |
 | declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                              |
 | global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                         |
 
@@ -785,7 +785,7 @@ their dependents in the working set; when `paths` is given, it checks
 workspace files matching those globs while keeping compilation-level
 diagnostics scoped to working-set modules (plus workspace-level
 configuration advisories `J33061`–`J33062`, `REQ-9907`). Overlay
-diagnostics carry their own validated fixes so `file.code_actions` returns them
+diagnostics carry their own validated code actions so `file.code_actions` returns them
 without re-analyzing disk, and diagnostic equality compares
 `(file, code, message, range)` regardless of `codeActions`. Overlays are
 refused when combined with `base` or in a packaged transform with

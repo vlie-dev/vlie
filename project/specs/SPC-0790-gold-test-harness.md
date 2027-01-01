@@ -1054,7 +1054,7 @@ The edit sequence covers:
   configuration, EditorConfig files and the project model
   (`tests/crates/vlie-project-tests/tests/it/readers.rs`), baselines
   (`crates/workspace/vlie-workspace/src/baseline.rs`), WebAssembly
-  components (`crates/ext/vlie-extension-wasm/src/tests.rs`), daemon
+  components (`tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs`), daemon
   messages (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
   (`tests/crates/vlie-mcp-tests/tests/it/conformance.rs`), and source
   encodings (`crates/workspace/vlie-vfs/src/encoding.rs`).
@@ -1071,7 +1071,7 @@ The edit sequence covers:
   equivalence property tests
   (`prop_arbitrary_unicode_edits_match_fresh_lex` and
   `prop_checkpoint_spanning_unicode_edits_match_fresh_lex` in
-  `crates/syntax/vlie-lexing/src/token_cache/tests.rs`) comparing
+  `tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs`) comparing
   tokens, offsets, and lexer diagnostics against a fresh lex for Java
   and Kotlin.
 - **Fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate

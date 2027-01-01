@@ -109,7 +109,7 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   preferred `Vlie` suppression name alongside its foreign-tool aliases
   in `vlie-diagnostics`'s descriptor table (`SPC-0780`), never in a pack
   manifest, verified by
-  `crates/base/vlie-diagnostics/src/diagnostics/tests.rs`,
+  `tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs`,
   `crates/analysis/vlie-analysis-suppression/src/suppression.rs`, and
   the suppression gold fixtures under `tests/diagnostics/`.
 - **Repository Starlark rule discovery and loading libraries

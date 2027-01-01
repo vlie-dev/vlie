@@ -61,7 +61,7 @@ states:
 - `vlie-analysis-hir-kotlin` (`hir/tested_types.rs`): `K06001`,
   `K06008`.
 - `vlie-name-resolution` (`import_map.rs`): `K06013`, `K06014`.
-- `vlie-ide-extract` (`fixes.rs`) attaches the `AddImport` `quickfix` code action to `K06001` and `K06004` and emits no diagnostics.
+- `vlie-ide-code-actions` (`code_actions.rs`) attaches the `AddImport` `quickfix` code action to `K06001` and `K06004` and emits no diagnostics.
 
 ## Scope
 

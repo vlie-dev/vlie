@@ -199,7 +199,7 @@ tracked cyclic and completing passes. When changing a type leaves the
 projected control structure equal, `flow_plan` backdates and
 `flow_skeleton` remains memoized as well.
 `type_only_edit_reuses_the_flow_skeleton`
-(`crates/frontend/vlie-hir-queries/src/flow/tests.rs`) counts graph
+(`tests/crates/vlie-hir-tests/tests/it/flow_skeleton_internals.rs`) counts graph
 construction only in tests and compares the mutated graph with a fresh
 database. The third-stage
 `materialized_flow_matches_fresh_database_after_type_edit` test

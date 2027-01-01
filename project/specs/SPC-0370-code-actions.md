@@ -695,10 +695,10 @@ A Java constant is depended on when it is one of these:
   or anonymous class too.
 
 The extract-local conditions are exercised by
-`crates/ide/vlie-ide-extract/src/refactor/extract/tests.rs`,
-`crates/ide/vlie-ide-extract/src/refactor/extract/tests/constants.rs`
+`tests/crates/vlie-ide-tests/tests/it/extract_local.rs`,
+`tests/crates/vlie-ide-tests/tests/it/extract_local/constants.rs`
 and
-`crates/ide/vlie-ide-extract/src/refactor/extract/tests/movement.rs`,
+`tests/crates/vlie-ide-tests/tests/it/extract_local/movement.rs`,
 the provider fixtures in
 `tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`, and the
 session checks in
@@ -1224,18 +1224,18 @@ Additional `change_signature::Refusal` variants for `ChangeSignature`:
 | `NoChange`            | The requested signature is identical to the current signature.                                              |
 
 The conditions are exercised by
-`crates/ide/vlie-ide-change-signature/src/signature/tests.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/edge_cases.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/imports.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/names.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/overloads.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/own_calls.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/safety.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs`, and
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/callers.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/defaults.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract/edge_cases.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/imports.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/names.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/overloads.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/own_calls.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract/rewrites.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/typed_contract/safety.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/thrown.rs`,
+`tests/crates/vlie-ide-tests/tests/it/change_signature_public/types.rs`, and
 the provider fixtures in
 `tests/crates/vlie-ide-tests/tests/it/code_action_harness/fixtures.rs`.
 

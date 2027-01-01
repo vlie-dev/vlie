@@ -1196,7 +1196,7 @@ pub struct InferenceResult<'db> {
 Because `inference_cyclic` retains body results without an LRU
 (`REQ-1065`), `InferenceResult<'db>` stays compact (`<= 128` bytes
 inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
-`crates/frontend/vlie-hir-queries/src/tests.rs`):
+`tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs`):
 
 - `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per
   slot) with trailing `None` entries trimmed and zero heap allocation
