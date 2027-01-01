@@ -9,7 +9,7 @@ use vlie_parse_queries::{
     AstNode, DiagnosticKind, ParseMode, SyntaxNode, parse_java, parse_java_module, parse_kotlin,
     parse_kotlin_script,
 };
-use vlie_syntax::lexer::{Lexed, java, kotlin};
+use vlie_lexing::lexer::{Lexed, java, kotlin};
 use vlie_syntax::parser::core::Parser;
 use vlie_syntax::parser::token_source::TokenSource;
 use vlie_syntax_kind::SyntaxKind;

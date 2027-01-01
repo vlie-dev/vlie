@@ -12,6 +12,7 @@ description = "Integration tests for vlie-parse-queries"
 workspace = true
 
 [dev-dependencies]
+vlie-lexing = { path = "../../../crates/syntax/vlie-lexing" }
 parking_lot = { workspace = true }
 proptest = "1"
 rowan = "0.17"

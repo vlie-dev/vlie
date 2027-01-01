@@ -12,6 +12,7 @@ description = "Salsa-free lossless Kotlin CST parser"
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax = { path = "../vlie-syntax" }

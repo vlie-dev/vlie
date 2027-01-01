@@ -9,7 +9,7 @@ use std::cell::OnceCell;
 use rustc_hash::FxHashMap;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::lexer::{Lexed, Token, token_offsets};
+use vlie_lexing::lexer::{Lexed, Token, token_offsets};
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {

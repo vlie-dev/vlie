@@ -12,6 +12,7 @@ use vlie_syntax_kind::SyntaxKind;
 use super::Parser;
 use crate::parser::event::{ErrorSpan, Event};
 use vlie_diagnostics::DiagnosticKind;
+use vlie_lexing::LexerFault;
 
 /// How many errors one parse reports before it reports no more. A parse with
 /// this many may have any number of further faults.
@@ -39,17 +40,6 @@ pub(super) struct ErrorFrontier {
     pub(super) error_end: Option<u32>,
     /// The lexer's faults, in order of their offsets.
     lexer_faults: std::sync::Arc<[LexerFault]>,
-}
-
-/// A fault the lexer reported in a token, as the error frontier reads it.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct LexerFault {
-    /// Where the fault is.
-    pub offset: u32,
-    /// Whether the fault leaves no usable token, as an unclosed literal does.
-    /// javac reads such a token as an error and never as an operand, so a
-    /// token found missing after it is found before it.
-    pub token_lost: bool,
 }
 
 impl ErrorFrontier {

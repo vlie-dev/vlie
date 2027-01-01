@@ -19,7 +19,7 @@ use super::java_cursor::{JavaCursor, JavaLexerState};
 use vlie_diagnostics::DiagnosticKind;
 
 use super::{LexOutput, Token};
-use crate::parser::core::LexerFault;
+use crate::lexer::LexerFault;
 
 mod number;
 mod operator;

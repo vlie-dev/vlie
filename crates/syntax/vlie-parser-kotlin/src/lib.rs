@@ -17,7 +17,7 @@ pub(crate) mod stubs;
 pub(crate) mod types;
 
 use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax::lexer::{self, Lexed};
+use vlie_lexing::lexer::{self, Lexed};
 use vlie_syntax::parser::core::Parser;
 use vlie_syntax::parser::token_source::TokenSource;
 use vlie_syntax::parser::{

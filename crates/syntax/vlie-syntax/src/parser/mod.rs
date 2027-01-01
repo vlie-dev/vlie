@@ -26,7 +26,7 @@ use vlie_syntax_kind::SyntaxKind;
 pub use vlie_core::is_java_module_info_path;
 pub use vlie_diagnostics::Diagnostic;
 
-use crate::lexer::Lexed;
+use vlie_lexing::lexer::Lexed;
 
 /// Root [`SyntaxKind`] for Java source files.
 pub const JAVA_FILE_KIND: SyntaxKind = SyntaxKind::SOURCE_FILE;

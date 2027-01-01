@@ -25,7 +25,7 @@ pub mod recovery;
 mod speculation;
 
 use errors::ErrorFrontier;
-pub use errors::LexerFault;
+pub use vlie_lexing::LexerFault;
 pub use errors::MAX_ERRORS_PER_FILE;
 use groups::GroupEnds;
 pub use java_state::{MethodBodies, Scans};

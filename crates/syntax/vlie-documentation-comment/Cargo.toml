@@ -12,6 +12,7 @@ description = "Salsa-free Javadoc and KDoc structured documentation comment pars
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 rowan = "0.17"
 smol_str = { workspace = true }
 unicode-general-category = "1"

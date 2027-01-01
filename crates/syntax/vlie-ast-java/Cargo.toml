@@ -12,6 +12,7 @@ description = "Salsa-free typed Java AST wrappers and constructors"
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 vlie-core = { path = "../../base/vlie-core" }

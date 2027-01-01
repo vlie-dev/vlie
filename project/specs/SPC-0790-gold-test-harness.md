@@ -1197,7 +1197,7 @@ The edit sequence covers:
   equivalence property tests
   (`prop_arbitrary_unicode_edits_match_fresh_lex` and
   `prop_checkpoint_spanning_unicode_edits_match_fresh_lex` in
-  `crates/syntax/vlie-syntax/src/token_cache/tests.rs`) comparing
+  `crates/syntax/vlie-lexing/src/token_cache/tests.rs`) comparing
   tokens, offsets, and lexer diagnostics against a fresh lex for Java
   and Kotlin.
 - **Fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate

@@ -6,7 +6,7 @@ use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::ParseMode;
 use vlie_parse_queries::queries::{
-    ParseResult, diet_cst, edit_open_document, full_cst, full_parser_diagnostics, lexed,
+    ParseResult, diet_cst, edit_open_document, full_cst, full_parser_diagnostics,
     lexer_diagnostics, parse_text, parser_diagnostics, syntax_check_diagnostics, syntax_diagnostics,
 };
 use salsa::Setter as _;

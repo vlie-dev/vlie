@@ -20,6 +20,17 @@ pub use java::java_keyword;
 pub use kotlin_helpers::kotlin_keyword;
 pub use kotlin_helpers::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 
+/// A fault the lexer reported in a token, as the error frontier reads it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct LexerFault {
+    /// Where the fault is.
+    pub offset: u32,
+    /// Whether the fault leaves no usable token, as an unclosed literal does.
+    /// javac reads such a token as an error and never as an operand, so a
+    /// token found missing after it is found before it.
+    pub token_lost: bool,
+}
+
 /// Complete output from lexing a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexOutput {

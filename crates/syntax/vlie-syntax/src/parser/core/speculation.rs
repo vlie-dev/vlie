@@ -182,7 +182,7 @@ mod tests {
     use super::super::super::event::Event;
     use super::super::super::token_source::TokenSource;
     use super::*;
-    use crate::lexer;
+    use vlie_lexing::lexer;
     use vlie_diagnostics::DiagnosticKind;
 
     /// A lookahead that finds nothing once the recursion budget is used up.

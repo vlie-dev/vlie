@@ -12,6 +12,7 @@ description = "Salsa-free lossless Java CST parser"
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 rustc-hash = { workspace = true }
 smol_str = { workspace = true }
 vlie-core = { path = "../../base/vlie-core" }

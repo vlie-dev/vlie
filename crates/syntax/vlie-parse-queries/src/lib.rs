@@ -46,14 +46,14 @@
 //! | A Java annotation annotates the declaration that holds it, and the children of a node are read once for all its annotations. | pure data structure or algorithm | — | `crates/syntax/vlie-ast-java/src/annotations.rs::the_children_of_a_node_are_read_once_for_all_its_annotations` |
 //! | Tokens and lexer diagnostics start and end at character boundaries. | pure data structure or algorithm | REQ-1501 | `tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs::tokens_and_diagnostics_stay_on_character_boundaries` |
 //! | Lexing costs one pass over the text however often an unfinished construct repeats. | pure data structure or algorithm | REQ-1501 | `tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs::a_repeated_unfinished_construct_is_read_once` |
-//! | An edit that changes the lexer mode replaces every cached token below it. | incremental recomputation | REQ-1651 | `crates/syntax/vlie-syntax/src/token_cache/tests.rs::a_mode_change_above_cached_tokens_reaches_all_of_them` |
-//! | Checkpoints inside deeply nested Kotlin templates take less room than the text. | pure data structure or algorithm | REQ-1650 | `crates/syntax/vlie-syntax/src/token_cache/tests.rs::checkpoints_of_deeply_nested_templates_stay_small` |
-//! | A body reparse equals a full parse at every edit position in and around strings, text blocks, comments and broken code, or declines. | incremental recomputation | REQ-1039 | `crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs::every_edit_of_literals_comments_and_broken_files_matches_or_declines` |
-//! | A body reparse equals a full parse or declines around the error cap. | incremental recomputation | REQ-1745 | `crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs::edits_around_the_error_cap_match_or_decline` |
-//! | A body reparse equals a full parse or declines around the recursion budget. | incremental recomputation | REQ-9889 | `crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs::edits_around_the_recursion_budget_match_or_decline` |
-//! | An edit inside a body nested in another picks the inner one, and an edit that also covers the outer body's text picks the outer one. | incremental recomputation | REQ-1693 | `crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs::java_edit_in_a_local_class_method_picks_the_inner_body` |
+//! | An edit that changes the lexer mode replaces every cached token below it. | incremental recomputation | REQ-1651 | `crates/syntax/vlie-lexing/src/token_cache/tests.rs::a_mode_change_above_cached_tokens_reaches_all_of_them` |
+//! | Checkpoints inside deeply nested Kotlin templates take less room than the text. | pure data structure or algorithm | REQ-1650 | `crates/syntax/vlie-lexing/src/token_cache/tests.rs::checkpoints_of_deeply_nested_templates_stay_small` |
+//! | A body reparse equals a full parse at every edit position in and around strings, text blocks, comments and broken code, or declines. | incremental recomputation | REQ-1039 | `tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs::every_edit_of_literals_comments_and_broken_files_matches_or_declines` |
+//! | A body reparse equals a full parse or declines around the error cap. | incremental recomputation | REQ-1745 | `tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs::edits_around_the_error_cap_match_or_decline` |
+//! | A body reparse equals a full parse or declines around the recursion budget. | incremental recomputation | REQ-9889 | `tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs::edits_around_the_recursion_budget_match_or_decline` |
+//! | An edit inside a body nested in another picks the inner one, and an edit that also covers the outer body's text picks the outer one. | incremental recomputation | REQ-1693 | `tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs::java_edit_in_a_local_class_method_picks_the_inner_body` |
 //! | A body reparse of a generated edit of a CST fixture equals a full parse, or declines. | incremental recomputation | REQ-9441 | `tests/crates/vlie-parser-tests/tests/it/parser_properties.rs::java_incremental_reparse_equals_a_full_parse` |
-//! | Incremental `TokenCache` edits preserve exact tokens, offsets, lexer diagnostics, and checkpoints across edits. | incremental recomputation | REQ-1650 | `crates/syntax/vlie-syntax/src/token_cache/tests.rs::sequential_edits_preserve_exact_equivalence_and_checkpoints` |
+//! | Incremental `TokenCache` edits preserve exact tokens, offsets, lexer diagnostics, and checkpoints across edits. | incremental recomputation | REQ-1650 | `crates/syntax/vlie-lexing/src/token_cache/tests.rs::sequential_edits_preserve_exact_equivalence_and_checkpoints` |
 //! | Every declaration kind that carries modifiers has a row in the modifier table for each context it can appear in. | pure data structure or algorithm | REQ-4209 | `crates/syntax/vlie-syntax-check-java/src/modifier.rs::modifier_table_has_a_row_for_every_declaration_kind` |
 //! | Text block stripping decides trailing whitespace and inconsistent indentation as `String::stripIndent` does. | pure data structure or algorithm | REQ-4081 | `crates/syntax/vlie-syntax-check-java/src/text_block.rs::stripped_closing_line_and_content_trailers_count` |
 //! | The end of a Java file is reported after the errors before it. | pure data structure or algorithm | — | `crates/syntax/vlie-parser-java/src/lib.rs::the_end_of_the_file_is_reported_after_an_error_before_it` |
@@ -78,14 +78,18 @@ use vlie_test_support as _;
 pub mod analysis;
 pub mod ast;
 pub use vlie_documentation_comment as doc_comment;
-pub use vlie_syntax::counters;
-pub use vlie_syntax::lexer;
+/// Work counters for lexing, parsing, and syntax checks.
+pub mod counters {
+    pub use vlie_lexing::counters::*;
+    pub use vlie_syntax::counters::*;
+}
+pub use vlie_lexing::lexer;
 pub use vlie_syntax::line_index;
 pub mod parser;
 pub use vlie_syntax::positioning;
 pub mod queries;
 pub use vlie_syntax::structural;
-pub use vlie_syntax::token_cache;
+pub use vlie_lexing::token_cache;
 
 pub use lexer::java::token_stream;
 pub use lexer::kotlin_literal::{identifier_name, kotlin_string_ref_name};

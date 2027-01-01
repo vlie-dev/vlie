@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free lexers, token cache, parser core, line indexing, positioning, and syntax-check framework"
+description = "Salsa-free parser core, line indexing, positioning, and syntax-check framework"
 
 [lints]
 workspace = true
@@ -18,12 +18,11 @@ test-support = []
 rowan = "0.17"
 rustc-hash = { workspace = true }
 smol_str = { workspace = true }
-unicode-general-category = "1"
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-lexing = { path = "../vlie-lexing" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }
 
 [dev-dependencies]
-proptest = "1"
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

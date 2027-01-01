@@ -14,7 +14,7 @@ mod sequence;
 
 use rowan::NodeOrToken;
 use vlie_core::Language;
-use vlie_syntax::lexer::{java, kotlin};
+use vlie_lexing::lexer::{java, kotlin};
 use vlie_syntax::{SyntaxNode, SyntaxToken, VlieLang};
 use vlie_syntax_kind::SyntaxKind;
 

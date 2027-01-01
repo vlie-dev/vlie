@@ -544,7 +544,7 @@ fn continues_identifier(entries: &[TemplateEntry<'_>]) -> bool {
     let Some(TemplateEntry::Literal(text)) = next else {
         return false;
     };
-    text.starts_with(vlie_syntax::lexer::is_kotlin_identifier_part)
+    text.starts_with(vlie_lexing::lexer::is_kotlin_identifier_part)
 }
 
 fn flush_literal(out: &mut Builder, literal: &mut String) {

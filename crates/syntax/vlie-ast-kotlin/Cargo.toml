@@ -12,6 +12,7 @@ description = "Salsa-free typed Kotlin AST wrappers and constructors"
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 rowan = "0.17"
 smol_str = { workspace = true }
 vlie-parser-kotlin = { path = "../vlie-parser-kotlin" }

@@ -32,8 +32,8 @@ outputs.
 
 | Spec       | Subsystem                                           | Owning modules                                                                                                             |
 | ---------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/syntax/vlie-syntax/src/lexer/`, `src/line_index.rs`                                                                |
-| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/syntax/vlie-syntax/src/token_cache/`                                                                               |
+| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/syntax/vlie-lexing/src/lexer/`, `crates/syntax/vlie-syntax/src/line_index.rs`                                                                |
+| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/syntax/vlie-lexing/src/token_cache/`                                                                               |
 | `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/syntax/vlie-parse-queries/src/parser/`                                                                                    |
 | `SPC-0440` | Parser error recovery and budgets                   | `crates/syntax/vlie-syntax/src/parser/core.rs`, `parser/java/recovery.rs`                                                  |
 | `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/syntax/vlie-syntax/src/parser/tree_sink.rs`, `vlie-syntax-kind/src/syntax_kind/`                                   |

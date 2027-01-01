@@ -21,8 +21,8 @@ use std::str::FromStr;
 use rowan::{GreenNodeBuilder, NodeOrToken, TextSize, WalkEvent};
 use vlie_syntax_kind::SyntaxKind::{self, *};
 
-use vlie_syntax::lexer::kotlin_keyword;
-use vlie_syntax::lexer::{is_kotlin_identifier_part, is_kotlin_identifier_start};
+use vlie_lexing::lexer::kotlin_keyword;
+use vlie_lexing::lexer::{is_kotlin_identifier_part, is_kotlin_identifier_start};
 use vlie_syntax::parser::{AstNode, SyntaxNode, VlieLang};
 
 use super::{KtName, KtNameExpr, KtNameRef, KtType};

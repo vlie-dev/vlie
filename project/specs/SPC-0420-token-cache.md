@@ -23,7 +23,7 @@ states:
 | Aspect         | Current state                                                                                                                                              |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — wired into `edit_open_document` and the shared `lexed` Salsa query via `ReparseBase::tokens`, with unit, integration, and property tests |
-| Owning crates  | `vlie-parse-queries` (`crates/syntax/vlie-syntax/src/token_cache/`, `src/queries.rs`), `vlie-salsa` (`inputs.rs`), `vlie-syntax-kind` (`token.rs`)                |
+| Owning crates  | `vlie-lexing` (`src/token_cache/`), `vlie-parse-queries` (`src/queries.rs`), `vlie-salsa` (`inputs.rs`), `vlie-syntax-kind` (`token.rs`)                |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0470` (parse queries)                         |
 
 ## Scope
@@ -139,7 +139,7 @@ lex in `lexed` (`SPC-0470`).
 Full-file lexes (`TokenSnapshot::lex`, standalone `token_stream`, and a
 token-0-to-EOF pass without suffix reuse) record
 `AnalysisPhase::Lexing`, `FILES_LEXED`, `TOKENS_LEXED`, and the language
-lexer check counters (`crates/syntax/vlie-syntax/src/counters.rs`).
+lexer check counters (`crates/syntax/vlie-lexing/src/counters.rs`).
 Incremental single-token and checkpoint-window re-lexes record
 `AnalysisPhase::Lexing`, `TOKENS_LEXED`, and the language lexer check
 counters without incrementing `FILES_LEXED` (`REQ-8017`).

@@ -12,6 +12,7 @@ description = "Salsa-free document-IR formatter and language-agnostic Wadler-Lin
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 smol_str = { workspace = true }

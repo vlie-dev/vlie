@@ -17,8 +17,8 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
-use vlie_syntax::lexer::java_cursor::translate_unicode_escapes;
-use vlie_syntax::lexer::java_literal::{indent, is_blank, is_white, text_block_content};
+use vlie_lexing::lexer::java_cursor::translate_unicode_escapes;
+use vlie_lexing::lexer::java_literal::{indent, is_blank, is_white, text_block_content};
 use vlie_syntax::parser::{SyntaxNode, SyntaxToken};
 
 /// A text block line that, past the stripped indentation, ends with

@@ -15,7 +15,7 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_syntax::analysis::{ParentMap, SyntaxCheck};
-use vlie_syntax::lexer::kotlin_literal::kotlin_integer_value;
+use vlie_lexing::lexer::kotlin_literal::kotlin_integer_value;
 use vlie_syntax::parser::SyntaxNode;
 
 /// Whether the integer literal's value is out of range. The lexer reports a

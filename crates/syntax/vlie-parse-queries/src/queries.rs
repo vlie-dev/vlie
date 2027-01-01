@@ -22,8 +22,8 @@ use vlie_salsa::{Db, Language, SourceFile};
 
 use crate::ParseMode;
 use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
-use crate::lexer::Lexed;
-use crate::token_cache::{Edit as TokenEdit, TokenCache, TokenSnapshot};
+use vlie_lexing::lexer::Lexed;
+use vlie_lexing::token_cache::{Edit as TokenEdit, TokenCache, TokenSnapshot};
 
 pub use vlie_syntax::ParseResult;
 
@@ -48,9 +48,9 @@ pub fn lexed(db: &dyn Db, file: SourceFile) -> Arc<TokenSnapshot> {
 
 fn lex_text(content: &str, language: Language) -> Lexed {
     match language {
-        Language::Java => crate::lexer::java::token_stream(content).into(),
+        Language::Java => vlie_lexing::lexer::java::token_stream(content).into(),
         Language::Kotlin | Language::KotlinScript => {
-            crate::lexer::kotlin::token_stream(content).into()
+            vlie_lexing::lexer::kotlin::token_stream(content).into()
         }
         Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => {
             Lexed::empty()

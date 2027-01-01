@@ -17,7 +17,7 @@ pub(crate) mod types;
 
 use vlie_core::is_java_module_info_path;
 use vlie_diagnostics::DiagnosticKind;
-use vlie_syntax::lexer::{self, Lexed};
+use vlie_lexing::lexer::{self, Lexed};
 use vlie_syntax::parser::core::Parser;
 use vlie_syntax::parser::token_source::TokenSource;
 use vlie_syntax::parser::{AstNode, Entry, JAVA_FILE_KIND, Parse, ParseMode, ParseResult, run_raw};

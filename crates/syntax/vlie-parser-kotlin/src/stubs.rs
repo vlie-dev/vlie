@@ -48,7 +48,7 @@ pub fn expand_kotlin_declaration_stub(stub: &SyntaxNode) -> Option<SyntaxNode> {
         return None;
     }
     let text = stub.text().to_string();
-    let lexed = vlie_syntax::lexer::kotlin::token_stream(&text).into();
+    let lexed = vlie_lexing::lexer::kotlin::token_stream(&text).into();
     let entry = Entry {
         grammar: parse,
         unread: Some(DiagnosticKind::KUnexpectedInDeclaration),

@@ -16,7 +16,7 @@ pub(crate) use s02_type_parameters::*;
 mod tests {
     use vlie_syntax_kind::SyntaxKind;
 
-    use vlie_syntax::lexer;
+    use vlie_lexing::lexer;
     use vlie_syntax::parser::ParseMode;
     use vlie_syntax::parser::core::Parser;
     use vlie_syntax::parser::token_source::TokenSource;

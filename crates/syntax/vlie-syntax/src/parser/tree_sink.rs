@@ -267,7 +267,7 @@ impl VlieLang {
 mod tests {
     use super::*;
     use crate::SyntaxNode;
-    use crate::lexer;
+    use vlie_lexing::lexer;
 
     const START: fn(SyntaxKind) -> Event = |kind| Event::Start {
         kind,

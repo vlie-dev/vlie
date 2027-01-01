@@ -51,7 +51,7 @@ states:
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)                                                                |
 | Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                                |
-| Emitting crates               | `vlie-syntax` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-syntax-check-java` (`literals.rs`, `text_block.rs`) |
+| Emitting crates               | `vlie-lexing` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-syntax-check-java` (`literals.rs`, `text_block.rs`) |
 
 All 29 emitted codes in theme `00` have active descriptors in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in
@@ -71,7 +71,7 @@ descriptors in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
 ## Boundary
 
 - **Lexer model by-products**: While `token_stream`
-  (`crates/syntax/vlie-syntax/src/lexer/java/mod.rs`) tokenizes the
+  (`crates/syntax/vlie-lexing/src/lexer/java/mod.rs`) tokenizes the
   source, per-token scanners in `lexer/java/mod.rs`,
   `lexer/java/number.rs`, and `lexer/java/string.rs` return an optional
   `DiagnosticKind` attached to the token's byte range, and `JavaCursor`
@@ -180,9 +180,9 @@ fault and report nothing.
 `J00006` and `J00024` come from `lex_escape` and attach to the enclosing
 literal's token range; `J00007` and `J00027` are recorded during lazy
 JLS §3.3 decoding in `JavaCursor::decode_one`
-(`crates/syntax/vlie-syntax/src/lexer/java_cursor.rs`) and finalized
+(`crates/syntax/vlie-lexing/src/lexer/java_cursor.rs`) and finalized
 into sorted diagnostics in
-`crates/syntax/vlie-syntax/src/lexer/java/mod.rs`
+`crates/syntax/vlie-lexing/src/lexer/java/mod.rs`
 (`JavaIncrementalLexer::into_diagnostics_before`), attaching to the
 first character following the malformed escape's hex digits anywhere in
 the file.

@@ -19,7 +19,7 @@ pub mod reparse {
     use vlie_diagnostics::Diagnostic;
     use vlie_syntax::parser::ParseMode;
     use vlie_syntax::parser::core::Parser;
-    use vlie_syntax::token_cache::TokenSnapshot;
+    use vlie_lexing::token_cache::TokenSnapshot;
     use vlie_syntax_kind::SyntaxKind;
 
     pub use vlie_syntax::parser::reparse::{

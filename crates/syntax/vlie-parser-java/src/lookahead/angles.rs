@@ -160,7 +160,7 @@ fn is_type_argument_token(kind: SyntaxKind) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use vlie_syntax::lexer;
+    use vlie_lexing::lexer;
     use vlie_syntax::parser::ParseMode;
     use vlie_syntax::parser::core::Parser;
     use vlie_syntax::parser::token_source::TokenSource;

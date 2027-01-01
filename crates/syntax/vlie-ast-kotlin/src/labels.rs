@@ -179,7 +179,7 @@ fn identifier(node: &SyntaxNode) -> Option<SmolStr> {
     node.children_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
         .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| SmolStr::new(vlie_syntax::identifier_name(t.text())))
+        .map(|t| SmolStr::new(vlie_lexing::identifier_name(t.text())))
 }
 
 #[cfg(test)]

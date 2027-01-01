@@ -109,7 +109,7 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::lexer;
+    use vlie_lexing::lexer;
     use crate::parser::ParseMode;
     use crate::parser::core::Parser;
     use crate::parser::token_source::TokenSource;

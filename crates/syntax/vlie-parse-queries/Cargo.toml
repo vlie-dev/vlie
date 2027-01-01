@@ -12,6 +12,7 @@ description = "Salsa tracked parse queries and public syntax facade for the Vlie
 workspace = true
 
 [dependencies]
+vlie-lexing = { path = "../vlie-lexing" }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"

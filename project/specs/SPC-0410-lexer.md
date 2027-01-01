@@ -51,7 +51,7 @@ states:
 | Attribute      | Value                                                                                                                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | **Implemented** — Java (through Java 27) and Kotlin lexers, `JavaCursor`, `LineIndex`, literal decoders, and lexical diagnostics are live                                                        |
-| Owning crates  | `vlie-syntax` (`lexer/`, `line_index.rs`), `vlie-parse-queries` (`src/queries.rs`), `vlie-vfs` (`src/encoding.rs`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/kind.rs`) |
+| Owning crates  | `vlie-lexing` (`lexer/`), `vlie-syntax` (`line_index.rs`), `vlie-parse-queries` (`src/queries.rs`), `vlie-vfs` (`src/encoding.rs`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/kind.rs`) |
 
 ## Scope
 
@@ -194,7 +194,7 @@ Kotlin's `dollar_count` and comment-nesting stack).
   backslash produced by `\u005c` does not pair (`REQ-1511`). Every
   malformed `\u` escape is recorded wherever it appears (including
   inside comments) and finalized as `J00007` or `J00027` in
-  `crates/syntax/vlie-syntax/src/lexer/java/mod.rs`; tokens wholly
+  `crates/syntax/vlie-lexing/src/lexer/java/mod.rs`; tokens wholly
   inside a malformed escape emit no duplicate fault. Lone surrogate
   escapes stay in the stream as written so literal lexers read them as
   one UTF-16 code unit.

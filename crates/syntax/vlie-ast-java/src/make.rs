@@ -15,7 +15,7 @@ use vlie_core::JavaVersion;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_syntax_kind::SyntaxKind::*;
 
-use vlie_syntax::lexer::java_keyword;
+use vlie_lexing::lexer::java_keyword;
 use vlie_syntax::parser::{AstNode, SyntaxNode, VlieLang};
 
 use super::*;

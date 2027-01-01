@@ -18,70 +18,20 @@
 //! recursion budget in the whole file but not in the body alone, or a file with
 //! more errors than the parser reports. The caller then parses the whole file.
 
-use std::sync::Arc;
-
 use rowan::{GreenNode, TextRange};
 
 pub use vlie_core::Language;
+pub use vlie_lexing::{TextEdit, apply_edits};
 use vlie_diagnostics::Diagnostic;
 use vlie_runtime::depth::MAX_NATIVE_DEPTH;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::lexer;
+use vlie_lexing::lexer;
 use crate::parser::core::{MAX_ERRORS_PER_FILE, Parser};
 use crate::parser::token_source::TokenSource;
 use crate::parser::tree_sink::TreeSink;
 use crate::parser::{ParseMode, SyntaxNode};
-use crate::token_cache::{TokenSnapshot, rebase_diagnostic, shift_size};
-
-/// One text edit: replace `range` of the old text with `new_text`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TextEdit {
-    /// The range of the old text the edit replaces.
-    pub range: TextRange,
-    /// The text that replaces it.
-    pub new_text: Arc<str>,
-}
-
-impl TextEdit {
-    /// An edit replacing `range` with `new_text`.
-    pub fn new(range: TextRange, new_text: impl Into<Arc<str>>) -> Self {
-        Self {
-            range,
-            new_text: new_text.into(),
-        }
-    }
-}
-
-/// The text `content` becomes after `edits`, applied in order of their start.
-/// An edit overlapping one before it is skipped.
-pub fn apply_edits(content: &str, edits: &[TextEdit]) -> String {
-    if edits.is_empty() {
-        return content.to_string();
-    }
-
-    let mut sorted_edits = edits.to_vec();
-    sorted_edits.sort_by_key(|e| e.range.start());
-
-    let mut result = String::with_capacity(content.len());
-    let mut pos = 0u32;
-
-    for edit in &sorted_edits {
-        let start = u32::from(edit.range.start());
-        let end = u32::from(edit.range.end());
-
-        if start < pos {
-            continue;
-        }
-
-        result.push_str(&content[pos as usize..start as usize]);
-        result.push_str(&edit.new_text);
-        pos = end;
-    }
-
-    result.push_str(&content[pos as usize..]);
-    result
-}
+use vlie_lexing::token_cache::{TokenSnapshot, rebase_diagnostic, shift_size};
 
 /// Whether `node` is a body the reparser may replace on its own in `mode`.
 ///
@@ -344,7 +294,7 @@ fn place_of(error: &Diagnostic, body: TextRange, interior: TextRange) -> Option<
 /// moved by the edit's length change, and the body's new errors at their
 /// place in the new text.
 ///
-/// [`TokenCache::edit`]: crate::token_cache::TokenCache::edit
+/// [`TokenCache::edit`]: vlie_lexing::token_cache::TokenCache::edit
 pub fn incremental_reparse_with(
     old_green: &GreenNode,
     old_errors: &[Diagnostic],

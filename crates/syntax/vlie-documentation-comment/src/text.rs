@@ -9,7 +9,7 @@
 //! space. The lines are joined with `\n`, and `\uXXXX` escapes are
 //! translated first, as they are everywhere in the source (JLS 3.3).
 
-use vlie_syntax::lexer::java_cursor::translate_unicode_escapes;
+use vlie_lexing::lexer::java_cursor::translate_unicode_escapes;
 
 /// The characters of a comment's text, each with the byte offset in the
 /// comment token it comes from.
