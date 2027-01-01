@@ -1778,6 +1778,19 @@ fn kotlin_flow_codes(src: &str, name: &str) -> Vec<&'static str> {
     let mut db = TestDb::new();
     let (sf, _) = db.add_kotlin(src);
     db.seal_workspace();
+    // K20003 is off until a build or the configuration turns it on.
+    let inner = db.db_mut();
+    let config = vlie_salsa::DiagnosticsConfig::builder(
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeMap::from([("K20003".to_string(), vlie_common::Severity::Warning)]),
+        std::collections::BTreeMap::new(),
+        true,
+        None,
+        None,
+    )
+    .new(inner);
+    inner.set_diagnostics_config(config);
     let funcs = collect_kotlin_functions(&db, sf);
     let (_, func) = funcs
         .iter()
@@ -2911,4 +2924,51 @@ class C {
         "owner `reassigned_in_body` must execute once across all 4 inner bodies and \
          `not_effectively_final_locals`, got {count}"
     );
+}
+
+/// A number of 100 or more marks what a constant keeps from running, and a
+/// smaller one what some run gets to.
+#[test]
+fn a_constant_keeps_code_from_running_through_every_operator() {
+    for body in [
+        "if (!(false && b)) { i(1); } else { i(100); }",
+        "if (true && (false && b)) { i(100); } i(1);",
+        "if (b && false || b && (a && false)) { i(100); } i(1);",
+        "if (!(b || true)) { i(100); } i(1);",
+        "if (b ? false : !true) { i(100); } i(1);",
+        "if (b || a && false) { i(1); } else { i(2); }",
+        "boolean c = false && i(100) == b; boolean d = b && i(1) == false;",
+        "int c = !(b && false) ? 1 : 100;",
+        "while (b && false) { i(100); } i(1);",
+        "for (; !(b || true); i(100)) { i(101); } i(1);",
+        "while (b || true) { if (a) break; i(1); } i(2);",
+        "do { i(1); } while (b || true); i(100);",
+        "if (true) return; i(100);",
+        "if (!false) { if (b) return; else throw null; } i(100);",
+        "if (b && false) return; i(1);",
+        "try { if (true) return; i(100); } finally { i(1); } i(101);",
+        "assert true : 100; assert false : 1; i(2);",
+        "Runnable r = () -> { if (false) i(100); i(1); };",
+        "if (b && false) { Runnable r = () -> { Runnable s = () -> i(100); }; } i(1);",
+        "try { if (b) return; } finally { Runnable r = () -> i(1); }",
+    ] {
+        let source = format!(
+            "class C {{ boolean i(int n) {{ return true; }} void f(boolean a, boolean b) {{ {body} }} }}"
+        );
+        let (db, file) = TestDb::single_java(&source);
+        let functions = collect_java_functions(&db, file);
+        let (_, func) = functions.iter().find(|(l, _)| l.ends_with(".f")).unwrap();
+        let never_run = never_run_exprs(&FlowBody::prepare(db.db(), *func).unwrap().graph());
+        let lowered = vlie_hir::function_body(db.db(), *func);
+        let mut numbers = 0;
+        for (id, expr) in lowered.body.exprs.iter() {
+            if let vlie_hir::Expr::Literal(literal) = expr
+                && let vlie_hir::LiteralKind::Int(number) = literal.kind
+            {
+                numbers += 1;
+                assert_eq!(never_run.contains(&id), number >= 100, "{number} in {body}");
+            }
+        }
+        assert!(numbers > 0, "{body}");
+    }
 }

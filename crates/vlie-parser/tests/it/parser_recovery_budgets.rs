@@ -265,6 +265,12 @@ fn kotlin_speculation_is_not_repeated_at_each_level_of_nesting() {
             "fun f() {{\n{}\n}}\n",
             nest("var a = 0\n@A({ ", "x", " })\nfun g() {}\n")
         ),
+        // Parentheses after a type's annotation that turn out to be the
+        // parameters of a function type, under an annotated statement.
+        format!(
+            "fun f() {{\n{}\n}}\n",
+            nest("@A({ val a: @A ({ ", "x", " }) -> Unit = b }) x\n")
+        ),
     ];
     for source in sources {
         let parse = parse_kotlin(&source, ParseMode::Full);

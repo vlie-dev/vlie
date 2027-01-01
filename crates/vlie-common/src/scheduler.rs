@@ -153,7 +153,8 @@ impl Scheduler {
 
     /// Submit admitted work, with its caller's context. The caller moves
     /// any admission permit into `work` so it lives until the work exits.
-    /// An unwind is delivered to the caller instead of escaping the pool.
+    /// An unwind is delivered to the caller instead of escaping the pool,
+    /// and one from dropping an answer no one waits for ends there.
     pub fn submit<T: Send + 'static>(
         &self,
         lane: Lane,
@@ -167,7 +168,9 @@ impl Scheduler {
             // The scheduler reads none of that state again; the caller
             // receives the payload and owns recovery of any shared state.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-            drop(sender.send(result));
+            if let Err(unread) = sender.send(result) {
+                discard(unread);
+            }
             // Fixed workers retain their allocator heap between calls.
             // Interactive requests skip per-call purges so syntax and typing
             // answers do not pay for an allocator sweep; deferred idle-tick
@@ -178,6 +181,23 @@ impl Scheduler {
             }
         }));
         receiver
+    }
+}
+
+/// Drop an answer that no one waits for. A panic in its destructor would end
+/// the process if it reached the pool, and what that panic raises can panic
+/// when it is dropped in turn. A third one is not dropped, because a chain of
+/// them need not end.
+fn discard<T>(unread: T) {
+    fn dropped<T>(value: T) -> std::thread::Result<()> {
+        // The closure owns `value` only to drop it, and nothing reads what it
+        // captured after an unwind.
+        crate::isolation::catch(std::panic::AssertUnwindSafe(|| drop(value)))
+    }
+    if let Err(raised) = dropped(unread)
+        && let Err(raised) = dropped(raised)
+    {
+        let _ = std::mem::ManuallyDrop::new(raised);
     }
 }
 
@@ -257,5 +277,68 @@ mod tests {
             release.send(()).unwrap();
         }
         assert_eq!(result.unwrap().unwrap().unwrap(), 42);
+    }
+
+    /// A caller that no longer waits leaves its answer to the worker, which
+    /// drops it. The answer, the payload of a panic in the work, and what
+    /// dropping either of them raises can each panic when dropped. None of
+    /// it must reach the pool, which would end the process.
+    #[tokio::test]
+    async fn an_unread_answer_that_panics_when_dropped_stays_in_its_worker() {
+        struct Bomb;
+        impl Drop for Bomb {
+            fn drop(&mut self) {
+                panic!("dropped unread");
+            }
+        }
+        /// Panics with itself `.0` more times, once for each drop.
+        struct Chain(u32);
+        impl Drop for Chain {
+            fn drop(&mut self) {
+                if self.0 > 0 {
+                    std::panic::panic_any(Self(self.0 - 1));
+                }
+            }
+        }
+        async fn stays_in_its_worker<T: Send + 'static>(work: fn() -> T) {
+            let scheduler = Scheduler::new(1, 1).unwrap();
+            let (release, blocked) = std::sync::mpsc::channel::<()>();
+            drop(scheduler.submit(Lane::Interactive, move || {
+                blocked.recv().unwrap();
+                work()
+            }));
+            release.send(()).unwrap();
+            for _ in 0..scheduler.threads() * 4 {
+                let answer = scheduler.submit(Lane::Interactive, || 42).await;
+                assert_eq!(answer.unwrap().unwrap(), 42);
+            }
+            scheduler.0.pool.broadcast(|_| ());
+        }
+        stays_in_its_worker(|| Bomb).await;
+        stays_in_its_worker(|| std::panic::panic_any(Bomb)).await;
+        stays_in_its_worker(|| Chain(3)).await;
+        stays_in_its_worker(|| std::panic::panic_any(Chain(3))).await;
+    }
+
+    /// A caller that waits gets the payload the work panicked with, whatever
+    /// dropping it does.
+    #[tokio::test]
+    async fn a_waiting_caller_gets_the_payload_of_a_panic() {
+        struct Payload(u32);
+        impl Drop for Payload {
+            fn drop(&mut self) {
+                panic!("dropped");
+            }
+        }
+        let scheduler = Scheduler::new(1, 1).unwrap();
+        let raised = scheduler
+            .submit(Lane::Interactive, || -> () {
+                std::panic::panic_any(Payload(7));
+            })
+            .await
+            .unwrap();
+        let payload = raised.unwrap_err().downcast::<Payload>().unwrap();
+        assert_eq!(payload.0, 7);
+        let _ = std::mem::ManuallyDrop::new(payload);
     }
 }

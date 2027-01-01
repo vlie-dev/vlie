@@ -821,9 +821,6 @@ fn mentions_function_type_bounded<'db>(
             mentions_function_type_bounded(db, *lower, depth + 1)
                 || mentions_function_type_bounded(db, *upper, depth + 1)
         }
-        TypeKind::Alias { expansion, .. } => {
-            mentions_function_type_bounded(db, *expansion, depth + 1)
-        }
         TypeKind::Intersection(parts) => parts
             .iter()
             .any(|&part| mentions_function_type_bounded(db, part, depth + 1)),

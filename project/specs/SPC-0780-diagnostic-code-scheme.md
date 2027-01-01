@@ -134,7 +134,7 @@ with `theme = ...` while preserving the original identifier (`REQ-3416`,
 
 A numbered theme holds either compiler rules (`00`–`39`) or advisories
 (`40`–`89`), with the compilation theme `33` also holding Vlie-only
-codes `J33058`, `J33061`, and `J33062`. Compiler-rule themes `28`
+codes `J33058` and `J33061`–`J33063`. Compiler-rule themes `28`
 (`documentation-comment-syntax`), `29`
 (`unused-and-redundant-code-warnings`), `30` (`deprecation-and-opt-in`),
 `31` (`serialization-rules`), `32` (`suspicious-construct-warnings`),
@@ -200,22 +200,23 @@ table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
   `lint` category with an optional `mandatory` marker, optional
   `default = off`, optional `doclint` group, optional `stage`
   (`JavacStage`), and optional `suppress = [Tool: "name", ...]`
-  (`SuppressionTool`, `SuppressionName`).
+  (`SuppressionTool`, `SuppressionName`), and optional `params`
+  (`RuleParamSpec`).
 - `diagnostics!` generates `DiagnosticKind::ALL`, `code`, `name` (the
   Rust variant identifier), `message`, `level_rule`, `counterpart`,
   `enabled_by_default`, `mandatory_javac_warning`, `doclint_group`,
-  `tag`, `javac_lint`, `javac_stage`, `suppression_names`, and
-  `vlie_suppression_name`.
+  `tag`, `javac_lint`, `javac_stage`, `suppression_names`, `params`,
+  `category`, and `from_code`.
 - `crates/vlie-common/src/diagnostics/suppression_index.rs` builds a
   static `LazyLock` reverse index (`SuppressionIndex`) from
   `DiagnosticKind::ALL` on first lookup so files without suppressions do
   no work.
 - `crates/vlie-common/src/diagnostics/meta/mod.rs` provides derived
-  methods (`category`, `language`, `default_severity`, `level`,
-  `configurable`, `configurable_at`, `suppressed_by_code`,
-  `suppressed_by_lint_or_code`, `suppressed_by_kotlinc_or_code`,
-  `suppressed_by_comment`, `suppressed_by_android_lint`,
-  `suppressed_by_marker`).
+  methods (`language`, `default_severity`, `level`,
+  `kotlinc_extra_warning`, `kotlinc_experimental_checker`,
+  `configurable`, `configurable_at`, `suppressed_by_lint_or_code`,
+  `suppressed_by_kotlinc_or_code`, `suppressed_by_comment`,
+  `suppressed_by_android_lint`, `suppressed_by_marker`).
 - Unit tests in `crates/vlie-common/src/diagnostics/tests.rs` enforce
   that every descriptor states every field with a non-empty,
   language-appropriate counterpart, code uniqueness, theme/language
@@ -364,9 +365,9 @@ for a property, a Java field, an enum entry and the implicit `it`
   `// noinspection` matches Vlie codes and declared `Vlie` or
   `AndroidLint` names. These matches require a configurable per-file
   base level (`REQ-3425`), except that Kotlin `@Suppress` silences
-  invisible-access errors (`K04002`–`K04004`) and `K13005` by their
-  kotlinc names (`SPC-0240`). Same-line and range markers match only
-  configurable `vlie_only` diagnostics, using the owning tool of
+  invisible-access errors (`K04002`–`K04004`), `K13005` and `K15001` by
+  their kotlinc names (`SPC-0240`). Same-line and range markers match
+  only configurable `vlie_only` diagnostics, using the owning tool of
   declared names for foreign markers and the comment vocabulary for
   `// vlie:ignore` (`SPC-0240`).
 

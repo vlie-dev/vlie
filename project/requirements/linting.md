@@ -134,17 +134,19 @@ the build they share.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-1289]
 - tests: [crates/vlie-common/src/counters.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_nowarn_negative.java,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 Where `.vlie.toml` names neither a javac warning's code nor turns it or
 its category off, and the javac arguments of a file's compilation pass
 `-nowarn`, the analysis MUST NOT report the warning in the file unless
-javac reports it as a mandatory warning—a warning of the `deprecation`,
+javac reports it as a mandatory warning—a warning of the `deprecation`
+category other than J15017 IneffectiveDeprecatedAnnotation, of the
 `removal`, `unchecked`, or `preview` category, or `sun.proprietary`—in
 which case the compilation's `-Xlint` options decide whether it is
 reported.
@@ -152,7 +154,8 @@ reported.
 In javac 25, `Log.DefaultDiagnosticHandler.report` emits a warning under
 `-nowarn` only when `JCDiagnostic.isMandatory` holds, and only `Check`'s
 and `Preview`'s `MandatoryWarningHandler`s and `Check.checkSunAPI`
-produce mandatory warnings.
+produce mandatory warnings. `Check.checkDeprecatedAnnotation` logs
+`compiler.warn.deprecated.annotation.has.no.effect` as a plain warning.
 
 ## REQ-1293
 

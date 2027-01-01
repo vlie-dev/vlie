@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21002 diverging-initializer
 // A declaration or an assignment whose value never completes still assigns its
 // local in the dead code after it, so a read there is clean and a second write

@@ -629,9 +629,6 @@ fn append_type_descriptor(
             kotlin_function_descriptor(arity, out);
             Some(())
         }
-        TypeKind::Alias { expansion, .. } => {
-            append_type_descriptor(db, *expansion, boxed, depth + 1, out)
-        }
         TypeKind::Flexible { lower, .. } => {
             append_type_descriptor(db, *lower, boxed, depth + 1, out)
         }

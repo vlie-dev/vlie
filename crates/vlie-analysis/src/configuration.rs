@@ -66,14 +66,14 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
         vlie_common::counters::record_check(kind);
     }
     for (root, (severity, files)) in roots {
-        out.push(CompilationDiagnostic {
-            module: descriptor_module(db, &root),
-            diagnostic: Diagnostic::of_compilation(
+        out.push(CompilationDiagnostic::new(
+            descriptor_module(db, &root),
+            Diagnostic::of_compilation(
                 DiagnosticKind::IncompleteClasspath,
                 [root, smol_str::format_smolstr!("{}", files.len())],
             ),
             severity,
-        });
+        ));
     }
 }
 
@@ -136,14 +136,14 @@ fn missing_platform(db: &dyn Db, severity: Severity, out: &mut Vec<CompilationDi
         (roots.len() == 1).then(|| roots.first()).flatten()
     });
     let label = root.cloned().unwrap_or_else(|| SmolStr::new("default"));
-    out.push(CompilationDiagnostic {
-        module: root.and_then(|root| descriptor_module(db, root)),
-        diagnostic: Diagnostic::of_compilation(
+    out.push(CompilationDiagnostic::new(
+        root.and_then(|root| descriptor_module(db, root)),
+        Diagnostic::of_compilation(
             DiagnosticKind::MissingPlatformLibrary,
             [label, SmolStr::new(missing)],
         ),
         severity,
-    });
+    ));
 }
 
 fn descriptor_module(db: &dyn Db, root: &SmolStr) -> Option<SmolStr> {

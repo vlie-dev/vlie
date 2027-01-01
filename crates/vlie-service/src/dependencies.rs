@@ -346,7 +346,6 @@ fn met_classes<'db>(db: &'db dyn Db, file: SourceFile) -> FxHashSet<TypeId<'db>>
             }
             TypeKind::Intersection(types) => parts.extend(types),
             TypeKind::Flexible { lower, upper } => parts.extend([*lower, *upper]),
-            TypeKind::Alias { expansion, .. } => parts.push(*expansion),
             captured @ TypeKind::Captured { .. } => parts.extend(captured.capture_bounds()),
             TypeKind::Error
             | TypeKind::Never

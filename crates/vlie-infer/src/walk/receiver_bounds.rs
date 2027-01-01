@@ -5,8 +5,8 @@
 //!
 //! Per the Kotlin Language Specification ("Type system -> Type parameters /
 //! Upper bounds" and "Overload resolution -> Call with an explicit receiver"),
-//! a receiver whose static type is a type parameter, intersection, capture,
-//! type alias, or flexible type can invoke an extension only if its upper
+//! a receiver whose static type is a type parameter, intersection, capture
+//! or flexible type can invoke an extension only if its upper
 //! bounds satisfy the extension's receiver type.
 
 use rustc_hash::FxHashSet;
@@ -78,7 +78,6 @@ pub(super) fn receiver_bound_classes<'db>(
                     classes.push(ty);
                 }
             }
-            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
             TypeKind::Flexible { lower, .. } => pending.push(*lower),
             TypeKind::Intersection(parts) => {
                 pending.extend(parts.iter().rev().copied());
@@ -196,22 +195,17 @@ mod tests {
             receiver_bound_classes(&ctx, missing_ty),
             ReceiverBounds::Unresolved(_)
         ));
-        // Loop arm (wrapped in an alias).
-        let alias_id = TypeId::new(
+        // A flexible type goes through the pending bounds loop.
+        let flexible = Type::new(
             db,
-            DeclOrigin::Source(file),
-            FqName::from_segments("p", &["MissingAlias"]),
-        );
-        let alias_ty = Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id,
-                expansion: missing_ty,
+            TypeKind::Flexible {
+                lower: missing_ty,
+                upper: missing_ty.or_null(db),
             },
-            Nullability::NotNull,
+            Nullability::Unknown,
         );
         assert!(matches!(
-            receiver_bound_classes(&ctx, alias_ty),
+            receiver_bound_classes(&ctx, flexible),
             ReceiverBounds::Unresolved(_)
         ));
         // Modeled Kotlin builtin without stdlib still resolves to `Classes`.

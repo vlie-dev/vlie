@@ -207,11 +207,6 @@ pub fn type_excludes_null<'db>(
             TypeKind::Captured { .. } if ty.nullability(db) == vlie_types::Nullability::NotNull => {
                 pending.extend(ty.captured_upper(db));
             }
-            TypeKind::Alias { expansion, .. }
-                if ty.nullability(db) == vlie_types::Nullability::NotNull =>
-            {
-                pending.push(*expansion);
-            }
             TypeKind::TypeParam { owner, index } => {
                 if ty.nullability(db) == vlie_types::Nullability::NotNull
                     && let Some(bounds) =

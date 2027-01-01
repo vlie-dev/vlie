@@ -12,7 +12,7 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::{FileImportMap, Namespace, ResolvedName};
-use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_salsa::{Db, SourceFile, TypeId, VlieDatabase};
 
 use super::resolution::{
     Decl, Supplier, declarations, looked_up_names, map_of, root_of, same_meaning,
@@ -99,7 +99,7 @@ impl FixProvider for ExpandOnDemandImport {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -124,7 +124,7 @@ impl FixProvider for ExpandOnDemandImport {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -580,7 +580,7 @@ impl FixProvider for ExpandStaticImport {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -597,7 +597,7 @@ impl FixProvider for ExpandStaticImport {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,

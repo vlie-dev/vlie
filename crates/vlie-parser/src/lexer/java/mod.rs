@@ -267,7 +267,6 @@ impl<'a> JavaIncrementalLexer<'a> {
             ));
         }
         self.diagnostics.sort_by_key(|d| d.range.start());
-        collapse_chained_malformed_fp(&mut self.diagnostics);
         self.diagnostics
     }
 
@@ -276,25 +275,6 @@ impl<'a> JavaIncrementalLexer<'a> {
         let total_len = self.base_offset + self.source_tail.len() as u32;
         self.into_diagnostics_before(total_len)
     }
-}
-
-/// Collapse contiguous `JMalformedFpLit` diagnostics emitted across a single
-/// multi-dot chain (such as `1.2.3.4` or `1.2.3.4.5`) into the first report
-/// at the initial extra `.`, matching javac's single error.
-pub(crate) fn collapse_chained_malformed_fp(diagnostics: &mut Vec<vlie_common::Diagnostic>) {
-    let mut chain_end: Option<rowan::TextSize> = None;
-    diagnostics.retain(|diag| {
-        if diag.kind == DiagnosticKind::JMalformedFpLit {
-            if chain_end == Some(diag.range.start()) {
-                chain_end = Some(diag.range.end());
-                return false;
-            }
-            chain_end = Some(diag.range.end());
-        } else {
-            chain_end = None;
-        }
-        true
-    });
 }
 
 fn lex(input: &str) -> LexOutput {

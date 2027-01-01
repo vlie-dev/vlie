@@ -6,9 +6,10 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
+use salsa::Database as _;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{Db, DeclOrigin, TypeId, VlieDatabase};
 use vlie_stubs::{ClassStub, MemberKind, MergedClassIndex, Visibility};
 
 use super::{Resolved, matches_name, matching, name_base, qualify};
@@ -147,7 +148,10 @@ pub fn top_level_class(db: &dyn Db, name: &str) -> Option<String> {
 /// The declarations one match of a symbol search stands for. The classpath's
 /// index holds one entry for all the overloads of a member, so each public
 /// or protected member of that name and kind is one.
-pub fn indexed_declarations<'db>(db: &'db dyn Db, symbol: &LibrarySymbol) -> Vec<Resolved<'db>> {
+pub fn indexed_declarations<'db>(
+    db: &'db VlieDatabase,
+    symbol: &LibrarySymbol,
+) -> Vec<Resolved<'db>> {
     let Some(classpath) = db.classpath() else {
         return Vec::new();
     };
@@ -187,7 +191,7 @@ pub fn indexed_declarations<'db>(db: &'db dyn Db, symbol: &LibrarySymbol) -> Vec
     }
     // A Kotlin built-in's top-level declaration has only a package around it.
     if found.is_empty() {
-        found = matching(db, &symbol.fqn).unwrap_or_default();
+        found = matching(db, db.availability(), &symbol.fqn).unwrap_or_default();
         found.retain(|decl| {
             !is_workspace_decl(db, *decl)
                 && matches!(decl, DefKind::Type(_) | DefKind::Package(_)) != is_member

@@ -1,7 +1,8 @@
 ## Source
+//! enable: K20003
 //! options: -Xreport-all-warnings
-//! at: K01022@10:1 K01022@14:16
-//! verdict: kotlinc 2.5.0 reject h=d2427892468fa924 SYNTAX@9:23 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@10:1 SYNTAX@14:16 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@19:1
+//! at: K01022@11:1 K01022@15:16
+//! verdict: kotlinc 2.5.0 reject h=d2427892468fa924 SYNTAX@10:23 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@11:1 SYNTAX@15:16 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@20:1
 // A body with a syntax error reports no missing return and no unreachable
 // code, because recovery can drop the statement that decides either. Other
 // bodies keep both.
@@ -32,7 +33,7 @@ fun complete(flag: Boolean): Int {
 
 ## Diagnostics
   (count: 4)
-K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  10:1..10:2    "}"
-K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  14:16..14:17  ")"
-K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'missingReturn' return a 'Int'. Add a 'return' on the fall-through path.  19:1..19:2    "}"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  23:5..23:15   "println(2)"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  11:1..11:2    "}"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  15:16..15:17  ")"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'missingReturn' return a 'Int'. Add a 'return' on the fall-through path.  20:1..20:2    "}"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  24:5..24:15   "println(2)"

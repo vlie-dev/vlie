@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::kotlin::statements::{EntryKeyword, parse_destructuring_decl};
 
 // === When Expression Helpers ===
 
@@ -20,7 +21,7 @@ pub(crate) fn parse_when_subject_variable(p: &mut Parser) {
     }
 
     if p.at(SyntaxKind::L_PAREN) {
-        crate::parser::kotlin::statements::parse_destructuring_decl(p);
+        parse_destructuring_decl(p, EntryKeyword::None);
     } else {
         crate::parser::kotlin::declarations::parse_property_name_and_receiver(p);
     }

@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 jump-in-condition-or-operand
 // What a jump inside an expression keeps from running, the rest of its operands
 // and the branches of its condition, starts from the state the jump leaves.
@@ -55,14 +56,14 @@ fun laterCondition(): Int {
 
 ## Diagnostics
   (count: 11)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  12:19..16:6   "{\n //               ^ K20003\n        use(missing)\n     //     ^ K21001\n    }"
-K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  14:13..14:20  "missing"
-K21002    KValReassignment                     'set' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  17:9..17:16   "set = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  24:22..28:6   "{\n //                  ^ K20003\n        use(missing)\n     //     ^ K21001\n    }"
-K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  26:13..26:20  "missing"
-K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  33:20..33:27  "missing"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  33:20..33:27  "missing"
-K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  40:30..40:37  "missing"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  40:30..40:37  "missing"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  48:21..48:33  "use(missing)"
-K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  48:25..48:32  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  13:19..17:6   "{\n //               ^ K20003\n        use(missing)\n     //     ^ K21001\n    }"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  15:13..15:20  "missing"
+K21002    KValReassignment                     'set' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  18:9..18:16   "set = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  25:22..29:6   "{\n //                  ^ K20003\n        use(missing)\n     //     ^ K21001\n    }"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  27:13..27:20  "missing"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  34:20..34:27  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  34:20..34:27  "missing"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  41:30..41:37  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  41:30..41:37  "missing"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  49:21..49:33  "use(missing)"
+K21001    KUninitializedVariable               Variable 'missing' is read before it is assigned. Assign it on every path before this use.  49:25..49:32  "missing"

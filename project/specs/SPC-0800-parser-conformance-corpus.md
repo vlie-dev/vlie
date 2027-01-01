@@ -348,10 +348,11 @@ sequentially:
      differing byte offset in `roundtrip_failure` on mismatch. Every
      token of a Kotlin corpus unit stays in the tree, so a Kotlin unit's
      text round-trips (`REQ-8016`).
-   - **Structural checks (`vlie_parser::structural::validate_cst`):**
-     Verifies CST range contiguity (`check_contiguity`), token
-     monotonicity (`check_monotonicity`), and trivia-node hierarchy
-     (`check_hierarchy`, rejecting trivia kinds as composite nodes).
+   - **Structural check (`vlie_parser::structural::validate_cst`):**
+     Verifies that no node has the kind of a trivia token. The ranges
+     need no check: the tree derives each of them from the lengths of
+     the tokens below it, so they are contiguous and ordered by
+     construction.
    - Merges HIR diagnostics into the unit's `diagnostics` list, then
      partitions out any diagnostic suppressed by the allowlist
      (`"diagnostics"` or code-specific `"diagnostics:<CODE>"`) and

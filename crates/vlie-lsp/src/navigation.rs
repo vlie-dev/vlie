@@ -365,7 +365,7 @@ pub fn register(router: &mut Router<ServerState>) {
     go_to::<DefinitionRequest, _, _>(
         router,
         |n| n.definition_links,
-        |db, file, offset| vlie_service::definition(db, file, offset),
+        vlie_service::definition,
         |db, document, offset| vlie_service::library::library_definition(db, document, offset),
         |targets| match targets {
             Targets::Links(links) => DefinitionResponse::DefinitionLinkList(links),
@@ -376,7 +376,7 @@ pub fn register(router: &mut Router<ServerState>) {
     go_to::<DeclarationRequest, _, _>(
         router,
         |n| n.declaration_links,
-        |db, file, offset| vlie_service::declaration(db, file, offset),
+        vlie_service::declaration,
         |db, document, offset| vlie_service::library::library_definition(db, document, offset),
         |targets| match targets {
             Targets::Links(links) => DeclarationResponse::DeclarationLinkList(links),
@@ -389,7 +389,7 @@ pub fn register(router: &mut Router<ServerState>) {
     go_to::<TypeDefinitionRequest, _, _>(
         router,
         |n| n.type_definition_links,
-        |db, file, offset| vlie_service::type_definition(db, file, offset),
+        vlie_service::type_definition,
         |db, document, offset| vlie_service::library::library_type_definition(db, document, offset),
         |targets| match targets {
             Targets::Links(links) => TypeDefinitionResponse::DefinitionLinkList(links),

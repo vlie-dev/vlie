@@ -1286,7 +1286,7 @@ fn an_instantiation_bounds_the_variable_that_a_declared_bound_names() {
         let [(s, _), (t, t_type)] = vars[..] else {
             unreachable!("two variables");
         };
-        let bound = crate::context::nullable_type(db, t_type);
+        let bound = t_type.or_null(db);
         session.push_bound(s, Bound::upper(bound, BoundSource::DeclaredBound));
         session.incorporate(db, &KotlinPolicy);
         session.fix(db, &KotlinPolicy, s, instantiation);
@@ -1304,7 +1304,7 @@ fn nullable_typealias_and_nullable_capture_respect_nullability() {
     use vlie_types::CaptureSite;
 
     let mut db = TestDb::new();
-    let (_, file_id) = db.add_kotlin("class Box<T>");
+    let (file, file_id) = db.add_kotlin("class Box<T>\ntypealias MaybeStr = String?");
     db.seal_workspace();
     let db = db.db();
     let view = ClassViewKey::of_file(db, file_id);
@@ -1316,21 +1316,13 @@ fn nullable_typealias_and_nullable_capture_respect_nullability() {
     let string_ty = crate::kotlin_view::builtin(db, view, "String");
     let string_n = string_ty.or_null(db);
 
-    // `typealias MaybeStr = String?`: `String? <: MaybeStr` and `α? <: MaybeStr`
-    // must both hold even though the outer `Alias` carries `NotNull`.
-    let alias_id = vlie_salsa::TypeId::new(
+    let imports = vlie_resolve::file_import_map(db, file);
+    let maybe_str = crate::context::resolve_type_ref_impl(
         db,
-        vlie_salsa::DeclOrigin::Error,
-        vlie_salsa::FqName::from_segments("", &["MaybeStr"]),
+        &imports,
+        &vlie_def::TypeRef::named([], vlie_def::Name::new("MaybeStr")),
     );
-    let maybe_str = Type::new(
-        db,
-        TypeKind::Alias {
-            alias_id,
-            expansion: string_n,
-        },
-        Nullability::NotNull,
-    );
+    assert_eq!(maybe_str, string_n);
     let mut sess = InferenceSession::new(view);
     sess.nullable_occurrences = true;
     assert!(

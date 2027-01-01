@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-7341,
@@ -535,24 +535,24 @@ The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Kotlin receiver class projection
 (`walk/receiver_bounds.rs::receiver_bound_classes`) supplies both member
 lookup and extension applicability. It exhaustively traverses reachable
-type-parameter, intersection, captured, aliased, flexible, and
-Java-projected array/primitive/unit types using visited-type and
-visited-variable cycle guards without a depth cutoff. A flexible
-receiver supplies the classes of its lower bound, a capture those of its
-upper bound, and a function type its parameterized `FunctionN` or
-`SuspendFunctionN` class. `ReceiverBounds::Open` marks `Nothing`,
-inference variables, integer literals, and types without a resolved
-class projection. `ReceiverBounds::Unresolved` marks an `Error` or an
-unresolved type-parameter owner. Both retain known class bounds, and an
-unresolved bound takes precedence over an open bound regardless of
-traversal order. `receivers::member_classes` reads the retained classes
-for member selection, property lookup and callback input inference. One
-receiver contributes the members of all its classes to the same
-selection (`kotlin_call::type_receiver_call_among`), with each candidate
-carrying its receiver class and substituted type arguments. This holds
-for written and implicit receivers, including function literals.
-Declared extension applicability (`walk/call.rs::takes_receiver`, also
-used by `walk/bare_call.rs::fits_receiver`) checks both receiver class
+type-parameter, intersection, captured, flexible, and Java-projected
+array/primitive/unit types using visited-type and visited-variable cycle
+guards without a depth cutoff. A flexible receiver supplies the classes
+of its lower bound, a capture those of its upper bound, and a function
+type its parameterized `FunctionN` or `SuspendFunctionN` class.
+`ReceiverBounds::Open` marks `Nothing`, inference variables, integer
+literals, and types without a resolved class projection.
+`ReceiverBounds::Unresolved` marks an `Error` or an unresolved
+type-parameter owner. Both retain known class bounds, and an unresolved
+bound takes precedence over an open bound regardless of traversal order.
+`receivers::member_classes` reads the retained classes for member
+selection, property lookup and callback input inference. One receiver
+contributes the members of all its classes to the same selection
+(`kotlin_call::type_receiver_call_among`), with each candidate carrying
+its receiver class and substituted type arguments. This holds for
+written and implicit receivers, including function literals. Declared
+extension applicability (`walk/call.rs::takes_receiver`, also used by
+`walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, including expanded aliases and function signatures, leaving
 `Open` and `Unresolved` receivers unrestricted for recovery. Local
@@ -1427,10 +1427,10 @@ compiled declarations.
   builtin and class-file methods), enum constants, and fields or
   properties of other known types do not answer. Ordinary enclosing
   methods therefore cannot shadow outer or default-imported extensions
-  of the same name. Alias expansions, flexible bounds, and intersection
-  parts expose the receiver of a function type; unknown and unsolved
-  types remain eligible for recovery. Methods of the explicit receiver
-  remain eligible at its member level. Receiver applicability solves the
+  of the same name. Flexible bounds and intersection parts expose the
+  receiver of a function type; unknown and unsolved types remain
+  eligible for recovery. Methods of the explicit receiver remain
+  eligible at its member level. Receiver applicability solves the
   declared receiver's generic constraints against the actual receiver,
   including invariant arguments of both the inner class and its
   enclosing class, even if the inner class has no own type parameters. A
@@ -1460,18 +1460,17 @@ compiled declarations.
   receiver. Ordinary enclosing methods (including builtin and class-file
   methods), enum constants, and fields or properties of other known
   types do not answer. Ordinary enclosing methods therefore cannot
-  shadow outer or default-imported extensions of the same name. Alias
-  expansions, flexible bounds, and intersection parts expose the
-  receiver of a function type; unknown and unsolved types remain
-  eligible for recovery. Methods of the explicit receiver remain
-  eligible at its member level. Receiver applicability solves the
-  declared receiver's generic constraints against the actual receiver,
-  including invariant arguments of both the inner class and its
-  enclosing class, even if the inner class has no own type parameters. A
-  concrete overload with incompatible receiver arguments is excluded
-  before specificity comparison. When no extension applies but the
-  applicability search encountered a receiver-compatible declaration,
-  `extension::call_names` can recover from the nearest
+  shadow outer or default-imported extensions of the same name. Flexible
+  bounds and intersection parts expose the receiver of a function type;
+  unknown and unsolved types remain eligible for recovery. Methods of
+  the explicit receiver remain eligible at its member level. Receiver
+  applicability solves the declared receiver's generic constraints
+  against the actual receiver, including invariant arguments of both the
+  inner class and its enclosing class, even if the inner class has no
+  own type parameters. A concrete overload with incompatible receiver
+  arguments is excluded before specificity comparison. When no extension
+  applies but the applicability search encountered a receiver-compatible
+  declaration, `extension::call_names` can recover from the nearest
   receiver-compatible scope. A search with no receiver-compatible
   declaration does not repeat the visible extension lookup for recovery.
   Member recovery and unresolved-call diagnostics consume the empty

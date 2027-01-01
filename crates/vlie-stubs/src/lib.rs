@@ -68,6 +68,8 @@
 //! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
 //! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
 //! | Class directories require a readable module descriptor within the entry size limit. | bytecode decoding | REQ-6928 | `automatic_module::tests::a_class_directory_is_a_module_only_with_a_descriptor` |
+//! | The stub and archive index formats match their versioned wire snapshot. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::wire_snapshot` |
+//! | A cached archive index locates a stub with all class, member and parameter annotations intact. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::an_archive_index_locates_the_complete_annotated_stub` |
 //! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 //! | A class file whose annotation values or attributes nest too deep is refused before the class reader recurses. | error path that no source file can reach | REQ-9442 | `tests/it/class_reader_properties.rs::a_deeply_nested_attribute_is_refused` |
 //! | A mutated real class file is read or refused without a panic. | error path that no source file can reach | REQ-9441 | `tests/it/class_reader_properties.rs::reader_never_panics_on_a_mutated_real_class` |
@@ -94,7 +96,6 @@
 //! | Expanded names share a budget across module files. | pure data structure or algorithm | REQ-3103 | `kotlin_module::tests::expanded_module_names_share_a_budget_across_files` |
 //! | Merged module parts keep first occurrence order. | pure data structure or algorithm | REQ-3103 | `kotlin_module::tests::module_merge_keeps_first_occurrence_order` |
 //! | Explicit unknown qualifiers retain provenance under defaults. | bytecode decoding | REQ-3101 | `nullability::tests::nullness_unspecified_keeps_its_provenance_under_a_parameter_default` |
-//! | Nullable annotations win conflicts. | bytecode decoding | REQ-3101 | `nullability::tests::a_nullable_statement_wins` |
 //! | Image reads reject changes even without a reliable stamp. | bytecode decoding | REQ-3108 | `jimage::tests::untrusted_stamp_cannot_admit_changed_resource_bytes` |
 //! | Unhashed opens require current content. | bytecode decoding | REQ-3108 | `jimage::tests::untrusted_stamp_with_no_expected_hash_observes_current_image` |
 //! | Verified image reads can cross block boundaries. | bytecode decoding | REQ-3108 | `jimage::tests::verified_image_ranges_cross_block_boundaries` |
@@ -112,6 +113,9 @@
 //! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `cache_writer::tests::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
 //! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `queries::tests::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
 //! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `prefetch::tests::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
+//! | A class directory without a hash is read by each database. | configuration, project-model or command-line parsing | REQ-3108 | `queries::class_directory::a_class_directory_without_a_hash_is_not_remembered` |
+//! | Annotations that state no nullability leave the class's default in force. | bytecode decoding | — | `nullability::tests::annotations_that_come_to_no_nullability_leave_the_default` |
+//! | A class's parameter default yields to a stricter default of the same class. | bytecode decoding | — | `nullability::tests::a_parameter_default_yields_to_a_stricter_one_of_its_class` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -151,10 +155,10 @@ mod verified;
 /// Core data model for bytecode stubs.
 pub use class_stub::{
     AnnotationEnumConstant, ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation,
-    FqName, InvocationKind, JavaNullabilityAnnotation, KotlinClassInfo, KotlinClassKind,
-    KotlinValueParam, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
-    Nullability, PreviewApi, ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeParam,
-    TypeRef, UnreadableClass, Visibility, is_signature_polymorphic,
+    FqName, InvocationKind, JavaTypeAnnotation, KotlinClassInfo, KotlinClassKind, KotlinValueParam,
+    MemberKind, MemberNullability, MemberSignature, MemberStub, Modality, Nullability, PreviewApi,
+    ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeParam, TypeRef, UnreadableClass,
+    Visibility, is_signature_polymorphic,
 };
 
 /// The outside classes an archive's class files name.
@@ -184,7 +188,7 @@ pub use jar::{
     is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive,
     open_archive_file,
 };
-pub use nullability::is_null_unmarked_fqn;
+pub use nullability::is_explicitly_unspecified;
 pub use prefetch::{Prefetch, prefetch_archives};
 pub use proprietary::jdk_proprietary_packages;
 pub use queries::{has_kotlin_metadata, jdk_has_class_at, jdk_release_view};
@@ -226,10 +230,10 @@ pub use library_symbols::{
     LibraryClassName, LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind, library_class_name,
 };
 pub use queries::{
-    ClassLocation, IndexBuilds, MergedClassIndex, StubDb, archive_service_providers,
-    classpath_class_index, classpath_class_references, classpath_jar_indexes, index_builds,
-    jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
-    jar_services, jar_symbol_index, lookup_class_stub, service_providers, set_memo_capacity,
+    ClassLocation, IndexBuilds, MergedClassIndex, archive_service_providers, classpath_class_index,
+    classpath_class_references, classpath_jar_indexes, index_builds, jar_callable_index,
+    jar_class_index, jar_class_references, jar_module, jar_module_name, jar_services,
+    jar_symbol_index, lookup_class_stub, service_providers, set_memo_capacity,
 };
 pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 

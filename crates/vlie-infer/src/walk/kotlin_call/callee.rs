@@ -154,18 +154,6 @@ impl<'db> CallSite<'_, 'db> {
     }
 }
 
-fn unwrap_alias<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> Type<'db> {
-    let mut depth = 0;
-    while depth < 16 {
-        let TypeKind::Alias { expansion, .. } = ty.kind(db) else {
-            break;
-        };
-        ty = *expansion;
-        depth += 1;
-    }
-    ty
-}
-
 /// What the call `site`, on a receiver of the type `receiver_ty`, passes its
 /// arguments to. A call of a value, `it` or a property of the receiver, calls
 /// the function its function type describes, or else the `invoke` operator of
@@ -233,17 +221,16 @@ pub(super) fn callee<'a, 'db>(
     else {
         return function;
     };
-    let unwrapped = unwrap_alias(ctx.db, value);
     // A type that is not known yet names no `invoke`.
     if matches!(
-        unwrapped.kind(ctx.db),
+        value.kind(ctx.db),
         TypeKind::Error | TypeKind::InferVar { .. }
     ) {
         return function;
     }
     if let TypeKind::Function {
         receiver, params, ..
-    } = unwrapped.kind(ctx.db)
+    } = value.kind(ctx.db)
     {
         // An extension function type takes its receiver before the call's dot
         // or as the first argument.

@@ -7,10 +7,13 @@
 
 use vlie_common::SyntaxKind;
 
-use crate::parser::{AstNode, SyntaxNode, SyntaxToken, support};
+use crate::parser::support::{self, Slot};
+use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 
 /// Nodes that have `annotations` children.
 pub trait HasAnnotations: AstNode {
+    /// The `KtAnnotation` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn annotations(&self) -> support::AstChildren<KtAnnotation> {
         support::children(self.syntax())
     }
@@ -18,13 +21,26 @@ pub trait HasAnnotations: AstNode {
 
 /// Nodes that have `block` child.
 pub trait HasBlock: AstNode {
+    /// The `KtBlock` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn block(&self) -> Option<KtBlock> {
+        support::child(self.syntax())
+    }
+}
+
+/// Nodes that have `body` child.
+pub trait HasBody: AstNode {
+    /// The `KtBody` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    fn body(&self) -> Option<KtBody> {
         support::child(self.syntax())
     }
 }
 
 /// Nodes that have `class_body` child.
 pub trait HasClassBody: AstNode {
+    /// The `KtClassBody` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn class_body(&self) -> Option<KtClassBody> {
         support::child(self.syntax())
     }
@@ -32,6 +48,8 @@ pub trait HasClassBody: AstNode {
 
 /// Nodes that have `context_receiver_list` child.
 pub trait HasContextReceiverList: AstNode {
+    /// The `KtContextReceiverList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn context_receiver_list(&self) -> Option<KtContextReceiverList> {
         support::child(self.syntax())
     }
@@ -39,6 +57,8 @@ pub trait HasContextReceiverList: AstNode {
 
 /// Nodes that have `declarations` children.
 pub trait HasDeclarations: AstNode {
+    /// The `KtDeclaration` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn declarations(&self) -> support::AstChildren<KtDeclaration> {
         support::children(self.syntax())
     }
@@ -46,6 +66,8 @@ pub trait HasDeclarations: AstNode {
 
 /// Nodes that have `destructuring_decl` child.
 pub trait HasDestructuringDecl: AstNode {
+    /// The `KtDestructuringDecl` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn destructuring_decl(&self) -> Option<KtDestructuringDecl> {
         support::child(self.syntax())
     }
@@ -53,6 +75,8 @@ pub trait HasDestructuringDecl: AstNode {
 
 /// Nodes that have `expr` child.
 pub trait HasExpr: AstNode {
+    /// The `KtExpr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn expr(&self) -> Option<KtExpr> {
         support::child(self.syntax())
     }
@@ -60,6 +84,8 @@ pub trait HasExpr: AstNode {
 
 /// Nodes that have `exprs` children.
 pub trait HasExprs: AstNode {
+    /// The `KtExpr` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn exprs(&self) -> support::AstChildren<KtExpr> {
         support::children(self.syntax())
     }
@@ -67,13 +93,26 @@ pub trait HasExprs: AstNode {
 
 /// Nodes that have `modifier_list` child.
 pub trait HasModifierList: AstNode {
+    /// The `KtModifierList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn modifier_list(&self) -> Option<KtModifierList> {
         support::child(self.syntax())
     }
 }
 
+/// Nodes that have `modifier_lists` children.
+pub trait HasModifierLists: AstNode {
+    /// The `KtModifierList` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn modifier_lists(&self) -> support::AstChildren<KtModifierList> {
+        support::children(self.syntax())
+    }
+}
+
 /// Nodes that have `name` child.
 pub trait HasName: AstNode {
+    /// The `KtName` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn name(&self) -> Option<KtName> {
         support::child(self.syntax())
     }
@@ -81,6 +120,8 @@ pub trait HasName: AstNode {
 
 /// Nodes that have `name_ref` child.
 pub trait HasNameRef: AstNode {
+    /// The `KtNameRef` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn name_ref(&self) -> Option<KtNameRef> {
         support::child(self.syntax())
     }
@@ -88,48 +129,53 @@ pub trait HasNameRef: AstNode {
 
 /// Nodes that have `name_refs` children.
 pub trait HasNameRefs: AstNode {
+    /// The `KtNameRef` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn name_refs(&self) -> support::AstChildren<KtNameRef> {
         support::children(self.syntax())
     }
 }
 
-/// Nodes that have `param` child.
-pub trait HasParam: AstNode {
-    fn param(&self) -> Option<KtParam> {
-        support::child(self.syntax())
-    }
-}
-
 /// Nodes that have `param_list` child.
 pub trait HasParamList: AstNode {
+    /// The `KtParamList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn param_list(&self) -> Option<KtParamList> {
         support::child(self.syntax())
     }
 }
 
-/// Nodes that have `receiver` child.
-pub trait HasReceiver: AstNode {
-    fn receiver(&self) -> Option<KtExpr> {
+/// Nodes that have `params` children.
+pub trait HasParams: AstNode {
+    /// The `KtParam` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn params(&self) -> support::AstChildren<KtParam> {
+        support::children(self.syntax())
+    }
+}
+
+/// Nodes that have `primary_constructor` child.
+pub trait HasPrimaryConstructor: AstNode {
+    /// The `KtPrimaryConstructor` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    fn primary_constructor(&self) -> Option<KtPrimaryConstructor> {
         support::child(self.syntax())
     }
 }
 
 /// Nodes that have `receiver_type` child.
 pub trait HasReceiverType: AstNode {
+    /// The `KtReceiverType` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn receiver_type(&self) -> Option<KtReceiverType> {
-        support::child(self.syntax())
-    }
-}
-
-/// Nodes that have `statement` child.
-pub trait HasStatement: AstNode {
-    fn statement(&self) -> Option<KtStatement> {
         support::child(self.syntax())
     }
 }
 
 /// Nodes that have `super_type_list` child.
 pub trait HasSuperTypeList: AstNode {
+    /// The `KtSuperTypeList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn super_type_list(&self) -> Option<KtSuperTypeList> {
         support::child(self.syntax())
     }
@@ -137,20 +183,53 @@ pub trait HasSuperTypeList: AstNode {
 
 /// Nodes that have `type_` child.
 pub trait HasType: AstNode {
+    /// The `KtType` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn type_(&self) -> Option<KtType> {
         support::child(self.syntax())
     }
 }
 
+/// Nodes that have `type_annotations` children.
+pub trait HasTypeAnnotations: AstNode {
+    /// The `KtAnnotation` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn type_annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::children(self.syntax())
+    }
+}
+
+/// Nodes that have `type_arg_lists` children.
+pub trait HasTypeArgLists: AstNode {
+    /// The `KtTypeArgList` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn type_arg_lists(&self) -> support::AstChildren<KtTypeArgList> {
+        support::children(self.syntax())
+    }
+}
+
 /// Nodes that have `type_constraint_list` child.
 pub trait HasTypeConstraintList: AstNode {
+    /// The `KtTypeConstraintList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn type_constraint_list(&self) -> Option<KtTypeConstraintList> {
+        support::child(self.syntax())
+    }
+}
+
+/// Nodes that have `type_modifiers` child.
+pub trait HasTypeModifiers: AstNode {
+    /// The `KtModifierList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    fn type_modifiers(&self) -> Option<KtModifierList> {
         support::child(self.syntax())
     }
 }
 
 /// Nodes that have `type_param_list` child.
 pub trait HasTypeParamList: AstNode {
+    /// The `KtTypeParamList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn type_param_list(&self) -> Option<KtTypeParamList> {
         support::child(self.syntax())
     }
@@ -158,6 +237,8 @@ pub trait HasTypeParamList: AstNode {
 
 /// Nodes that have `value_arg_list` child.
 pub trait HasValueArgList: AstNode {
+    /// The `KtValueArgList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn value_arg_list(&self) -> Option<KtValueArgList> {
         support::child(self.syntax())
     }
@@ -188,15 +269,111 @@ impl AstNode for KtSourceFile {
 }
 
 impl KtSourceFile {
+    /// The `KtPackageDirective` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn package_directive(&self) -> Option<KtPackageDirective> {
         support::child(&self.syntax)
     }
+
+    /// The `KtImportDirective` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn import_directives(&self) -> support::AstChildren<KtImportDirective> {
         support::children(&self.syntax)
     }
+
+    /// The `KtForStmt` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn for_stmts(&self) -> support::AstChildren<KtForStmt> {
+        support::children(&self.syntax)
+    }
+
+    /// The `KtWhileStmt` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn while_stmts(&self) -> support::AstChildren<KtWhileStmt> {
+        support::children(&self.syntax)
+    }
+
+    /// The `KtDoWhileStmt` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn do_while_stmts(&self) -> support::AstChildren<KtDoWhileStmt> {
+        support::children(&self.syntax)
+    }
+
+    /// The `KtAssignmentStmt` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn assignment_stmts(&self) -> support::AstChildren<KtAssignmentStmt> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `shebang` token among the children. `None` without one.
+    pub fn shebang_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SHEBANG)
+    }
 }
 
+impl HasAnnotations for KtSourceFile {}
 impl HasDeclarations for KtSourceFile {}
+impl HasExprs for KtSourceFile {}
+
+/// `KtAnnotation` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtAnnotation {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtAnnotation {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_ANNOTATION {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_ANNOTATION
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtAnnotation {
+    /// The `KtAnnotationEntry` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotation_entries(&self) -> support::AstChildren<KtAnnotationEntry> {
+        support::children(&self.syntax)
+    }
+
+    /// The `KtValueArgList` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn value_arg_lists(&self) -> support::AstChildren<KtValueArgList> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `@` token among the children. `None` without one.
+    pub fn at_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AT)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
+    }
+}
+
+impl HasTypeArgLists for KtAnnotation {}
 
 /// `KtPackageDirective` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -222,14 +399,19 @@ impl AstNode for KtPackageDirective {
     }
 }
 
-impl HasModifierList for KtPackageDirective {}
-impl HasNameRefs for KtPackageDirective {}
-
 impl KtPackageDirective {
+    /// The first `package` token among the children. `None` without one.
     pub fn package_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_PACKAGE_KW)
     }
+
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
+    }
 }
+
+impl HasNameRefs for KtPackageDirective {}
 
 /// `KtImportDirective` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -255,964 +437,30 @@ impl AstNode for KtImportDirective {
     }
 }
 
-impl HasName for KtImportDirective {}
-impl HasNameRefs for KtImportDirective {}
-
 impl KtImportDirective {
+    /// The first `import` token among the children. `None` without one.
+    pub fn import_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "import")
+    }
+
+    /// The first `*` token among the children. `None` without one.
     pub fn star_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STAR)
     }
+
+    /// The first `as` token among the children. `None` without one.
     pub fn as_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_AS_KW)
     }
-}
-
-/// `KtModifierList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtModifierList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtModifierList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_MODIFIER_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_MODIFIER_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasAnnotations for KtModifierList {}
-
-impl KtModifierList {
-    pub fn in_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_IN_KW)
-    }
-}
-
-/// `KtNameRef` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtNameRef {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtNameRef {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_NAME_REF {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_NAME_REF
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtNameRef {
-    pub fn ident_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::IDENT)
-    }
-}
-
-/// `KtName` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtName {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtName {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_NAME {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_NAME
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtName {
-    pub fn ident_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::IDENT)
-    }
-}
-
-/// `KtClassDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtClassDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtClassDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_CLASS_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_CLASS_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtClassDecl {
-    pub fn primary_constructor(&self) -> Option<KtPrimaryConstructor> {
-        support::child(&self.syntax)
-    }
-}
-
-impl HasClassBody for KtClassDecl {}
-impl HasModifierList for KtClassDecl {}
-impl HasName for KtClassDecl {}
-impl HasSuperTypeList for KtClassDecl {}
-impl HasTypeConstraintList for KtClassDecl {}
-impl HasTypeParamList for KtClassDecl {}
-
-impl KtClassDecl {
-    pub fn class_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_CLASS_KW)
-    }
-}
-
-/// `KtObjectDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtObjectDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtObjectDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_OBJECT_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_OBJECT_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasClassBody for KtObjectDecl {}
-impl HasModifierList for KtObjectDecl {}
-impl HasName for KtObjectDecl {}
-impl HasSuperTypeList for KtObjectDecl {}
-
-impl KtObjectDecl {
-    pub fn object_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_OBJECT_KW)
-    }
-}
-
-/// `KtFunDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtFunDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtFunDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_FUN_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_FUN_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasBlock for KtFunDecl {}
-impl HasContextReceiverList for KtFunDecl {}
-impl HasExprs for KtFunDecl {}
-impl HasModifierList for KtFunDecl {}
-impl HasName for KtFunDecl {}
-impl HasParamList for KtFunDecl {}
-impl HasReceiverType for KtFunDecl {}
-impl HasType for KtFunDecl {}
-impl HasTypeConstraintList for KtFunDecl {}
-impl HasTypeParamList for KtFunDecl {}
-
-impl KtFunDecl {
-    pub fn fun_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_FUN_KW)
-    }
-    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::L_BRACKET)
-    }
-    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::R_BRACKET)
-    }
-}
-
-/// `KtPropertyDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtPropertyDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtPropertyDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_PROPERTY_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_PROPERTY_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtPropertyDecl {
-    pub fn property_delegate(&self) -> Option<KtPropertyDelegate> {
-        support::child(&self.syntax)
-    }
-    pub fn getter(&self) -> Option<KtGetter> {
-        support::child(&self.syntax)
-    }
-    pub fn setter(&self) -> Option<KtSetter> {
-        support::child(&self.syntax)
-    }
-    pub fn backing_fields(&self) -> support::AstChildren<KtBackingField> {
-        support::children(&self.syntax)
-    }
-}
-
-impl HasContextReceiverList for KtPropertyDecl {}
-impl HasDestructuringDecl for KtPropertyDecl {}
-impl HasExpr for KtPropertyDecl {}
-impl HasModifierList for KtPropertyDecl {}
-impl HasName for KtPropertyDecl {}
-impl HasReceiverType for KtPropertyDecl {}
-impl HasType for KtPropertyDecl {}
-impl HasTypeConstraintList for KtPropertyDecl {}
-impl HasTypeParamList for KtPropertyDecl {}
-
-impl KtPropertyDecl {
-    pub fn val_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_VAL_KW)
-    }
-    pub fn var_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_VAR_KW)
-    }
-}
-
-/// `KtTypealiasDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtTypealiasDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtTypealiasDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_TYPEALIAS_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_TYPEALIAS_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasModifierList for KtTypealiasDecl {}
-impl HasName for KtTypealiasDecl {}
-impl HasType for KtTypealiasDecl {}
-impl HasTypeParamList for KtTypealiasDecl {}
-
-impl KtTypealiasDecl {
-    pub fn typealias_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_TYPEALIAS_KW)
-    }
-}
-
-/// `KtSecondaryConstructor` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtSecondaryConstructor {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtSecondaryConstructor {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtSecondaryConstructor {
-    pub fn constructor_delegation_call(&self) -> Option<KtConstructorDelegationCall> {
-        support::child(&self.syntax)
-    }
-}
-
-impl HasBlock for KtSecondaryConstructor {}
-impl HasModifierList for KtSecondaryConstructor {}
-impl HasParamList for KtSecondaryConstructor {}
-
-/// `KtInitBlock` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtInitBlock {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtInitBlock {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_INIT_BLOCK {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_INIT_BLOCK
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasBlock for KtInitBlock {}
-
-/// `KtEnumEntry` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtEnumEntry {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtEnumEntry {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_ENUM_ENTRY {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_ENUM_ENTRY
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasClassBody for KtEnumEntry {}
-impl HasModifierList for KtEnumEntry {}
-impl HasName for KtEnumEntry {}
-impl HasValueArgList for KtEnumEntry {}
-
-/// `KtTypeParamList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtTypeParamList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtTypeParamList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_TYPE_PARAM_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_TYPE_PARAM_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtTypeParamList {
-    pub fn type_params(&self) -> support::AstChildren<KtTypeParam> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtPrimaryConstructor` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtPrimaryConstructor {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtPrimaryConstructor {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_PRIMARY_CONSTRUCTOR
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtPrimaryConstructor {
-    pub fn class_param_list(&self) -> Option<KtClassParamList> {
-        support::child(&self.syntax)
-    }
-}
-
-impl HasModifierList for KtPrimaryConstructor {}
-
-/// `KtSuperTypeList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtSuperTypeList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtSuperTypeList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_SUPER_TYPE_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_SUPER_TYPE_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtSuperTypeList {
-    pub fn delegation_specifiers(&self) -> support::AstChildren<KtDelegationSpecifier> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtTypeConstraintList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtTypeConstraintList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtTypeConstraintList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_TYPE_CONSTRAINT_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_TYPE_CONSTRAINT_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtTypeConstraintList {
-    pub fn type_constraints(&self) -> support::AstChildren<KtTypeConstraint> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtClassBody` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtClassBody {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtClassBody {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_CLASS_BODY {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_CLASS_BODY
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasDeclarations for KtClassBody {}
-
-/// `KtContextReceiverList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtContextReceiverList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtContextReceiverList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_CONTEXT_RECEIVER_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtContextReceiverList {
-    pub fn types(&self) -> support::AstChildren<KtType> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtReceiverType` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtReceiverType {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtReceiverType {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_RECEIVER_TYPE {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_RECEIVER_TYPE
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasAnnotations for KtReceiverType {}
-impl HasType for KtReceiverType {}
-
-/// `KtParamList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtParamList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtParamList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_PARAM_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_PARAM_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtParamList {
-    pub fn params(&self) -> support::AstChildren<KtParam> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtBlock` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtBlock {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtBlock {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_BLOCK {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_BLOCK
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtBlock {
-    pub fn statements(&self) -> support::AstChildren<KtStatement> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtDestructuringDecl` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtDestructuringDecl {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtDestructuringDecl {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_DESTRUCTURING_DECL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_DESTRUCTURING_DECL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtDestructuringDecl {
-    pub fn destructuring_components(&self) -> support::AstChildren<KtDestructuringComponent> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtPropertyDelegate` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtPropertyDelegate {
-    pub(crate) syntax: SyntaxNode,
-}
 
-impl AstNode for KtPropertyDelegate {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_PROPERTY_DELEGATE {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_PROPERTY_DELEGATE
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasExpr for KtPropertyDelegate {}
-
-/// `KtGetter` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtGetter {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtGetter {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_GETTER {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_GETTER
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasBlock for KtGetter {}
-impl HasExprs for KtGetter {}
-impl HasModifierList for KtGetter {}
-impl HasType for KtGetter {}
-
-impl KtGetter {
-    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::L_BRACKET)
-    }
-    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::R_BRACKET)
-    }
-}
-
-/// `KtSetter` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtSetter {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtSetter {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_SETTER {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_SETTER
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasBlock for KtSetter {}
-impl HasExprs for KtSetter {}
-impl HasModifierList for KtSetter {}
-impl HasParam for KtSetter {}
-
-impl KtSetter {
-    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::L_BRACKET)
-    }
-    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::R_BRACKET)
-    }
-}
-
-/// `KtBackingField` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtBackingField {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtBackingField {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_BACKING_FIELD {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_BACKING_FIELD
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasExpr for KtBackingField {}
-impl HasModifierList for KtBackingField {}
-impl HasType for KtBackingField {}
-
-/// `KtConstructorDelegationCall` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtConstructorDelegationCall {
-    pub(crate) syntax: SyntaxNode,
 }
 
-impl AstNode for KtConstructorDelegationCall {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasValueArgList for KtConstructorDelegationCall {}
-
-/// `KtValueArgList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtValueArgList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtValueArgList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_VALUE_ARG_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_VALUE_ARG_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtValueArgList {
-    pub fn value_args(&self) -> support::AstChildren<KtValueArg> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtClassParamList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtClassParamList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtClassParamList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_CLASS_PARAM_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_CLASS_PARAM_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtClassParamList {
-    pub fn class_params(&self) -> support::AstChildren<KtClassParam> {
-        support::children(&self.syntax)
-    }
-}
-
-/// `KtClassParam` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtClassParam {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtClassParam {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_CLASS_PARAM {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_CLASS_PARAM
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasModifierList for KtClassParam {}
-impl HasName for KtClassParam {}
-impl HasType for KtClassParam {}
-
-impl KtClassParam {
-    pub fn val_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_VAL_KW)
-    }
-    pub fn var_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::KT_VAR_KW)
-    }
-}
+impl HasNameRefs for KtImportDirective {}
+impl HasName for KtImportDirective {}
 
 /// `KtForStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1238,20 +486,56 @@ impl AstNode for KtForStmt {
     }
 }
 
-impl HasExpr for KtForStmt {}
-impl HasParam for KtForStmt {}
-impl HasStatement for KtForStmt {}
-
 impl KtForStmt {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::R_PAREN],
+            others: None,
+        },
+        Slot {
+            takes: KtBody::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtParam` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn param(&self) -> Option<KtParam> {
+        support::child(&self.syntax)
+    }
+
+    /// The `KtExpr` child in the `iterable` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn iterable(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtBody` child in the `body` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<KtBody> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `for` token among the children. `None` without one.
     pub fn for_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_FOR_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `in` token among the children. `None` without one.
     pub fn in_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_IN_KW)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
@@ -1281,16 +565,45 @@ impl AstNode for KtWhileStmt {
     }
 }
 
-impl HasExpr for KtWhileStmt {}
-impl HasStatement for KtWhileStmt {}
-
 impl KtWhileStmt {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::R_PAREN],
+            others: None,
+        },
+        Slot {
+            takes: KtBody::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `condition` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn condition(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtBody` child in the `body` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<KtBody> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `while` token among the children. `None` without one.
     pub fn while_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_WHILE_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
@@ -1320,19 +633,50 @@ impl AstNode for KtDoWhileStmt {
     }
 }
 
-impl HasExpr for KtDoWhileStmt {}
-impl HasStatement for KtDoWhileStmt {}
-
 impl KtDoWhileStmt {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtBody::can_cast,
+            many: false,
+            ends: &[SyntaxKind::KT_WHILE_KW, SyntaxKind::L_PAREN],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtBody` child in the `body` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<KtBody> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtExpr` child in the `condition` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn condition(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `do` token among the children. `None` without one.
     pub fn do_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_DO_KW)
     }
+
+    /// The first `while` token among the children. `None` without one.
     pub fn while_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_WHILE_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
@@ -1363,34 +707,1866 @@ impl AstNode for KtAssignmentStmt {
 }
 
 impl KtAssignmentStmt {
-    pub fn lhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
-    }
-    pub fn rhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(1)
-    }
-}
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::EQ,
+                SyntaxKind::MINUS_EQ,
+                SyntaxKind::PERCENT_EQ,
+                SyntaxKind::PLUS_EQ,
+                SyntaxKind::SLASH_EQ,
+                SyntaxKind::STAR_EQ,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-impl KtAssignmentStmt {
+    /// The `KtExpr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn lhs(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtExpr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn rhs(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `=` token among the children. `None` without one.
     pub fn eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EQ)
     }
+
+    /// The first `+=` token among the children. `None` without one.
     pub fn plus_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PLUS_EQ)
     }
+
+    /// The first `-=` token among the children. `None` without one.
     pub fn minus_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::MINUS_EQ)
     }
+
+    /// The first `*=` token among the children. `None` without one.
     pub fn star_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STAR_EQ)
     }
+
+    /// The first `/=` token among the children. `None` without one.
     pub fn slash_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SLASH_EQ)
     }
+
+    /// The first `%=` token among the children. `None` without one.
     pub fn percent_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PERCENT_EQ)
     }
 }
+
+/// `KtNameRef` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtNameRef {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtNameRef {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_NAME_REF {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_NAME_REF
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtNameRef {
+    /// The first `ident` token among the children. `None` without one.
+    pub fn ident_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IDENT)
+    }
+}
+
+/// `KtName` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtName {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtName {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_NAME {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_NAME
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtName {
+    /// The first `ident` token among the children. `None` without one.
+    pub fn ident_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IDENT)
+    }
+}
+
+/// `KtClassDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtClassDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtClassDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_CLASS_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_CLASS_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtClassDecl {
+    /// The first `class` token among the children. `None` without one.
+    pub fn class_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_CLASS_KW)
+    }
+
+    /// The first `interface` token among the children. `None` without one.
+    pub fn interface_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_INTERFACE_KW)
+    }
+
+    /// The first `where` token among the children. `None` without one.
+    pub fn where_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "where")
+    }
+}
+
+impl HasModifierLists for KtClassDecl {}
+impl HasContextReceiverList for KtClassDecl {}
+impl HasName for KtClassDecl {}
+impl HasTypeParamList for KtClassDecl {}
+impl HasPrimaryConstructor for KtClassDecl {}
+impl HasSuperTypeList for KtClassDecl {}
+impl HasTypeConstraintList for KtClassDecl {}
+impl HasClassBody for KtClassDecl {}
+
+/// `KtObjectDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtObjectDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtObjectDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_OBJECT_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_OBJECT_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtObjectDecl {
+    /// The first `object` token among the children. `None` without one.
+    pub fn object_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_OBJECT_KW)
+    }
+}
+
+impl HasModifierLists for KtObjectDecl {}
+impl HasContextReceiverList for KtObjectDecl {}
+impl HasName for KtObjectDecl {}
+impl HasTypeParamList for KtObjectDecl {}
+impl HasPrimaryConstructor for KtObjectDecl {}
+impl HasSuperTypeList for KtObjectDecl {}
+impl HasClassBody for KtObjectDecl {}
+
+/// `KtFunDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtFunDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtFunDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_FUN_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_FUN_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtFunDecl {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON, SyntaxKind::DOT, SyntaxKind::KT_FUN_KW],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: KtTypeParamList::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::DOT,
+                SyntaxKind::KT_ANNOTATION,
+                SyntaxKind::KT_NAME,
+                SyntaxKind::KT_RECEIVER_TYPE,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtTypeParamList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_3: &'static [Slot] = &[
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON, SyntaxKind::DOT],
+            others: None,
+        },
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_4: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::EQ],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` children in the `KtModifierList` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn modifier_lists(&self) -> support::AstChildren<KtModifierList> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtTypeParamList` child in the `KtTypeParamList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_param_list(&self) -> Option<KtTypeParamList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS_2)
+    }
+
+    /// The `KtAnnotation` children in the `KtAnnotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_3)
+    }
+
+    /// The `KtTypeParamList` child in the `late_type_params` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn late_type_params(&self) -> Option<KtTypeParamList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `type_annotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS_3)
+    }
+
+    /// The `KtExpr` children in the `effect` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn effects(&self) -> support::AstChildren<KtExpr> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_4)
+    }
+
+    /// The `KtExpr` child in the `KtExpr` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn expr(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS_4)
+    }
+
+    /// The first `fun` token among the children. `None` without one.
+    pub fn fun_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_FUN_KW)
+    }
+
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `contract` token among the children. `None` without one.
+    pub fn contract_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "contract")
+    }
+
+    /// The first `where` token among the children. `None` without one.
+    pub fn where_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "where")
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasContextReceiverList for KtFunDecl {}
+impl HasReceiverType for KtFunDecl {}
+impl HasName for KtFunDecl {}
+impl HasParamList for KtFunDecl {}
+impl HasType for KtFunDecl {}
+impl HasTypeConstraintList for KtFunDecl {}
+impl HasBlock for KtFunDecl {}
+
+/// `KtPropertyDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtPropertyDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtPropertyDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_PROPERTY_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_PROPERTY_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtPropertyDecl {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: true,
+            ends: &[
+                SyntaxKind::COLON,
+                SyntaxKind::DOT,
+                SyntaxKind::KT_VAL_KW,
+                SyntaxKind::KT_VAR_KW,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON, SyntaxKind::DOT],
+            others: None,
+        },
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` children in the `KtModifierList` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn modifier_lists(&self) -> support::AstChildren<KtModifierList> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `KtAnnotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_2)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `type_annotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The `KtPropertyDelegate` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn property_delegate(&self) -> Option<KtPropertyDelegate> {
+        support::child(&self.syntax)
+    }
+
+    /// The `KtGetter` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn getters(&self) -> support::AstChildren<KtGetter> {
+        support::children(&self.syntax)
+    }
+
+    /// The `KtSetter` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn setters(&self) -> support::AstChildren<KtSetter> {
+        support::children(&self.syntax)
+    }
+
+    /// The `KtBackingField` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn backing_fields(&self) -> support::AstChildren<KtBackingField> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `val` token among the children. `None` without one.
+    pub fn val_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_VAL_KW)
+    }
+
+    /// The first `var` token among the children. `None` without one.
+    pub fn var_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_VAR_KW)
+    }
+
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `where` token among the children. `None` without one.
+    pub fn where_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "where")
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasContextReceiverList for KtPropertyDecl {}
+impl HasTypeParamList for KtPropertyDecl {}
+impl HasReceiverType for KtPropertyDecl {}
+impl HasName for KtPropertyDecl {}
+impl HasDestructuringDecl for KtPropertyDecl {}
+impl HasType for KtPropertyDecl {}
+impl HasTypeConstraintList for KtPropertyDecl {}
+impl HasExpr for KtPropertyDecl {}
+
+/// `KtTypealiasDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtTypealiasDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtTypealiasDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_TYPEALIAS_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_TYPEALIAS_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtTypealiasDecl {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: true,
+            ends: &[SyntaxKind::EQ, SyntaxKind::KT_TYPEALIAS_KW],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` children in the `KtModifierList` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn modifier_lists(&self) -> support::AstChildren<KtModifierList> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `typealias` token among the children. `None` without one.
+    pub fn typealias_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_TYPEALIAS_KW)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasContextReceiverList for KtTypealiasDecl {}
+impl HasName for KtTypealiasDecl {}
+impl HasTypeParamList for KtTypealiasDecl {}
+impl HasTypeAnnotations for KtTypealiasDecl {}
+impl HasType for KtTypealiasDecl {}
+
+/// `KtSecondaryConstructor` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtSecondaryConstructor {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtSecondaryConstructor {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtSecondaryConstructor {
+    /// The `KtConstructorDelegationCall` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn constructor_delegation_call(&self) -> Option<KtConstructorDelegationCall> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `constructor` token among the children. `None` without one.
+    pub fn constructor_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "constructor")
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+}
+
+impl HasModifierLists for KtSecondaryConstructor {}
+impl HasContextReceiverList for KtSecondaryConstructor {}
+impl HasParamList for KtSecondaryConstructor {}
+impl HasBlock for KtSecondaryConstructor {}
+
+/// `KtInitBlock` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtInitBlock {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtInitBlock {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_INIT_BLOCK {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_INIT_BLOCK
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtInitBlock {
+    /// The first `init` token among the children. `None` without one.
+    pub fn init_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "init")
+    }
+}
+
+impl HasModifierLists for KtInitBlock {}
+impl HasContextReceiverList for KtInitBlock {}
+impl HasBlock for KtInitBlock {}
+
+/// `KtEnumEntry` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtEnumEntry {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtEnumEntry {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_ENUM_ENTRY {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_ENUM_ENTRY
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtEnumEntry {
+    /// The first `,` token among the children. `None` without one.
+    pub fn comma_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COMMA)
+    }
+
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
+    }
+}
+
+impl HasModifierList for KtEnumEntry {}
+impl HasName for KtEnumEntry {}
+impl HasValueArgList for KtEnumEntry {}
+impl HasClassBody for KtEnumEntry {}
+
+/// `KtModifierList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtModifierList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtModifierList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_MODIFIER_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_MODIFIER_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtModifierList {
+    /// The first `public` token among the children. `None` without one.
+    pub fn public_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "public")
+    }
+
+    /// The first `private` token among the children. `None` without one.
+    pub fn private_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "private")
+    }
+
+    /// The first `protected` token among the children. `None` without one.
+    pub fn protected_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "protected")
+    }
+
+    /// The first `internal` token among the children. `None` without one.
+    pub fn internal_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "internal")
+    }
+
+    /// The first `open` token among the children. `None` without one.
+    pub fn open_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "open")
+    }
+
+    /// The first `abstract` token among the children. `None` without one.
+    pub fn abstract_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "abstract")
+    }
+
+    /// The first `final` token among the children. `None` without one.
+    pub fn final_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "final")
+    }
+
+    /// The first `override` token among the children. `None` without one.
+    pub fn override_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "override")
+    }
+
+    /// The first `lateinit` token among the children. `None` without one.
+    pub fn lateinit_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "lateinit")
+    }
+
+    /// The first `tailrec` token among the children. `None` without one.
+    pub fn tailrec_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "tailrec")
+    }
+
+    /// The first `inline` token among the children. `None` without one.
+    pub fn inline_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "inline")
+    }
+
+    /// The first `noinline` token among the children. `None` without one.
+    pub fn noinline_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "noinline")
+    }
+
+    /// The first `crossinline` token among the children. `None` without one.
+    pub fn crossinline_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "crossinline")
+    }
+
+    /// The first `reified` token among the children. `None` without one.
+    pub fn reified_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "reified")
+    }
+
+    /// The first `suspend` token among the children. `None` without one.
+    pub fn suspend_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "suspend")
+    }
+
+    /// The first `external` token among the children. `None` without one.
+    pub fn external_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "external")
+    }
+
+    /// The first `actual` token among the children. `None` without one.
+    pub fn actual_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "actual")
+    }
+
+    /// The first `expect` token among the children. `None` without one.
+    pub fn expect_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "expect")
+    }
+
+    /// The first `inner` token among the children. `None` without one.
+    pub fn inner_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "inner")
+    }
+
+    /// The first `const` token among the children. `None` without one.
+    pub fn const_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "const")
+    }
+
+    /// The first `vararg` token among the children. `None` without one.
+    pub fn vararg_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "vararg")
+    }
+
+    /// The first `operator` token among the children. `None` without one.
+    pub fn operator_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "operator")
+    }
+
+    /// The first `infix` token among the children. `None` without one.
+    pub fn infix_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "infix")
+    }
+
+    /// The first `data` token among the children. `None` without one.
+    pub fn data_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "data")
+    }
+
+    /// The first `sealed` token among the children. `None` without one.
+    pub fn sealed_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "sealed")
+    }
+
+    /// The first `value` token among the children. `None` without one.
+    pub fn value_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "value")
+    }
+
+    /// The first `enum` token among the children. `None` without one.
+    pub fn enum_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "enum")
+    }
+
+    /// The first `companion` token among the children. `None` without one.
+    pub fn companion_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "companion")
+    }
+
+    /// The first `in` token among the children. `None` without one.
+    pub fn in_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_IN_KW)
+    }
+
+    /// The first `out` token among the children. `None` without one.
+    pub fn out_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "out")
+    }
+
+    /// The first `fun` token among the children. `None` without one.
+    pub fn fun_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_FUN_KW)
+    }
+
+    /// The first `val` token among the children. `None` without one.
+    pub fn val_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_VAL_KW)
+    }
+
+    /// The first `var` token among the children. `None` without one.
+    pub fn var_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_VAR_KW)
+    }
+}
+
+impl HasAnnotations for KtModifierList {}
+
+/// `KtContextReceiverList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtContextReceiverList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtContextReceiverList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_CONTEXT_RECEIVER_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_CONTEXT_RECEIVER_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtContextReceiverList {
+    /// The `KtType` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn types(&self) -> support::AstChildren<KtType> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `context` token among the children. `None` without one.
+    pub fn context_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "context")
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
+impl HasParams for KtContextReceiverList {}
+impl HasAnnotations for KtContextReceiverList {}
+
+/// `KtTypeParamList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtTypeParamList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtTypeParamList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_TYPE_PARAM_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_TYPE_PARAM_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtTypeParamList {
+    /// The `KtTypeParam` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_params(&self) -> support::AstChildren<KtTypeParam> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `<` token among the children. `None` without one.
+    pub fn lt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LT)
+    }
+
+    /// The first `>` token among the children. `None` without one.
+    pub fn gt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT)
+    }
+}
+
+/// `KtPrimaryConstructor` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtPrimaryConstructor {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtPrimaryConstructor {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtPrimaryConstructor {
+    /// The `KtClassParamList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn class_param_list(&self) -> Option<KtClassParamList> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `constructor` token among the children. `None` without one.
+    pub fn constructor_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "constructor")
+    }
+}
+
+impl HasModifierList for KtPrimaryConstructor {}
+
+/// `KtSuperTypeList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtSuperTypeList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtSuperTypeList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_SUPER_TYPE_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_SUPER_TYPE_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtSuperTypeList {
+    /// The `KtDelegationSpecifier` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn delegation_specifiers(&self) -> support::AstChildren<KtDelegationSpecifier> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+}
+
+/// `KtTypeConstraintList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtTypeConstraintList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtTypeConstraintList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_TYPE_CONSTRAINT_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_TYPE_CONSTRAINT_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtTypeConstraintList {
+    /// The `KtTypeConstraint` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_constraints(&self) -> support::AstChildren<KtTypeConstraint> {
+        support::children(&self.syntax)
+    }
+}
+
+/// `KtClassBody` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtClassBody {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtClassBody {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_CLASS_BODY {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_CLASS_BODY
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtClassBody {
+    /// The first `{` token among the children. `None` without one.
+    pub fn l_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACE)
+    }
+
+    /// The first `}` token among the children. `None` without one.
+    pub fn r_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACE)
+    }
+}
+
+impl HasDeclarations for KtClassBody {}
+
+/// `KtReceiverType` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtReceiverType {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtReceiverType {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_RECEIVER_TYPE {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_RECEIVER_TYPE
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl HasType for KtReceiverType {}
+
+/// `KtParamList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtParamList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtParamList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_PARAM_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_PARAM_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtParamList {
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
+impl HasParams for KtParamList {}
+
+/// `KtBlock` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtBlock {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtBlock {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_BLOCK {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_BLOCK
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtBlock {
+    /// The `KtStatement` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn statements(&self) -> support::AstChildren<KtStatement> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `{` token among the children. `None` without one.
+    pub fn l_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACE)
+    }
+
+    /// The first `}` token among the children. `None` without one.
+    pub fn r_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACE)
+    }
+}
+
+/// `KtDestructuringDecl` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtDestructuringDecl {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtDestructuringDecl {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_DESTRUCTURING_DECL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_DESTRUCTURING_DECL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtDestructuringDecl {
+    /// The `KtDestructuringComponent` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn destructuring_components(&self) -> support::AstChildren<KtDestructuringComponent> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
+    }
+}
+
+/// `KtPropertyDelegate` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtPropertyDelegate {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtPropertyDelegate {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_PROPERTY_DELEGATE {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_PROPERTY_DELEGATE
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtPropertyDelegate {
+    /// The first `by` token among the children. `None` without one.
+    pub fn by_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "by")
+    }
+}
+
+impl HasExpr for KtPropertyDelegate {}
+
+/// `KtGetter` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtGetter {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtGetter {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_GETTER {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_GETTER
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtGetter {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON, SyntaxKind::IDENT],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::EQ, SyntaxKind::R_BRACKET],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtExpr` children in the `effect` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn effects(&self) -> support::AstChildren<KtExpr> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_2)
+    }
+
+    /// The `KtExpr` child in the `KtExpr` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn expr(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The first `get` token among the children. `None` without one.
+    pub fn get_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "get")
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `contract` token among the children. `None` without one.
+    pub fn contract_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "contract")
+    }
+
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasParamList for KtGetter {}
+impl HasTypeAnnotations for KtGetter {}
+impl HasType for KtGetter {}
+impl HasBlock for KtGetter {}
+
+/// `KtSetter` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtSetter {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtSetter {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_SETTER {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_SETTER
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtSetter {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON, SyntaxKind::IDENT],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::EQ, SyntaxKind::R_BRACKET],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtExpr` children in the `effect` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn effects(&self) -> support::AstChildren<KtExpr> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_2)
+    }
+
+    /// The `KtExpr` child in the `KtExpr` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn expr(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The first `set` token among the children. `None` without one.
+    pub fn set_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "set")
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `contract` token among the children. `None` without one.
+    pub fn contract_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "contract")
+    }
+
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasParamList for KtSetter {}
+impl HasTypeAnnotations for KtSetter {}
+impl HasType for KtSetter {}
+impl HasBlock for KtSetter {}
+
+/// `KtBackingField` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtBackingField {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtBackingField {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_BACKING_FIELD {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_BACKING_FIELD
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtBackingField {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON, SyntaxKind::IDENT],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `field` token among the children. `None` without one.
+    pub fn field_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "field")
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasTypeAnnotations for KtBackingField {}
+impl HasType for KtBackingField {}
+impl HasExpr for KtBackingField {}
+
+/// `KtConstructorDelegationCall` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtConstructorDelegationCall {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtConstructorDelegationCall {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtConstructorDelegationCall {
+    /// The first `this` token among the children. `None` without one.
+    pub fn this_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_THIS_KW)
+    }
+
+    /// The first `super` token among the children. `None` without one.
+    pub fn super_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_SUPER_KW)
+    }
+}
+
+impl HasValueArgList for KtConstructorDelegationCall {}
+
+/// `KtValueArgList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtValueArgList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtValueArgList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_VALUE_ARG_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_VALUE_ARG_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtValueArgList {
+    /// The `KtValueArg` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn value_args(&self) -> support::AstChildren<KtValueArg> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
+/// `KtClassParamList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtClassParamList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtClassParamList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_CLASS_PARAM_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_CLASS_PARAM_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtClassParamList {
+    /// The `KtClassParam` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn class_params(&self) -> support::AstChildren<KtClassParam> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
+/// `KtClassParam` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtClassParam {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtClassParam {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_CLASS_PARAM {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_CLASS_PARAM
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtClassParam {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::COLON,
+                SyntaxKind::KT_VAL_KW,
+                SyntaxKind::KT_VAR_KW,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `val` token among the children. `None` without one.
+    pub fn val_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_VAL_KW)
+    }
+
+    /// The first `var` token among the children. `None` without one.
+    pub fn var_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_VAR_KW)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasName for KtClassParam {}
+impl HasTypeAnnotations for KtClassParam {}
+impl HasType for KtClassParam {}
+impl HasExpr for KtClassParam {}
 
 /// `KtParam` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1416,19 +2592,70 @@ impl AstNode for KtParam {
     }
 }
 
-impl HasExpr for KtParam {}
-impl HasModifierList for KtParam {}
-impl HasName for KtParam {}
-impl HasType for KtParam {}
-
 impl KtParam {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::COLON,
+                SyntaxKind::IDENT,
+                SyntaxKind::KT_VAL_KW,
+                SyntaxKind::KT_VAR_KW,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `val` token among the children. `None` without one.
     pub fn val_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_VAL_KW)
     }
+
+    /// The first `var` token among the children. `None` without one.
     pub fn var_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_VAR_KW)
     }
+
+    /// The first `ident` token among the children. `None` without one.
+    pub fn ident_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IDENT)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
 }
+
+impl HasName for KtParam {}
+impl HasDestructuringDecl for KtParam {}
+impl HasTypeAnnotations for KtParam {}
+impl HasType for KtParam {}
+impl HasExpr for KtParam {}
 
 /// `KtBinaryExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1455,11 +2682,122 @@ impl AstNode for KtBinaryExpr {
 }
 
 impl KtBinaryExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::AMP_AMP,
+                SyntaxKind::BANG_EQ,
+                SyntaxKind::BANG_EQ_EQ,
+                SyntaxKind::EQ_EQ,
+                SyntaxKind::EQ_EQ_EQ,
+                SyntaxKind::GT,
+                SyntaxKind::GT_EQ,
+                SyntaxKind::LT,
+                SyntaxKind::LT_EQ,
+                SyntaxKind::MINUS,
+                SyntaxKind::PERCENT,
+                SyntaxKind::PIPE_PIPE,
+                SyntaxKind::PLUS,
+                SyntaxKind::SLASH,
+                SyntaxKind::STAR,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn lhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
     }
+
+    /// The `KtExpr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn rhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(1)
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `||` token among the children. `None` without one.
+    pub fn pipe_pipe_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PIPE_PIPE)
+    }
+
+    /// The first `&&` token among the children. `None` without one.
+    pub fn amp_amp_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AMP_AMP)
+    }
+
+    /// The first `==` token among the children. `None` without one.
+    pub fn eq_eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ_EQ)
+    }
+
+    /// The first `!=` token among the children. `None` without one.
+    pub fn bang_eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG_EQ)
+    }
+
+    /// The first `===` token among the children. `None` without one.
+    pub fn eq_eq_eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ_EQ_EQ)
+    }
+
+    /// The first `!==` token among the children. `None` without one.
+    pub fn bang_eq_eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG_EQ_EQ)
+    }
+
+    /// The first `<` token among the children. `None` without one.
+    pub fn lt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LT)
+    }
+
+    /// The first `>` token among the children. `None` without one.
+    pub fn gt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT)
+    }
+
+    /// The first `<=` token among the children. `None` without one.
+    pub fn lt_eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LT_EQ)
+    }
+
+    /// The first `>=` token among the children. `None` without one.
+    pub fn gt_eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT_EQ)
+    }
+
+    /// The first `+` token among the children. `None` without one.
+    pub fn plus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PLUS)
+    }
+
+    /// The first `-` token among the children. `None` without one.
+    pub fn minus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::MINUS)
+    }
+
+    /// The first `*` token among the children. `None` without one.
+    pub fn star_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STAR)
+    }
+
+    /// The first `/` token among the children. `None` without one.
+    pub fn slash_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SLASH)
+    }
+
+    /// The first `%` token among the children. `None` without one.
+    pub fn percent_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PERCENT)
     }
 }
 
@@ -1484,6 +2822,33 @@ impl AstNode for KtUnaryExpr {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtUnaryExpr {
+    /// The first `-` token among the children. `None` without one.
+    pub fn minus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::MINUS)
+    }
+
+    /// The first `+` token among the children. `None` without one.
+    pub fn plus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PLUS)
+    }
+
+    /// The first `!` token among the children. `None` without one.
+    pub fn bang_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG)
+    }
+
+    /// The first `++` token among the children. `None` without one.
+    pub fn plus_plus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PLUS_PLUS)
+    }
+
+    /// The first `--` token among the children. `None` without one.
+    pub fn minus_minus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::MINUS_MINUS)
     }
 }
 
@@ -1513,6 +2878,23 @@ impl AstNode for KtPostfixExpr {
     }
 }
 
+impl KtPostfixExpr {
+    /// The first `++` token among the children. `None` without one.
+    pub fn plus_plus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PLUS_PLUS)
+    }
+
+    /// The first `--` token among the children. `None` without one.
+    pub fn minus_minus_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::MINUS_MINUS)
+    }
+
+    /// The first `!!` token among the children. `None` without one.
+    pub fn bang_bang_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG_BANG)
+    }
+}
+
 impl HasExpr for KtPostfixExpr {}
 
 /// `KtAsExpr` node.
@@ -1539,7 +2921,21 @@ impl AstNode for KtAsExpr {
     }
 }
 
+impl KtAsExpr {
+    /// The first `as` token among the children. `None` without one.
+    pub fn as_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_AS_KW)
+    }
+
+    /// The first `as?` token among the children. `None` without one.
+    pub fn as_safe_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_AS_SAFE_KW)
+    }
+}
+
 impl HasExpr for KtAsExpr {}
+impl HasTypeModifiers for KtAsExpr {}
+impl HasTypeAnnotations for KtAsExpr {}
 impl HasType for KtAsExpr {}
 
 /// `KtIsExpr` node.
@@ -1566,7 +2962,21 @@ impl AstNode for KtIsExpr {
     }
 }
 
+impl KtIsExpr {
+    /// The first `!` token among the children. `None` without one.
+    pub fn bang_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG)
+    }
+
+    /// The first `is` token among the children. `None` without one.
+    pub fn is_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_IS_KW)
+    }
+}
+
 impl HasExpr for KtIsExpr {}
+impl HasTypeModifiers for KtIsExpr {}
+impl HasTypeAnnotations for KtIsExpr {}
 impl HasType for KtIsExpr {}
 
 /// `KtInExpr` node.
@@ -1593,7 +3003,44 @@ impl AstNode for KtInExpr {
     }
 }
 
-impl HasExprs for KtInExpr {}
+impl KtInExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::BANG, SyntaxKind::KT_IN_KW],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn lhs(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtExpr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn rhs(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `!` token among the children. `None` without one.
+    pub fn bang_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG)
+    }
+
+    /// The first `in` token among the children. `None` without one.
+    pub fn in_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_IN_KW)
+    }
+}
 
 /// `KtElvisExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1620,11 +3067,36 @@ impl AstNode for KtElvisExpr {
 }
 
 impl KtElvisExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::ELVIS],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn lhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
     }
+
+    /// The `KtExpr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn rhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(1)
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `?:` token among the children. `None` without one.
+    pub fn elvis_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ELVIS)
     }
 }
 
@@ -1653,11 +3125,36 @@ impl AstNode for KtInfixExpr {
 }
 
 impl KtInfixExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::IDENT],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn lhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
     }
+
+    /// The `KtExpr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn rhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(1)
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `ident` token among the children. `None` without one.
+    pub fn ident_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IDENT)
     }
 }
 
@@ -1686,11 +3183,37 @@ impl AstNode for KtCallExpr {
 }
 
 impl KtCallExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::KT_TYPE_ARG_LIST, SyntaxKind::KT_VALUE_ARG_LIST],
+            others: Some(&[SyntaxKind::KT_TYPE_ARG_LIST, SyntaxKind::KT_VALUE_ARG_LIST]),
+        },
+        Slot {
+            takes: KtTrailingLambda::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `callee` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn callee(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtTypeArgList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_arg_list(&self) -> Option<KtTypeArgList> {
         support::child(&self.syntax)
     }
-    pub fn lambda_expr(&self) -> Option<KtLambdaExpr> {
-        support::child(&self.syntax)
+
+    /// The `KtTrailingLambda` children in the `trailing_lambda` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn trailing_lambdas(&self) -> support::AstChildren<KtTrailingLambda> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS)
     }
 }
 
@@ -1720,8 +3243,41 @@ impl AstNode for KtDotExpr {
     }
 }
 
+impl KtDotExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::DOT],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `receiver` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn receiver(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtExpr` child in the `selector` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn selector(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
+}
+
 impl HasNameRef for KtDotExpr {}
-impl HasReceiver for KtDotExpr {}
 
 /// `KtSafeAccessExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1747,8 +3303,41 @@ impl AstNode for KtSafeAccessExpr {
     }
 }
 
+impl KtSafeAccessExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::SAFE_DOT],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `receiver` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn receiver(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtExpr` child in the `selector` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn selector(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `?.` token among the children. `None` without one.
+    pub fn safe_dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SAFE_DOT)
+    }
+}
+
 impl HasNameRef for KtSafeAccessExpr {}
-impl HasReceiver for KtSafeAccessExpr {}
 
 /// `KtIndexExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1775,8 +3364,41 @@ impl AstNode for KtIndexExpr {
 }
 
 impl KtIndexExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::L_BRACKET],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `receiver` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn receiver(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtExpr` children in the `argument` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn arguments(&self) -> support::AstChildren<KtExpr> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
     }
 }
 
@@ -1805,8 +3427,25 @@ impl AstNode for KtLambdaExpr {
 }
 
 impl KtLambdaExpr {
+    /// The `KtLambdaParamList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn lambda_param_list(&self) -> Option<KtLambdaParamList> {
         support::child(&self.syntax)
+    }
+
+    /// The first `{` token among the children. `None` without one.
+    pub fn l_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACE)
+    }
+
+    /// The first `->` token among the children. `None` without one.
+    pub fn arrow_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ARROW)
+    }
+
+    /// The first `}` token among the children. `None` without one.
+    pub fn r_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
 }
 
@@ -1837,8 +3476,68 @@ impl AstNode for KtIfExpr {
 }
 
 impl KtIfExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::R_PAREN],
+            others: None,
+        },
+        Slot {
+            takes: KtBody::can_cast,
+            many: false,
+            ends: &[SyntaxKind::KT_ELSE_KW, SyntaxKind::SEMICOLON],
+            others: None,
+        },
+        Slot {
+            takes: KtBody::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `condition` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn condition(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtBody` child in the `then_branch` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn then_branch(&self) -> Option<KtBody> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtBody` child in the `else_branch` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn else_branch(&self) -> Option<KtBody> {
+        support::slot_child(&self.syntax, 2, Self::SLOTS)
+    }
+
+    /// The first `if` token among the children. `None` without one.
+    pub fn if_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_IF_KW)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
+    }
+
+    /// The first `else` token among the children. `None` without one.
+    pub fn else_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_ELSE_KW)
     }
 }
 
@@ -1867,11 +3566,31 @@ impl AstNode for KtWhenExpr {
 }
 
 impl KtWhenExpr {
+    /// The `KtWhenSubject` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn when_subject(&self) -> Option<KtWhenSubject> {
         support::child(&self.syntax)
     }
+
+    /// The `KtWhenEntry` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn when_entries(&self) -> support::AstChildren<KtWhenEntry> {
         support::children(&self.syntax)
+    }
+
+    /// The first `when` token among the children. `None` without one.
+    pub fn when_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_WHEN_KW)
+    }
+
+    /// The first `{` token among the children. `None` without one.
+    pub fn l_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACE)
+    }
+
+    /// The first `}` token among the children. `None` without one.
+    pub fn r_brace_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
 }
 
@@ -1900,11 +3619,21 @@ impl AstNode for KtTryExpr {
 }
 
 impl KtTryExpr {
+    /// The `KtCatchClause` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn catch_clauses(&self) -> support::AstChildren<KtCatchClause> {
         support::children(&self.syntax)
     }
+
+    /// The `KtFinallyClause` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn finally_clause(&self) -> Option<KtFinallyClause> {
         support::child(&self.syntax)
+    }
+
+    /// The first `try` token among the children. `None` without one.
+    pub fn try_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_TRY_KW)
     }
 }
 
@@ -1934,6 +3663,34 @@ impl AstNode for KtJumpExpr {
     }
 }
 
+impl KtJumpExpr {
+    /// The `KtLabel` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn label(&self) -> Option<KtLabel> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `return` token among the children. `None` without one.
+    pub fn return_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_RETURN_KW)
+    }
+
+    /// The first `throw` token among the children. `None` without one.
+    pub fn throw_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_THROW_KW)
+    }
+
+    /// The first `break` token among the children. `None` without one.
+    pub fn break_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_BREAK_KW)
+    }
+
+    /// The first `continue` token among the children. `None` without one.
+    pub fn continue_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_CONTINUE_KW)
+    }
+}
+
 impl HasExpr for KtJumpExpr {}
 
 /// `KtObjectLiteral` node.
@@ -1960,8 +3717,15 @@ impl AstNode for KtObjectLiteral {
     }
 }
 
-impl HasClassBody for KtObjectLiteral {}
+impl KtObjectLiteral {
+    /// The first `object` token among the children. `None` without one.
+    pub fn object_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_OBJECT_KW)
+    }
+}
+
 impl HasSuperTypeList for KtObjectLiteral {}
+impl HasClassBody for KtObjectLiteral {}
 
 /// `KtCallableRef` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1984,6 +3748,18 @@ impl AstNode for KtCallableRef {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtCallableRef {
+    /// The first `::` token among the children. `None` without one.
+    pub fn colon_colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON_COLON)
+    }
+
+    /// The first `class` token among the children. `None` without one.
+    pub fn class_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_CLASS_KW)
     }
 }
 
@@ -2014,6 +3790,18 @@ impl AstNode for KtParenExpr {
     }
 }
 
+impl KtParenExpr {
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
 impl HasExpr for KtParenExpr {}
 
 /// `KtLiteralExpr` node.
@@ -2037,6 +3825,58 @@ impl AstNode for KtLiteralExpr {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtLiteralExpr {
+    /// The first `int_literal` token among the children. `None` without one.
+    pub fn int_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::INT_LITERAL)
+    }
+
+    /// The first `long_literal` token among the children. `None` without one.
+    pub fn long_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LONG_LITERAL)
+    }
+
+    /// The first `uint_literal` token among the children. `None` without one.
+    pub fn uint_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::UINT_LITERAL)
+    }
+
+    /// The first `ulong_literal` token among the children. `None` without one.
+    pub fn ulong_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ULONG_LITERAL)
+    }
+
+    /// The first `float_literal` token among the children. `None` without one.
+    pub fn float_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::FLOAT_LITERAL)
+    }
+
+    /// The first `double_literal` token among the children. `None` without one.
+    pub fn double_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOUBLE_LITERAL)
+    }
+
+    /// The first `char_literal` token among the children. `None` without one.
+    pub fn char_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::CHAR_LITERAL)
+    }
+
+    /// The first `true` token among the children. `None` without one.
+    pub fn true_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_TRUE_KW)
+    }
+
+    /// The first `false` token among the children. `None` without one.
+    pub fn false_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_FALSE_KW)
+    }
+
+    /// The first `null` token among the children. `None` without one.
+    pub fn null_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_NULL_KW)
     }
 }
 
@@ -2090,13 +3930,19 @@ impl AstNode for KtThisExpr {
     }
 }
 
-impl HasNameRef for KtThisExpr {}
-
 impl KtThisExpr {
+    /// The first `this` token among the children. `None` without one.
+    pub fn this_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_THIS_KW)
+    }
+
+    /// The first `@` token among the children. `None` without one.
     pub fn at_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::AT)
     }
 }
+
+impl HasNameRef for KtThisExpr {}
 
 /// `KtSuperExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2122,20 +3968,32 @@ impl AstNode for KtSuperExpr {
     }
 }
 
-impl HasNameRef for KtSuperExpr {}
-impl HasType for KtSuperExpr {}
-
 impl KtSuperExpr {
+    /// The first `super` token among the children. `None` without one.
+    pub fn super_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_SUPER_KW)
+    }
+
+    /// The first `<` token among the children. `None` without one.
     pub fn lt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LT)
     }
+
+    /// The first `>` token among the children. `None` without one.
     pub fn gt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT)
     }
+
+    /// The first `@` token among the children. `None` without one.
     pub fn at_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::AT)
     }
 }
+
+impl HasTypeModifiers for KtSuperExpr {}
+impl HasTypeAnnotations for KtSuperExpr {}
+impl HasType for KtSuperExpr {}
+impl HasNameRef for KtSuperExpr {}
 
 /// `KtStringTemplateExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2160,6 +4018,25 @@ impl AstNode for KtStringTemplateExpr {
         &self.syntax
     }
 }
+
+impl KtStringTemplateExpr {
+    /// The first `interpolation_prefix` token among the children. `None` without one.
+    pub fn interpolation_prefix_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::INTERPOLATION_PREFIX)
+    }
+
+    /// The first `string_template_start` token among the children. `None` without one.
+    pub fn string_template_start_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STRING_TEMPLATE_START)
+    }
+
+    /// The first `string_template_end` token among the children. `None` without one.
+    pub fn string_template_end_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STRING_TEMPLATE_END)
+    }
+}
+
+impl HasExprs for KtStringTemplateExpr {}
 
 /// `KtLabeledExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2186,12 +4063,14 @@ impl AstNode for KtLabeledExpr {
 }
 
 impl KtLabeledExpr {
-    pub fn label(&self) -> Option<KtLabel> {
-        support::child(&self.syntax)
+    /// The first `@` token among the children. `None` without one.
+    pub fn at_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AT)
     }
 }
 
-impl HasExpr for KtLabeledExpr {}
+impl HasName for KtLabeledExpr {}
+impl HasBody for KtLabeledExpr {}
 
 /// `KtAnnotatedExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2218,7 +4097,7 @@ impl AstNode for KtAnnotatedExpr {
 }
 
 impl HasAnnotations for KtAnnotatedExpr {}
-impl HasExpr for KtAnnotatedExpr {}
+impl HasBody for KtAnnotatedExpr {}
 
 /// `KtSpreadExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2241,6 +4120,13 @@ impl AstNode for KtSpreadExpr {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtSpreadExpr {
+    /// The first `*` token among the children. `None` without one.
+    pub fn star_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STAR)
     }
 }
 
@@ -2271,11 +4157,41 @@ impl AstNode for KtRangeExpr {
 }
 
 impl KtRangeExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::RANGE, SyntaxKind::RANGE_UNTIL],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtExpr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn lhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
     }
+
+    /// The `KtExpr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn rhs(&self) -> Option<KtExpr> {
-        support::children(&self.syntax).nth(1)
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `..` token among the children. `None` without one.
+    pub fn range_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::RANGE)
+    }
+
+    /// The first `..<` token among the children. `None` without one.
+    pub fn range_until_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::RANGE_UNTIL)
     }
 }
 
@@ -2300,6 +4216,18 @@ impl AstNode for KtCollectionLiteralExpr {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtCollectionLiteralExpr {
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
     }
 }
 
@@ -2329,10 +4257,220 @@ impl AstNode for KtAnonymousFunExpr {
     }
 }
 
-impl HasBlock for KtAnonymousFunExpr {}
-impl HasExpr for KtAnonymousFunExpr {}
+impl KtAnonymousFunExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON, SyntaxKind::DOT, SyntaxKind::KT_FUN_KW],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: KtLambdaExpr::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::COLON,
+                SyntaxKind::COMMA,
+                SyntaxKind::DOT,
+                SyntaxKind::IDENT,
+                SyntaxKind::KT_FUN_KW,
+                SyntaxKind::L_BRACKET,
+                SyntaxKind::R_BRACKET,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::EQ],
+            others: None,
+        },
+        Slot {
+            takes: KtExpr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_3: &'static [Slot] = &[
+        Slot {
+            takes: KtTypeParamList::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::DOT,
+                SyntaxKind::KT_ANNOTATION,
+                SyntaxKind::KT_NAME,
+                SyntaxKind::KT_RECEIVER_TYPE,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: KtTypeParamList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_4: &'static [Slot] = &[
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON, SyntaxKind::DOT],
+            others: None,
+        },
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` children in the `KtModifierList` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn modifier_lists(&self) -> support::AstChildren<KtModifierList> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtLambdaExpr` child in the `lambda` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn lambda(&self) -> Option<KtLambdaExpr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS_2)
+    }
+
+    /// The `KtTypeParamList` child in the `KtTypeParamList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_param_list(&self) -> Option<KtTypeParamList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS_3)
+    }
+
+    /// The `KtAnnotation` children in the `KtAnnotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_4)
+    }
+
+    /// The `KtTypeParamList` child in the `late_type_params` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn late_type_params(&self) -> Option<KtTypeParamList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS_3)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `type_annotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS_4)
+    }
+
+    /// The `KtExpr` children in the `effect` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn effects(&self) -> support::AstChildren<KtExpr> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The `KtExpr` child in the `KtExpr` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn expr(&self) -> Option<KtExpr> {
+        support::slot_child(&self.syntax, 2, Self::SLOTS_2)
+    }
+
+    /// The first `fun` token among the children. `None` without one.
+    pub fn fun_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_FUN_KW)
+    }
+
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `contract` token among the children. `None` without one.
+    pub fn contract_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "contract")
+    }
+
+    /// The first `where` token among the children. `None` without one.
+    pub fn where_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "where")
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasContextReceiverList for KtAnonymousFunExpr {}
+impl HasReceiverType for KtAnonymousFunExpr {}
+impl HasName for KtAnonymousFunExpr {}
 impl HasParamList for KtAnonymousFunExpr {}
 impl HasType for KtAnonymousFunExpr {}
+impl HasTypeConstraintList for KtAnonymousFunExpr {}
+impl HasBlock for KtAnonymousFunExpr {}
+
+/// `KtTypeArgList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KtTypeArgList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for KtTypeArgList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::KT_TYPE_ARG_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::KT_TYPE_ARG_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl KtTypeArgList {
+    /// The `KtTypeProjection` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_projections(&self) -> support::AstChildren<KtTypeProjection> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `<` token among the children. `None` without one.
+    pub fn lt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LT)
+    }
+
+    /// The first `>` token among the children. `None` without one.
+    pub fn gt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT)
+    }
+}
 
 /// `KtLambdaParamList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2359,6 +4497,8 @@ impl AstNode for KtLambdaParamList {
 }
 
 impl KtLambdaParamList {
+    /// The `KtLambdaParam` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn lambda_params(&self) -> support::AstChildren<KtLambdaParam> {
         support::children(&self.syntax)
     }
@@ -2388,6 +4528,25 @@ impl AstNode for KtWhenSubject {
     }
 }
 
+impl KtWhenSubject {
+    /// The `KtPropertyDecl` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn property_decl(&self) -> Option<KtPropertyDecl> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
+impl HasModifierList for KtWhenSubject {}
 impl HasExpr for KtWhenSubject {}
 
 /// `KtWhenEntry` node.
@@ -2415,15 +4574,30 @@ impl AstNode for KtWhenEntry {
 }
 
 impl KtWhenEntry {
+    /// The `KtWhenCondition` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn when_conditions(&self) -> support::AstChildren<KtWhenCondition> {
         support::children(&self.syntax)
     }
+
+    /// The `KtWhenGuard` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn when_guard(&self) -> Option<KtWhenGuard> {
         support::child(&self.syntax)
     }
+
+    /// The first `else` token among the children. `None` without one.
+    pub fn else_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_ELSE_KW)
+    }
+
+    /// The first `->` token among the children. `None` without one.
+    pub fn arrow_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ARROW)
+    }
 }
 
-impl HasExpr for KtWhenEntry {}
+impl HasBody for KtWhenEntry {}
 
 /// `KtCatchClause` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2449,8 +4623,15 @@ impl AstNode for KtCatchClause {
     }
 }
 
-impl HasBlock for KtCatchClause {}
+impl KtCatchClause {
+    /// The first `catch` token among the children. `None` without one.
+    pub fn catch_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "catch")
+    }
+}
+
 impl HasParamList for KtCatchClause {}
+impl HasBlock for KtCatchClause {}
 
 /// `KtFinallyClause` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2473,6 +4654,13 @@ impl AstNode for KtFinallyClause {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtFinallyClause {
+    /// The first `finally` token among the children. `None` without one.
+    pub fn finally_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "finally")
     }
 }
 
@@ -2503,40 +4691,13 @@ impl AstNode for KtLabel {
 }
 
 impl KtLabel {
-    pub fn ident_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::IDENT)
+    /// The first `@` token among the children. `None` without one.
+    pub fn at_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AT)
     }
 }
 
-/// `KtAnnotation` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtAnnotation {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for KtAnnotation {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_ANNOTATION {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_ANNOTATION
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtAnnotation {
-    pub fn annotation_entries(&self) -> support::AstChildren<KtAnnotationEntry> {
-        support::children(&self.syntax)
-    }
-}
+impl HasNameRef for KtLabel {}
 
 /// `KtNullableType` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2559,6 +4720,13 @@ impl AstNode for KtNullableType {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtNullableType {
+    /// The first `?` token among the children. `None` without one.
+    pub fn question_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::QUESTION)
     }
 }
 
@@ -2588,9 +4756,54 @@ impl AstNode for KtFunctionType {
     }
 }
 
+impl KtFunctionType {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtType::can_cast,
+            many: false,
+            ends: &[SyntaxKind::ARROW, SyntaxKind::DOT],
+            others: None,
+        },
+        Slot {
+            takes: KtType::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtType` child in the `receiver` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn receiver(&self) -> Option<KtType> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtType` child in the `return_type` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn return_type(&self) -> Option<KtType> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `suspend` token among the children. `None` without one.
+    pub fn suspend_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "suspend")
+    }
+
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
+
+    /// The first `->` token among the children. `None` without one.
+    pub fn arrow_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ARROW)
+    }
+}
+
+impl HasContextReceiverList for KtFunctionType {}
 impl HasParamList for KtFunctionType {}
-impl HasReceiverType for KtFunctionType {}
-impl HasType for KtFunctionType {}
+impl HasTypeModifiers for KtFunctionType {}
+impl HasTypeAnnotations for KtFunctionType {}
 
 /// `KtUserType` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2616,13 +4829,8 @@ impl AstNode for KtUserType {
     }
 }
 
-impl KtUserType {
-    pub fn type_arg_list(&self) -> Option<KtTypeArgList> {
-        support::child(&self.syntax)
-    }
-}
-
-impl HasNameRef for KtUserType {}
+impl HasNameRefs for KtUserType {}
+impl HasTypeArgLists for KtUserType {}
 
 /// `KtParenType` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2645,6 +4853,45 @@ impl AstNode for KtParenType {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl KtParenType {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[SyntaxKind::L_PAREN],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
 
@@ -2674,37 +4921,42 @@ impl AstNode for KtDefinitelyNonNullType {
     }
 }
 
-impl HasType for KtDefinitelyNonNullType {}
+impl KtDefinitelyNonNullType {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtType::can_cast,
+            many: false,
+            ends: &[SyntaxKind::AMP],
+            others: None,
+        },
+        Slot {
+            takes: KtType::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-/// `KtTypeArgList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KtTypeArgList {
-    pub(crate) syntax: SyntaxNode,
+    /// The `KtType` child in the `KtType` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_(&self) -> Option<KtType> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtType` child in the `bound` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn bound(&self) -> Option<KtType> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `&` token among the children. `None` without one.
+    pub fn amp_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AMP)
+    }
 }
 
-impl AstNode for KtTypeArgList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_TYPE_ARG_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_TYPE_ARG_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl KtTypeArgList {
-    pub fn type_projections(&self) -> support::AstChildren<KtTypeProjection> {
-        support::children(&self.syntax)
-    }
-}
+impl HasTypeModifiers for KtDefinitelyNonNullType {}
+impl HasTypeAnnotations for KtDefinitelyNonNullType {}
 
 /// `KtTypeProjection` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2730,6 +4982,15 @@ impl AstNode for KtTypeProjection {
     }
 }
 
+impl KtTypeProjection {
+    /// The first `*` token among the children. `None` without one.
+    pub fn star_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STAR)
+    }
+}
+
+impl HasModifierList for KtTypeProjection {}
+impl HasAnnotations for KtTypeProjection {}
 impl HasType for KtTypeProjection {}
 
 /// `KtTypeParam` node.
@@ -2756,7 +5017,67 @@ impl AstNode for KtTypeParam {
     }
 }
 
-impl HasModifierList for KtTypeParam {}
+impl KtTypeParam {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON],
+            others: None,
+        },
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `KtAnnotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_2)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `type_annotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+}
+
 impl HasName for KtTypeParam {}
 impl HasType for KtTypeParam {}
 
@@ -2784,8 +5105,42 @@ impl AstNode for KtTypeConstraint {
     }
 }
 
-impl HasAnnotations for KtTypeConstraint {}
-impl HasName for KtTypeConstraint {}
+impl KtTypeConstraint {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[SyntaxKind::COLON],
+            others: None,
+        },
+        Slot {
+            takes: KtAnnotation::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtAnnotation` children in the `KtAnnotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtAnnotation` children in the `type_annotation` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_annotations(&self) -> support::AstChildren<KtAnnotation> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+}
+
+impl HasNameRef for KtTypeConstraint {}
+impl HasTypeModifiers for KtTypeConstraint {}
 impl HasType for KtTypeConstraint {}
 
 /// `KtWhenCondition` node.
@@ -2813,14 +5168,25 @@ impl AstNode for KtWhenCondition {
 }
 
 impl KtWhenCondition {
-    pub fn in_expr(&self) -> Option<KtInExpr> {
-        support::child(&self.syntax)
+    /// The first `!` token among the children. `None` without one.
+    pub fn bang_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BANG)
     }
-    pub fn is_expr(&self) -> Option<KtIsExpr> {
-        support::child(&self.syntax)
+
+    /// The first `is` token among the children. `None` without one.
+    pub fn is_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_IS_KW)
+    }
+
+    /// The first `in` token among the children. `None` without one.
+    pub fn in_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::KT_IN_KW)
     }
 }
 
+impl HasTypeModifiers for KtWhenCondition {}
+impl HasTypeAnnotations for KtWhenCondition {}
+impl HasType for KtWhenCondition {}
 impl HasExpr for KtWhenCondition {}
 
 /// `KtWhenGuard` node.
@@ -2847,13 +5213,14 @@ impl AstNode for KtWhenGuard {
     }
 }
 
-impl HasExpr for KtWhenGuard {}
-
 impl KtWhenGuard {
+    /// The first `if` token among the children. `None` without one.
     pub fn if_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::KT_IF_KW)
     }
 }
+
+impl HasExpr for KtWhenGuard {}
 
 /// `KtAnnotationEntry` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2880,6 +5247,7 @@ impl AstNode for KtAnnotationEntry {
 }
 
 impl HasNameRefs for KtAnnotationEntry {}
+impl HasTypeArgLists for KtAnnotationEntry {}
 impl HasValueArgList for KtAnnotationEntry {}
 
 /// `KtValueArg` node.
@@ -2906,8 +5274,15 @@ impl AstNode for KtValueArg {
     }
 }
 
+impl KtValueArg {
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
+impl HasNameRef for KtValueArg {}
 impl HasExpr for KtValueArg {}
-impl HasName for KtValueArg {}
 
 /// `KtDelegationSpecifier` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2933,9 +5308,18 @@ impl AstNode for KtDelegationSpecifier {
     }
 }
 
-impl HasExpr for KtDelegationSpecifier {}
+impl KtDelegationSpecifier {
+    /// The first `by` token among the children. `None` without one.
+    pub fn by_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "by")
+    }
+}
+
+impl HasTypeModifiers for KtDelegationSpecifier {}
+impl HasTypeAnnotations for KtDelegationSpecifier {}
 impl HasType for KtDelegationSpecifier {}
 impl HasValueArgList for KtDelegationSpecifier {}
+impl HasExpr for KtDelegationSpecifier {}
 
 /// `KtLambdaParam` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2961,8 +5345,17 @@ impl AstNode for KtLambdaParam {
     }
 }
 
-impl HasDestructuringDecl for KtLambdaParam {}
+impl KtLambdaParam {
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+}
+
 impl HasName for KtLambdaParam {}
+impl HasDestructuringDecl for KtLambdaParam {}
+impl HasTypeModifiers for KtLambdaParam {}
+impl HasTypeAnnotations for KtLambdaParam {}
 impl HasType for KtLambdaParam {}
 
 /// `KtDestructuringComponent` node.
@@ -2989,8 +5382,49 @@ impl AstNode for KtDestructuringComponent {
     }
 }
 
-impl HasModifierList for KtDestructuringComponent {}
+impl KtDestructuringComponent {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON],
+            others: None,
+        },
+        Slot {
+            takes: KtModifierList::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `KtModifierList` child in the `KtModifierList` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn modifier_list(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `KtModifierList` child in the `type_modifiers` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_modifiers(&self) -> Option<KtModifierList> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `:` token among the children. `None` without one.
+    pub fn colon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::COLON)
+    }
+
+    /// The first `=` token among the children. `None` without one.
+    pub fn eq_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EQ)
+    }
+}
+
 impl HasName for KtDestructuringComponent {}
+impl HasTypeAnnotations for KtDestructuringComponent {}
+impl HasType for KtDestructuringComponent {}
+impl HasNameRef for KtDestructuringComponent {}
 
 /// `KtDeclaration` alternation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3038,13 +5472,13 @@ impl AstNode for KtDeclaration {
         matches!(
             kind,
             SyntaxKind::KT_CLASS_DECL
-                | SyntaxKind::KT_OBJECT_DECL
-                | SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::KT_PROPERTY_DECL
-                | SyntaxKind::KT_TYPEALIAS_DECL
-                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                | SyntaxKind::KT_INIT_BLOCK
                 | SyntaxKind::KT_ENUM_ENTRY
+                | SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_INIT_BLOCK
+                | SyntaxKind::KT_OBJECT_DECL
+                | SyntaxKind::KT_PROPERTY_DECL
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                | SyntaxKind::KT_TYPEALIAS_DECL
         )
     }
 
@@ -3058,58 +5492,6 @@ impl AstNode for KtDeclaration {
             Self::KtSecondaryConstructor(v) => v.syntax(),
             Self::KtInitBlock(v) => v.syntax(),
             Self::KtEnumEntry(v) => v.syntax(),
-        }
-    }
-}
-
-/// `KtType` alternation.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum KtType {
-    KtNullableType(KtNullableType),
-    KtFunctionType(KtFunctionType),
-    KtUserType(KtUserType),
-    KtParenType(KtParenType),
-    KtDefinitelyNonNullType(KtDefinitelyNonNullType),
-}
-
-impl AstNode for KtType {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if let Some(v) = KtNullableType::cast(node.clone()) {
-            return Some(Self::KtNullableType(v));
-        }
-        if let Some(v) = KtFunctionType::cast(node.clone()) {
-            return Some(Self::KtFunctionType(v));
-        }
-        if let Some(v) = KtUserType::cast(node.clone()) {
-            return Some(Self::KtUserType(v));
-        }
-        if let Some(v) = KtParenType::cast(node.clone()) {
-            return Some(Self::KtParenType(v));
-        }
-        if let Some(v) = KtDefinitelyNonNullType::cast(node) {
-            return Some(Self::KtDefinitelyNonNullType(v));
-        }
-        None
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        matches!(
-            kind,
-            SyntaxKind::KT_NULLABLE_TYPE
-                | SyntaxKind::KT_FUNCTION_TYPE
-                | SyntaxKind::KT_USER_TYPE
-                | SyntaxKind::KT_PAREN_TYPE
-                | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-        )
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        match self {
-            Self::KtNullableType(v) => v.syntax(),
-            Self::KtFunctionType(v) => v.syntax(),
-            Self::KtUserType(v) => v.syntax(),
-            Self::KtParenType(v) => v.syntax(),
-            Self::KtDefinitelyNonNullType(v) => v.syntax(),
         }
     }
 }
@@ -3251,37 +5633,37 @@ impl AstNode for KtExpr {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::KT_BINARY_EXPR
-                | SyntaxKind::KT_UNARY_EXPR
-                | SyntaxKind::KT_POSTFIX_EXPR
+            SyntaxKind::KT_ANNOTATED_EXPR
+                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
                 | SyntaxKind::KT_AS_EXPR
-                | SyntaxKind::KT_IS_EXPR
-                | SyntaxKind::KT_IN_EXPR
-                | SyntaxKind::KT_ELVIS_EXPR
-                | SyntaxKind::KT_INFIX_EXPR
-                | SyntaxKind::KT_CALL_EXPR
-                | SyntaxKind::KT_DOT_EXPR
-                | SyntaxKind::KT_SAFE_ACCESS_EXPR
-                | SyntaxKind::KT_INDEX_EXPR
-                | SyntaxKind::KT_LAMBDA_EXPR
-                | SyntaxKind::KT_IF_EXPR
-                | SyntaxKind::KT_WHEN_EXPR
-                | SyntaxKind::KT_TRY_EXPR
-                | SyntaxKind::KT_JUMP_EXPR
-                | SyntaxKind::KT_OBJECT_LITERAL
+                | SyntaxKind::KT_BINARY_EXPR
                 | SyntaxKind::KT_CALLABLE_REF
-                | SyntaxKind::KT_PAREN_EXPR
+                | SyntaxKind::KT_CALL_EXPR
+                | SyntaxKind::KT_COLLECTION_LITERAL_EXPR
+                | SyntaxKind::KT_DOT_EXPR
+                | SyntaxKind::KT_ELVIS_EXPR
+                | SyntaxKind::KT_IF_EXPR
+                | SyntaxKind::KT_INDEX_EXPR
+                | SyntaxKind::KT_INFIX_EXPR
+                | SyntaxKind::KT_IN_EXPR
+                | SyntaxKind::KT_IS_EXPR
+                | SyntaxKind::KT_JUMP_EXPR
+                | SyntaxKind::KT_LABELED_EXPR
+                | SyntaxKind::KT_LAMBDA_EXPR
                 | SyntaxKind::KT_LITERAL_EXPR
                 | SyntaxKind::KT_NAME_EXPR
-                | SyntaxKind::KT_THIS_EXPR
-                | SyntaxKind::KT_SUPER_EXPR
-                | SyntaxKind::KT_STRING_TEMPLATE_EXPR
-                | SyntaxKind::KT_LABELED_EXPR
-                | SyntaxKind::KT_ANNOTATED_EXPR
-                | SyntaxKind::KT_SPREAD_EXPR
+                | SyntaxKind::KT_OBJECT_LITERAL
+                | SyntaxKind::KT_PAREN_EXPR
+                | SyntaxKind::KT_POSTFIX_EXPR
                 | SyntaxKind::KT_RANGE_EXPR
-                | SyntaxKind::KT_COLLECTION_LITERAL_EXPR
-                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_SAFE_ACCESS_EXPR
+                | SyntaxKind::KT_SPREAD_EXPR
+                | SyntaxKind::KT_STRING_TEMPLATE_EXPR
+                | SyntaxKind::KT_SUPER_EXPR
+                | SyntaxKind::KT_THIS_EXPR
+                | SyntaxKind::KT_TRY_EXPR
+                | SyntaxKind::KT_UNARY_EXPR
+                | SyntaxKind::KT_WHEN_EXPR
         )
     }
 
@@ -3318,6 +5700,58 @@ impl AstNode for KtExpr {
             Self::KtRangeExpr(v) => v.syntax(),
             Self::KtCollectionLiteralExpr(v) => v.syntax(),
             Self::KtAnonymousFunExpr(v) => v.syntax(),
+        }
+    }
+}
+
+/// `KtType` alternation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum KtType {
+    KtNullableType(KtNullableType),
+    KtFunctionType(KtFunctionType),
+    KtUserType(KtUserType),
+    KtParenType(KtParenType),
+    KtDefinitelyNonNullType(KtDefinitelyNonNullType),
+}
+
+impl AstNode for KtType {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if let Some(v) = KtNullableType::cast(node.clone()) {
+            return Some(Self::KtNullableType(v));
+        }
+        if let Some(v) = KtFunctionType::cast(node.clone()) {
+            return Some(Self::KtFunctionType(v));
+        }
+        if let Some(v) = KtUserType::cast(node.clone()) {
+            return Some(Self::KtUserType(v));
+        }
+        if let Some(v) = KtParenType::cast(node.clone()) {
+            return Some(Self::KtParenType(v));
+        }
+        if let Some(v) = KtDefinitelyNonNullType::cast(node) {
+            return Some(Self::KtDefinitelyNonNullType(v));
+        }
+        None
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
+                | SyntaxKind::KT_FUNCTION_TYPE
+                | SyntaxKind::KT_NULLABLE_TYPE
+                | SyntaxKind::KT_PAREN_TYPE
+                | SyntaxKind::KT_USER_TYPE
+        )
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        match self {
+            Self::KtNullableType(v) => v.syntax(),
+            Self::KtFunctionType(v) => v.syntax(),
+            Self::KtUserType(v) => v.syntax(),
+            Self::KtParenType(v) => v.syntax(),
+            Self::KtDefinitelyNonNullType(v) => v.syntax(),
         }
     }
 }
@@ -3359,49 +5793,49 @@ impl AstNode for KtStatement {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::KT_CLASS_DECL
-                | SyntaxKind::KT_OBJECT_DECL
-                | SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::KT_PROPERTY_DECL
-                | SyntaxKind::KT_TYPEALIAS_DECL
-                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                | SyntaxKind::KT_INIT_BLOCK
+            SyntaxKind::KT_ANNOTATED_EXPR
+                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_ASSIGNMENT_STMT
+                | SyntaxKind::KT_AS_EXPR
+                | SyntaxKind::KT_BINARY_EXPR
+                | SyntaxKind::KT_CALLABLE_REF
+                | SyntaxKind::KT_CALL_EXPR
+                | SyntaxKind::KT_CLASS_DECL
+                | SyntaxKind::KT_COLLECTION_LITERAL_EXPR
+                | SyntaxKind::KT_DOT_EXPR
+                | SyntaxKind::KT_DO_WHILE_STMT
+                | SyntaxKind::KT_ELVIS_EXPR
                 | SyntaxKind::KT_ENUM_ENTRY
                 | SyntaxKind::KT_FOR_STMT
-                | SyntaxKind::KT_WHILE_STMT
-                | SyntaxKind::KT_DO_WHILE_STMT
-                | SyntaxKind::KT_ASSIGNMENT_STMT
-                | SyntaxKind::KT_BINARY_EXPR
-                | SyntaxKind::KT_UNARY_EXPR
-                | SyntaxKind::KT_POSTFIX_EXPR
-                | SyntaxKind::KT_AS_EXPR
-                | SyntaxKind::KT_IS_EXPR
-                | SyntaxKind::KT_IN_EXPR
-                | SyntaxKind::KT_ELVIS_EXPR
-                | SyntaxKind::KT_INFIX_EXPR
-                | SyntaxKind::KT_CALL_EXPR
-                | SyntaxKind::KT_DOT_EXPR
-                | SyntaxKind::KT_SAFE_ACCESS_EXPR
-                | SyntaxKind::KT_INDEX_EXPR
-                | SyntaxKind::KT_LAMBDA_EXPR
+                | SyntaxKind::KT_FUN_DECL
                 | SyntaxKind::KT_IF_EXPR
-                | SyntaxKind::KT_WHEN_EXPR
-                | SyntaxKind::KT_TRY_EXPR
+                | SyntaxKind::KT_INDEX_EXPR
+                | SyntaxKind::KT_INFIX_EXPR
+                | SyntaxKind::KT_INIT_BLOCK
+                | SyntaxKind::KT_IN_EXPR
+                | SyntaxKind::KT_IS_EXPR
                 | SyntaxKind::KT_JUMP_EXPR
-                | SyntaxKind::KT_OBJECT_LITERAL
-                | SyntaxKind::KT_CALLABLE_REF
-                | SyntaxKind::KT_PAREN_EXPR
+                | SyntaxKind::KT_LABELED_EXPR
+                | SyntaxKind::KT_LAMBDA_EXPR
                 | SyntaxKind::KT_LITERAL_EXPR
                 | SyntaxKind::KT_NAME_EXPR
-                | SyntaxKind::KT_THIS_EXPR
-                | SyntaxKind::KT_SUPER_EXPR
-                | SyntaxKind::KT_STRING_TEMPLATE_EXPR
-                | SyntaxKind::KT_LABELED_EXPR
-                | SyntaxKind::KT_ANNOTATED_EXPR
-                | SyntaxKind::KT_SPREAD_EXPR
+                | SyntaxKind::KT_OBJECT_DECL
+                | SyntaxKind::KT_OBJECT_LITERAL
+                | SyntaxKind::KT_PAREN_EXPR
+                | SyntaxKind::KT_POSTFIX_EXPR
+                | SyntaxKind::KT_PROPERTY_DECL
                 | SyntaxKind::KT_RANGE_EXPR
-                | SyntaxKind::KT_COLLECTION_LITERAL_EXPR
-                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_SAFE_ACCESS_EXPR
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                | SyntaxKind::KT_SPREAD_EXPR
+                | SyntaxKind::KT_STRING_TEMPLATE_EXPR
+                | SyntaxKind::KT_SUPER_EXPR
+                | SyntaxKind::KT_THIS_EXPR
+                | SyntaxKind::KT_TRY_EXPR
+                | SyntaxKind::KT_TYPEALIAS_DECL
+                | SyntaxKind::KT_UNARY_EXPR
+                | SyntaxKind::KT_WHEN_EXPR
+                | SyntaxKind::KT_WHILE_STMT
         )
     }
 
@@ -3413,6 +5847,122 @@ impl AstNode for KtStatement {
             Self::KtDoWhileStmt(v) => v.syntax(),
             Self::KtAssignmentStmt(v) => v.syntax(),
             Self::KtExpr(v) => v.syntax(),
+        }
+    }
+}
+
+/// `KtBody` alternation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum KtBody {
+    KtBlock(KtBlock),
+    KtStatement(KtStatement),
+}
+
+impl AstNode for KtBody {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if let Some(v) = KtBlock::cast(node.clone()) {
+            return Some(Self::KtBlock(v));
+        }
+        if let Some(v) = KtStatement::cast(node) {
+            return Some(Self::KtStatement(v));
+        }
+        None
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::KT_ANNOTATED_EXPR
+                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_ASSIGNMENT_STMT
+                | SyntaxKind::KT_AS_EXPR
+                | SyntaxKind::KT_BINARY_EXPR
+                | SyntaxKind::KT_BLOCK
+                | SyntaxKind::KT_CALLABLE_REF
+                | SyntaxKind::KT_CALL_EXPR
+                | SyntaxKind::KT_CLASS_DECL
+                | SyntaxKind::KT_COLLECTION_LITERAL_EXPR
+                | SyntaxKind::KT_DOT_EXPR
+                | SyntaxKind::KT_DO_WHILE_STMT
+                | SyntaxKind::KT_ELVIS_EXPR
+                | SyntaxKind::KT_ENUM_ENTRY
+                | SyntaxKind::KT_FOR_STMT
+                | SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_IF_EXPR
+                | SyntaxKind::KT_INDEX_EXPR
+                | SyntaxKind::KT_INFIX_EXPR
+                | SyntaxKind::KT_INIT_BLOCK
+                | SyntaxKind::KT_IN_EXPR
+                | SyntaxKind::KT_IS_EXPR
+                | SyntaxKind::KT_JUMP_EXPR
+                | SyntaxKind::KT_LABELED_EXPR
+                | SyntaxKind::KT_LAMBDA_EXPR
+                | SyntaxKind::KT_LITERAL_EXPR
+                | SyntaxKind::KT_NAME_EXPR
+                | SyntaxKind::KT_OBJECT_DECL
+                | SyntaxKind::KT_OBJECT_LITERAL
+                | SyntaxKind::KT_PAREN_EXPR
+                | SyntaxKind::KT_POSTFIX_EXPR
+                | SyntaxKind::KT_PROPERTY_DECL
+                | SyntaxKind::KT_RANGE_EXPR
+                | SyntaxKind::KT_SAFE_ACCESS_EXPR
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                | SyntaxKind::KT_SPREAD_EXPR
+                | SyntaxKind::KT_STRING_TEMPLATE_EXPR
+                | SyntaxKind::KT_SUPER_EXPR
+                | SyntaxKind::KT_THIS_EXPR
+                | SyntaxKind::KT_TRY_EXPR
+                | SyntaxKind::KT_TYPEALIAS_DECL
+                | SyntaxKind::KT_UNARY_EXPR
+                | SyntaxKind::KT_WHEN_EXPR
+                | SyntaxKind::KT_WHILE_STMT
+        )
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        match self {
+            Self::KtBlock(v) => v.syntax(),
+            Self::KtStatement(v) => v.syntax(),
+        }
+    }
+}
+
+/// `KtTrailingLambda` alternation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum KtTrailingLambda {
+    KtLambdaExpr(KtLambdaExpr),
+    KtLabeledExpr(KtLabeledExpr),
+    KtAnnotatedExpr(KtAnnotatedExpr),
+}
+
+impl AstNode for KtTrailingLambda {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if let Some(v) = KtLambdaExpr::cast(node.clone()) {
+            return Some(Self::KtLambdaExpr(v));
+        }
+        if let Some(v) = KtLabeledExpr::cast(node.clone()) {
+            return Some(Self::KtLabeledExpr(v));
+        }
+        if let Some(v) = KtAnnotatedExpr::cast(node) {
+            return Some(Self::KtAnnotatedExpr(v));
+        }
+        None
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::KT_ANNOTATED_EXPR
+                | SyntaxKind::KT_LABELED_EXPR
+                | SyntaxKind::KT_LAMBDA_EXPR
+        )
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        match self {
+            Self::KtLambdaExpr(v) => v.syntax(),
+            Self::KtLabeledExpr(v) => v.syntax(),
+            Self::KtAnnotatedExpr(v) => v.syntax(),
         }
     }
 }

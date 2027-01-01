@@ -60,7 +60,7 @@ pub(crate) fn run() -> Result<()> {
         })?;
         let tool = format!("java@{vendor}-{major}");
         let home = mise_where(&tool)?;
-        match home_major(&home) {
+        match vlie_common::jdk_feature_version(&home) {
             Some(found) if found == major => jdks.push(Jdk {
                 major,
                 vendor,
@@ -162,27 +162,6 @@ fn mise_where(tool: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(
         String::from_utf8_lossy(&output.stdout).trim().to_string(),
     ))
-}
-
-/// The major version of the JDK at `home`, from its `release` file.
-fn home_major(home: &Path) -> Option<u32> {
-    let release = std::fs::read_to_string(home.join("release")).ok()?;
-    release_major(&release)
-}
-
-/// The major version a JDK `release` file's `JAVA_VERSION` names: `17` for
-/// `"17.0.13"`, `8` for `"1.8.0_402"`.
-fn release_major(release: &str) -> Option<u32> {
-    let value = release
-        .lines()
-        .find_map(|l| l.strip_prefix("JAVA_VERSION="))?
-        .trim()
-        .trim_matches('"');
-    let mut parts = value.split(['.', '_', '+', '-']);
-    match parts.next()?.parse().ok()? {
-        1 => parts.next()?.parse().ok(),
-        major => Some(major),
-    }
 }
 
 /// The outcome of merging JDK entries into a `toolchains.xml`.
@@ -500,17 +479,5 @@ mod tests {
         assert_eq!(tried, ["gradle@8.14.2", "gradle@8"]);
         assert_eq!(first_installed_gradle(|_| true), Some("gradle@8.14.2"));
         assert_eq!(first_installed_gradle(|_| false), None);
-    }
-
-    #[test]
-    fn a_release_file_gives_its_major_version() {
-        assert_eq!(
-            release_major("IMPLEMENTOR=\"x\"\nJAVA_VERSION=\"17.0.13\"\n"),
-            Some(17)
-        );
-        assert_eq!(release_major("JAVA_VERSION=\"1.8.0_402\""), Some(8));
-        assert_eq!(release_major("JAVA_VERSION=\"27\""), Some(27));
-        assert_eq!(release_major("JAVA_VERSION=\"26-ea\""), Some(26));
-        assert_eq!(release_major("OTHER=1"), None);
     }
 }

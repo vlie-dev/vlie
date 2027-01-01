@@ -117,18 +117,6 @@ impl SuppressionIndex {
         self.by_name.get(name).map_or(&[], Box::as_ref)
     }
 
-    /// Returns every diagnostic kind indexed under `name`, deduplicated in
-    /// catalog order.
-    pub fn kinds_for(&self, name: &str) -> Vec<DiagnosticKind> {
-        let mut out = Vec::new();
-        for &(kind, _) in self.declared_entries(name) {
-            if !out.contains(&kind) {
-                out.push(kind);
-            }
-        }
-        out
-    }
-
     /// Returns whether `name` matches a declared suppression on `kind` in an
     /// annotation (`@SuppressWarnings` or `@Suppress`), including tool-specific
     /// prefixed forms (PMD, Checker Framework, detekt, Sonar `squid:`, diktat).

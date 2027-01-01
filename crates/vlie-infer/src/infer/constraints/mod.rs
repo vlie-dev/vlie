@@ -114,36 +114,11 @@ pub(crate) fn reduce_structural<'db>(
     reduce_structural_inner(&mut ctx, c)
 }
 
-fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, mut c: Constraint<'db>) -> bool {
+fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>) -> bool {
     let db = ctx.db;
     salsa::Database::unwind_if_revision_cancelled(db);
     let sess = ctx.sess;
     let options = ctx.options;
-
-    // Unwrap top-level type aliases iteratively with a cycle guard so
-    // non-ground constraints over aliases reduce through their expansions.
-    let mut seen_aliases = rustc_hash::FxHashSet::default();
-    while let TypeKind::Alias { expansion, .. } = c.lhs.kind(db) {
-        if !seen_aliases.insert(c.lhs) {
-            return true;
-        }
-        c.lhs = if c.lhs.nullability(db) == Nullability::Nullable {
-            expansion.or_null(db)
-        } else {
-            *expansion
-        };
-    }
-    seen_aliases.clear();
-    while let TypeKind::Alias { expansion, .. } = c.rhs.kind(db) {
-        if !seen_aliases.insert(c.rhs) {
-            return true;
-        }
-        c.rhs = if c.rhs.nullability(db) == Nullability::Nullable {
-            expansion.or_null(db)
-        } else {
-            *expansion
-        };
-    }
 
     // §18.2.4: a rigid type variable or capture is never equal to a class,
     // interface, array, or function type.

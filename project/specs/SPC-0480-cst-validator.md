@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1273,
@@ -51,9 +51,10 @@ structural, lexical-range, and language-version errors that require tree
 context and no type information (`REQ-1866`). Salsa query execution
 belongs to `SPC-0470`, version-gate thresholds belong to `SPC-0180`, and
 individual diagnostic definitions belong to the Java (`SPC-1000`) and
-Kotlin (`SPC-1500`) catalogs. The internal CST invariant checks used by
-corpus verification and `vlie check --strict` are implemented in
-`vlie_parser::structural::validate_cst` (`SPC-0800`, `SPC-0750`).
+Kotlin (`SPC-1500`) catalogs. The CST invariant that corpus verification
+and `vlie check --strict` check, that no node has the kind of a trivia
+token, belongs to `vlie_parser::structural::validate_cst` (`SPC-0800`,
+`SPC-0750`).
 
 - **Stage rationale**: Keeping structural checks in a dedicated
   post-parse stage avoids leaving tree-context errors unreported and

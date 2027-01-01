@@ -275,7 +275,7 @@ fn source_path_misses(db: &dyn Db, file: SourceFile) -> Arc<[SmolStr]> {
 /// Returns `false` without forcing type or semantic stages for non-Java files,
 /// source-path-only files, databases below `FullSemantic`, or parse-capped
 /// files.
-pub fn has_source_path_miss(db: &dyn Db, file: SourceFile) -> bool {
+pub fn has_source_path_miss(db: &vlie_salsa::VlieDatabase, file: SourceFile) -> bool {
     if file.language(db) != Language::Java
         || vlie_salsa::is_source_path_file(db, file.file_id(db))
         || file_availability(db, file, db.availability()) < AvailabilityLevel::FullSemantic

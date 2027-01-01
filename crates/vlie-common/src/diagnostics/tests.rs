@@ -50,6 +50,11 @@ fn liveness_warnings_preserve_the_compiler_keys_and_require_opt_in() {
         (UnusedLocalVariable, "J50002", Counterpart::VlieOnly),
         (DeadStore, "J50003", Counterpart::VlieOnly),
         (
+            KUnreachableCode,
+            "K20003",
+            Counterpart::Kotlinc(&["UNREACHABLE_CODE"]),
+        ),
+        (
             KUnusedVariable,
             "K29001",
             Counterpart::Kotlinc(&["UNUSED_VARIABLE"]),
@@ -87,7 +92,7 @@ fn liveness_warnings_preserve_the_compiler_keys_and_require_opt_in() {
         assert!(kind.configurable() && !kind.enabled_by_default(), "{code}");
         assert_eq!(
             kind.kotlinc_extra_warning(),
-            code.starts_with("K29"),
+            code.starts_with('K'),
             "{code}"
         );
     }
@@ -443,7 +448,7 @@ fn resolve_severity_group_precedence_and_overlap() {
     let group = |name: &str| DiagnosticGroup::parse(name).unwrap();
     let java_unused = DiagnosticKind::UnusedImport; // J50001: java/unused, unused, java/advisories, all-advisories
     let kotlin_unused = DiagnosticKind::KUnusedImport; // K50001: kotlin/unused, unused, kotlin/advisories, all-advisories
-    let unchecked = DiagnosticKind::UncheckedAssignment; // J09012: xlint:unchecked, compiler-warnings
+    let unchecked = DiagnosticKind::UncheckedAssignment; // J09011: xlint:unchecked, compiler-warnings
 
     // Broad group outranks `[lint].enabled = false` and `[lint].severity`.
     let mut o = Overrides {
@@ -927,10 +932,10 @@ fn unnecessary_code_is_tagged() {
 #[test]
 fn suppression_matches_configurable_codes_only() {
     let warning = DiagnosticKind::KRedundantProjection;
-    assert!(warning.suppressed_by_code("K09018", warning.default_severity()));
-    assert!(!warning.suppressed_by_code("K09019", warning.default_severity()));
+    assert!(warning.suppressed_by_comment("K09018", warning.default_severity()));
+    assert!(!warning.suppressed_by_comment("K09019", warning.default_severity()));
     let error = DiagnosticKind::TypeMismatch;
-    assert!(!error.suppressed_by_code("J08001", error.default_severity()));
+    assert!(!error.suppressed_by_comment("J08001", error.default_severity()));
     assert!(!error.suppressed_by_lint_or_code("J08001", error.default_severity()));
 }
 
@@ -941,8 +946,8 @@ fn only_an_annotation_suppresses_by_lint_category() {
     let removal = DiagnosticKind::ForRemovalApiUse;
     let base = removal.default_severity();
     assert!(removal.suppressed_by_lint_or_code("removal", base));
-    assert!(!removal.suppressed_by_code("removal", base));
-    assert!(removal.suppressed_by_code(removal.code(), base));
+    assert!(!removal.suppressed_by_comment("removal", base));
+    assert!(removal.suppressed_by_comment(removal.code(), base));
 }
 
 #[test]
@@ -1127,7 +1132,6 @@ fn descriptor_declares_typed_parameter_schema() {
     assert_eq!(parameterized.javac_stage(), None);
     assert!(plain.params().is_empty());
     assert!(parameterized.suppression_names().is_empty());
-    assert_eq!(parameterized.vlie_suppression_name(), None);
     assert_eq!(
         parameterized.params(),
         &[
@@ -1279,13 +1283,18 @@ fn enabled_by_default_follows_the_lint_category() {
 /// A descriptor marks a javac warning mandatory exactly when javac's
 /// `MandatoryWarningHandler` reports its category (`deprecation`, `removal`,
 /// `unchecked` and `preview`), or `Check.checkSunAPI` logs it as mandatory.
+/// `Check.checkDeprecatedAnnotation` logs the ineffective `@Deprecated`
+/// warning, of the `deprecation` category, as an ordinary one.
 #[test]
 fn mandatory_warnings_follow_javacs_handlers() {
     for kind in DiagnosticKind::ALL.iter().copied() {
-        let expected = kind == DiagnosticKind::InternalProprietaryApiUse
-            || kind.javac_lint().is_some_and(|lint| {
+        let expected = match kind {
+            DiagnosticKind::InternalProprietaryApiUse => true,
+            DiagnosticKind::IneffectiveDeprecatedAnnotation => false,
+            _ => kind.javac_lint().is_some_and(|lint| {
                 matches!(lint, "deprecation" | "removal" | "unchecked" | "preview")
-            });
+            }),
+        };
         assert_eq!(kind.mandatory_javac_warning(), expected, "{}", kind.code());
     }
 }
@@ -1477,7 +1486,6 @@ fn non_javac_lint_descriptor_can_declare_default_off() {
     assert_eq!(off.tag(), None);
     assert_eq!(off.javac_stage(), None);
     assert_eq!(off.suppression_names(), &[]);
-    assert_eq!(off.vlie_suppression_name(), None);
     assert_eq!(
         default_off_probe::DiagnosticKind::from_code("K46999"),
         Some(off)
@@ -1508,10 +1516,6 @@ fn changing_a_level_changes_no_code() {
         warning.mandatory_javac_warning()
     );
     assert_eq!(error.suppression_names(), warning.suppression_names());
-    assert_eq!(
-        error.vlie_suppression_name(),
-        warning.vlie_suppression_name()
-    );
     assert_eq!(error.doclint_group(), warning.doclint_group());
     assert_eq!(error.tag(), warning.tag());
     assert_eq!(error.javac_lint(), warning.javac_lint());
@@ -1596,8 +1600,8 @@ fn configuration_silences_warnings_and_never_compiler_errors() {
     assert!(!gated.configurable_at(on));
     assert_eq!(o.resolve_at(gated, off), None);
     assert_eq!(o.resolve_at(gated, on), Some(Severity::Error));
-    assert!(gated.suppressed_by_code(gated.code(), off));
-    assert!(!gated.suppressed_by_code(gated.code(), on));
+    assert!(gated.suppressed_by_comment(gated.code(), off));
+    assert!(!gated.suppressed_by_comment(gated.code(), on));
 }
 
 /// REQ-9200: a Kotlin diagnostic that mirrors a kotlinc warning is a warning,
@@ -1828,8 +1832,10 @@ fn declared_suppression_names_are_valid_disjoint_and_indexed() {
     for &kind in DiagnosticKind::ALL {
         if kind.category().kind() == Some(ThemeKind::Advisory) {
             assert!(
-                kind.vlie_suppression_name().is_some(),
-                "advisory {} must declare a preferred Vlie suppression name",
+                kind.suppression_names()
+                    .iter()
+                    .any(|entry| entry.tool == SuppressionTool::Vlie),
+                "advisory {} must declare a Vlie suppression name",
                 kind.code()
             );
         }
@@ -1890,8 +1896,11 @@ fn declared_suppression_names_are_valid_disjoint_and_indexed() {
                     );
                 }
                 assert!(
-                    index.kinds_for(token).contains(&kind),
-                    "SuppressionIndex::kinds_for({token:?}) must contain {}",
+                    index
+                        .declared_entries(token)
+                        .iter()
+                        .any(|&(declared, _)| declared == kind),
+                    "the entries declared under {token:?} must hold {}",
                     kind.code()
                 );
             }
@@ -2018,11 +2027,6 @@ fn foreign_suppression_vocabularies_and_forms() {
     let static_access = DiagnosticKind::StaticAccessThroughInstance;
     let raw_type = DiagnosticKind::RawTypeUse;
     let kt_redundant = DiagnosticKind::KRedundantProjection;
-
-    // Preferred Vlie name never exposes vendor-prefixed names.
-    assert_eq!(unused_local.vlie_suppression_name(), Some("unused"));
-    assert_eq!(platform.vlie_suppression_name(), Some("nullness"));
-    assert_eq!(static_access.vlie_suppression_name(), None);
 
     // Java @SuppressWarnings: Vlie, ErrorProne, PMD, SpotBugs, Sonar (java: & squid:), Eclipse.
     assert!(unused_local.suppressed_by_lint_or_code("unused", Severity::Warning));

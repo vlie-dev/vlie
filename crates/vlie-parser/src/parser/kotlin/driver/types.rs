@@ -411,7 +411,7 @@ impl KtDriver<'_, '_> {
                     .error_context_diagnostic(DiagnosticKind::KExpectedType);
                 self.p.bump();
                 self.last_type = Some(m.complete(self.p, SyntaxKind::ERROR));
-                self.p.context_error_code = saved_ctx;
+                self.step_finish_type(start, saved_ctx, _depth);
             }
             _ => {
                 self.p.context_error_code = saved_ctx;

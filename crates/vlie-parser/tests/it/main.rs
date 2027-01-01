@@ -7,12 +7,15 @@
 
 use vlie_test_support as _;
 
+mod ast_accessors;
+mod ast_slots;
 mod deep_nesting_default_stack;
 mod edit_durability;
 mod fault_recovery;
-mod java_lexer_error_recovery_basic;
 mod java_lexer_error_recovery_diagnostics;
 mod java_make;
+mod kotlin_annotations;
+mod kotlin_destructuring;
 mod kotlin_lexer_errors;
 mod kotlin_make;
 mod lexer_properties;

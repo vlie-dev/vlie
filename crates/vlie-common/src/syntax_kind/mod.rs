@@ -1,11 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-// NOTE: This file exceeds the repo's 800-line split guideline (see
-// project/requirements/REQ-3502-file-size-target.md). It is one
-// `pub enum` definition; Rust has no way to split a single enum's variant list across
-// files without an include!/macro trick, so it is intentionally left whole, the same
-// way generated files are exempted.
+// This file is longer than the repository's size guideline (REQ-3502) because
+// it holds one enum, whose variant list can't be split across files.
 
 /// Declares `SyntaxKind` and writes `SyntaxKind::from_raw` from the same variant
 /// list, so the conversion from a raw `u16` can never miss a variant or accept a
@@ -278,9 +275,8 @@ pub enum SyntaxKind {
     FAT_ARROW = 0x0324,
     /// `<-`
     LEFT_ARROW = 0x0325,
-    // 0x0326 reserved (was DOT_DOT — removed; the Kotlin lexer emits RANGE for `..`).
-    // 0x0327 reserved (was DOT_DOT_LT — removed; the lexer emits RANGE_UNTIL for `..<`).
-    // 0x0328 reserved (was QUESTION_DOT — removed; the lexer emits SAFE_DOT for `?.`).
+    // 0x0326 to 0x0328 are free. The Kotlin lexer emits RANGE for `..`,
+    // RANGE_UNTIL for `..<` and SAFE_DOT for `?.`.
     /// `!!` (non-null assertion — Kotlin)
     BANG_BANG = 0x0329,
     /// `?:` (Elvis — Kotlin, Groovy)
@@ -853,8 +849,8 @@ pub enum SyntaxKind {
     TYPE_PATTERN = 0x1070,
     /// Record pattern (`Point(int x, int y)`).
     RECORD_PATTERN = 0x1071,
-    // 0x1072 reserved (was GUARDED_PATTERN — removed; `when` guards are flat
-    // siblings in the switch label, with no dedicated node, matching PSI).
+    // 0x1072 is free. A `when` guard is a flat sibling in the switch label,
+    // with no node of its own.
     /// Unnamed pattern (`_`).
     UNNAMED_PATTERN = 0x1073,
 
@@ -922,16 +918,16 @@ pub enum SyntaxKind {
     KT_PACKAGE_DIRECTIVE = 0x2002,
     /// Import directive (`import foo.bar`).
     KT_IMPORT_DIRECTIVE = 0x2003,
-    // 0x2004 reserved (was KT_IMPORT_LIST — removed; imports are flat children of
-    // the source file, with no list wrapper, matching PSI).
+    // 0x2004 is free. Imports are flat children of the source file, with no
+    // list around them.
 
     // --- 0x2010: Declarations ---
     /// Class or interface declaration.
     KT_CLASS_DECL = 0x2010,
     /// Object declaration (a companion object is one with the `companion` modifier).
     KT_OBJECT_DECL = 0x2011,
-    // 0x2012 reserved (was KT_COMPANION_OBJECT — removed; companion objects are
-    // KT_OBJECT_DECL nodes carrying the `companion` modifier, matching PSI).
+    // 0x2012 is free. A companion object is a KT_OBJECT_DECL with the
+    // `companion` modifier.
     /// Function declaration.
     KT_FUN_DECL = 0x2013,
     /// Property declaration (`val`/`var`).
@@ -1080,8 +1076,7 @@ pub enum SyntaxKind {
     KT_VALUE_ARG = 0x2078,
     /// Class body (also used for enum bodies — KtDeclaration covers enum entries).
     KT_CLASS_BODY = 0x2079,
-    // 0x207A reserved (was KT_ENUM_BODY — removed; enum bodies are KT_CLASS_BODY
-    // nodes, with no dedicated wrapper, matching PSI).
+    // 0x207A is free. An enum body is a KT_CLASS_BODY.
     /// Property getter.
     KT_GETTER = 0x207B,
     /// Property setter.
@@ -1114,9 +1109,8 @@ pub enum SyntaxKind {
     KT_CLASS_PARAM_LIST = 0x2088,
     /// Super type list.
     KT_SUPER_TYPE_LIST = 0x2089,
-    // 0x208A reserved (was KT_FUNCTION_BODY — removed; function bodies are emitted
-    // as a bare KT_BLOCK or `= expr` (or EXPRESSION_BODY_STUB in diet mode), with
-    // no dedicated wrapper, matching PSI).
+    // 0x208A is free. A function body is a bare KT_BLOCK or `= expr` (or
+    // EXPRESSION_BODY_STUB in diet mode), with no node around it.
     /// When entry guard condition (`if expr` after conditions).
     KT_WHEN_GUARD = 0x208B,
     // =========================================================================

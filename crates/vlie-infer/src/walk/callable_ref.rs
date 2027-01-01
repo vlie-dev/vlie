@@ -36,7 +36,7 @@ use self::matching::{
     select_matched, standalone_params, target_checker,
 };
 use self::target::{ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of};
-pub(super) use self::target::{function_parameters, peel_alias};
+pub(super) use self::target::function_parameters;
 
 /// How a Kotlin callable reference matches a candidate parameter's target type.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -293,7 +293,6 @@ pub(super) fn reflected_type_for_target<'db>(
     {
         return actual;
     }
-    let param = peel_alias(ctx.db, param);
     let keeps_reference = match param.kind(ctx.db) {
         TypeKind::Applied { base, .. } => {
             crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base)
@@ -325,7 +324,6 @@ pub(super) fn check_against_target<'db>(
     else {
         return CallableRefFit::Unknown;
     };
-    let target_ty = peel_alias(ctx.db, target_ty);
     if target_ty.has_error(ctx.db) || target_ty.has_infer_var(ctx.db) {
         return CallableRefFit::Unknown;
     }

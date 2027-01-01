@@ -81,7 +81,7 @@ pub(super) fn complete_nested<'db>(
                 })
         })
     }) {
-        target = crate::context::nullable_type(ctx.db, target);
+        target = target.or_null(ctx.db);
     }
     super::call::finalize_nested_kotlin_args_against_params(ctx, &[target], false, &[expr]);
     ctx.in_progress

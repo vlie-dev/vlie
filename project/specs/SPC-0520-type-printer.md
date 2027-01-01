@@ -2,7 +2,7 @@
 id: SPC-0520
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-2100,
@@ -12,7 +12,6 @@ states:
     REQ-2104,
     REQ-2105,
     REQ-2106,
-    REQ-2107,
     REQ-2152,
   ]
 ---
@@ -28,7 +27,7 @@ states:
 | Parent specification    | `SPC-0500` (type representation)                                                                               |
 | Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
 
-`TypePrinter` and structured `TypePart` rendering cover all 14
+`TypePrinter` and structured `TypePart` rendering cover all 13
 `TypeKind` variants, Kotlin and Java styles, nullability suffixes,
 parenthesization, short and qualified `FqName` formatting, mapped-type
 spelling in the requesting file's language, capture numbering and
@@ -48,7 +47,7 @@ help, and inlay hints in Kotlin or Java style. It is a child of
   (`crates/vlie-infer/src/type_printer.rs`) and are re-exported at the
   crate root.
 - `Type` does not implement `std::fmt::Display` because rendering a
-  Salsa-interned type requires `&dyn Db` (to resolve class, alias, and
+  Salsa-interned type requires `&dyn Db` (to resolve class and
   type-parameter names) together with a caller-selected language style,
   which `Display` cannot accept without hidden global state or guessing.
 - One `TypePrinter` owns formatting for both Kotlin and Java rather than
@@ -98,13 +97,13 @@ impl<'db> TypePrinter<'db> {
   `use_kotlin_style = true`, and `use_short_names = true` (REQ-2100).
 - `display_parts` returns `Vec<TypePart<'db>>`, merging adjacent unnamed
   text chunks and attaching `names: Some(type_id)` to each rendered
-  `Applied` class name and `Alias` name so editor features (hover, inlay
-  hints) can link rendered types to their declarations. `display_type`
-  concatenates `display_parts`.
+  `Applied` class name so editor features (hover, inlay hints) can link
+  rendered types to their declarations. `display_type` concatenates
+  `display_parts`.
 
 ### Display per kind
 
-All 14 `TypeKind` variants render as follows (REQ-2101):
+All 13 `TypeKind` variants render as follows (REQ-2101):
 
 | `TypeKind`                               | Kotlin style (`use_kotlin_style = true`)                                                                          | Java style (`use_kotlin_style = false`)                                                                           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -120,7 +119,6 @@ All 14 `TypeKind` variants render as follows (REQ-2101):
 | `TypeParam { owner, index }`             | Declared parameter name, else `T<index>`                                                                          | Declared parameter name, else `T<index>`                                                                          |
 | `Intersection([A, B])`                   | `A & B`                                                                                                           | `A & B`                                                                                                           |
 | `Flexible { lower, .. }`                 | Renders `lower`'s kind (suffix comes from outer `Nullability`)                                                    | Renders `lower`'s kind                                                                                            |
-| `Alias { alias_id, .. }`                 | Alias name, not expansion (REQ-2107)                                                                              | Alias name, not expansion (REQ-2107)                                                                              |
 | `InferVar { .. }`                        | `<postponed>` (fixup turns leaked vars into `Error` -> `<error>`)                                                 | `<postponed>`                                                                                                     |
 | `Captured { upper, lower, .. }`          | `capture#<n> of ?`, `capture#<n> of ? extends U`, or `capture#<n> of ? super L` (`capture#<n>` on self-reference) | `capture#<n> of ?`, `capture#<n> of ? extends U`, or `capture#<n> of ? super L` (`capture#<n>` on self-reference) |
 
@@ -189,10 +187,9 @@ When `use_short_names` is `true`, a class name is the last segment of
 (REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the
 leading dot when `package` is empty). For
 `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively
-and the inner class always appends `.SimpleName`. A Kotlin primitive is
-qualified as `kotlin.Int` when `use_short_names` is `false`; Java style
-always emits `int`. An `Alias` renders its alias name through the same
-short or qualified rule and never translates it.
+and the inner class always appends `.SimpleName`. With `use_short_names`
+set to `false`, a Kotlin primitive renders as `kotlin.Int`. Java style
+always emits `int`.
 
 ### Mapped-type spelling
 
@@ -229,7 +226,7 @@ descending into:
 ## Failure paths
 
 Unresolved names, cyclic type definitions, and malformed signatures
-lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
-type-mismatch diagnostics while preserving downstream inference
-progress. Recursive type traversal and constraint solving enforce
-bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+lower to `TypeKind::Error`, which suppresses cascading type-mismatch
+diagnostics while preserving downstream inference progress. Recursive
+type traversal and constraint solving enforce bounded depth and cycle
+guards, and Salsa cancellation unwinds cleanly.

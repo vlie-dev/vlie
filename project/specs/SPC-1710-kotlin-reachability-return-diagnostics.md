@@ -25,7 +25,8 @@ Theme `20` covers Kotlin function bodies that can fall off the end
 without returning a required value, contain an explicit `return` inside
 an expression body, or contain code that control flow can never reach.
 It defines two error codes (`K20001`, `K20002`) and one configurable
-warning (`K20003`).
+warning (`K20003`), which is off by default because kotlinc reports it
+only under `-Wextra`.
 
 ## Boundary
 
@@ -134,7 +135,8 @@ warning (`K20003`).
 ### K20003 UnreachableCode
 
 - **Trigger**: in a clean-parsed Kotlin or Kotlin script function body,
-  when `KUnreachableCode` is enabled in configuration
+  when `-Wextra` among the module's kotlinc arguments or a level in
+  `.vlie.toml` turns `KUnreachableCode` on
   (`vlie_salsa::check_enabled`), `vlie_cfg::unreachable_code` collects
   expressions in CFG blocks with no path from entry (the statements
   after a `return`, `throw`, `break` or `continue`, and the rest of the
@@ -154,7 +156,9 @@ warning (`K20003`).
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the earliest
   unreachable expression; `Severity::Warning` with
-  `DiagnosticTag::Unnecessary`.
+  `DiagnosticTag::Unnecessary`. Off by default (REQ-9721): no kotlinc
+  from 2.0 on reports the warning without `-Wextra`, and `-nowarn`
+  beside `-Wextra` leaves it off.
 - **Message template**:
   `"This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow."`
 - **Counterpart**: `kotlinc["UNREACHABLE_CODE"]` in `kind.rs`.
@@ -247,7 +251,9 @@ warning (`K20003`).
 | `K20003` | -                                       | `gate`       | no language level or feature changes the result                                                                                   |
 | `K20003` | `after-nothing-call`                    | `binary`     | `exitProcess` and `error` come from the standard library                                                                          |
 | `K20003` | `java-exit-call`                        | `binary`     | `System.exit` returns `void`, so the code is reachable                                                                            |
-| `K20003` | `warnings-off`                          | `configured` | `-nowarn` turns the warning off                                                                                                   |
+| `K20003` | `off-without-wextra`                    | `configured` | with no option, code after a `return` is silent                                                                                   |
+| `K20003` | `on-under-wextra`                       | `configured` | `-Wextra` turns the warning on                                                                                                    |
+| `K20003` | `warnings-off`                          | `configured` | `-nowarn` beside `-Wextra` leaves the warning off                                                                                 |
 | `K20003` | `suppress-annotation`                   | `suppressed` | `@Suppress` silences one function only                                                                                            |
 | `K20003` | `syntax-error-in-other-body`            | `recovery`   | only the body with the syntax error is silent                                                                                     |
 

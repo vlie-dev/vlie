@@ -12,7 +12,7 @@ use vlie_common::{
     KotlincChange, TargetPlatform,
 };
 
-use crate::Db;
+use crate::{Db, SourceFile};
 
 /// A compiler plugin identifier or artifact and the options directed to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -195,45 +195,30 @@ impl KotlincOptions {
     /// it turns `=` on a `val` of an annotated class into a call of
     /// `assign`. Empty where the plugin isn't configured.
     pub fn assignment_annotations(&self) -> impl Iterator<Item = &str> {
+        self.plugin_annotations("org.jetbrains.kotlin.assignment")
+    }
+
+    /// The annotations the `sam-with-receiver` compiler plugin is configured
+    /// with: a lambda for a functional interface that has one takes its first
+    /// parameter as the receiver. Empty where the plugin isn't configured.
+    pub fn sam_with_receiver_annotations(&self) -> impl Iterator<Item = &str> {
+        self.plugin_annotations("org.jetbrains.kotlin.samWithReceiver")
+    }
+
+    /// The values of the option `annotation` of the plugin `id`. `kotlinc`
+    /// gives a plugin only the options under its exact id.
+    fn plugin_annotations(&self, id: &str) -> impl Iterator<Item = &str> {
         self.plugins
             .iter()
-            .filter(|plugin| plugin.id == "org.jetbrains.kotlin.assignment")
+            .filter(move |plugin| plugin.id == id)
             .flat_map(|plugin| &plugin.options)
             .filter_map(|option| option.strip_prefix("annotation="))
+            .filter(|annotation| !annotation.is_empty())
     }
 
     /// Include a compiler plugin enabled directly by a build tool.
     pub fn activate_plugin(&mut self, id: &str) {
         self.plugin(id);
-    }
-
-    /// Annotation FQNs configured for the Kotlin `sam-with-receiver` compiler
-    /// plugin (`annotation=<fqn>` and `preset=gradle` ->
-    /// `org.gradle.api.HasImplicitReceiver`).
-    pub fn sam_with_receiver_annotations(&self) -> Vec<SmolStr> {
-        let mut annotations = Vec::new();
-        for plugin in &self.plugins {
-            let id = plugin.id.as_str();
-            if id != "org.jetbrains.kotlin.samWithReceiver"
-                && id != "sam-with-receiver"
-                && !id.ends_with("samWithReceiver")
-            {
-                continue;
-            }
-            for option in &plugin.options {
-                if let Some(fqn) = option.strip_prefix("annotation=") {
-                    if !fqn.is_empty() && !annotations.iter().any(|a: &SmolStr| a.as_str() == fqn) {
-                        annotations.push(SmolStr::new(fqn));
-                    }
-                } else if option.as_str() == "preset=gradle" {
-                    let gradle = "org.gradle.api.HasImplicitReceiver";
-                    if !annotations.iter().any(|a: &SmolStr| a.as_str() == gradle) {
-                        annotations.push(SmolStr::new_static(gradle));
-                    }
-                }
-            }
-        }
-        annotations
     }
 
     fn plugin(&mut self, id: &str) -> &mut KotlinPluginConfig {
@@ -268,7 +253,24 @@ pub fn kotlin_api_version(db: &dyn Db, file: FileId) -> KotlinVersion {
 }
 
 /// Effective Java nullability annotation settings for `file`'s compilation.
-pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilitySettings {
+/// Inference asks for them at each Java member a Kotlin file reads, so a file
+/// in the database reads the compiler's options once.
+pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> Arc<JavaNullabilitySettings> {
+    match db.lookup_file(file) {
+        Some(source) => source_java_nullability_settings(db, source),
+        None => Arc::new(read_java_nullability_settings(db, file)),
+    }
+}
+
+#[salsa::tracked(returns(clone))]
+fn source_java_nullability_settings(
+    db: &dyn Db,
+    source: SourceFile,
+) -> Arc<JavaNullabilitySettings> {
+    Arc::new(read_java_nullability_settings(db, source.file_id(db)))
+}
+
+fn read_java_nullability_settings(db: &dyn Db, file: FileId) -> JavaNullabilitySettings {
     let versions = crate::resolve_target_versions(db, file);
     let settings = match kotlinc_options_of(db, file) {
         Some(options) => options.java_nullability_settings(versions.kotlin),
@@ -277,6 +279,8 @@ pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilit
     JavaNullabilitySettings {
         mutability_annotations: versions.kotlinc_has(KotlincChange::JavaMutabilityAnnotations),
         jakarta_annotations: versions.kotlinc_has(KotlincChange::JakartaAnnotations),
+        vertx_annotations: versions.kotlinc_has(KotlincChange::VertxAnnotations),
+        agreeing_scope_defaults: versions.kotlinc_has(KotlincChange::JavaScopeDefaults),
         ..settings
     }
 }
@@ -285,7 +289,12 @@ pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilit
 /// `file`'s compilation.
 pub fn sam_with_receiver_annotations_of(db: &dyn Db, file: FileId) -> Vec<SmolStr> {
     kotlinc_options_of(db, file)
-        .map(|options| options.sam_with_receiver_annotations())
+        .map(|options| {
+            options
+                .sam_with_receiver_annotations()
+                .map(SmolStr::new)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -510,92 +519,100 @@ mod tests {
         assert_eq!(java.plugins[0].args, ["-Xep:NullAway:ERROR"]);
     }
 
+    /// A plugin's options apply under its exact id, and `sam-with-receiver`
+    /// has no presets: `kotlinc` leaves another id's options unread and
+    /// rejects `preset=gradle`.
     #[test]
-    fn java_nullability_settings_track_per_compilation_options_and_invalidation() {
+    fn plugin_annotations_come_only_from_the_plugin_kotlinc_loads() {
+        let annotations = |argument: &str| {
+            let options = KotlincOptions::parse(&["-P".into(), argument.into()]);
+            let owned = |found: Vec<&str>| found.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            (
+                owned(options.sam_with_receiver_annotations().collect()),
+                owned(options.assignment_annotations().collect()),
+            )
+        };
+        let sam = "org.jetbrains.kotlin.samWithReceiver";
+        assert_eq!(
+            annotations(&format!("plugin:{sam}:annotation=a.Receiver")),
+            (vec!["a.Receiver".to_owned()], vec![])
+        );
+        assert_eq!(
+            annotations("plugin:org.jetbrains.kotlin.assignment:annotation=a.Assign"),
+            (vec![], vec!["a.Assign".to_owned()])
+        );
+        for argument in [
+            format!("plugin:{sam}:preset=gradle"),
+            "plugin:sam-with-receiver:annotation=a.Receiver".to_owned(),
+            "plugin:org.example.samWithReceiver:annotation=a.Receiver".to_owned(),
+        ] {
+            assert_eq!(annotations(&argument), (vec![], vec![]), "`{argument}`");
+        }
+    }
+
+    /// Every Java member a Kotlin file reads asks for the settings, so they
+    /// are read once per file. A change of the compiler's options reads them
+    /// again, and one the settings don't depend on doesn't.
+    #[test]
+    fn java_nullability_settings_are_read_once_per_file_and_change_of_options() {
+        use salsa::Setter as _;
         use std::collections::BTreeMap;
         use vlie_common::{JavaAnnotationKind, JavaAnnotationReportLevel, Language};
 
-        let mut db = crate::TestDb::new();
-        let (file_a, _) = db.add_file_at("modA/A.kt", "fun a() {}", Language::Kotlin);
-        let (file_b, _) = db.add_file_at("modB/B.kt", "fun b() {}", Language::Kotlin);
-        let id_a = file_a.file_id(db.db());
-        let id_b = file_b.file_id(db.db());
-
-        let set_opts = |db: &mut crate::TestDb, args_a: &[&str], args_b: &[&str]| {
-            let comp_a = crate::CompilationId {
-                module: SmolStr::new("modA"),
-                name: SmolStr::new("main"),
-            };
-            let comp_b = crate::CompilationId {
-                module: SmolStr::new("modB"),
-                name: SmolStr::new("main"),
-            };
-            let by_file = BTreeMap::from([(id_a, comp_a.clone()), (id_b, comp_b.clone())]);
-            let comps = BTreeMap::from([
-                (
-                    comp_a,
-                    crate::Compilation {
-                        kotlinc: Some(Arc::new(KotlincOptions::parse(
-                            &args_a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>(),
-                        ))),
-                        ..crate::Compilation::default()
-                    },
-                ),
-                (
-                    comp_b,
-                    crate::Compilation {
-                        kotlinc: Some(Arc::new(KotlincOptions::parse(
-                            &args_b.iter().map(|s| (*s).to_string()).collect::<Vec<_>>(),
-                        ))),
-                        ..crate::Compilation::default()
-                    },
-                ),
-            ]);
-            let table = crate::FileCompilations::new(db.db(), by_file, comps);
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = crate::TestDb::with_logs(Arc::clone(&logs));
+        let files = ["modA/A.kt", "modB/B.kt"]
+            .map(|path| db.add_file_at(path, "fun f() {}", Language::Kotlin).0);
+        let ids = files.map(|file| file.file_id(db.db()));
+        let compilations = ["modA", "modB"].map(|module| crate::CompilationId {
+            module: SmolStr::new(module),
+            name: SmolStr::new("main"),
+        });
+        let set_options = |db: &mut crate::TestDb, arguments: [&str; 2]| {
+            let by_file = BTreeMap::from_iter(ids.into_iter().zip(compilations.clone()));
+            let options = arguments.map(|argument| crate::Compilation {
+                kotlinc: Some(Arc::new(KotlincOptions::parse(&[argument.to_owned()]))),
+                ..crate::Compilation::default()
+            });
+            let by_id = BTreeMap::from_iter(compilations.clone().into_iter().zip(options));
+            let table = crate::FileCompilations::new(db.db(), by_file, by_id);
             db.db_mut().set_file_compilations(table);
         };
+        // The level each file gives a JSR-305 qualifier over three reads, and
+        // how many times the options were read for it.
+        let read = |db: &crate::TestDb| {
+            *logs.lock() = Some(Vec::new());
+            let levels = ids.map(|id| {
+                let [first, second, third] =
+                    [(); 3].map(|()| java_nullability_settings_of(db.db(), id));
+                assert!(Arc::ptr_eq(&first, &second) && Arc::ptr_eq(&second, &third));
+                first.report_level_for(
+                    "javax.annotation.ParametersAreNonnullByDefault",
+                    JavaAnnotationKind::Jsr305Qualifier,
+                    None,
+                )
+            });
+            let ran = logs.lock().take().unwrap();
+            let count = ran
+                .iter()
+                .filter(|event| event.contains("source_java_nullability_settings"))
+                .count();
+            (levels, count)
+        };
+        use JavaAnnotationReportLevel::{Ignore, Strict, Warn};
 
-        set_opts(&mut db, &["-Xjsr305=strict"], &["-Xjsr305=ignore"]);
-        let sa = java_nullability_settings_of(db.db(), id_a);
-        let sb = java_nullability_settings_of(db.db(), id_b);
-        assert_eq!(
-            sa.report_level_for(
-                "javax.annotation.ParametersAreNonnullByDefault",
-                JavaAnnotationKind::Jsr305Qualifier,
-                None
-            ),
-            JavaAnnotationReportLevel::Strict
-        );
-        assert_eq!(
-            sb.report_level_for(
-                "javax.annotation.ParametersAreNonnullByDefault",
-                JavaAnnotationKind::Jsr305Qualifier,
-                None
-            ),
-            JavaAnnotationReportLevel::Ignore
-        );
+        set_options(&mut db, ["-Xjsr305=strict", "-Xjsr305=ignore"]);
+        assert_eq!(read(&db), ([Strict, Ignore], 2));
+        assert_eq!(read(&db), ([Strict, Ignore], 0));
 
-        // Mutate compilation A's options and verify Salsa recomputes A without
-        // confusing it with B.
-        set_opts(&mut db, &["-Xjsr305=warn"], &["-Xjsr305=ignore"]);
-        let sa_after = java_nullability_settings_of(db.db(), id_a);
-        let sb_after = java_nullability_settings_of(db.db(), id_b);
-        assert_eq!(
-            sa_after.report_level_for(
-                "javax.annotation.ParametersAreNonnullByDefault",
-                JavaAnnotationKind::Jsr305Qualifier,
-                None
-            ),
-            JavaAnnotationReportLevel::Warn
-        );
-        assert_eq!(
-            sb_after.report_level_for(
-                "javax.annotation.ParametersAreNonnullByDefault",
-                JavaAnnotationKind::Jsr305Qualifier,
-                None
-            ),
-            JavaAnnotationReportLevel::Ignore
-        );
+        // An edit of a file says nothing about its compiler's options.
+        files[0]
+            .set_text(db.db_mut())
+            .to(crate::SourceText::loaded("fun g() {}"));
+        assert_eq!(read(&db), ([Strict, Ignore], 0));
+
+        set_options(&mut db, ["-Xjsr305=warn", "-Xjsr305=ignore"]);
+        assert_eq!(read(&db), ([Warn, Ignore], 2));
     }
 
     #[test]

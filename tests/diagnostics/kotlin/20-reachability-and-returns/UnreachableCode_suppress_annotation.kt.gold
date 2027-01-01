@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 @Suppress("UNREACHABLE_CODE")
@@ -15,4 +16,4 @@ fun loud(): Int {
 
 ## Diagnostics
   (count: 1)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:5..11:14   "println()"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  12:5..12:14   "println()"

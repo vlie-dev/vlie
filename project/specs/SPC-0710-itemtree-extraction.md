@@ -68,8 +68,8 @@ pub struct ItemTree {
   reading file, when its inferred permits use the reader's stem.
   Adoption also rebinds the file ID, and an ordinary tree with a
   matching ID is reused without copying. On a cache miss, it extracts
-  from `vlie_parser::queries::expanded_cst(db, file)` (which delegates
-  to `diet_cst(db, file)`) and populates the matching shared slot.
+  from `vlie_parser::queries::diet_cst(db, file)` and populates the
+  matching shared slot.
 - **Firewall invariant and consumer boundary:** `ItemTree` holds no
   `SyntaxNode` handles, no statement-level body IR, and no source
   offset: no `TextRange` or `TextSize` appears anywhere in its type
@@ -243,7 +243,7 @@ declaration writes finds it outside `ItemTree` (`REQ-3001`):
 
 - **Import spans:** `vlie_def::queries::import_spans(db, file)`
   (`lru = 128`, sized by `vlie_def::queries::set_memo_capacity`) returns
-  `Arc<[ImportSpan]>` from `expanded_cst`, index for index with
+  `Arc<[ImportSpan]>` from `diet_cst`, index for index with
   `ItemTree::imports`. Each `ImportSpan` holds the declaration's `span`
   (the import node's range, its leading trivia included), `selected_at`,
   the offset of the `.` before a Java single-type import's last name,

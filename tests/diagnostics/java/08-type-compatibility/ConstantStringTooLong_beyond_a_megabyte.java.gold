@@ -1,0 +1,47 @@
+## Source
+//! tests: J08040 beyond-a-megabyte
+//! verdict: javac 27.0.1.1 reject h=d3ec4cd455230673 compiler.err.limit.string@16:218 compiler.err.limit.string@23:29 compiler.err.limit.string@30:228 compiler.err.limit.string@36:234
+// BLOCK is 40,960 characters and 26 of it are 1,064,960. javac folds a
+// constant of any length and rejects the outermost one a class loads.
+class Beyond {
+    static final String S16 = "0123456789abcdef";
+    static final String S256 = S16 + S16 + S16 + S16 + S16 + S16 + S16 + S16
+        + S16 + S16 + S16 + S16 + S16 + S16 + S16 + S16;
+    static final String S4096 = S256 + S256 + S256 + S256 + S256 + S256 + S256 + S256
+        + S256 + S256 + S256 + S256 + S256 + S256 + S256 + S256;
+    static final String BLOCK = S4096 + S4096 + S4096 + S4096 + S4096
+        + S4096 + S4096 + S4096 + S4096 + S4096;
+
+    static class Returned {
+        String m() {
+            return BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK;
+//~^ J08040 beyond-a-megabyte
+        }
+    }
+
+    static class Cast {
+        Object m() {
+            return (Object) ((String) (BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK));
+//~^ J08040
+        }
+    }
+
+    static class FinalLocal {
+        void m() {
+            final String s = BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK;
+//~^ J08040
+        }
+    }
+
+    static class NumberAppended {
+        String field = BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + 1 + 'c';
+//~^ J08040
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J08040    ConstantStringTooLong                This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource.  16:20..16:225  "BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK"
+J08040    ConstantStringTooLong                This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource.  23:29..23:247  "((String) (BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK))"
+J08040    ConstantStringTooLong                This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource.  30:30..30:235  "BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK"
+J08040    ConstantStringTooLong                This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource.  36:24..36:239  "BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + BLOCK + 1 + 'c'"

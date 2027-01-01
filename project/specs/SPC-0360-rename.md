@@ -87,20 +87,20 @@ error type. `rename` builds and validates a `RefactoringTransaction`
 
 ```rust
 pub fn prepare_rename(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  offset: TextSize,
 ) -> Result<(TextRange, SmolStr), RenameError>;
 
 pub fn rename(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  offset: TextSize,
  new_name: &str,
 ) -> Result<RefactoringTransaction, RenameError>;
 
 pub fn rename_declaration<'db>(
- db: &'db dyn Db,
+ db: &'db VlieDatabase,
  declaration: DefKind<'db>,
  new_name: &str,
 ) -> Result<RefactoringTransaction, RenameError>;

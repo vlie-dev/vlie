@@ -508,24 +508,43 @@ fn child_unrelated_mapping() {
     }
     use std::os::fd::AsRawFd;
 
-    extern "C" fn previous(_: libc::c_int) {
+    extern "C" fn previous_bus(_: libc::c_int) {
         // SAFETY: _exit is async-signal-safe and terminates only this subprocess.
         unsafe { libc::_exit(42) }
     }
-    // SAFETY: this child installs the handler before opening its only store.
-    unsafe { libc::signal(libc::SIGBUS, previous as *const () as libc::sighandler_t) };
+    extern "C" fn previous_segv(_: libc::c_int) {
+        // SAFETY: as above. Distinct codes detect crossed handlers.
+        unsafe { libc::_exit(43) }
+    }
+    // SAFETY: this child installs both handlers before opening its only store.
+    unsafe {
+        libc::signal(
+            libc::SIGBUS,
+            previous_bus as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGSEGV,
+            previous_segv as *const () as libc::sighandler_t,
+        );
+    }
+    let protection_fault = std::env::var(FIRST).unwrap() == "1";
     let dir = std::env::var_os(DIR).unwrap();
     let store = Store::shared(Path::new(&dir)).unwrap();
     store.write(|w| w.put(Table::Stubs, b"key", &1u32)).unwrap();
     let empty = tempfile::tempfile().unwrap();
     store.get_with(Table::Stubs, b"key", |_| {
-        // SAFETY: the read is within this child's read-only mapping. The
-        // backing file is empty so the kernel delivers SIGBUS to the handler.
+        // SAFETY: the child deliberately faults within its own mapping.
+        // The empty file raises SIGBUS. On Linux, PROT_NONE raises SIGSEGV
+        // before the kernel consults the file.
         unsafe {
             let page = libc::mmap(
                 std::ptr::null_mut(),
                 4096,
-                libc::PROT_READ,
+                if protection_fault {
+                    libc::PROT_NONE
+                } else {
+                    libc::PROT_READ
+                },
                 libc::MAP_SHARED,
                 empty.as_raw_fd(),
                 0,
@@ -546,6 +565,14 @@ fn a_fault_in_an_unrelated_mapping_chains_to_the_previous_handler() {
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(42));
+    #[cfg(target_os = "linux")]
+    {
+        let status = child("unrelated", dir.path(), 1)
+            .stderr(Stdio::inherit())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(43));
+    }
 }
 
 #[cfg(unix)]

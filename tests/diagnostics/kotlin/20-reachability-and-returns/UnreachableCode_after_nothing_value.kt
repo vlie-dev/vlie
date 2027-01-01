@@ -1,4 +1,5 @@
-//! verdict: kotlinc 2.5.0 accept h=47a46f098a4183ee UNUSED_EXPRESSION@5:5 UNUSED_EXPRESSION@18:9 UNUSED_EXPRESSION@26:5 UNUSED_EXPRESSION@32:9
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 accept h=47a46f098a4183ee UNUSED_EXPRESSION@6:5 UNUSED_EXPRESSION@19:9 UNUSED_EXPRESSION@27:5 UNUSED_EXPRESSION@33:9
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 fun afterParameter(value: Nothing): Int {

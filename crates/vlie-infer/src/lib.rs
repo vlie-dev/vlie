@@ -5,6 +5,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Type-use and declaration annotations before a Java array qualify the element and array respectively. | pure data structure or algorithm | REQ-2004 | `java_nullability::checks::tests::java_source_null_marked_reference_array_enhances_element_type` |
+//! | A bare Java type variable under `@NullMarked` keeps its argument's nullability while explicit non-null and JSR-305 qualifiers require `T & Any`. | pure data structure or algorithm | REQ-2004 | `java_nullability::tests::null_marked_keeps_a_bare_variable_distinct_from_explicit_non_null` |
+//! | Deep owner substitution and renaming leave no variable of the original owner. | property over generated input | REQ-9889 | `context::tests::map_owner_type_params_survives_deep_nesting` |
 //! | A proper outer fixation constrains variables inside nested result bounds. | pure data structure or algorithm | REQ-2409 | `infer::kotlin::tests::kotlin_fixation_constrains_other_nested_variables` |
 //! | Schema properties retain inherited receiver arguments and scalar or column types. | pure data structure or algorithm | REQ-8491 | `schema_properties::tests::generated_schema_property_types_follow_inherited_receiver_arguments` |
 //! | Configured schema operations construct ordered columns and group key and source schemas. | pure data structure or algorithm | REQ-8491 | `tests/it/dataframe_refinement.rs::dataframe_refinement_constructs_and_groups_columns` |
@@ -12,7 +15,7 @@
 //! | Occurrence checks see inference variables in every compound type position. | pure data structure or algorithm | — | `infer::substitution::tests::compound_mentions_checks_every_position` |
 //! | Fixed inference variables are substituted in every compound type position while preserving occurrence nullability. | pure data structure or algorithm | — | `infer::substitution::tests::compound_substitution_replaces_fixed_variables` |
 //! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `infer::substitution::tests::compound_replace_var_rewrites_all_occurrences` |
-//! | Owner substitution rewrites compound bounds and expansions while preserving capture self-placeholders. | pure data structure or algorithm | — | `infer::substitution::tests::compound_owner_substitution_rewrites_bounds_and_expansions` |
+//! | Owner substitution rewrites compound bounds while preserving capture self-placeholders. | pure data structure or algorithm | — | `infer::substitution::tests::compound_owner_substitution_rewrites_bounds` |
 //! | Platform occurrences retain warning projections in owner and inference substitution. | pure data structure or algorithm | REQ-7460 | `infer::tests::platform_occurrence_preserves_warning_projection` |
 //! | A Kotlin flexible Java reference array projects back to a JVM array type for Java readers. | pure data structure or algorithm | REQ-7460 | `java_view::tests::flexible_java_reference_array_maps_to_jvm_array` |
 //! | Positional declaration renaming keeps each occurrence's nullability. | pure data structure or algorithm | REQ-2443 | `context::tests::declaration_renaming_preserves_occurrence_nullability` |

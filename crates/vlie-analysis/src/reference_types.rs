@@ -9,8 +9,8 @@ use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, TypeId};
 use vlie_types::{Type, TypeKind};
 
-/// The class a type names, looking through arrays, platform types, and
-/// typealiases.
+/// The class a type names, looking through arrays, platform types and
+/// captures.
 pub fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
     // A capture has its upper bound's class (JLS 4.9).
     let mut ty = ty;
@@ -20,7 +20,6 @@ pub fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
             TypeKind::Applied { base, .. } => return Some(*base),
             TypeKind::Array(element) => ty = *element,
             TypeKind::Flexible { lower, .. } => ty = *lower,
-            TypeKind::Alias { expansion, .. } => ty = *expansion,
             _ => return None,
         }
     }
@@ -110,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn class_of_unwraps_flexible_and_alias_types() {
+    fn class_of_unwraps_flexible_types() {
         let db = vlie_salsa::TestDb::new();
         let db_ref = db.db();
         let target = TypeId::new(
@@ -138,15 +137,6 @@ mod tests {
             },
             vlie_types::Nullability::NotNull,
         );
-        let alias = Type::new(
-            db_ref,
-            TypeKind::Alias {
-                alias_id: target,
-                expansion: flexible,
-            },
-            vlie_types::Nullability::NotNull,
-        );
         assert_eq!(class_of(db_ref, flexible), Some(target));
-        assert_eq!(class_of(db_ref, alias), Some(target));
     }
 }

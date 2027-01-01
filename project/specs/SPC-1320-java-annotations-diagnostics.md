@@ -422,8 +422,8 @@ javac, so `@Deprecated` on one is silent. An ineffective `@Deprecated`
 inside an enclosing deprecated declaration (marked by `@Deprecated` or a
 `@deprecated` doc tag) is suppressed (REQ-5798).
 
-- Level: `Warning` | Lint: `deprecation` (default off) | Tag:
-  `Unnecessary` | Stage: semantic analysis (`vlie-analysis`)
+- Level: `Warning` | Lint: `deprecation` (default off, not mandatory) |
+  Tag: `Unnecessary` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.warn.deprecated.annotation.has.no.effect`
 - Message:
   `"'@Deprecated' has no effect on a local variable. Remove it."`
@@ -878,6 +878,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J15017` | `deprecated-package-declaration`                 | `@Deprecated` on the package of a `package-info.java`, with a simple name, a qualified name and one split across lines, and `@java.lang.Deprecated(forRemoval = true)` beside another annotation                                           |
 | `J15017` | `package-deprecation-suppressed`                 | near miss: `@SuppressWarnings("deprecation")` on the same package declaration                                                                                                                                                              |
 | `J15017` | `package-annotation-not-java-lang-deprecated`    | near miss: `@Deprecated` naming a same-package annotation type `Deprecated`                                                                                                                                                                |
+| `J15017` | `without-warnings`                               | near miss: `@Deprecated` on a parameter and a local with `-Xlint:deprecation -nowarn`, because javac logs this warning as one that is not mandatory                                                                                        |
 | `J15018` | `reifiable-varargs-element`                      | with `-Xlint:varargs`, `@SafeVarargs` on `int...`, `String...` and `List<?>...`                                                                                                                                                            |
 | `J15018` | `non-reifiable-varargs-element`                  | near miss: `@SafeVarargs` on `T...` and `List<String>...`                                                                                                                                                                                  |
 | `J15018` | `after-failed-parse`                             | `@SafeVarargs` on `int...` in a file whose parse failed, which javac reports past the parse error                                                                                                                                          |

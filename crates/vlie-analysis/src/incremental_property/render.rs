@@ -230,14 +230,6 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
                 render_type(db, *upper)
             )
         }
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => format!(
-            "alias {} = {}",
-            render_nominal(db.db(), *alias_id),
-            render_type(db, *expansion)
-        ),
         TypeKind::Captured {
             owner,
             index,

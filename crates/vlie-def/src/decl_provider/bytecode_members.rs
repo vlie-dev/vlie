@@ -102,7 +102,7 @@ impl BytecodeTypeDecl {
         let stub_type_ref = member.signature.return_type.as_ref()?;
         let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability(db));
         Some(
-            match stated_nullability(member.nullability, member.nullability_annotation.as_ref()) {
+            match stated_nullability(member.nullability, &member.type_annotations) {
                 Some(n) => with_top_level_nullability(ty, n),
                 None => ty,
             },
@@ -157,12 +157,10 @@ impl BytecodeTypeDecl {
         if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
             return None;
         }
-        let defaults = self.effective_scope_defaults(db);
         Some(JavaMemberNullabilityInfo {
-            class_default_fqn: defaults.class_default_annotation,
-            params_default_fqn: defaults.params_default_annotation,
-            member: member.nullability_annotation.clone(),
-            params: member.param_nullability_annotations.clone(),
+            scopes: self.nullability_scopes(db),
+            member: member.type_annotations.clone(),
+            params: member.param_type_annotations.clone(),
             return_is_primitive: member
                 .signature
                 .return_type
@@ -203,9 +201,9 @@ impl BytecodeTypeDecl {
                 match stated_nullability(
                     member.param_nullability.get(i).copied().unwrap_or_default(),
                     member
-                        .param_nullability_annotations
+                        .param_type_annotations
                         .get(i)
-                        .and_then(Option::as_ref),
+                        .map_or(&[][..], Vec::as_slice),
                 ) {
                     Some(n) => with_top_level_nullability(ty, n),
                     None => ty,

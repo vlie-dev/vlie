@@ -27,8 +27,8 @@ use vlie_def::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item
 use vlie_hir::{BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
 use vlie_salsa::{Db, FileId, JvmString, SourceFile, TypeId};
 use vlie_types::constant::{
-    BinaryOperator, Constant, UnaryOperator, UnsignedConstant, UnsignedType, fold_binary,
-    fold_unary,
+    BinaryOperator, Constant, ConstantString, MAX_KEPT_UNITS, UnaryOperator, UnsignedConstant,
+    UnsignedType, fold_binary, fold_unary,
 };
 use vlie_types::{Nullability, PrimitiveType};
 
@@ -438,7 +438,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             Expr::BinaryOp { lhs, rhs, op } => Operand(*lhs, Fold::BinaryLeft(*op, *rhs)),
             Expr::StringConcat(parts) => match parts.first() {
                 Some(&first) => Operand(first, Fold::StringConcat(0)),
-                None => Value(Constant::String(JvmString::from(""))),
+                None => Value(Constant::String("".into())),
             },
             Expr::Call {
                 receiver: None,
@@ -579,14 +579,27 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     }
 
     /// Concatenates already-evaluated template parts in linear time while
-    /// preserving lone UTF-16 surrogates.
+    /// preserving lone UTF-16 surrogates. No units are gathered past the
+    /// length a constant string is kept at.
     fn concat_parts(&self, parts: &[ExprId<'db>]) -> Option<Constant> {
         let mut text = String::new();
         let mut units: Option<Vec<u16>> = None;
+        let mut len = 0usize;
+        // The value so far, once it is too long to keep.
+        let mut long: Option<ConstantString> = None;
         for &part in parts {
             let piece = kotlin_string(self.value(part)?);
             #[cfg(test)]
             STRING_CONCAT_PART_STEPS.with(|steps| steps.set(steps.get() + 1));
+            len = len.saturating_add(piece.utf16_len());
+            let kept = piece.text().filter(|_| len <= MAX_KEPT_UNITS);
+            let Some(piece) = kept else {
+                let start = long
+                    .take()
+                    .unwrap_or_else(|| joined(std::mem::take(&mut text), units.take()));
+                long = Some(start.concat(&piece));
+                continue;
+            };
             match (&mut units, piece.as_str()) {
                 (None, Some(s)) => {
                     #[cfg(test)]
@@ -618,10 +631,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 }
             }
         }
-        let result = match units {
-            Some(buf) => JvmString::from_units(&buf),
-            None => JvmString::from(text),
-        };
+        let result = long.unwrap_or_else(|| joined(text, units));
         Some(Constant::String(result))
     }
 
@@ -739,6 +749,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     }
 }
 
+/// The string of a template's gathered parts: `text`, or `units` when a part
+/// had a lone surrogate.
+fn joined(text: String, units: Option<Vec<u16>>) -> ConstantString {
+    match units {
+        Some(buf) => JvmString::from_units(&buf).into(),
+        None => JvmString::from(text).into(),
+    }
+}
+
 /// Evaluates `left op right` for a Kotlin binary operator, using IEEE 754
 /// equality for statically-known `Float` and `Double` operands.
 fn fold_kotlin_binary(op: BinaryOp, left: &Constant, right: &Constant) -> Option<Constant> {
@@ -847,7 +866,7 @@ fn operator(op: BinaryOperator, left: &Constant, right: &Constant) -> Option<Con
 }
 
 /// Kotlin string conversion prints unsigned values in their source range.
-fn kotlin_string(value: &Constant) -> JvmString {
+fn kotlin_string(value: &Constant) -> ConstantString {
     match value {
         Constant::Unsigned(value) => value.magnitude().to_string().into(),
         other => other.java_string(),

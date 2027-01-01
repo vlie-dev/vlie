@@ -12,7 +12,7 @@ use vlie_parser::{
     ast::{java::Expr, kotlin::KtExpr},
     positioning::significant_range,
 };
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::change_signature::effects::Evaluation;
 
@@ -331,7 +331,7 @@ pub(super) fn primitive(db: &dyn Db, ty: vlie_types::Type<'_>) -> bool {
 // shared. Calls, property getters, overloaded operators, delegated variables
 // and variables another function writes are excluded.
 fn reads<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     node: &SyntaxNode,
@@ -446,7 +446,7 @@ fn insertion_in_block(
 /// block that contains all replacements. Branches may reuse an earlier
 /// evaluation, but cannot move a conditional evaluation out of its branch.
 pub(super) fn occurrences(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     selection: &Selection,
@@ -550,7 +550,7 @@ pub(super) fn occurrences(
 }
 
 fn writes_binding<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     node: &SyntaxNode,

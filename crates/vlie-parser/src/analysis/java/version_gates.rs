@@ -25,7 +25,7 @@ use vlie_common::{
 };
 
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
-use crate::ast::java::ConstructorDecl;
+use crate::ast::java::{ConstructorDecl, HasBody};
 use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 
 /// Reports a use of `feature` at `range` when the file's release lacks it,

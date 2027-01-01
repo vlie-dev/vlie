@@ -10,6 +10,7 @@
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use salsa::Database as _;
 use vlie_common::{FileId, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::SourceFile;

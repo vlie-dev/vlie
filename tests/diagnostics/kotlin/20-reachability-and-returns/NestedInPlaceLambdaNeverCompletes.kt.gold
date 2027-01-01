@@ -1,5 +1,6 @@
 ## Source
-//! verdict: kotlinc 2.5.0 reject h=c04453ff886bcd65 UNINITIALIZED_VARIABLE@40:12 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@44:86 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@47:53 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@50:57
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 reject h=c04453ff886bcd65 UNINITIALIZED_VARIABLE@41:12 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@45:86 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@48:53 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@51:57
 // A lambda that its contract runs exactly once and that can't complete
 // normally ends the code around it, at any depth.
 import kotlin.contracts.ExperimentalContracts
@@ -53,9 +54,9 @@ fun inner(): Int { once inner@{ once { return@inner } } }
 
 ## Diagnostics
   (count: 6)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  31:65..31:77  "return@outer"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  39:31..39:40  "value = 1"
-K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  40:12..40:17  "value"
-K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'conditional' return a 'Int'. Add a 'return' on the fall-through path.  44:86..44:87  "}"
-K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'maybe' return a 'Int'. Add a 'return' on the fall-through path.  47:53..47:54  "}"
-K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'inner' return a 'Int'. Add a 'return' on the fall-through path.  50:57..50:58  "}"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  32:65..32:77  "return@outer"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  40:31..40:40  "value = 1"
+K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  41:12..41:17  "value"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'conditional' return a 'Int'. Add a 'return' on the fall-through path.  45:86..45:87  "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'maybe' return a 'Int'. Add a 'return' on the fall-through path.  48:53..48:54  "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'inner' return a 'Int'. Add a 'return' on the fall-through path.  51:57..51:58  "}"

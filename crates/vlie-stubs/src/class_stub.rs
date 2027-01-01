@@ -469,32 +469,16 @@ pub enum PreviewApi {
     Reflective,
 }
 
-/// Java nullability or mutability annotation provenance recorded on a
-/// bytecode class member or parameter, so Kotlin compilations can evaluate
-/// it under their own `-Xjsr305`, `-Xjspecify-annotations`, and
-/// `-Xnullability-annotations` modes.
+/// A Java annotation that states the nullability or mutability of the type it
+/// is on, under some compiler and options.
 #[derive(
     Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
 )]
-pub struct JavaNullabilityAnnotation {
-    /// Nullability stated by the annotation (`NonNull`, `Nullable`, or `Unknown`).
-    pub nullability: MemberNullability,
-    /// Dotted FQN of the nullability annotation (e.g. `"javax.annotation.Nonnull"`).
-    /// Empty when the record carries only mutability.
+pub struct JavaTypeAnnotation {
+    /// The dotted name of the annotation's class.
     pub fqn: SmolStr,
-    /// Whether the annotation is a JSR-305 default or nickname qualifier
-    /// (`@ParametersAreNonnullByDefault`, etc.) governed by `-Xjsr305`.
-    pub is_jsr305_qualifier: bool,
-    /// Dotted FQN of a JetBrains mutability annotation (`@Unmodifiable` /
-    /// `@UnmodifiableView`), if present.
-    pub mutability_fqn: Option<SmolStr>,
-}
-
-impl JavaNullabilityAnnotation {
-    /// Whether a qualifier explicitly leaves the type flexible, overriding scope defaults.
-    pub fn explicitly_unspecified(&self) -> bool {
-        self.nullability == MemberNullability::Unknown && !self.fqn.is_empty()
-    }
+    /// The constant that `javax.annotation.Nonnull` states as `when`.
+    pub when: Option<SmolStr>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
@@ -510,12 +494,12 @@ pub struct MemberStub {
     /// The nullability each parameter's annotations give it, in parameter
     /// order; empty when none is annotated.
     pub param_nullability: Vec<MemberNullability>,
-    /// Java annotation provenance for `nullability` (and optional mutability),
-    /// when read from Java bytecode annotations.
-    pub nullability_annotation: Option<JavaNullabilityAnnotation>,
-    /// Per-parameter Java annotation provenance aligned with `param_types`;
-    /// empty when no parameter carries a Java nullability/mutability annotation.
-    pub param_nullability_annotations: Vec<Option<JavaNullabilityAnnotation>>,
+    /// The Java annotations of the field or return type, each once, which a
+    /// Kotlin compilation weighs under its own options.
+    pub type_annotations: Vec<JavaTypeAnnotation>,
+    /// The same for each parameter type, in parameter order; empty when none
+    /// has one.
+    pub param_type_annotations: Vec<Vec<JavaTypeAnnotation>>,
     /// The member's erased JVM descriptor, `(ILjava/lang/String;)V`, as
     /// the structural class-file member writes it; empty for a member
     /// represented only by Kotlin metadata.
@@ -608,13 +592,10 @@ pub struct ClassStub {
     #[serde(default)]
     pub ambiguous_kotlin_function_members: Vec<u32>,
     pub nullability_default: Nullability,
-    /// Dotted FQN of the class-level default nullability annotation (such as
-    /// `"org.jspecify.annotations.NullMarked"`), or `None` for Kotlin stubs
-    /// and unannotated Java classes.
-    pub nullability_default_annotation: Option<SmolStr>,
-    /// Dotted FQN of a class-level parameter default annotation (such as
-    /// `"javax.annotation.ParametersAreNonnullByDefault"`), if present.
-    pub params_default_annotation: Option<SmolStr>,
+    /// The dotted names of the class's own annotations that give the types in
+    /// it a default nullability, such as
+    /// `"org.jspecify.annotations.NullMarked"`, in the class file's order.
+    pub nullability_scope_annotations: Vec<SmolStr>,
     pub kotlin_info: Option<KotlinClassInfo>,
     pub source_file: Option<String>,
     /// Whether the class is deprecated, and for removal.

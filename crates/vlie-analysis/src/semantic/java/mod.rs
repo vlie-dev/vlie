@@ -34,7 +34,6 @@ mod redeclaration;
 mod redundant;
 mod resolution;
 mod serial;
-mod string_limits;
 mod unused_imports;
 
 /// Whether `node` is the implicit class the parser builds for a compact
@@ -89,7 +88,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(generics::TypeFormCheck),
             Box::new(compatibility::NotAVariableCheck),
             Box::new(compatibility::ClassFileLimitsCheck),
-            Box::new(string_limits::StringConstantLimitsCheck),
             Box::new(redeclaration::RedeclarationCheck),
             Box::new(redeclaration::SameBinaryNameCheck),
             Box::new(redeclaration::MemberRedeclarationCheck),

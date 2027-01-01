@@ -5,29 +5,38 @@
 //
 // This grammar specifies the structure of Java's concrete syntax tree.
 // It does not specify parsing rules (ambiguities, precedence, etc are out of scope).
-// Tokens are processed — contextual keywords are recognised, compound operators glued.
+//
+// Each rule lists every child the parser gives the node in a full parse without a
+// syntax error, tokens included, in source order. That covers constructs the parser
+// keeps for the syntax analysis to report. A diet parse puts a BLOCK_STUB in the place
+// of a body, a syntax error can leave out any child or add an ERROR node, and the root
+// of a parsed fragment (a type, an expression, a type parameter list) holds that
+// fragment alone; the rules don't repeat these.
 //
 // Legend:
 //
 //   //          — comment
 //   Name =     — non-terminal definition
-//   'ident'    — token (terminal)
+//   'text'     — token with this text; a word that is no keyword of the lexer is an
+//                identifier token with this text
+//   'ident', 'int_literal' — any token of the kind of this name
 //   A B        — sequence
 //   A | B      — alternation
 //   A*         — zero or more repetition
 //   A?         — zero or one repetition
 //   (A)        — same as A
-//   label:A    — suggested name for field of AST node
+//   label:A    — name of the accessor for A; without one the type names it
 
 //*************************//
 //     Top-level           //
 //*************************//
 
+// A file that holds only annotations has a ModifierList and no declaration.
 SourceFile =
-  PackageDecl? (ImportDecl | ImportModuleDecl)* Item*
+  ModifierList? PackageDecl? (ImportDecl | ImportModuleDecl | ';')* (Item | ';')*
 
 PackageDecl =
-  Annotation* 'package' NameRef ('.' NameRef)* ';'
+  ModifierList? 'package' NameRef ('.' NameRef)* ';'
 
 ImportDecl =
   'import' 'static'? NameRef ('.' NameRef)* ('.' '*')? ';'
@@ -47,35 +56,43 @@ Item =
 //     Declarations        //
 //*************************//
 
+// The keyword that introduces a list of types is a child of the declaration, not of
+// the list. The implicit class of a compact source file is its body alone.
 ClassDecl =
-  ModifierList? 'class' Name TypeParamList? SuperClass? ImplementsList? PermitsList? ClassBody
+  ModifierList? 'class' Name TypeParamList? ('extends' SuperClass)? ('implements' ImplementsList)? ('permits' PermitsList)? ClassBody
+| ClassBody
 
 InterfaceDecl =
-  ModifierList? 'interface' Name TypeParamList? ExtendsList? PermitsList? ClassBody
+  ModifierList? 'interface' Name TypeParamList? ('extends' ExtendsList)? ('permits' PermitsList)? ClassBody
 
 EnumDecl =
-  ModifierList? 'enum' Name ImplementsList? EnumBody
+  ModifierList? 'enum' Name TypeParamList? ('implements' ImplementsList)? EnumBody
 
 RecordDecl =
-  ModifierList? 'record' Name TypeParamList? ParamList ImplementsList? ClassBody
+  ModifierList? 'record' Name TypeParamList? ParamList ('extends' ExtendsList)? ('implements' ImplementsList)? ClassBody
 
 AnnotationDecl =
-  ModifierList? '@' 'interface' Name ClassBody
+  ModifierList? '@' 'interface' Name TypeParamList? ('extends' ExtendsList)? ClassBody
 
+// `void` is a token of the declaration, or a PrimitiveType when annotations come
+// between the type parameters and it.
 MethodDecl =
-  ModifierList? TypeParamList? type:Type Name ParamList Dimensions? ThrowsList? body:Block?
+  ModifierList? TypeParamList? ('void' | type:Type) Name ParamList Dimensions? ('throws' ThrowsList)? ('default' ('{' | '}' | ',' | default_value:ElementValue)*)? (body:Block | ';')
 
 FieldDecl =
-  ModifierList? type:Type Declarator*
+  ModifierList? type:Type Declarator (',' Declarator)* ';'
 
+// A compact constructor has no ParamList.
 ConstructorDecl =
-  ModifierList? TypeParamList? Name ParamList ThrowsList? body:Block
+  ModifierList? TypeParamList? Name ParamList? ('throws' ThrowsList)? body:Block
 
 EnumConstant =
   ModifierList? Name ArgList? ClassBody?
 
+// The annotations and keywords ahead of the type are direct children: a record
+// component takes no modifiers, and the syntax analysis reports each keyword.
 RecordComponent =
-  ModifierList? type:Type '...'? Name Dimensions?
+  (Annotation | 'public' | 'protected' | 'private' | 'static' | 'final' | 'abstract' | 'native' | 'synchronized' | 'transient' | 'volatile' | 'strictfp' | 'default' | 'sealed' | 'non' '-' 'sealed')* type:Type Annotation* '...'? Name Dimensions?
 
 InitializerBlock =
   'static'? Block
@@ -114,17 +131,21 @@ Stmt =
 Block =
   '{' Stmt* '}'
 
+// The `;` is missing in a `for` header and in a resource list. An access modifier is
+// no modifier of a local variable; the syntax analysis reports it.
 LocalVarDecl =
-  ModifierList? type:Type Declarator*
+  ('public' | 'protected' | 'private')? ModifierList? type:Type Declarator (',' Declarator)* ';'?
 
 IfStmt =
   'if' '(' condition:Expr ')' then_branch:Stmt ('else' else_branch:Stmt)?
 
 ForStmt =
-  'for' '(' init:(LocalVarDecl | Expr (',' Expr)*)? ';' condition:Expr? ';' update:(Expr (',' Expr)*)? ')' body:Stmt
+  'for' '(' (LocalVarDecl | init:Expr (',' init:Expr)*)? ';' condition:Expr? ';' (update:Expr (',' update:Expr)*)? ')' body:Stmt
 
+// The dimensions after the name are a Dimensions node when the first is annotated,
+// and plain brackets otherwise.
 ForEachStmt =
-  'for' '(' ModifierList? type:Type Name ('[' ']')* ':' iterable:Expr ')' body:Stmt
+  'for' '(' ModifierList? type:Type Name Dimensions? ('[' ']')* ':' iterable:Expr ')' body:Stmt
 
 WhileStmt =
   'while' '(' condition:Expr ')' body:Stmt
@@ -194,7 +215,6 @@ Expr =
 | ThisExpr
 | SuperExpr
 | ClassLiteralExpr
-| ArrayInitExpr
 
 BinaryExpr =
   lhs:Expr op:('||' | '&&' | '|' | '^' | '&' | '==' | '!=' | '<' | '>' | '<=' | '>=' | '<<' | '>>' | '>>>' | '+' | '-' | '*' | '/' | '%') rhs:Expr
@@ -206,7 +226,7 @@ PostfixExpr =
   Expr op:('++' | '--')
 
 CastExpr =
-  '(' type:Type ')' Expr
+  '(' type:Type ('&' bound:Type)* ')' Expr
 
 TernaryExpr =
   condition:Expr '?' then_branch:Expr ':' else_branch:Expr
@@ -214,55 +234,71 @@ TernaryExpr =
 AssignExpr =
   target:Expr op:('=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' | '>>>=') value:Expr
 
+// Without type arguments the receiver is the whole callee: `a.f(x)` is a
+// FieldAccessExpr followed by an ArgList. With type arguments the callee is flat.
 CallExpr =
   receiver:Expr ArgList
+| (receiver:Expr '.')? TypeArgList (NameRef | 'ident' | 'this' | 'super') ArgList
 
 FieldAccessExpr =
-  receiver:Expr '.' NameRef
+  receiver:Expr '.' Annotation* NameRef
 
 ArrayAccessExpr =
   array:Expr '[' index:Expr ']'
 
 NewExpr =
-  'new' TypeArgList? type:ClassType ArgList ClassBody?
+  (outer:Expr '.')? 'new' TypeArgList? type:Type ArgList? ClassBody?
 
 NewArrayExpr =
-  'new' type:Type ('[' Expr? ']')* ArrayInitExpr?
+  'new' TypeArgList? type:Type (Annotation* '[' Expr? ']')* ArrayInitExpr?
 
 LambdaExpr =
-  ParamList '->' body:(Expr | Block)
+  ParamList '->' (Expr | Block)
 
+// `int[]::new` and `List<String>::new` name a type the expression rules don't cover.
 MethodRefExpr =
-  receiver:Expr '::' TypeArgList? NameRef
+  (receiver:Expr | type:Type) '::' TypeArgList? (NameRef | 'new')
 
 // The parser always wraps the operand in a pattern node (TYPE_PATTERN for the
 // non-binding `o instanceof String` form too), so a bare `Type` is never produced.
 InstanceofExpr =
-  Expr 'instanceof' (TypePattern | RecordPattern)
+  Expr 'instanceof' (TypePattern | RecordPattern | UnnamedPattern)
 
 SwitchExpr =
   'switch' '(' selector:Expr ')' SwitchBody
 
 LiteralExpr =
-  value:('int_literal' | 'long_literal' | 'float_literal' | 'double_literal' | 'string_literal' | 'char_literal' | 'true' | 'false' | 'null')
+  value:('int_literal' | 'long_literal' | 'float_literal' | 'double_literal' | 'string_literal' | 'text_block' | 'char_literal' | 'bool_literal' | 'null_literal')
 
+// A case constant that is a simple name is an identifier token without a NameRef.
+// An annotated or parameterized type in the place of an expression, such as the
+// qualifier in `@A String::length`, is a Type.
 NameExpr =
   NameRef
+| 'ident'
+| Type
 
 ParenExpr =
   '(' Expr ')'
 
 ThisExpr =
-  (qualifier:NameRef '.')? 'this'
+  (qualifier:Expr '.')? 'this'
 
 SuperExpr =
-  (qualifier:NameRef '.')? 'super'
+  (qualifier:Expr '.')? 'super'
 
+// `int.class` holds the primitive type; every other class name is an expression, and
+// an array of them a NameExpr that holds the type.
 ClassLiteralExpr =
-  type:Type '.' 'class'
+  (qualifier:Expr | type:Type) '.' 'class'
 
 ArrayInitExpr =
-  '{' (Expr (',' Expr)* ','?)? '}'
+  '{' (VarInit (',' VarInit)*)? ','? '}'
+
+// What a declared variable or an array element starts with (JLS §8.3).
+VarInit =
+  Expr
+| ArrayInitExpr
 
 //*************************//
 //     Types               //
@@ -276,28 +312,33 @@ Type =
 | VarType
 
 PrimitiveType =
-  'byte' | 'short' | 'int' | 'long' | 'float' | 'double' | 'char' | 'boolean' | 'void'
+  Annotation* ('byte' | 'short' | 'int' | 'long' | 'float' | 'double' | 'char' | 'boolean' | 'void')
 
+// A qualified type is flat: each segment is a NameRef with its annotations ahead and
+// its type arguments behind. The element type of `a.B[].class` keeps the shape of the
+// expression it was read as.
 ClassType =
-  qualifier:ClassType? '.' Annotation* NameRef TypeArgList?
+  Annotation* NameRef TypeArgList? ('.' Annotation* NameRef TypeArgList?)*
+| qualifier:Expr '.' NameRef
 
+// The brackets of a class literal's array have no Dimensions.
 ArrayType =
-  element_type:Type Dimensions
+  element_type:Type (Dimensions | '[' ']')
 
 WildcardType =
   '?' (('extends' | 'super') Type)?
 
 VarType =
-  'var'
+  'var' TypeArgList?
 
 TypeArgList =
   '<' (TypeArg (',' TypeArg)*)? '>'
 
 TypeArg =
-  Type | WildcardType
+  Annotation* Type
 
 TypeParamList =
-  '<' (TypeParam (',' TypeParam)*)? '>'
+  '<' TypeParam (',' TypeParam)* '>'
 
 TypeParam =
   Annotation* Name TypeBound?
@@ -317,14 +358,12 @@ TypePattern =
 
 // A record pattern takes no modifiers; the syntax analysis reports any.
 RecordPattern =
-  ModifierList? type:ClassType '(' (pattern:Pattern (',' pattern:Pattern)*)? ')'
+  ModifierList? type:Type '(' (Pattern (',' Pattern)*)? ')'
 
 // javac accepts modifiers ahead of `_`, as in `R(final _)`.
 UnnamedPattern =
   ModifierList? '_'
 
-// A `when` guard (Java 21+) is emitted as flat `'when' Expr` siblings inside the
-// switch label, mirroring the reference parser's tree — there is no dedicated guarded-pattern node.
 Pattern =
   TypePattern
 | RecordPattern
@@ -347,37 +386,47 @@ ModifierList =
   (Annotation | 'public' | 'protected' | 'private' | 'static' | 'final' | 'abstract' | 'native' | 'synchronized' | 'transient' | 'volatile' | 'strictfp' | 'default' | 'sealed' | 'non' '-' 'sealed')*
 
 Annotation =
-  '@' NameRef ('.' NameRef)* ('(' AnnotationElem* ')')?
+  '@' NameRef ('.' NameRef)* ('(' (AnnotationElem (',' AnnotationElem)*)? ')')?
 
+// An array of values is flat: its braces and commas are children of the element.
 AnnotationElem =
-  NameRef '=' Expr
-| Expr
+  (NameRef '=')? ('{' | '}' | ',' | value:ElementValue)*
 
+ElementValue =
+  Expr
+| Annotation
+
+// The list of a record header holds RecordComponents, and that of a lambda may have
+// no parentheses.
 ParamList =
   '(' (Param (',' Param)*)? ')'
+| '(' RecordComponent (',' RecordComponent)* ')'
+| Param
 
+// A receiver parameter ends in `this`; an implicit lambda parameter is a name alone.
 Param =
-  ModifierList? type:Type '...'? Name Dimensions?
+  ModifierList? (type:Type Annotation* '...'?)? (Name Dimensions? | (NameRef '.')* 'this')
 
 ArgList =
   '(' (Expr (',' Expr)*)? ')'
 
+// The body of a compact source file's implicit class has no braces.
 ClassBody =
-  '{' (MethodDecl | FieldDecl | ConstructorDecl | ClassDecl | InterfaceDecl | EnumDecl | RecordDecl | AnnotationDecl | InitializerBlock | EnumConstant)* '}'
+  '{'? (MethodDecl | FieldDecl | ConstructorDecl | ClassDecl | InterfaceDecl | EnumDecl | RecordDecl | AnnotationDecl | InitializerBlock | ';')* '}'?
 
 EnumBody =
-  '{' EnumConstant* ';'? (MethodDecl | FieldDecl | ConstructorDecl | ClassDecl | InterfaceDecl | InitializerBlock)* '}'
+  '{' ','? (EnumConstant ','?)* ';'? (MethodDecl | FieldDecl | ConstructorDecl | ClassDecl | InterfaceDecl | EnumDecl | RecordDecl | AnnotationDecl | InitializerBlock | ';')* '}'
 
 SwitchBody =
   '{' (SwitchCase | SwitchRule)* '}'
 
-// A `when` guard (Java 21+) is emitted as flat `'when' Expr` siblings before the
-// `:` / `->` (see the Patterns note above).
+// A `when` guard is flat `'when' Expr` siblings behind the labels, mirroring the
+// reference parser's tree: there is no guarded-pattern node.
 SwitchCase =
-  ('case' Expr (',' Expr)* | 'default') ('when' Expr)? ':' Stmt*
+  ('case' (Expr | Pattern | 'default') (',' (Expr | Pattern | 'default'))* ('when' guard:Expr)? | 'default') ':' Stmt*
 
 SwitchRule =
-  ('case' Expr (',' Expr)* | 'default') ('when' Expr)? '->' (Block | Expr ';' | ThrowStmt)
+  ('case' (Expr | Pattern | 'default') (',' (Expr | Pattern | 'default'))* ('when' guard:Expr)? | 'default') '->' (Block | ThrowStmt | body:Expr ';')
 
 // The catch parameter is emitted flat (no PARAM wrapper) to match the reference
 // parser's elided catch-section parameter: modifiers, the (possibly multi-`|`) type, and the
@@ -389,28 +438,28 @@ FinallyClause =
   'finally' Block
 
 ResourceList =
-  '(' (LocalVarDecl | Expr) (';' (LocalVarDecl | Expr))* ')'
+  '(' (LocalVarDecl | Expr) (';' (LocalVarDecl | Expr))* ';'? ')'
 
 ThrowsList =
-  'throws' Type (',' Type)*
+  Type (',' Type)*
 
 ImplementsList =
-  'implements' Type (',' Type)*
+  Type (',' Type)*
 
 ExtendsList =
-  'extends' Type (',' Type)*
+  Type (',' Type)*
 
 PermitsList =
-  'permits' Type (',' Type)*
+  Type (',' Type)*
 
 Declarator =
-  Name Dimensions? ('=' Expr)?
+  Name Dimensions? ('=' init:VarInit)?
 
 Dimensions =
-  ('[' ']')*
+  (Annotation* '[' ']')*
 
 SuperClass =
-  'extends' Type
+  Type
 
 ModuleDecl =
   ModifierList? 'open'? 'module' NameRef ('.' NameRef)* ModuleBody

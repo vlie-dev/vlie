@@ -446,7 +446,7 @@ fn eval_one_counted<'db>(
                 && let Expected::Type(InferTy::Resolved(expected)) = ctx.expected()
                 && !expected.has_error(ctx.db)
             {
-                let nullable = crate::context::nullable_type(ctx.db, *expected);
+                let nullable = expected.or_null(ctx.db);
                 sched_child_with_expected(
                     stack,
                     *lhs_e,
@@ -582,7 +582,7 @@ fn eval_one_counted<'db>(
                         if args.is_empty() && !vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty());
                     if !bare && !target.has_error(ctx.db) {
                         if *safe {
-                            target = crate::context::nullable_type(ctx.db, target);
+                            target = target.or_null(ctx.db);
                         }
                         ctx.kotlin_cast_targets.insert(call, target);
                     }
@@ -1516,13 +1516,13 @@ pub(super) fn post_expr<'db>(
             super::unstable_smartcast::settle_in_nullable_value(ctx, *receiver);
             let inner = ctx.expr_ty(*call);
             let ty = match inner {
-                InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
+                InferTy::Resolved(t) => InferTy::Resolved(t.or_null(ctx.db)),
                 other => other,
             };
             // The value of `x?.y` is nullable whatever `y` is, so a smart
             // cast `y` can't keep matters only where it names another class.
             if let Some(mut cast) = ctx.in_progress.unstable_smartcasts.remove(call) {
-                cast.declared = crate::context::nullable_type(ctx.db, cast.declared);
+                cast.declared = cast.declared.or_null(ctx.db);
                 if ty != InferTy::Resolved(cast.declared) {
                     ctx.in_progress.unstable_smartcasts.insert(expr_id, cast);
                 }
@@ -1699,11 +1699,7 @@ pub(super) fn post_expr<'db>(
             super::flow::check_inconvertible_cast(ctx, expr_id, &operand_ty, ty);
             // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
             // rather than throwing when the operand is not a `T`.
-            let result = if *safe {
-                crate::context::nullable_type(ctx.db, ty)
-            } else {
-                ty
-            };
+            let result = if *safe { ty.or_null(ctx.db) } else { ty };
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(result));
             // A Kotlin cast `x as T` that completes proves `x` a `T` for the

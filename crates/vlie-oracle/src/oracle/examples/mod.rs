@@ -88,12 +88,19 @@ struct Options {
     /// The javac options it passes that turn diagnostics on, `-Xdoclint`,
     /// which turn on the Vlie codes whose lint category names the option.
     option_lints: Vec<String>,
+    /// The pinned javac, whose version decides each warning's lint category.
+    compiler: vlie_common::JavaVersion,
 }
 
 /// Parses an example's `// options:` words, with `${jdk.version}` replaced
 /// by the pinned release, as the driver replaces it with its own.
 fn parse_options(words: &[&str], jdk_major: &str) -> Options {
-    let mut options = Options::default();
+    let mut options = Options {
+        compiler: parse_level(jdk_major).map_or(vlie_common::JavaVersion::LATEST, |level| {
+            vlie_common::JavaVersion(level)
+        }),
+        ..Options::default()
+    };
     let words: Vec<String> = words
         .iter()
         .map(|w| w.replace("${jdk.version}", jdk_major))
@@ -1246,7 +1253,11 @@ fn write_project(
     write_project_config(project, &config).context("writing .vlie/project.json")?;
     fs::write(
         project.join(".vlie.toml"),
-        super::lints_toml(&options.disabled_lints, &options.option_lints),
+        super::lints_toml(
+            &options.disabled_lints,
+            &options.option_lints,
+            options.compiler,
+        ),
     )
     .with_context(|| format!("writing {}", project.join(".vlie.toml").display()))?;
     Ok(config)

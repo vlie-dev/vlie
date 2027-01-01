@@ -238,7 +238,7 @@ impl TokenSnapshot {
         source: Arc<str>,
         tokens: Vec<Token>,
         offsets: Vec<u32>,
-        mut diagnostics: Vec<Diagnostic>,
+        diagnostics: Vec<Diagnostic>,
         checkpoints: Vec<Checkpoint>,
     ) -> Arc<Self> {
         debug_assert_eq!(tokens.len(), offsets.len());
@@ -246,9 +246,6 @@ impl TokenSnapshot {
             checkpoints.iter().all(|cp| cp.token_index < tokens.len()),
             "checkpoint token_index must point to an existing token"
         );
-        if language == Language::Java {
-            crate::lexer::java::collapse_chained_malformed_fp(&mut diagnostics);
-        }
         Arc::new(Self {
             language,
             source,

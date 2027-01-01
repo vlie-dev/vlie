@@ -263,10 +263,9 @@ flowchart LR
   `mentions`, `is_ground`, `vars_in`, `substitute`, and `replace_var`
   use iterative, DAG-memoized traversals with Salsa cancellation checks
   over all compound type children—including enclosing types, both
-  captured and flexible bounds, alias expansions, and
-  `warning_enhancement` payloads (`SPC-0500`)—preserving occurrence
-  nullability in Java and Kotlin (`SPC-0510`) and following chained
-  variable instantiations.
+  captured and flexible bounds, and `warning_enhancement` payloads
+  (`SPC-0500`)—preserving occurrence nullability in Java and Kotlin
+  (`SPC-0510`) and following chained variable instantiations.
 - **`InferVar<'db>` and `Bound<'db>`**:
 - `Bound<'db>` holds
   `{ kind: BoundKind, ty: Type<'db>, source: BoundSource }` with
@@ -591,7 +590,7 @@ nested in either side unchanged.
   types at every depth); Java reduction (`reduce_ground`),
   `upper_bounds_compatible`, and Java conversion and subtyping strip
   nullness at comparison time via `Type::with_nullability_stripped`
-  (`crates/vlie-types/src/kind.rs`, `REQ-5850`).
+  (`crates/vlie-types/src/kind/nullability.rs`, `REQ-5850`).
   `with_nullability_stripped` resets nullness to
   `Nullability::Unknown`—never `NotNull`, which would manufacture false
   mismatches such as `String(Unknown)[] <: String(NotNull)[]` on exact

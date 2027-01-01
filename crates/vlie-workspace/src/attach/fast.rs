@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{ContentHash, FileId, SnapshotIdentityNamespace, TargetVersions, Undecodable};
-use vlie_salsa::Db;
+use vlie_salsa::{Db, VlieDatabase};
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
 
 use super::snapshot::{
@@ -236,8 +236,8 @@ pub(super) fn try_fast_rebase_attach(
     ))
 }
 
-pub(super) fn apply_fast_attach<D: Db>(
-    db: &mut D,
+pub(super) fn apply_fast_attach(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     fast: FastAttach,
     context: FastAttachContext,

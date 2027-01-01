@@ -3,82 +3,16 @@
 
 //! Typed AST wrappers for Java CST nodes.
 
+mod annotations;
 pub mod generated;
 pub mod make;
 
+pub use annotations::{AnnotatedDeclarations, modifier_annotations};
 pub use generated::*;
 
 use vlie_common::SyntaxKind;
 
 use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
-
-/// Every annotation written as a modifier of the declaration `decl`: the
-/// annotations in its modifier list and, for a method, the ones between its
-/// type parameters and its result (JLS 8.4), in source order.
-pub fn modifier_annotations(decl: &SyntaxNode) -> impl Iterator<Item = Annotation> + use<> {
-    let listed = decl
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-        .flat_map(|list| list.children().filter_map(Annotation::cast));
-    let after_type_params = MethodDecl::cast(decl.clone())
-        .into_iter()
-        .flat_map(|method| method.annotations_after_type_params());
-    listed.chain(after_type_params)
-}
-
-impl Annotation {
-    /// The declaration this annotation is written as a modifier of: the owner
-    /// of the modifier list that holds it, or the method whose type
-    /// parameters it follows. `None` for an annotation anywhere else, such as
-    /// in a type or as an element value, for one a package, type parameter or
-    /// record component holds as a direct child, and for one that ends a file
-    /// with no declaration after it, which modifies nothing.
-    pub fn modified_declaration(&self) -> Option<SyntaxNode> {
-        let parent = self.syntax().parent()?;
-        if parent.kind() == SyntaxKind::MODIFIER_LIST {
-            return parent
-                .parent()
-                .filter(|n| !matches!(n.kind(), SyntaxKind::SOURCE_FILE | SyntaxKind::ERROR));
-        }
-        parent
-            .ancestors()
-            .skip(1)
-            .find(|n| n.kind() != SyntaxKind::ARRAY_TYPE)
-            .and_then(MethodDecl::cast)
-            .filter(|method| {
-                method
-                    .annotations_after_type_params()
-                    .any(|a| a.syntax() == self.syntax())
-            })
-            .map(|method| method.syntax().clone())
-    }
-
-    /// The declaration this annotation annotates: the one it modifies
-    /// ([`Self::modified_declaration`]), or the package, type parameter or
-    /// record component that holds it. `None` when it stands in a type
-    /// position, is another annotation's element value or annotates nothing.
-    ///
-    /// The tree keeps a declaration's annotations in its modifier list, a
-    /// pattern's and a lambda parameter's included, except that a package,
-    /// type parameter and record component take them as direct children.
-    /// There only an annotation ahead of every other child node modifies the
-    /// declaration: one after the declared type, as in `int @A ... values`,
-    /// annotates the type.
-    pub fn annotated_declaration(&self) -> Option<SyntaxNode> {
-        if let Some(decl) = self.modified_declaration() {
-            return Some(decl);
-        }
-        let parent = self.syntax().parent()?;
-        let holds_annotations = matches!(
-            parent.kind(),
-            SyntaxKind::PACKAGE_DECL | SyntaxKind::TYPE_PARAM | SyntaxKind::RECORD_COMPONENT
-        );
-        (holds_annotations
-            && std::iter::successors(self.syntax().prev_sibling(), |n| n.prev_sibling())
-                .all(|n| n.kind() == SyntaxKind::ANNOTATION))
-        .then_some(parent)
-    }
-}
 
 impl RecordDecl {
     /// The components the record's own header declares, in order. A record
@@ -89,36 +23,11 @@ impl RecordDecl {
             list.syntax()
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::RECORD_COMPONENT)
-                .collect::<Vec<_>>()
         })
     }
 }
 
 impl MethodDecl {
-    /// The annotations written between the method's type parameters and its
-    /// result, as in `<T> @A String m()` (JLS 8.4).
-    ///
-    /// The tree keeps them at the head of the result's type node, where they
-    /// may annotate the type, as `@A String` does, or stand before `void`,
-    /// which no annotation can annotate. Either way they modify the method
-    /// declaration too, just as an annotation among its modifiers does
-    /// (JLS 9.7.4), so [`modifier_annotations`] reads them with the ones in
-    /// the method's modifier list.
-    pub fn annotations_after_type_params(&self) -> impl Iterator<Item = Annotation> + use<> {
-        let mut head = self.type_();
-        // `<T> @A String[] m()` annotates the element type of the array.
-        while let Some(Type::ArrayType(array)) = head {
-            head = array.element_type();
-        }
-        let head = head.filter(|_| self.type_param_list().is_some());
-        head.into_iter().flat_map(|ty| {
-            ty.syntax()
-                .children()
-                .take_while(|c| c.kind() == SyntaxKind::ANNOTATION)
-                .filter_map(Annotation::cast)
-        })
-    }
-
     /// Whether the method's result is `void`, written bare as in `void m()`
     /// or after annotations as in `<T> @A void m()`, where the tree wraps the
     /// keyword in a `PrimitiveType` with the annotations.
@@ -128,17 +37,6 @@ impl MethodDecl {
             Some(Type::PrimitiveType(primitive)) => primitive.void_token().is_some(),
             Some(_) => false,
         }
-    }
-}
-
-impl ImportModuleDecl {
-    /// The contextual `module` keyword token of an `import module M;`
-    /// declaration (JEP 511), lexed as an `IDENT` directly under the node.
-    pub fn module_token(&self) -> Option<SyntaxToken> {
-        self.syntax()
-            .children_with_tokens()
-            .filter_map(|e| e.into_token())
-            .find(|t| t.kind() == SyntaxKind::IDENT && t.text() == "module")
     }
 }
 
@@ -307,40 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn annotated_declaration_is_what_holds_the_annotation() {
-        use crate::parser::{ParseMode, parse_java};
-
-        let annotated = |source: &str| -> Vec<Option<SyntaxKind>> {
-            parse_java(source, ParseMode::Full)
-                .tree()
-                .syntax()
-                .descendants()
-                .filter_map(Annotation::cast)
-                .map(|a| a.annotated_declaration().map(|decl| decl.kind()))
-                .collect()
-        };
-        assert_eq!(
-            annotated(
-                "@A package p;\n\
-                 @A record R<@A T>(@A int c, int @A ... d) { <U> @A U m(@A int p) { return null; } }"
-            ),
-            [
-                Some(SyntaxKind::PACKAGE_DECL),
-                Some(SyntaxKind::RECORD_DECL),
-                Some(SyntaxKind::TYPE_PARAM),
-                Some(SyntaxKind::RECORD_COMPONENT),
-                None,
-                Some(SyntaxKind::METHOD_DECL),
-                Some(SyntaxKind::PARAM),
-            ]
-        );
-        assert_eq!(annotated("@A module m {}"), [Some(SyntaxKind::MODULE_DECL)]);
-        // Annotations with no declaration after them annotate nothing.
-        assert_eq!(annotated("@A @B"), [None, None]);
-        assert_eq!(annotated("class C {} @A"), [None]);
-    }
-
-    #[test]
     fn positional_nth_accessors_pick_operands() {
         use crate::parser::{ParseMode, parse_java};
 
@@ -351,7 +215,6 @@ mod tests {
             .descendants()
             .find_map(BinaryExpr::cast)
             .expect("a binary expression");
-        // lhs()/rhs() are positional nth(0)/nth(1) over Expr children.
         assert_eq!(bin.lhs().unwrap().syntax().text().to_string().trim(), "1");
         assert_eq!(bin.rhs().unwrap().syntax().text().to_string().trim(), "2");
     }

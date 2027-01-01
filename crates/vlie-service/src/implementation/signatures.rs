@@ -714,7 +714,6 @@ impl<'db> ClassReader<'db> {
                     (ty, boxed) = (*element, true);
                 }
                 TypeKind::Flexible { lower, .. } => ty = *lower,
-                TypeKind::Alias { expansion, .. } => ty = *expansion,
                 _ => break type_descriptor(db, ty, boxed),
             }
         };

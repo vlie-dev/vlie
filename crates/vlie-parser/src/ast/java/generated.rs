@@ -7,10 +7,22 @@
 
 use vlie_common::SyntaxKind;
 
-use crate::parser::{AstNode, SyntaxNode, SyntaxToken, support};
+use crate::parser::support::{self, Slot};
+use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
+
+/// Nodes that have `annotation_decls` children.
+pub trait HasAnnotationDecls: AstNode {
+    /// The `AnnotationDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn annotation_decls(&self) -> support::AstChildren<AnnotationDecl> {
+        support::children(self.syntax())
+    }
+}
 
 /// Nodes that have `annotations` children.
 pub trait HasAnnotations: AstNode {
+    /// The `Annotation` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn annotations(&self) -> support::AstChildren<Annotation> {
         support::children(self.syntax())
     }
@@ -18,6 +30,8 @@ pub trait HasAnnotations: AstNode {
 
 /// Nodes that have `arg_list` child.
 pub trait HasArgList: AstNode {
+    /// The `ArgList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn arg_list(&self) -> Option<ArgList> {
         support::child(self.syntax())
     }
@@ -25,6 +39,8 @@ pub trait HasArgList: AstNode {
 
 /// Nodes that have `block` child.
 pub trait HasBlock: AstNode {
+    /// The `Block` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn block(&self) -> Option<Block> {
         support::child(self.syntax())
     }
@@ -32,13 +48,17 @@ pub trait HasBlock: AstNode {
 
 /// Nodes that have `body` child.
 pub trait HasBody: AstNode {
-    fn body(&self) -> Option<Stmt> {
+    /// The `Block` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    fn body(&self) -> Option<Block> {
         support::child(self.syntax())
     }
 }
 
 /// Nodes that have `class_body` child.
 pub trait HasClassBody: AstNode {
+    /// The `ClassBody` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn class_body(&self) -> Option<ClassBody> {
         support::child(self.syntax())
     }
@@ -46,6 +66,8 @@ pub trait HasClassBody: AstNode {
 
 /// Nodes that have `class_decls` children.
 pub trait HasClassDecls: AstNode {
+    /// The `ClassDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn class_decls(&self) -> support::AstChildren<ClassDecl> {
         support::children(self.syntax())
     }
@@ -53,6 +75,8 @@ pub trait HasClassDecls: AstNode {
 
 /// Nodes that have `condition` child.
 pub trait HasCondition: AstNode {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn condition(&self) -> Option<Expr> {
         support::child(self.syntax())
     }
@@ -60,6 +84,8 @@ pub trait HasCondition: AstNode {
 
 /// Nodes that have `constructor_decls` children.
 pub trait HasConstructorDecls: AstNode {
+    /// The `ConstructorDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn constructor_decls(&self) -> support::AstChildren<ConstructorDecl> {
         support::children(self.syntax())
     }
@@ -67,6 +93,8 @@ pub trait HasConstructorDecls: AstNode {
 
 /// Nodes that have `declarators` children.
 pub trait HasDeclarators: AstNode {
+    /// The `Declarator` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn declarators(&self) -> support::AstChildren<Declarator> {
         support::children(self.syntax())
     }
@@ -74,20 +102,26 @@ pub trait HasDeclarators: AstNode {
 
 /// Nodes that have `dimensions` child.
 pub trait HasDimensions: AstNode {
+    /// The `Dimensions` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn dimensions(&self) -> Option<Dimensions> {
         support::child(self.syntax())
     }
 }
 
-/// Nodes that have `enum_constants` children.
-pub trait HasEnumConstants: AstNode {
-    fn enum_constants(&self) -> support::AstChildren<EnumConstant> {
+/// Nodes that have `enum_decls` children.
+pub trait HasEnumDecls: AstNode {
+    /// The `EnumDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn enum_decls(&self) -> support::AstChildren<EnumDecl> {
         support::children(self.syntax())
     }
 }
 
 /// Nodes that have `expr` child.
 pub trait HasExpr: AstNode {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn expr(&self) -> Option<Expr> {
         support::child(self.syntax())
     }
@@ -95,13 +129,26 @@ pub trait HasExpr: AstNode {
 
 /// Nodes that have `exprs` children.
 pub trait HasExprs: AstNode {
+    /// The `Expr` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn exprs(&self) -> support::AstChildren<Expr> {
         support::children(self.syntax())
     }
 }
 
+/// Nodes that have `extends_list` child.
+pub trait HasExtendsList: AstNode {
+    /// The `ExtendsList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    fn extends_list(&self) -> Option<ExtendsList> {
+        support::child(self.syntax())
+    }
+}
+
 /// Nodes that have `field_decls` children.
 pub trait HasFieldDecls: AstNode {
+    /// The `FieldDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn field_decls(&self) -> support::AstChildren<FieldDecl> {
         support::children(self.syntax())
     }
@@ -109,6 +156,8 @@ pub trait HasFieldDecls: AstNode {
 
 /// Nodes that have `implements_list` child.
 pub trait HasImplementsList: AstNode {
+    /// The `ImplementsList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn implements_list(&self) -> Option<ImplementsList> {
         support::child(self.syntax())
     }
@@ -116,6 +165,8 @@ pub trait HasImplementsList: AstNode {
 
 /// Nodes that have `initializer_blocks` children.
 pub trait HasInitializerBlocks: AstNode {
+    /// The `InitializerBlock` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn initializer_blocks(&self) -> support::AstChildren<InitializerBlock> {
         support::children(self.syntax())
     }
@@ -123,6 +174,8 @@ pub trait HasInitializerBlocks: AstNode {
 
 /// Nodes that have `interface_decls` children.
 pub trait HasInterfaceDecls: AstNode {
+    /// The `InterfaceDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn interface_decls(&self) -> support::AstChildren<InterfaceDecl> {
         support::children(self.syntax())
     }
@@ -130,6 +183,8 @@ pub trait HasInterfaceDecls: AstNode {
 
 /// Nodes that have `method_decls` children.
 pub trait HasMethodDecls: AstNode {
+    /// The `MethodDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn method_decls(&self) -> support::AstChildren<MethodDecl> {
         support::children(self.syntax())
     }
@@ -137,6 +192,8 @@ pub trait HasMethodDecls: AstNode {
 
 /// Nodes that have `modifier_list` child.
 pub trait HasModifierList: AstNode {
+    /// The `ModifierList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn modifier_list(&self) -> Option<ModifierList> {
         support::child(self.syntax())
     }
@@ -144,6 +201,8 @@ pub trait HasModifierList: AstNode {
 
 /// Nodes that have `name` child.
 pub trait HasName: AstNode {
+    /// The `Name` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn name(&self) -> Option<Name> {
         support::child(self.syntax())
     }
@@ -151,6 +210,8 @@ pub trait HasName: AstNode {
 
 /// Nodes that have `name_ref` child.
 pub trait HasNameRef: AstNode {
+    /// The `NameRef` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn name_ref(&self) -> Option<NameRef> {
         support::child(self.syntax())
     }
@@ -158,6 +219,8 @@ pub trait HasNameRef: AstNode {
 
 /// Nodes that have `name_refs` children.
 pub trait HasNameRefs: AstNode {
+    /// The `NameRef` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn name_refs(&self) -> support::AstChildren<NameRef> {
         support::children(self.syntax())
     }
@@ -165,13 +228,26 @@ pub trait HasNameRefs: AstNode {
 
 /// Nodes that have `param_list` child.
 pub trait HasParamList: AstNode {
+    /// The `ParamList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn param_list(&self) -> Option<ParamList> {
         support::child(self.syntax())
     }
 }
 
+/// Nodes that have `patterns` children.
+pub trait HasPatterns: AstNode {
+    /// The `Pattern` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn patterns(&self) -> support::AstChildren<Pattern> {
+        support::children(self.syntax())
+    }
+}
+
 /// Nodes that have `permits_list` child.
 pub trait HasPermitsList: AstNode {
+    /// The `PermitsList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn permits_list(&self) -> Option<PermitsList> {
         support::child(self.syntax())
     }
@@ -179,20 +255,35 @@ pub trait HasPermitsList: AstNode {
 
 /// Nodes that have `qualifier` child.
 pub trait HasQualifier: AstNode {
-    fn qualifier(&self) -> Option<NameRef> {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    fn qualifier(&self) -> Option<Expr> {
         support::child(self.syntax())
     }
 }
 
 /// Nodes that have `receiver` child.
 pub trait HasReceiver: AstNode {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn receiver(&self) -> Option<Expr> {
         support::child(self.syntax())
     }
 }
 
+/// Nodes that have `record_decls` children.
+pub trait HasRecordDecls: AstNode {
+    /// The `RecordDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    fn record_decls(&self) -> support::AstChildren<RecordDecl> {
+        support::children(self.syntax())
+    }
+}
+
 /// Nodes that have `selector` child.
 pub trait HasSelector: AstNode {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn selector(&self) -> Option<Expr> {
         support::child(self.syntax())
     }
@@ -200,6 +291,8 @@ pub trait HasSelector: AstNode {
 
 /// Nodes that have `stmts` children.
 pub trait HasStmts: AstNode {
+    /// The `Stmt` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn stmts(&self) -> support::AstChildren<Stmt> {
         support::children(self.syntax())
     }
@@ -207,6 +300,8 @@ pub trait HasStmts: AstNode {
 
 /// Nodes that have `switch_body` child.
 pub trait HasSwitchBody: AstNode {
+    /// The `SwitchBody` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn switch_body(&self) -> Option<SwitchBody> {
         support::child(self.syntax())
     }
@@ -214,6 +309,8 @@ pub trait HasSwitchBody: AstNode {
 
 /// Nodes that have `throws_list` child.
 pub trait HasThrowsList: AstNode {
+    /// The `ThrowsList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn throws_list(&self) -> Option<ThrowsList> {
         support::child(self.syntax())
     }
@@ -221,6 +318,8 @@ pub trait HasThrowsList: AstNode {
 
 /// Nodes that have `type_` child.
 pub trait HasType: AstNode {
+    /// The `Type` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn type_(&self) -> Option<Type> {
         support::child(self.syntax())
     }
@@ -228,6 +327,8 @@ pub trait HasType: AstNode {
 
 /// Nodes that have `type_arg_list` child.
 pub trait HasTypeArgList: AstNode {
+    /// The `TypeArgList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn type_arg_list(&self) -> Option<TypeArgList> {
         support::child(self.syntax())
     }
@@ -235,6 +336,8 @@ pub trait HasTypeArgList: AstNode {
 
 /// Nodes that have `type_param_list` child.
 pub trait HasTypeParamList: AstNode {
+    /// The `TypeParamList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     fn type_param_list(&self) -> Option<TypeParamList> {
         support::child(self.syntax())
     }
@@ -242,6 +345,8 @@ pub trait HasTypeParamList: AstNode {
 
 /// Nodes that have `types` children.
 pub trait HasTypes: AstNode {
+    /// The `Type` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     fn types(&self) -> support::AstChildren<Type> {
         support::children(self.syntax())
     }
@@ -272,19 +377,130 @@ impl AstNode for SourceFile {
 }
 
 impl SourceFile {
+    /// The `PackageDecl` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn package_decl(&self) -> Option<PackageDecl> {
         support::child(&self.syntax)
     }
+
+    /// The `ImportDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn import_decls(&self) -> support::AstChildren<ImportDecl> {
         support::children(&self.syntax)
     }
+
+    /// The `ImportModuleDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn import_module_decls(&self) -> support::AstChildren<ImportModuleDecl> {
         support::children(&self.syntax)
     }
+
+    /// The `Item` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn items(&self) -> support::AstChildren<Item> {
         support::children(&self.syntax)
     }
 }
+
+impl HasModifierList for SourceFile {}
+
+/// `ModifierList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ModifierList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for ModifierList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::MODIFIER_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::MODIFIER_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl ModifierList {
+    /// The first `public` token among the children. `None` without one.
+    pub fn public_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PUBLIC_KW)
+    }
+
+    /// The first `protected` token among the children. `None` without one.
+    pub fn protected_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PROTECTED_KW)
+    }
+
+    /// The first `private` token among the children. `None` without one.
+    pub fn private_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PRIVATE_KW)
+    }
+
+    /// The first `static` token among the children. `None` without one.
+    pub fn static_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STATIC_KW)
+    }
+
+    /// The first `final` token among the children. `None` without one.
+    pub fn final_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::FINAL_KW)
+    }
+
+    /// The first `abstract` token among the children. `None` without one.
+    pub fn abstract_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ABSTRACT_KW)
+    }
+
+    /// The first `native` token among the children. `None` without one.
+    pub fn native_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::NATIVE_KW)
+    }
+
+    /// The first `synchronized` token among the children. `None` without one.
+    pub fn synchronized_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SYNCHRONIZED_KW)
+    }
+
+    /// The first `transient` token among the children. `None` without one.
+    pub fn transient_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::TRANSIENT_KW)
+    }
+
+    /// The first `volatile` token among the children. `None` without one.
+    pub fn volatile_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::VOLATILE_KW)
+    }
+
+    /// The first `strictfp` token among the children. `None` without one.
+    pub fn strictfp_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STRICTFP_KW)
+    }
+
+    /// The first `default` token among the children. `None` without one.
+    pub fn default_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DEFAULT_KW)
+    }
+
+    /// The first `sealed` token among the children. `None` without one.
+    pub fn sealed_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "sealed")
+    }
+
+    /// The first `non` token among the children. `None` without one.
+    pub fn non_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "non")
+    }
+}
+
+impl HasAnnotations for ModifierList {}
 
 /// `PackageDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -310,17 +526,20 @@ impl AstNode for PackageDecl {
     }
 }
 
-impl HasAnnotations for PackageDecl {}
-impl HasNameRefs for PackageDecl {}
-
 impl PackageDecl {
+    /// The first `package` token among the children. `None` without one.
     pub fn package_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PACKAGE_KW)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasModifierList for PackageDecl {}
+impl HasNameRefs for PackageDecl {}
 
 /// `ImportDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -346,22 +565,29 @@ impl AstNode for ImportDecl {
     }
 }
 
-impl HasNameRefs for ImportDecl {}
-
 impl ImportDecl {
+    /// The first `import` token among the children. `None` without one.
     pub fn import_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::IMPORT_KW)
     }
+
+    /// The first `static` token among the children. `None` without one.
     pub fn static_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STATIC_KW)
     }
+
+    /// The first `*` token among the children. `None` without one.
     pub fn star_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STAR)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasNameRefs for ImportDecl {}
 
 /// `ImportModuleDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -387,60 +613,24 @@ impl AstNode for ImportModuleDecl {
     }
 }
 
-impl HasNameRefs for ImportModuleDecl {}
-
 impl ImportModuleDecl {
+    /// The first `import` token among the children. `None` without one.
     pub fn import_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::IMPORT_KW)
     }
+
+    /// The first `module` token among the children. `None` without one.
+    pub fn module_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "module")
+    }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
 
-/// `Annotation` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Annotation {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for Annotation {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::ANNOTATION {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::ANNOTATION
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl Annotation {
-    pub fn annotation_elems(&self) -> support::AstChildren<AnnotationElem> {
-        support::children(&self.syntax)
-    }
-}
-
-impl HasNameRefs for Annotation {}
-
-impl Annotation {
-    pub fn at_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::AT)
-    }
-    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::L_PAREN)
-    }
-    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::R_PAREN)
-    }
-}
+impl HasNameRefs for ImportModuleDecl {}
 
 /// `NameRef` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -467,6 +657,7 @@ impl AstNode for NameRef {
 }
 
 impl NameRef {
+    /// The first `ident` token among the children. `None` without one.
     pub fn ident_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::IDENT)
     }
@@ -497,23 +688,39 @@ impl AstNode for ClassDecl {
 }
 
 impl ClassDecl {
+    /// The `SuperClass` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn super_class(&self) -> Option<SuperClass> {
         support::child(&self.syntax)
     }
-}
 
-impl HasClassBody for ClassDecl {}
-impl HasImplementsList for ClassDecl {}
-impl HasModifierList for ClassDecl {}
-impl HasName for ClassDecl {}
-impl HasPermitsList for ClassDecl {}
-impl HasTypeParamList for ClassDecl {}
-
-impl ClassDecl {
+    /// The first `class` token among the children. `None` without one.
     pub fn class_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CLASS_KW)
     }
+
+    /// The first `extends` token among the children. `None` without one.
+    pub fn extends_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
+    }
+
+    /// The first `implements` token among the children. `None` without one.
+    pub fn implements_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IMPLEMENTS_KW)
+    }
+
+    /// The first `permits` token among the children. `None` without one.
+    pub fn permits_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "permits")
+    }
 }
+
+impl HasModifierList for ClassDecl {}
+impl HasName for ClassDecl {}
+impl HasTypeParamList for ClassDecl {}
+impl HasImplementsList for ClassDecl {}
+impl HasPermitsList for ClassDecl {}
+impl HasClassBody for ClassDecl {}
 
 /// `InterfaceDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -540,22 +747,28 @@ impl AstNode for InterfaceDecl {
 }
 
 impl InterfaceDecl {
-    pub fn extends_list(&self) -> Option<ExtendsList> {
-        support::child(&self.syntax)
-    }
-}
-
-impl HasClassBody for InterfaceDecl {}
-impl HasModifierList for InterfaceDecl {}
-impl HasName for InterfaceDecl {}
-impl HasPermitsList for InterfaceDecl {}
-impl HasTypeParamList for InterfaceDecl {}
-
-impl InterfaceDecl {
+    /// The first `interface` token among the children. `None` without one.
     pub fn interface_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::INTERFACE_KW)
     }
+
+    /// The first `extends` token among the children. `None` without one.
+    pub fn extends_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
+    }
+
+    /// The first `permits` token among the children. `None` without one.
+    pub fn permits_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "permits")
+    }
 }
+
+impl HasModifierList for InterfaceDecl {}
+impl HasName for InterfaceDecl {}
+impl HasTypeParamList for InterfaceDecl {}
+impl HasExtendsList for InterfaceDecl {}
+impl HasPermitsList for InterfaceDecl {}
+impl HasClassBody for InterfaceDecl {}
 
 /// `EnumDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -582,20 +795,27 @@ impl AstNode for EnumDecl {
 }
 
 impl EnumDecl {
+    /// The `EnumBody` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn enum_body(&self) -> Option<EnumBody> {
         support::child(&self.syntax)
     }
-}
 
-impl HasImplementsList for EnumDecl {}
-impl HasModifierList for EnumDecl {}
-impl HasName for EnumDecl {}
-
-impl EnumDecl {
+    /// The first `enum` token among the children. `None` without one.
     pub fn enum_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::ENUM_KW)
     }
+
+    /// The first `implements` token among the children. `None` without one.
+    pub fn implements_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IMPLEMENTS_KW)
+    }
 }
+
+impl HasModifierList for EnumDecl {}
+impl HasName for EnumDecl {}
+impl HasTypeParamList for EnumDecl {}
+impl HasImplementsList for EnumDecl {}
 
 /// `RecordDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -621,12 +841,30 @@ impl AstNode for RecordDecl {
     }
 }
 
-impl HasClassBody for RecordDecl {}
-impl HasImplementsList for RecordDecl {}
+impl RecordDecl {
+    /// The first `record` token among the children. `None` without one.
+    pub fn record_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "record")
+    }
+
+    /// The first `extends` token among the children. `None` without one.
+    pub fn extends_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
+    }
+
+    /// The first `implements` token among the children. `None` without one.
+    pub fn implements_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IMPLEMENTS_KW)
+    }
+}
+
 impl HasModifierList for RecordDecl {}
 impl HasName for RecordDecl {}
-impl HasParamList for RecordDecl {}
 impl HasTypeParamList for RecordDecl {}
+impl HasParamList for RecordDecl {}
+impl HasExtendsList for RecordDecl {}
+impl HasImplementsList for RecordDecl {}
+impl HasClassBody for RecordDecl {}
 
 /// `AnnotationDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -652,18 +890,28 @@ impl AstNode for AnnotationDecl {
     }
 }
 
-impl HasClassBody for AnnotationDecl {}
-impl HasModifierList for AnnotationDecl {}
-impl HasName for AnnotationDecl {}
-
 impl AnnotationDecl {
+    /// The first `@` token among the children. `None` without one.
     pub fn at_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::AT)
     }
+
+    /// The first `interface` token among the children. `None` without one.
     pub fn interface_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::INTERFACE_KW)
     }
+
+    /// The first `extends` token among the children. `None` without one.
+    pub fn extends_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
+    }
 }
+
+impl HasModifierList for AnnotationDecl {}
+impl HasName for AnnotationDecl {}
+impl HasTypeParamList for AnnotationDecl {}
+impl HasExtendsList for AnnotationDecl {}
+impl HasClassBody for AnnotationDecl {}
 
 /// `ModuleDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -690,78 +938,25 @@ impl AstNode for ModuleDecl {
 }
 
 impl ModuleDecl {
+    /// The `ModuleBody` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn module_body(&self) -> Option<ModuleBody> {
         support::child(&self.syntax)
+    }
+
+    /// The first `open` token among the children. `None` without one.
+    pub fn open_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "open")
+    }
+
+    /// The first `module` token among the children. `None` without one.
+    pub fn module_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "module")
     }
 }
 
 impl HasModifierList for ModuleDecl {}
 impl HasNameRefs for ModuleDecl {}
-
-/// `ModifierList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ModifierList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for ModifierList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::MODIFIER_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::MODIFIER_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasAnnotations for ModifierList {}
-
-impl ModifierList {
-    pub fn public_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::PUBLIC_KW)
-    }
-    pub fn protected_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::PROTECTED_KW)
-    }
-    pub fn private_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::PRIVATE_KW)
-    }
-    pub fn static_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::STATIC_KW)
-    }
-    pub fn final_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::FINAL_KW)
-    }
-    pub fn abstract_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::ABSTRACT_KW)
-    }
-    pub fn native_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::NATIVE_KW)
-    }
-    pub fn synchronized_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::SYNCHRONIZED_KW)
-    }
-    pub fn transient_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::TRANSIENT_KW)
-    }
-    pub fn volatile_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::VOLATILE_KW)
-    }
-    pub fn strictfp_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::STRICTFP_KW)
-    }
-    pub fn default_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::DEFAULT_KW)
-    }
-}
 
 /// `Name` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -788,6 +983,7 @@ impl AstNode for Name {
 }
 
 impl Name {
+    /// The first `ident` token among the children. `None` without one.
     pub fn ident_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::IDENT)
     }
@@ -818,15 +1014,18 @@ impl AstNode for TypeParamList {
 }
 
 impl TypeParamList {
+    /// The `TypeParam` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn type_params(&self) -> support::AstChildren<TypeParam> {
         support::children(&self.syntax)
     }
-}
 
-impl TypeParamList {
+    /// The first `<` token among the children. `None` without one.
     pub fn lt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LT)
     }
+
+    /// The first `>` token among the children. `None` without one.
     pub fn gt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT)
     }
@@ -858,12 +1057,6 @@ impl AstNode for SuperClass {
 
 impl HasType for SuperClass {}
 
-impl SuperClass {
-    pub fn extends_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
-    }
-}
-
 /// `ImplementsList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImplementsList {
@@ -889,12 +1082,6 @@ impl AstNode for ImplementsList {
 }
 
 impl HasTypes for ImplementsList {}
-
-impl ImplementsList {
-    pub fn implements_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::IMPLEMENTS_KW)
-    }
-}
 
 /// `PermitsList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -947,33 +1134,26 @@ impl AstNode for ClassBody {
 }
 
 impl ClassBody {
-    pub fn enum_decls(&self) -> support::AstChildren<EnumDecl> {
-        support::children(&self.syntax)
-    }
-    pub fn record_decls(&self) -> support::AstChildren<RecordDecl> {
-        support::children(&self.syntax)
-    }
-    pub fn annotation_decls(&self) -> support::AstChildren<AnnotationDecl> {
-        support::children(&self.syntax)
-    }
-}
-
-impl HasClassDecls for ClassBody {}
-impl HasConstructorDecls for ClassBody {}
-impl HasEnumConstants for ClassBody {}
-impl HasFieldDecls for ClassBody {}
-impl HasInitializerBlocks for ClassBody {}
-impl HasInterfaceDecls for ClassBody {}
-impl HasMethodDecls for ClassBody {}
-
-impl ClassBody {
+    /// The first `{` token among the children. `None` without one.
     pub fn l_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACE)
     }
+
+    /// The first `}` token among the children. `None` without one.
     pub fn r_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
 }
+
+impl HasMethodDecls for ClassBody {}
+impl HasFieldDecls for ClassBody {}
+impl HasConstructorDecls for ClassBody {}
+impl HasClassDecls for ClassBody {}
+impl HasInterfaceDecls for ClassBody {}
+impl HasEnumDecls for ClassBody {}
+impl HasRecordDecls for ClassBody {}
+impl HasAnnotationDecls for ClassBody {}
+impl HasInitializerBlocks for ClassBody {}
 
 /// `ExtendsList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1001,12 +1181,6 @@ impl AstNode for ExtendsList {
 
 impl HasTypes for ExtendsList {}
 
-impl ExtendsList {
-    pub fn extends_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
-    }
-}
-
 /// `EnumBody` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EnumBody {
@@ -1031,25 +1205,33 @@ impl AstNode for EnumBody {
     }
 }
 
-impl HasClassDecls for EnumBody {}
-impl HasConstructorDecls for EnumBody {}
-impl HasEnumConstants for EnumBody {}
-impl HasFieldDecls for EnumBody {}
-impl HasInitializerBlocks for EnumBody {}
-impl HasInterfaceDecls for EnumBody {}
-impl HasMethodDecls for EnumBody {}
-
 impl EnumBody {
+    /// The `EnumConstant` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn enum_constants(&self) -> support::AstChildren<EnumConstant> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `{` token among the children. `None` without one.
     pub fn l_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACE)
     }
-    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::SEMICOLON)
-    }
+
+    /// The first `}` token among the children. `None` without one.
     pub fn r_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
 }
+
+impl HasMethodDecls for EnumBody {}
+impl HasFieldDecls for EnumBody {}
+impl HasConstructorDecls for EnumBody {}
+impl HasClassDecls for EnumBody {}
+impl HasInterfaceDecls for EnumBody {}
+impl HasEnumDecls for EnumBody {}
+impl HasRecordDecls for EnumBody {}
+impl HasAnnotationDecls for EnumBody {}
+impl HasInitializerBlocks for EnumBody {}
 
 /// `ParamList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1076,15 +1258,24 @@ impl AstNode for ParamList {
 }
 
 impl ParamList {
+    /// The `Param` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn params(&self) -> support::AstChildren<Param> {
         support::children(&self.syntax)
     }
-}
 
-impl ParamList {
+    /// The `RecordComponent` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn record_components(&self) -> support::AstChildren<RecordComponent> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
@@ -1115,18 +1306,41 @@ impl AstNode for MethodDecl {
 }
 
 impl MethodDecl {
-    pub fn body(&self) -> Option<Block> {
-        support::child(&self.syntax)
+    /// The `ElementValue` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn default_values(&self) -> support::AstChildren<ElementValue> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `void` token among the children. `None` without one.
+    pub fn void_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::VOID_KW)
+    }
+
+    /// The first `throws` token among the children. `None` without one.
+    pub fn throws_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::THROWS_KW)
+    }
+
+    /// The first `default` token among the children. `None` without one.
+    pub fn default_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DEFAULT_KW)
+    }
+
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
 
-impl HasDimensions for MethodDecl {}
 impl HasModifierList for MethodDecl {}
+impl HasTypeParamList for MethodDecl {}
+impl HasType for MethodDecl {}
 impl HasName for MethodDecl {}
 impl HasParamList for MethodDecl {}
+impl HasDimensions for MethodDecl {}
 impl HasThrowsList for MethodDecl {}
-impl HasType for MethodDecl {}
-impl HasTypeParamList for MethodDecl {}
+impl HasBody for MethodDecl {}
 
 /// `Dimensions` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1151,6 +1365,8 @@ impl AstNode for Dimensions {
         &self.syntax
     }
 }
+
+impl HasAnnotations for Dimensions {}
 
 /// `ThrowsList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1178,12 +1394,6 @@ impl AstNode for ThrowsList {
 
 impl HasTypes for ThrowsList {}
 
-impl ThrowsList {
-    pub fn throws_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::THROWS_KW)
-    }
-}
-
 /// `Block` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Block {
@@ -1208,16 +1418,19 @@ impl AstNode for Block {
     }
 }
 
-impl HasStmts for Block {}
-
 impl Block {
+    /// The first `{` token among the children. `None` without one.
     pub fn l_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACE)
     }
+
+    /// The first `}` token among the children. `None` without one.
     pub fn r_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
 }
+
+impl HasStmts for Block {}
 
 /// `FieldDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1243,9 +1456,16 @@ impl AstNode for FieldDecl {
     }
 }
 
-impl HasDeclarators for FieldDecl {}
+impl FieldDecl {
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
+    }
+}
+
 impl HasModifierList for FieldDecl {}
 impl HasType for FieldDecl {}
+impl HasDeclarators for FieldDecl {}
 
 /// `Declarator` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1271,15 +1491,21 @@ impl AstNode for Declarator {
     }
 }
 
-impl HasDimensions for Declarator {}
-impl HasExpr for Declarator {}
-impl HasName for Declarator {}
-
 impl Declarator {
+    /// The `VarInit` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn init(&self) -> Option<VarInit> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `=` token among the children. `None` without one.
     pub fn eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EQ)
     }
 }
+
+impl HasName for Declarator {}
+impl HasDimensions for Declarator {}
 
 /// `ConstructorDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1306,16 +1532,18 @@ impl AstNode for ConstructorDecl {
 }
 
 impl ConstructorDecl {
-    pub fn body(&self) -> Option<Block> {
-        support::child(&self.syntax)
+    /// The first `throws` token among the children. `None` without one.
+    pub fn throws_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::THROWS_KW)
     }
 }
 
 impl HasModifierList for ConstructorDecl {}
+impl HasTypeParamList for ConstructorDecl {}
 impl HasName for ConstructorDecl {}
 impl HasParamList for ConstructorDecl {}
 impl HasThrowsList for ConstructorDecl {}
-impl HasTypeParamList for ConstructorDecl {}
+impl HasBody for ConstructorDecl {}
 
 /// `EnumConstant` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1341,10 +1569,10 @@ impl AstNode for EnumConstant {
     }
 }
 
-impl HasArgList for EnumConstant {}
-impl HasClassBody for EnumConstant {}
 impl HasModifierList for EnumConstant {}
 impl HasName for EnumConstant {}
+impl HasArgList for EnumConstant {}
+impl HasClassBody for EnumConstant {}
 
 /// `ArgList` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1370,16 +1598,19 @@ impl AstNode for ArgList {
     }
 }
 
-impl HasExprs for ArgList {}
-
 impl ArgList {
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasExprs for ArgList {}
 
 /// `RecordComponent` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1405,10 +1636,136 @@ impl AstNode for RecordComponent {
     }
 }
 
-impl HasDimensions for RecordComponent {}
-impl HasModifierList for RecordComponent {}
-impl HasName for RecordComponent {}
+impl RecordComponent {
+    /// The first `public` token among the children. `None` without one.
+    pub fn public_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PUBLIC_KW)
+    }
+
+    /// The first `protected` token among the children. `None` without one.
+    pub fn protected_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PROTECTED_KW)
+    }
+
+    /// The first `private` token among the children. `None` without one.
+    pub fn private_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PRIVATE_KW)
+    }
+
+    /// The first `static` token among the children. `None` without one.
+    pub fn static_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STATIC_KW)
+    }
+
+    /// The first `final` token among the children. `None` without one.
+    pub fn final_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::FINAL_KW)
+    }
+
+    /// The first `abstract` token among the children. `None` without one.
+    pub fn abstract_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ABSTRACT_KW)
+    }
+
+    /// The first `native` token among the children. `None` without one.
+    pub fn native_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::NATIVE_KW)
+    }
+
+    /// The first `synchronized` token among the children. `None` without one.
+    pub fn synchronized_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SYNCHRONIZED_KW)
+    }
+
+    /// The first `transient` token among the children. `None` without one.
+    pub fn transient_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::TRANSIENT_KW)
+    }
+
+    /// The first `volatile` token among the children. `None` without one.
+    pub fn volatile_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::VOLATILE_KW)
+    }
+
+    /// The first `strictfp` token among the children. `None` without one.
+    pub fn strictfp_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STRICTFP_KW)
+    }
+
+    /// The first `default` token among the children. `None` without one.
+    pub fn default_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DEFAULT_KW)
+    }
+
+    /// The first `sealed` token among the children. `None` without one.
+    pub fn sealed_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "sealed")
+    }
+
+    /// The first `non` token among the children. `None` without one.
+    pub fn non_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "non")
+    }
+
+    /// The first `...` token among the children. `None` without one.
+    pub fn ellipsis_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ELLIPSIS)
+    }
+}
+
+impl HasAnnotations for RecordComponent {}
 impl HasType for RecordComponent {}
+impl HasName for RecordComponent {}
+impl HasDimensions for RecordComponent {}
+
+/// `Annotation` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Annotation {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for Annotation {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::ANNOTATION {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::ANNOTATION
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl Annotation {
+    /// The `AnnotationElem` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn annotation_elems(&self) -> support::AstChildren<AnnotationElem> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `@` token among the children. `None` without one.
+    pub fn at_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::AT)
+    }
+
+    /// The first `(` token among the children. `None` without one.
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_PAREN)
+    }
+
+    /// The first `)` token among the children. `None` without one.
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_PAREN)
+    }
+}
+
+impl HasNameRefs for Annotation {}
 
 /// `InitializerBlock` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1434,13 +1791,14 @@ impl AstNode for InitializerBlock {
     }
 }
 
-impl HasBlock for InitializerBlock {}
-
 impl InitializerBlock {
+    /// The first `static` token among the children. `None` without one.
     pub fn static_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STATIC_KW)
     }
 }
+
+impl HasBlock for InitializerBlock {}
 
 /// `LocalVarDecl` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1466,9 +1824,31 @@ impl AstNode for LocalVarDecl {
     }
 }
 
-impl HasDeclarators for LocalVarDecl {}
+impl LocalVarDecl {
+    /// The first `public` token among the children. `None` without one.
+    pub fn public_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PUBLIC_KW)
+    }
+
+    /// The first `protected` token among the children. `None` without one.
+    pub fn protected_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PROTECTED_KW)
+    }
+
+    /// The first `private` token among the children. `None` without one.
+    pub fn private_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::PRIVATE_KW)
+    }
+
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
+    }
+}
+
 impl HasModifierList for LocalVarDecl {}
 impl HasType for LocalVarDecl {}
+impl HasDeclarators for LocalVarDecl {}
 
 /// `IfStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1495,30 +1875,55 @@ impl AstNode for IfStmt {
 }
 
 impl IfStmt {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Stmt::can_cast,
+            many: false,
+            ends: &[SyntaxKind::ELSE_KW],
+            others: None,
+        },
+        Slot {
+            takes: Stmt::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `Stmt` child in the `then_branch` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn then_branch(&self) -> Option<Stmt> {
-        support::children(&self.syntax).nth(0)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
     }
+
+    /// The `Stmt` child in the `else_branch` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn else_branch(&self) -> Option<Stmt> {
-        support::children(&self.syntax).nth(1)
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
     }
-}
 
-impl HasCondition for IfStmt {}
-
-impl IfStmt {
+    /// The first `if` token among the children. `None` without one.
     pub fn if_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::IF_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
+
+    /// The first `else` token among the children. `None` without one.
     pub fn else_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::ELSE_KW)
     }
 }
+
+impl HasCondition for IfStmt {}
 
 /// `ForStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1545,21 +1950,87 @@ impl AstNode for ForStmt {
 }
 
 impl ForStmt {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: LocalVarDecl::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::COMMA,
+                SyntaxKind::R_PAREN,
+                SyntaxKind::SEMICOLON,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: Stmt::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    const SLOTS_2: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::SEMICOLON],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::SEMICOLON],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `LocalVarDecl` child in the `LocalVarDecl` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn local_var_decl(&self) -> Option<LocalVarDecl> {
-        support::child(&self.syntax)
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
     }
-}
 
-impl HasBody for ForStmt {}
-impl HasExprs for ForStmt {}
+    /// The `Expr` children in the `init` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn inits(&self) -> support::AstChildren<Expr> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS_2)
+    }
 
-impl ForStmt {
+    /// The `Expr` child in the `condition` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn condition(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS_2)
+    }
+
+    /// The `Expr` children in the `update` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn updates(&self) -> support::AstChildren<Expr> {
+        support::slot_children(&self.syntax, 2, Self::SLOTS_2)
+    }
+
+    /// The `Stmt` child in the `body` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<Stmt> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `for` token among the children. `None` without one.
     pub fn for_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::FOR_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
@@ -1590,30 +2061,43 @@ impl AstNode for ForEachStmt {
 }
 
 impl ForEachStmt {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn iterable(&self) -> Option<Expr> {
         support::child(&self.syntax)
     }
-}
 
-impl HasBody for ForEachStmt {}
-impl HasModifierList for ForEachStmt {}
-impl HasName for ForEachStmt {}
-impl HasType for ForEachStmt {}
+    /// The `Stmt` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<Stmt> {
+        support::child(&self.syntax)
+    }
 
-impl ForEachStmt {
+    /// The first `for` token among the children. `None` without one.
     pub fn for_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::FOR_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `:` token among the children. `None` without one.
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::COLON)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasModifierList for ForEachStmt {}
+impl HasType for ForEachStmt {}
+impl HasName for ForEachStmt {}
+impl HasDimensions for ForEachStmt {}
 
 /// `WhileStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1639,20 +2123,30 @@ impl AstNode for WhileStmt {
     }
 }
 
-impl HasBody for WhileStmt {}
-impl HasCondition for WhileStmt {}
-
 impl WhileStmt {
+    /// The `Stmt` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<Stmt> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `while` token among the children. `None` without one.
     pub fn while_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::WHILE_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasCondition for WhileStmt {}
 
 /// `DoWhileStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1678,26 +2172,40 @@ impl AstNode for DoWhileStmt {
     }
 }
 
-impl HasBody for DoWhileStmt {}
-impl HasCondition for DoWhileStmt {}
-
 impl DoWhileStmt {
+    /// The `Stmt` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<Stmt> {
+        support::child(&self.syntax)
+    }
+
+    /// The first `do` token among the children. `None` without one.
     pub fn do_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DO_KW)
     }
+
+    /// The first `while` token among the children. `None` without one.
     pub fn while_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::WHILE_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasCondition for DoWhileStmt {}
 
 /// `SwitchStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1723,20 +2231,25 @@ impl AstNode for SwitchStmt {
     }
 }
 
-impl HasSelector for SwitchStmt {}
-impl HasSwitchBody for SwitchStmt {}
-
 impl SwitchStmt {
+    /// The first `switch` token among the children. `None` without one.
     pub fn switch_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SWITCH_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasSelector for SwitchStmt {}
+impl HasSwitchBody for SwitchStmt {}
 
 /// `ReturnStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1762,16 +2275,19 @@ impl AstNode for ReturnStmt {
     }
 }
 
-impl HasExpr for ReturnStmt {}
-
 impl ReturnStmt {
+    /// The first `return` token among the children. `None` without one.
     pub fn return_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::RETURN_KW)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasExpr for ReturnStmt {}
 
 /// `ThrowStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1797,16 +2313,19 @@ impl AstNode for ThrowStmt {
     }
 }
 
-impl HasExpr for ThrowStmt {}
-
 impl ThrowStmt {
+    /// The first `throw` token among the children. `None` without one.
     pub fn throw_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::THROW_KW)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasExpr for ThrowStmt {}
 
 /// `TryStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1833,25 +2352,31 @@ impl AstNode for TryStmt {
 }
 
 impl TryStmt {
+    /// The `ResourceList` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn resource_list(&self) -> Option<ResourceList> {
         support::child(&self.syntax)
     }
-    pub fn body(&self) -> Option<Block> {
-        support::child(&self.syntax)
-    }
+
+    /// The `CatchClause` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn catch_clauses(&self) -> support::AstChildren<CatchClause> {
         support::children(&self.syntax)
     }
+
+    /// The `FinallyClause` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn finally_clause(&self) -> Option<FinallyClause> {
         support::child(&self.syntax)
     }
-}
 
-impl TryStmt {
+    /// The first `try` token among the children. `None` without one.
     pub fn try_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::TRY_KW)
     }
 }
+
+impl HasBody for TryStmt {}
 
 /// `BreakStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1877,16 +2402,19 @@ impl AstNode for BreakStmt {
     }
 }
 
-impl HasNameRef for BreakStmt {}
-
 impl BreakStmt {
+    /// The first `break` token among the children. `None` without one.
     pub fn break_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::BREAK_KW)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasNameRef for BreakStmt {}
 
 /// `ContinueStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1912,16 +2440,19 @@ impl AstNode for ContinueStmt {
     }
 }
 
-impl HasNameRef for ContinueStmt {}
-
 impl ContinueStmt {
+    /// The first `continue` token among the children. `None` without one.
     pub fn continue_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CONTINUE_KW)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasNameRef for ContinueStmt {}
 
 /// `AssertStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1948,21 +2479,44 @@ impl AstNode for AssertStmt {
 }
 
 impl AssertStmt {
-    pub fn condition(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(0)
-    }
-    pub fn detail(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(1)
-    }
-}
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-impl AssertStmt {
+    /// The `Expr` child in the `condition` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn condition(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `detail` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn detail(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `assert` token among the children. `None` without one.
     pub fn assert_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::ASSERT_KW)
     }
+
+    /// The first `:` token among the children. `None` without one.
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::COLON)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
@@ -1992,20 +2546,25 @@ impl AstNode for SynchronizedStmt {
     }
 }
 
-impl HasBlock for SynchronizedStmt {}
-impl HasExpr for SynchronizedStmt {}
-
 impl SynchronizedStmt {
+    /// The first `synchronized` token among the children. `None` without one.
     pub fn synchronized_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SYNCHRONIZED_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasExpr for SynchronizedStmt {}
+impl HasBlock for SynchronizedStmt {}
 
 /// `LabeledStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2032,18 +2591,19 @@ impl AstNode for LabeledStmt {
 }
 
 impl LabeledStmt {
+    /// The `Stmt` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn stmt(&self) -> Option<Stmt> {
         support::child(&self.syntax)
     }
-}
 
-impl HasName for LabeledStmt {}
-
-impl LabeledStmt {
+    /// The first `:` token among the children. `None` without one.
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::COLON)
     }
 }
+
+impl HasName for LabeledStmt {}
 
 /// `ExprStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2069,13 +2629,14 @@ impl AstNode for ExprStmt {
     }
 }
 
-impl HasExpr for ExprStmt {}
-
 impl ExprStmt {
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasExpr for ExprStmt {}
 
 /// `EmptyStmt` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2102,6 +2663,7 @@ impl AstNode for EmptyStmt {
 }
 
 impl EmptyStmt {
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
@@ -2131,13 +2693,19 @@ impl AstNode for YieldStmt {
     }
 }
 
-impl HasExpr for YieldStmt {}
-
 impl YieldStmt {
+    /// The first `yield` token among the children. `None` without one.
+    pub fn yield_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "yield")
+    }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasExpr for YieldStmt {}
 
 /// `SwitchBody` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2164,18 +2732,24 @@ impl AstNode for SwitchBody {
 }
 
 impl SwitchBody {
+    /// The `SwitchCase` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn switch_cases(&self) -> support::AstChildren<SwitchCase> {
         support::children(&self.syntax)
     }
+
+    /// The `SwitchRule` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn switch_rules(&self) -> support::AstChildren<SwitchRule> {
         support::children(&self.syntax)
     }
-}
 
-impl SwitchBody {
+    /// The first `{` token among the children. `None` without one.
     pub fn l_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACE)
     }
+
+    /// The first `}` token among the children. `None` without one.
     pub fn r_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
@@ -2206,21 +2780,24 @@ impl AstNode for ResourceList {
 }
 
 impl ResourceList {
+    /// The `LocalVarDecl` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn local_var_decls(&self) -> support::AstChildren<LocalVarDecl> {
         support::children(&self.syntax)
     }
-}
 
-impl HasExprs for ResourceList {}
-
-impl ResourceList {
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasExprs for ResourceList {}
 
 /// `CatchClause` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2246,22 +2823,27 @@ impl AstNode for CatchClause {
     }
 }
 
-impl HasBlock for CatchClause {}
-impl HasModifierList for CatchClause {}
-impl HasName for CatchClause {}
-impl HasTypes for CatchClause {}
-
 impl CatchClause {
+    /// The first `catch` token among the children. `None` without one.
     pub fn catch_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CATCH_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasModifierList for CatchClause {}
+impl HasTypes for CatchClause {}
+impl HasName for CatchClause {}
+impl HasBlock for CatchClause {}
 
 /// `FinallyClause` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2287,13 +2869,14 @@ impl AstNode for FinallyClause {
     }
 }
 
-impl HasBlock for FinallyClause {}
-
 impl FinallyClause {
+    /// The first `finally` token among the children. `None` without one.
     pub fn finally_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::FINALLY_KW)
     }
 }
+
+impl HasBlock for FinallyClause {}
 
 /// `BinaryExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2320,66 +2903,144 @@ impl AstNode for BinaryExpr {
 }
 
 impl BinaryExpr {
-    pub fn lhs(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(0)
-    }
-    pub fn rhs(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(1)
-    }
-}
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::AMP,
+                SyntaxKind::AMP_AMP,
+                SyntaxKind::BANG_EQ,
+                SyntaxKind::CARET,
+                SyntaxKind::EQ_EQ,
+                SyntaxKind::GT,
+                SyntaxKind::GT_EQ,
+                SyntaxKind::GT_GT,
+                SyntaxKind::GT_GT_GT,
+                SyntaxKind::LT,
+                SyntaxKind::LT_EQ,
+                SyntaxKind::LT_LT,
+                SyntaxKind::MINUS,
+                SyntaxKind::PERCENT,
+                SyntaxKind::PIPE,
+                SyntaxKind::PIPE_PIPE,
+                SyntaxKind::PLUS,
+                SyntaxKind::SLASH,
+                SyntaxKind::STAR,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-impl BinaryExpr {
+    /// The `Expr` child in the `lhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn lhs(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `rhs` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn rhs(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `||` token among the children. `None` without one.
     pub fn pipe_pipe_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PIPE_PIPE)
     }
+
+    /// The first `&&` token among the children. `None` without one.
     pub fn amp_amp_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::AMP_AMP)
     }
+
+    /// The first `|` token among the children. `None` without one.
     pub fn pipe_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PIPE)
     }
+
+    /// The first `^` token among the children. `None` without one.
     pub fn caret_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CARET)
     }
+
+    /// The first `&` token among the children. `None` without one.
     pub fn amp_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::AMP)
     }
+
+    /// The first `==` token among the children. `None` without one.
     pub fn eq_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EQ_EQ)
     }
+
+    /// The first `!=` token among the children. `None` without one.
     pub fn bang_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::BANG_EQ)
     }
+
+    /// The first `<` token among the children. `None` without one.
     pub fn lt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LT)
     }
+
+    /// The first `>` token among the children. `None` without one.
     pub fn gt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT)
     }
+
+    /// The first `<=` token among the children. `None` without one.
     pub fn lt_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LT_EQ)
     }
+
+    /// The first `>=` token among the children. `None` without one.
     pub fn gt_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT_EQ)
     }
+
+    /// The first `<<` token among the children. `None` without one.
     pub fn lt_lt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LT_LT)
     }
+
+    /// The first `>>` token among the children. `None` without one.
     pub fn gt_gt_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT_GT)
     }
+
+    /// The first `>>>` token among the children. `None` without one.
+    pub fn gt_gt_gt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT_GT_GT)
+    }
+
+    /// The first `+` token among the children. `None` without one.
     pub fn plus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PLUS)
     }
+
+    /// The first `-` token among the children. `None` without one.
     pub fn minus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::MINUS)
     }
+
+    /// The first `*` token among the children. `None` without one.
     pub fn star_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STAR)
     }
+
+    /// The first `/` token among the children. `None` without one.
     pub fn slash_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SLASH)
     }
+
+    /// The first `%` token among the children. `None` without one.
     pub fn percent_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PERCENT)
     }
@@ -2409,28 +3070,39 @@ impl AstNode for UnaryExpr {
     }
 }
 
-impl HasExpr for UnaryExpr {}
-
 impl UnaryExpr {
+    /// The first `+` token among the children. `None` without one.
     pub fn plus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PLUS)
     }
+
+    /// The first `-` token among the children. `None` without one.
     pub fn minus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::MINUS)
     }
+
+    /// The first `~` token among the children. `None` without one.
     pub fn tilde_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::TILDE)
     }
+
+    /// The first `!` token among the children. `None` without one.
     pub fn bang_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::BANG)
     }
+
+    /// The first `++` token among the children. `None` without one.
     pub fn plus_plus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PLUS_PLUS)
     }
+
+    /// The first `--` token among the children. `None` without one.
     pub fn minus_minus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::MINUS_MINUS)
     }
 }
+
+impl HasExpr for UnaryExpr {}
 
 /// `PostfixExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2456,16 +3128,19 @@ impl AstNode for PostfixExpr {
     }
 }
 
-impl HasExpr for PostfixExpr {}
-
 impl PostfixExpr {
+    /// The first `++` token among the children. `None` without one.
     pub fn plus_plus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PLUS_PLUS)
     }
+
+    /// The first `--` token among the children. `None` without one.
     pub fn minus_minus_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::MINUS_MINUS)
     }
 }
+
+impl HasExpr for PostfixExpr {}
 
 /// `CastExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2491,17 +3166,46 @@ impl AstNode for CastExpr {
     }
 }
 
-impl HasExpr for CastExpr {}
-impl HasType for CastExpr {}
-
 impl CastExpr {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Type::can_cast,
+            many: false,
+            ends: &[SyntaxKind::AMP],
+            others: None,
+        },
+        Slot {
+            takes: Type::can_cast,
+            many: true,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `Type` child in the `type` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn type_(&self) -> Option<Type> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Type` children in the `bound` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn bounds(&self) -> support::AstChildren<Type> {
+        support::slot_children(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasExpr for CastExpr {}
 
 /// `TernaryExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2528,21 +3232,51 @@ impl AstNode for TernaryExpr {
 }
 
 impl TernaryExpr {
-    pub fn condition(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(0)
-    }
-    pub fn then_branch(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(1)
-    }
-    pub fn else_branch(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(2)
-    }
-}
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::QUESTION],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::COLON],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-impl TernaryExpr {
+    /// The `Expr` child in the `condition` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn condition(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `then_branch` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn then_branch(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `else_branch` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn else_branch(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 2, Self::SLOTS)
+    }
+
+    /// The first `?` token among the children. `None` without one.
     pub fn question_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::QUESTION)
     }
+
+    /// The first `:` token among the children. `None` without one.
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::COLON)
     }
@@ -2573,48 +3307,102 @@ impl AstNode for AssignExpr {
 }
 
 impl AssignExpr {
-    pub fn target(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(0)
-    }
-    pub fn value(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(1)
-    }
-}
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[
+                SyntaxKind::AMP_EQ,
+                SyntaxKind::CARET_EQ,
+                SyntaxKind::EQ,
+                SyntaxKind::GT_GT_EQ,
+                SyntaxKind::GT_GT_GT_EQ,
+                SyntaxKind::LT_LT_EQ,
+                SyntaxKind::MINUS_EQ,
+                SyntaxKind::PERCENT_EQ,
+                SyntaxKind::PIPE_EQ,
+                SyntaxKind::PLUS_EQ,
+                SyntaxKind::SLASH_EQ,
+                SyntaxKind::STAR_EQ,
+            ],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-impl AssignExpr {
+    /// The `Expr` child in the `target` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn target(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `value` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn value(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `=` token among the children. `None` without one.
     pub fn eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EQ)
     }
+
+    /// The first `+=` token among the children. `None` without one.
     pub fn plus_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PLUS_EQ)
     }
+
+    /// The first `-=` token among the children. `None` without one.
     pub fn minus_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::MINUS_EQ)
     }
+
+    /// The first `*=` token among the children. `None` without one.
     pub fn star_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STAR_EQ)
     }
+
+    /// The first `/=` token among the children. `None` without one.
     pub fn slash_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SLASH_EQ)
     }
+
+    /// The first `%=` token among the children. `None` without one.
     pub fn percent_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PERCENT_EQ)
     }
+
+    /// The first `&=` token among the children. `None` without one.
     pub fn amp_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::AMP_EQ)
     }
+
+    /// The first `|=` token among the children. `None` without one.
     pub fn pipe_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::PIPE_EQ)
     }
+
+    /// The first `^=` token among the children. `None` without one.
     pub fn caret_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CARET_EQ)
     }
+
+    /// The first `<<=` token among the children. `None` without one.
     pub fn lt_lt_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LT_LT_EQ)
     }
+
+    /// The first `>>=` token among the children. `None` without one.
     pub fn gt_gt_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT_GT_EQ)
     }
+
+    /// The first `>>>=` token among the children. `None` without one.
     pub fn gt_gt_gt_eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::GT_GT_GT_EQ)
     }
@@ -2644,8 +3432,32 @@ impl AstNode for CallExpr {
     }
 }
 
-impl HasArgList for CallExpr {}
+impl CallExpr {
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
+
+    /// The first `ident` token among the children. `None` without one.
+    pub fn ident_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IDENT)
+    }
+
+    /// The first `this` token among the children. `None` without one.
+    pub fn this_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::THIS_KW)
+    }
+
+    /// The first `super` token among the children. `None` without one.
+    pub fn super_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SUPER_KW)
+    }
+}
+
 impl HasReceiver for CallExpr {}
+impl HasArgList for CallExpr {}
+impl HasTypeArgList for CallExpr {}
+impl HasNameRef for CallExpr {}
 
 /// `FieldAccessExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2671,14 +3483,16 @@ impl AstNode for FieldAccessExpr {
     }
 }
 
-impl HasNameRef for FieldAccessExpr {}
-impl HasReceiver for FieldAccessExpr {}
-
 impl FieldAccessExpr {
+    /// The first `.` token among the children. `None` without one.
     pub fn dot_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DOT)
     }
 }
+
+impl HasReceiver for FieldAccessExpr {}
+impl HasAnnotations for FieldAccessExpr {}
+impl HasNameRef for FieldAccessExpr {}
 
 /// `ArrayAccessExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2705,18 +3519,39 @@ impl AstNode for ArrayAccessExpr {
 }
 
 impl ArrayAccessExpr {
-    pub fn array(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(0)
-    }
-    pub fn index(&self) -> Option<Expr> {
-        support::children(&self.syntax).nth(1)
-    }
-}
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::L_BRACKET],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
 
-impl ArrayAccessExpr {
+    /// The `Expr` child in the `array` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn array(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `index` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn index(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `[` token among the children. `None` without one.
     pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACKET)
     }
+
+    /// The first `]` token among the children. `None` without one.
     pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACKET)
     }
@@ -2747,20 +3582,27 @@ impl AstNode for NewExpr {
 }
 
 impl NewExpr {
-    pub fn type_(&self) -> Option<ClassType> {
+    /// The `Expr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn outer(&self) -> Option<Expr> {
         support::child(&self.syntax)
     }
-}
 
-impl HasArgList for NewExpr {}
-impl HasClassBody for NewExpr {}
-impl HasTypeArgList for NewExpr {}
+    /// The first `.` token among the children. `None` without one.
+    pub fn dot_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOT)
+    }
 
-impl NewExpr {
+    /// The first `new` token among the children. `None` without one.
     pub fn new_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::NEW_KW)
     }
 }
+
+impl HasTypeArgList for NewExpr {}
+impl HasType for NewExpr {}
+impl HasArgList for NewExpr {}
+impl HasClassBody for NewExpr {}
 
 /// `NewArrayExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2787,19 +3629,22 @@ impl AstNode for NewArrayExpr {
 }
 
 impl NewArrayExpr {
+    /// The `ArrayInitExpr` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn array_init_expr(&self) -> Option<ArrayInitExpr> {
         support::child(&self.syntax)
     }
-}
 
-impl HasExprs for NewArrayExpr {}
-impl HasType for NewArrayExpr {}
-
-impl NewArrayExpr {
+    /// The first `new` token among the children. `None` without one.
     pub fn new_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::NEW_KW)
     }
 }
+
+impl HasTypeArgList for NewArrayExpr {}
+impl HasType for NewArrayExpr {}
+impl HasAnnotations for NewArrayExpr {}
+impl HasExprs for NewArrayExpr {}
 
 /// `LambdaExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2825,15 +3670,16 @@ impl AstNode for LambdaExpr {
     }
 }
 
-impl HasBlock for LambdaExpr {}
-impl HasExpr for LambdaExpr {}
-impl HasParamList for LambdaExpr {}
-
 impl LambdaExpr {
+    /// The first `->` token among the children. `None` without one.
     pub fn arrow_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::ARROW)
     }
 }
+
+impl HasParamList for LambdaExpr {}
+impl HasExpr for LambdaExpr {}
+impl HasBlock for LambdaExpr {}
 
 /// `MethodRefExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2859,15 +3705,22 @@ impl AstNode for MethodRefExpr {
     }
 }
 
-impl HasNameRef for MethodRefExpr {}
-impl HasReceiver for MethodRefExpr {}
-impl HasTypeArgList for MethodRefExpr {}
-
 impl MethodRefExpr {
+    /// The first `::` token among the children. `None` without one.
     pub fn colon_colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::COLON_COLON)
     }
+
+    /// The first `new` token among the children. `None` without one.
+    pub fn new_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::NEW_KW)
+    }
 }
+
+impl HasReceiver for MethodRefExpr {}
+impl HasType for MethodRefExpr {}
+impl HasTypeArgList for MethodRefExpr {}
+impl HasNameRef for MethodRefExpr {}
 
 /// `InstanceofExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2894,21 +3747,31 @@ impl AstNode for InstanceofExpr {
 }
 
 impl InstanceofExpr {
+    /// The `TypePattern` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn type_pattern(&self) -> Option<TypePattern> {
         support::child(&self.syntax)
     }
+
+    /// The `RecordPattern` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn record_pattern(&self) -> Option<RecordPattern> {
         support::child(&self.syntax)
     }
-}
 
-impl HasExpr for InstanceofExpr {}
+    /// The `UnnamedPattern` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn unnamed_pattern(&self) -> Option<UnnamedPattern> {
+        support::child(&self.syntax)
+    }
 
-impl InstanceofExpr {
+    /// The first `instanceof` token among the children. `None` without one.
     pub fn instanceof_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::INSTANCEOF_KW)
     }
 }
+
+impl HasExpr for InstanceofExpr {}
 
 /// `SwitchExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2934,20 +3797,25 @@ impl AstNode for SwitchExpr {
     }
 }
 
-impl HasSelector for SwitchExpr {}
-impl HasSwitchBody for SwitchExpr {}
-
 impl SwitchExpr {
+    /// The first `switch` token among the children. `None` without one.
     pub fn switch_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SWITCH_KW)
     }
+
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasSelector for SwitchExpr {}
+impl HasSwitchBody for SwitchExpr {}
 
 /// `LiteralExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -2970,6 +3838,53 @@ impl AstNode for LiteralExpr {
 
     fn syntax(&self) -> &SyntaxNode {
         &self.syntax
+    }
+}
+
+impl LiteralExpr {
+    /// The first `int_literal` token among the children. `None` without one.
+    pub fn int_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::INT_LITERAL)
+    }
+
+    /// The first `long_literal` token among the children. `None` without one.
+    pub fn long_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LONG_LITERAL)
+    }
+
+    /// The first `float_literal` token among the children. `None` without one.
+    pub fn float_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::FLOAT_LITERAL)
+    }
+
+    /// The first `double_literal` token among the children. `None` without one.
+    pub fn double_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::DOUBLE_LITERAL)
+    }
+
+    /// The first `string_literal` token among the children. `None` without one.
+    pub fn string_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::STRING_LITERAL)
+    }
+
+    /// The first `text_block` token among the children. `None` without one.
+    pub fn text_block_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::TEXT_BLOCK)
+    }
+
+    /// The first `char_literal` token among the children. `None` without one.
+    pub fn char_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::CHAR_LITERAL)
+    }
+
+    /// The first `bool_literal` token among the children. `None` without one.
+    pub fn bool_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::BOOL_LITERAL)
+    }
+
+    /// The first `null_literal` token among the children. `None` without one.
+    pub fn null_literal_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::NULL_LITERAL)
     }
 }
 
@@ -2997,7 +3912,15 @@ impl AstNode for NameExpr {
     }
 }
 
+impl NameExpr {
+    /// The first `ident` token among the children. `None` without one.
+    pub fn ident_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::IDENT)
+    }
+}
+
 impl HasNameRef for NameExpr {}
+impl HasType for NameExpr {}
 
 /// `ParenExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3023,16 +3946,19 @@ impl AstNode for ParenExpr {
     }
 }
 
-impl HasExpr for ParenExpr {}
-
 impl ParenExpr {
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasExpr for ParenExpr {}
 
 /// `ThisExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3058,16 +3984,19 @@ impl AstNode for ThisExpr {
     }
 }
 
-impl HasQualifier for ThisExpr {}
-
 impl ThisExpr {
+    /// The first `.` token among the children. `None` without one.
     pub fn dot_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DOT)
     }
+
+    /// The first `this` token among the children. `None` without one.
     pub fn this_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::THIS_KW)
     }
 }
+
+impl HasQualifier for ThisExpr {}
 
 /// `SuperExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3093,16 +4022,19 @@ impl AstNode for SuperExpr {
     }
 }
 
-impl HasQualifier for SuperExpr {}
-
 impl SuperExpr {
+    /// The first `.` token among the children. `None` without one.
     pub fn dot_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DOT)
     }
+
+    /// The first `super` token among the children. `None` without one.
     pub fn super_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SUPER_KW)
     }
 }
+
+impl HasQualifier for SuperExpr {}
 
 /// `ClassLiteralExpr` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3128,14 +4060,60 @@ impl AstNode for ClassLiteralExpr {
     }
 }
 
-impl HasType for ClassLiteralExpr {}
-
 impl ClassLiteralExpr {
+    /// The first `.` token among the children. `None` without one.
     pub fn dot_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DOT)
     }
+
+    /// The first `class` token among the children. `None` without one.
     pub fn class_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CLASS_KW)
+    }
+}
+
+impl HasQualifier for ClassLiteralExpr {}
+impl HasType for ClassLiteralExpr {}
+
+/// `TypeArgList` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TypeArgList {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for TypeArgList {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::TYPE_ARG_LIST {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::TYPE_ARG_LIST
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl TypeArgList {
+    /// The `TypeArg` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_args(&self) -> support::AstChildren<TypeArg> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `<` token among the children. `None` without one.
+    pub fn lt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::LT)
+    }
+
+    /// The first `>` token among the children. `None` without one.
+    pub fn gt_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::GT)
     }
 }
 
@@ -3163,93 +4141,21 @@ impl AstNode for ArrayInitExpr {
     }
 }
 
-impl HasExprs for ArrayInitExpr {}
-
 impl ArrayInitExpr {
+    /// The `VarInit` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn var_inits(&self) -> support::AstChildren<VarInit> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `{` token among the children. `None` without one.
     pub fn l_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACE)
     }
+
+    /// The first `}` token among the children. `None` without one.
     pub fn r_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACE)
-    }
-}
-
-/// `TypeArgList` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct TypeArgList {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for TypeArgList {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::TYPE_ARG_LIST {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::TYPE_ARG_LIST
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl TypeArgList {
-    pub fn type_args(&self) -> support::AstChildren<TypeArg> {
-        support::children(&self.syntax)
-    }
-}
-
-impl TypeArgList {
-    pub fn lt_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::LT)
-    }
-    pub fn gt_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::GT)
-    }
-}
-
-/// `ClassType` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ClassType {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for ClassType {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::CLASS_TYPE {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::CLASS_TYPE
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl ClassType {
-    pub fn qualifier(&self) -> Option<ClassType> {
-        support::child(&self.syntax)
-    }
-}
-
-impl HasAnnotations for ClassType {}
-impl HasNameRef for ClassType {}
-impl HasTypeArgList for ClassType {}
-
-impl ClassType {
-    pub fn dot_token(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, SyntaxKind::DOT)
     }
 }
 
@@ -3278,8 +4184,8 @@ impl AstNode for TypePattern {
 }
 
 impl HasModifierList for TypePattern {}
-impl HasName for TypePattern {}
 impl HasType for TypePattern {}
+impl HasName for TypePattern {}
 
 /// `RecordPattern` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3306,24 +4212,53 @@ impl AstNode for RecordPattern {
 }
 
 impl RecordPattern {
-    pub fn type_(&self) -> Option<ClassType> {
-        support::child(&self.syntax)
-    }
-    pub fn patterns(&self) -> support::AstChildren<Pattern> {
-        support::children(&self.syntax)
-    }
-}
-
-impl HasModifierList for RecordPattern {}
-
-impl RecordPattern {
+    /// The first `(` token among the children. `None` without one.
     pub fn l_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_PAREN)
     }
+
+    /// The first `)` token among the children. `None` without one.
     pub fn r_paren_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_PAREN)
     }
 }
+
+impl HasModifierList for RecordPattern {}
+impl HasType for RecordPattern {}
+impl HasPatterns for RecordPattern {}
+
+/// `UnnamedPattern` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UnnamedPattern {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for UnnamedPattern {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::UNNAMED_PATTERN {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::UNNAMED_PATTERN
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl UnnamedPattern {
+    /// The first `_` token among the children. `None` without one.
+    pub fn underscore_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "_")
+    }
+}
+
+impl HasModifierList for UnnamedPattern {}
 
 /// `PrimitiveType` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3350,34 +4285,89 @@ impl AstNode for PrimitiveType {
 }
 
 impl PrimitiveType {
+    /// The first `byte` token among the children. `None` without one.
     pub fn byte_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::BYTE_KW)
     }
+
+    /// The first `short` token among the children. `None` without one.
     pub fn short_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SHORT_KW)
     }
+
+    /// The first `int` token among the children. `None` without one.
     pub fn int_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::INT_KW)
     }
+
+    /// The first `long` token among the children. `None` without one.
     pub fn long_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::LONG_KW)
     }
+
+    /// The first `float` token among the children. `None` without one.
     pub fn float_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::FLOAT_KW)
     }
+
+    /// The first `double` token among the children. `None` without one.
     pub fn double_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DOUBLE_KW)
     }
+
+    /// The first `char` token among the children. `None` without one.
     pub fn char_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CHAR_KW)
     }
+
+    /// The first `boolean` token among the children. `None` without one.
     pub fn boolean_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::BOOLEAN_KW)
     }
+
+    /// The first `void` token among the children. `None` without one.
     pub fn void_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::VOID_KW)
     }
 }
+
+impl HasAnnotations for PrimitiveType {}
+
+/// `ClassType` node.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ClassType {
+    pub(crate) syntax: SyntaxNode,
+}
+
+impl AstNode for ClassType {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if node.kind() == SyntaxKind::CLASS_TYPE {
+            Some(Self { syntax: node })
+        } else {
+            None
+        }
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        kind == SyntaxKind::CLASS_TYPE
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        &self.syntax
+    }
+}
+
+impl ClassType {
+    /// The `TypeArgList` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn type_arg_lists(&self) -> support::AstChildren<TypeArgList> {
+        support::children(&self.syntax)
+    }
+}
+
+impl HasAnnotations for ClassType {}
+impl HasNameRefs for ClassType {}
+impl HasQualifier for ClassType {}
 
 /// `ArrayType` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3404,8 +4394,20 @@ impl AstNode for ArrayType {
 }
 
 impl ArrayType {
+    /// The `Type` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn element_type(&self) -> Option<Type> {
         support::child(&self.syntax)
+    }
+
+    /// The first `[` token among the children. `None` without one.
+    pub fn l_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::L_BRACKET)
+    }
+
+    /// The first `]` token among the children. `None` without one.
+    pub fn r_bracket_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::R_BRACKET)
     }
 }
 
@@ -3435,19 +4437,24 @@ impl AstNode for WildcardType {
     }
 }
 
-impl HasType for WildcardType {}
-
 impl WildcardType {
+    /// The first `?` token among the children. `None` without one.
     pub fn question_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::QUESTION)
     }
+
+    /// The first `extends` token among the children. `None` without one.
     pub fn extends_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
     }
+
+    /// The first `super` token among the children. `None` without one.
     pub fn super_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SUPER_KW)
     }
 }
+
+impl HasType for WildcardType {}
 
 /// `VarType` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3473,6 +4480,15 @@ impl AstNode for VarType {
     }
 }
 
+impl VarType {
+    /// The first `var` token among the children. `None` without one.
+    pub fn var_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "var")
+    }
+}
+
+impl HasTypeArgList for VarType {}
+
 /// `TypeArg` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeArg {
@@ -3497,12 +4513,7 @@ impl AstNode for TypeArg {
     }
 }
 
-impl TypeArg {
-    pub fn wildcard_type(&self) -> Option<WildcardType> {
-        support::child(&self.syntax)
-    }
-}
-
+impl HasAnnotations for TypeArg {}
 impl HasType for TypeArg {}
 
 /// `TypeParam` node.
@@ -3530,6 +4541,8 @@ impl AstNode for TypeParam {
 }
 
 impl TypeParam {
+    /// The `TypeBound` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn type_bound(&self) -> Option<TypeBound> {
         support::child(&self.syntax)
     }
@@ -3562,39 +4575,14 @@ impl AstNode for TypeBound {
     }
 }
 
-impl HasTypes for TypeBound {}
-
 impl TypeBound {
+    /// The first `extends` token among the children. `None` without one.
     pub fn extends_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EXTENDS_KW)
     }
 }
 
-/// `UnnamedPattern` node.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct UnnamedPattern {
-    pub(crate) syntax: SyntaxNode,
-}
-
-impl AstNode for UnnamedPattern {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::UNNAMED_PATTERN {
-            Some(Self { syntax: node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::UNNAMED_PATTERN
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.syntax
-    }
-}
-
-impl HasModifierList for UnnamedPattern {}
+impl HasTypes for TypeBound {}
 
 /// `AnnotationElem` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3620,14 +4608,20 @@ impl AstNode for AnnotationElem {
     }
 }
 
-impl HasExpr for AnnotationElem {}
-impl HasNameRef for AnnotationElem {}
-
 impl AnnotationElem {
+    /// The `ElementValue` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn values(&self) -> support::AstChildren<ElementValue> {
+        support::children(&self.syntax)
+    }
+
+    /// The first `=` token among the children. `None` without one.
     pub fn eq_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::EQ)
     }
 }
+
+impl HasNameRef for AnnotationElem {}
 
 /// `Param` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3653,10 +4647,24 @@ impl AstNode for Param {
     }
 }
 
-impl HasDimensions for Param {}
+impl Param {
+    /// The first `...` token among the children. `None` without one.
+    pub fn ellipsis_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::ELLIPSIS)
+    }
+
+    /// The first `this` token among the children. `None` without one.
+    pub fn this_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::THIS_KW)
+    }
+}
+
 impl HasModifierList for Param {}
-impl HasName for Param {}
 impl HasType for Param {}
+impl HasAnnotations for Param {}
+impl HasName for Param {}
+impl HasDimensions for Param {}
+impl HasNameRefs for Param {}
 
 /// `SwitchCase` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3682,20 +4690,57 @@ impl AstNode for SwitchCase {
     }
 }
 
-impl HasExprs for SwitchCase {}
-impl HasStmts for SwitchCase {}
-
 impl SwitchCase {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::IDENT],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `Expr` children in the `Expr` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn exprs(&self) -> support::AstChildren<Expr> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `guard` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn guard(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The first `case` token among the children. `None` without one.
     pub fn case_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CASE_KW)
     }
+
+    /// The first `default` token among the children. `None` without one.
     pub fn default_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DEFAULT_KW)
     }
+
+    /// The first `when` token among the children. `None` without one.
+    pub fn when_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "when")
+    }
+
+    /// The first `:` token among the children. `None` without one.
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::COLON)
     }
 }
+
+impl HasPatterns for SwitchCase {}
+impl HasStmts for SwitchCase {}
 
 /// `SwitchRule` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3722,28 +4767,79 @@ impl AstNode for SwitchRule {
 }
 
 impl SwitchRule {
+    const SLOTS: &'static [Slot] = &[
+        Slot {
+            takes: Expr::can_cast,
+            many: true,
+            ends: &[SyntaxKind::IDENT],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[SyntaxKind::ARROW],
+            others: None,
+        },
+        Slot {
+            takes: Expr::can_cast,
+            many: false,
+            ends: &[],
+            others: None,
+        },
+    ];
+
+    /// The `Expr` children in the `Expr` slot, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
+    pub fn exprs(&self) -> support::AstChildren<Expr> {
+        support::slot_children(&self.syntax, 0, Self::SLOTS)
+    }
+
+    /// The `Expr` child in the `guard` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn guard(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 1, Self::SLOTS)
+    }
+
+    /// The `ThrowStmt` child.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
     pub fn throw_stmt(&self) -> Option<ThrowStmt> {
         support::child(&self.syntax)
     }
-}
 
-impl HasBlock for SwitchRule {}
-impl HasExprs for SwitchRule {}
+    /// The `Expr` child in the `body` slot.
+    /// `None` when it's absent, or when an error wrapped it in an `ERROR` node.
+    pub fn body(&self) -> Option<Expr> {
+        support::slot_child(&self.syntax, 2, Self::SLOTS)
+    }
 
-impl SwitchRule {
+    /// The first `case` token among the children. `None` without one.
     pub fn case_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::CASE_KW)
     }
+
+    /// The first `default` token among the children. `None` without one.
     pub fn default_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::DEFAULT_KW)
     }
+
+    /// The first `when` token among the children. `None` without one.
+    pub fn when_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "when")
+    }
+
+    /// The first `->` token among the children. `None` without one.
     pub fn arrow_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::ARROW)
     }
+
+    /// The first `;` token among the children. `None` without one.
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::SEMICOLON)
     }
 }
+
+impl HasPatterns for SwitchRule {}
+impl HasBlock for SwitchRule {}
 
 /// `ModuleBody` node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3770,15 +4866,18 @@ impl AstNode for ModuleBody {
 }
 
 impl ModuleBody {
+    /// The `ModuleDirective` children, in source order.
+    /// Leaves out a child that an error wrapped in an `ERROR` node.
     pub fn module_directives(&self) -> support::AstChildren<ModuleDirective> {
         support::children(&self.syntax)
     }
-}
 
-impl ModuleBody {
+    /// The first `{` token among the children. `None` without one.
     pub fn l_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::L_BRACE)
     }
+
+    /// The first `}` token among the children. `None` without one.
     pub fn r_brace_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::R_BRACE)
     }
@@ -3808,13 +4907,59 @@ impl AstNode for ModuleDirective {
     }
 }
 
-impl HasNameRefs for ModuleDirective {}
-
 impl ModuleDirective {
+    /// The first `requires` token among the children. `None` without one.
+    pub fn requires_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "requires")
+    }
+
+    /// The first `static` token among the children. `None` without one.
     pub fn static_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, SyntaxKind::STATIC_KW)
     }
+
+    /// The first `transitive` token among the children. `None` without one.
+    pub fn transitive_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "transitive")
+    }
+
+    /// The first `;` token among the children. `None` without one.
+    pub fn semicolon_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, SyntaxKind::SEMICOLON)
+    }
+
+    /// The first `exports` token among the children. `None` without one.
+    pub fn exports_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "exports")
+    }
+
+    /// The first `to` token among the children. `None` without one.
+    pub fn to_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "to")
+    }
+
+    /// The first `opens` token among the children. `None` without one.
+    pub fn opens_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "opens")
+    }
+
+    /// The first `uses` token among the children. `None` without one.
+    pub fn uses_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "uses")
+    }
+
+    /// The first `provides` token among the children. `None` without one.
+    pub fn provides_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "provides")
+    }
+
+    /// The first `with` token among the children. `None` without one.
+    pub fn with_token(&self) -> Option<SyntaxToken> {
+        support::word(&self.syntax, "with")
+    }
 }
+
+impl HasNameRefs for ModuleDirective {}
 
 /// `Item` alternation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -3853,12 +4998,12 @@ impl AstNode for Item {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::CLASS_DECL
-                | SyntaxKind::INTERFACE_DECL
+            SyntaxKind::ANNOTATION_DECL
+                | SyntaxKind::CLASS_DECL
                 | SyntaxKind::ENUM_DECL
-                | SyntaxKind::RECORD_DECL
-                | SyntaxKind::ANNOTATION_DECL
+                | SyntaxKind::INTERFACE_DECL
                 | SyntaxKind::MODULE_DECL
+                | SyntaxKind::RECORD_DECL
         )
     }
 
@@ -3907,11 +5052,11 @@ impl AstNode for Type {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::PRIMITIVE_TYPE
+            SyntaxKind::ARRAY_TYPE
                 | SyntaxKind::CLASS_TYPE
-                | SyntaxKind::ARRAY_TYPE
-                | SyntaxKind::WILDCARD_TYPE
+                | SyntaxKind::PRIMITIVE_TYPE
                 | SyntaxKind::VAR_TYPE
+                | SyntaxKind::WILDCARD_TYPE
         )
     }
 
@@ -3922,6 +5067,60 @@ impl AstNode for Type {
             Self::ArrayType(v) => v.syntax(),
             Self::WildcardType(v) => v.syntax(),
             Self::VarType(v) => v.syntax(),
+        }
+    }
+}
+
+/// `ElementValue` alternation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ElementValue {
+    Expr(Expr),
+    Annotation(Annotation),
+}
+
+impl AstNode for ElementValue {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if let Some(v) = Expr::cast(node.clone()) {
+            return Some(Self::Expr(v));
+        }
+        if let Some(v) = Annotation::cast(node) {
+            return Some(Self::Annotation(v));
+        }
+        None
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::ANNOTATION
+                | SyntaxKind::ARRAY_ACCESS_EXPR
+                | SyntaxKind::ASSIGN_EXPR
+                | SyntaxKind::BINARY_EXPR
+                | SyntaxKind::CALL_EXPR
+                | SyntaxKind::CAST_EXPR
+                | SyntaxKind::CLASS_LITERAL_EXPR
+                | SyntaxKind::FIELD_ACCESS_EXPR
+                | SyntaxKind::INSTANCEOF_EXPR
+                | SyntaxKind::LAMBDA_EXPR
+                | SyntaxKind::LITERAL_EXPR
+                | SyntaxKind::METHOD_REF_EXPR
+                | SyntaxKind::NAME_EXPR
+                | SyntaxKind::NEW_ARRAY_EXPR
+                | SyntaxKind::NEW_EXPR
+                | SyntaxKind::PAREN_EXPR
+                | SyntaxKind::POSTFIX_EXPR
+                | SyntaxKind::SUPER_EXPR
+                | SyntaxKind::SWITCH_EXPR
+                | SyntaxKind::TERNARY_EXPR
+                | SyntaxKind::THIS_EXPR
+                | SyntaxKind::UNARY_EXPR
+        )
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        match self {
+            Self::Expr(v) => v.syntax(),
+            Self::Annotation(v) => v.syntax(),
         }
     }
 }
@@ -4035,30 +5234,30 @@ impl AstNode for Stmt {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::BLOCK
-                | SyntaxKind::LOCAL_VAR_DECL
-                | SyntaxKind::IF_STMT
-                | SyntaxKind::FOR_STMT
-                | SyntaxKind::FOR_EACH_STMT
-                | SyntaxKind::WHILE_STMT
+            SyntaxKind::ANNOTATION_DECL
+                | SyntaxKind::ASSERT_STMT
+                | SyntaxKind::BLOCK
+                | SyntaxKind::BREAK_STMT
+                | SyntaxKind::CLASS_DECL
+                | SyntaxKind::CONTINUE_STMT
                 | SyntaxKind::DO_WHILE_STMT
-                | SyntaxKind::SWITCH_STMT
+                | SyntaxKind::EMPTY_STMT
+                | SyntaxKind::ENUM_DECL
+                | SyntaxKind::EXPR_STMT
+                | SyntaxKind::FOR_EACH_STMT
+                | SyntaxKind::FOR_STMT
+                | SyntaxKind::IF_STMT
+                | SyntaxKind::INTERFACE_DECL
+                | SyntaxKind::LABELED_STMT
+                | SyntaxKind::LOCAL_VAR_DECL
+                | SyntaxKind::RECORD_DECL
                 | SyntaxKind::RETURN_STMT
+                | SyntaxKind::SWITCH_STMT
+                | SyntaxKind::SYNCHRONIZED_STMT
                 | SyntaxKind::THROW_STMT
                 | SyntaxKind::TRY_STMT
-                | SyntaxKind::BREAK_STMT
-                | SyntaxKind::CONTINUE_STMT
-                | SyntaxKind::ASSERT_STMT
-                | SyntaxKind::SYNCHRONIZED_STMT
-                | SyntaxKind::LABELED_STMT
-                | SyntaxKind::EXPR_STMT
-                | SyntaxKind::EMPTY_STMT
+                | SyntaxKind::WHILE_STMT
                 | SyntaxKind::YIELD_STMT
-                | SyntaxKind::CLASS_DECL
-                | SyntaxKind::INTERFACE_DECL
-                | SyntaxKind::ENUM_DECL
-                | SyntaxKind::RECORD_DECL
-                | SyntaxKind::ANNOTATION_DECL
         )
     }
 
@@ -4116,7 +5315,6 @@ pub enum Expr {
     ThisExpr(ThisExpr),
     SuperExpr(SuperExpr),
     ClassLiteralExpr(ClassLiteralExpr),
-    ArrayInitExpr(ArrayInitExpr),
 }
 
 impl AstNode for Expr {
@@ -4181,11 +5379,8 @@ impl AstNode for Expr {
         if let Some(v) = SuperExpr::cast(node.clone()) {
             return Some(Self::SuperExpr(v));
         }
-        if let Some(v) = ClassLiteralExpr::cast(node.clone()) {
+        if let Some(v) = ClassLiteralExpr::cast(node) {
             return Some(Self::ClassLiteralExpr(v));
-        }
-        if let Some(v) = ArrayInitExpr::cast(node) {
-            return Some(Self::ArrayInitExpr(v));
         }
         None
     }
@@ -4193,28 +5388,27 @@ impl AstNode for Expr {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::BINARY_EXPR
-                | SyntaxKind::UNARY_EXPR
-                | SyntaxKind::POSTFIX_EXPR
-                | SyntaxKind::CAST_EXPR
-                | SyntaxKind::TERNARY_EXPR
+            SyntaxKind::ARRAY_ACCESS_EXPR
                 | SyntaxKind::ASSIGN_EXPR
+                | SyntaxKind::BINARY_EXPR
                 | SyntaxKind::CALL_EXPR
-                | SyntaxKind::FIELD_ACCESS_EXPR
-                | SyntaxKind::ARRAY_ACCESS_EXPR
-                | SyntaxKind::NEW_EXPR
-                | SyntaxKind::NEW_ARRAY_EXPR
-                | SyntaxKind::LAMBDA_EXPR
-                | SyntaxKind::METHOD_REF_EXPR
-                | SyntaxKind::INSTANCEOF_EXPR
-                | SyntaxKind::SWITCH_EXPR
-                | SyntaxKind::LITERAL_EXPR
-                | SyntaxKind::NAME_EXPR
-                | SyntaxKind::PAREN_EXPR
-                | SyntaxKind::THIS_EXPR
-                | SyntaxKind::SUPER_EXPR
+                | SyntaxKind::CAST_EXPR
                 | SyntaxKind::CLASS_LITERAL_EXPR
-                | SyntaxKind::ARRAY_INIT_EXPR
+                | SyntaxKind::FIELD_ACCESS_EXPR
+                | SyntaxKind::INSTANCEOF_EXPR
+                | SyntaxKind::LAMBDA_EXPR
+                | SyntaxKind::LITERAL_EXPR
+                | SyntaxKind::METHOD_REF_EXPR
+                | SyntaxKind::NAME_EXPR
+                | SyntaxKind::NEW_ARRAY_EXPR
+                | SyntaxKind::NEW_EXPR
+                | SyntaxKind::PAREN_EXPR
+                | SyntaxKind::POSTFIX_EXPR
+                | SyntaxKind::SUPER_EXPR
+                | SyntaxKind::SWITCH_EXPR
+                | SyntaxKind::TERNARY_EXPR
+                | SyntaxKind::THIS_EXPR
+                | SyntaxKind::UNARY_EXPR
         )
     }
 
@@ -4241,6 +5435,59 @@ impl AstNode for Expr {
             Self::ThisExpr(v) => v.syntax(),
             Self::SuperExpr(v) => v.syntax(),
             Self::ClassLiteralExpr(v) => v.syntax(),
+        }
+    }
+}
+
+/// `VarInit` alternation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum VarInit {
+    Expr(Expr),
+    ArrayInitExpr(ArrayInitExpr),
+}
+
+impl AstNode for VarInit {
+    fn cast(node: SyntaxNode) -> Option<Self> {
+        if let Some(v) = Expr::cast(node.clone()) {
+            return Some(Self::Expr(v));
+        }
+        if let Some(v) = ArrayInitExpr::cast(node) {
+            return Some(Self::ArrayInitExpr(v));
+        }
+        None
+    }
+
+    fn can_cast(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::ARRAY_ACCESS_EXPR
+                | SyntaxKind::ARRAY_INIT_EXPR
+                | SyntaxKind::ASSIGN_EXPR
+                | SyntaxKind::BINARY_EXPR
+                | SyntaxKind::CALL_EXPR
+                | SyntaxKind::CAST_EXPR
+                | SyntaxKind::CLASS_LITERAL_EXPR
+                | SyntaxKind::FIELD_ACCESS_EXPR
+                | SyntaxKind::INSTANCEOF_EXPR
+                | SyntaxKind::LAMBDA_EXPR
+                | SyntaxKind::LITERAL_EXPR
+                | SyntaxKind::METHOD_REF_EXPR
+                | SyntaxKind::NAME_EXPR
+                | SyntaxKind::NEW_ARRAY_EXPR
+                | SyntaxKind::NEW_EXPR
+                | SyntaxKind::PAREN_EXPR
+                | SyntaxKind::POSTFIX_EXPR
+                | SyntaxKind::SUPER_EXPR
+                | SyntaxKind::SWITCH_EXPR
+                | SyntaxKind::TERNARY_EXPR
+                | SyntaxKind::THIS_EXPR
+                | SyntaxKind::UNARY_EXPR
+        )
+    }
+
+    fn syntax(&self) -> &SyntaxNode {
+        match self {
+            Self::Expr(v) => v.syntax(),
             Self::ArrayInitExpr(v) => v.syntax(),
         }
     }
@@ -4271,7 +5518,7 @@ impl AstNode for Pattern {
     fn can_cast(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            SyntaxKind::TYPE_PATTERN | SyntaxKind::RECORD_PATTERN | SyntaxKind::UNNAMED_PATTERN
+            SyntaxKind::RECORD_PATTERN | SyntaxKind::TYPE_PATTERN | SyntaxKind::UNNAMED_PATTERN
         )
     }
 

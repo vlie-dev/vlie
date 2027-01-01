@@ -52,6 +52,16 @@ macro_rules! themes {
                 }
             }
 
+            /// The theme numbered `mm`, [`Category::Internal`] for the `90` to
+            /// `99` band, or `None` where no theme has that number.
+            pub fn from_mm(mm: u8) -> Option<Category> {
+                match mm {
+                    $( $mm => Some(Category::$variant), )*
+                    90..=99 => Some(Category::Internal),
+                    _ => None,
+                }
+            }
+
             /// The kebab-case slug used in `.vlie.toml` and gold-test folder
             /// names, such as `class-kind-semantics`. `None` for `Internal`
             /// and `Custom`.
@@ -59,6 +69,16 @@ macro_rules! themes {
                 match self {
                     $( Category::$variant => Some($slug), )*
                     Category::Internal | Category::Custom(_) => None,
+                }
+            }
+
+            /// The theme whose [`Self::slug`] is `slug`, used to read a
+            /// `.vlie.toml` `[lint.categories]` key. Never `Internal` or
+            /// `Custom`.
+            pub fn from_slug(slug: &str) -> Option<Category> {
+                match slug {
+                    $( $slug => Some(Category::$variant), )*
+                    _ => None,
                 }
             }
 
@@ -150,31 +170,10 @@ themes! {
 }
 
 impl Category {
-    /// The theme numbered `mm`, [`Category::Internal`] for the `90` to `99`
-    /// band, or `None` where no theme has that number.
-    pub fn from_mm(mm: u8) -> Option<Category> {
-        if (90..=99).contains(&mm) {
-            return Some(Category::Internal);
-        }
-        Category::ALL
-            .iter()
-            .find(|c| c.as_mm() == Some(mm))
-            .cloned()
-    }
-
     /// The reference and gold-test directory name, `MM-slug`, such as
     /// `14-class-kind-semantics`. `None` for `Internal` and `Custom`.
     pub fn dir_name(&self) -> Option<String> {
         Some(format!("{:02}-{}", self.as_mm()?, self.slug()?))
-    }
-
-    /// The theme whose [`Self::slug`] is `slug`, used to read a `.vlie.toml`
-    /// `[lint.categories]` key. Never `Internal` or `Custom`.
-    pub fn from_slug(slug: &str) -> Option<Category> {
-        Category::ALL
-            .iter()
-            .find(|c| c.slug() == Some(slug))
-            .cloned()
     }
 }
 
@@ -190,6 +189,10 @@ mod tests {
         }
         assert_eq!(Category::from_mm(39), None);
         assert_eq!(Category::from_mm(84), None);
+        assert_eq!(Category::from_mm(100), None);
+        for mm in 90..=99 {
+            assert_eq!(Category::from_mm(mm), Some(Category::Internal));
+        }
     }
 
     #[test]

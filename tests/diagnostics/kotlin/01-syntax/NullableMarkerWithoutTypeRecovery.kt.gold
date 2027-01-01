@@ -1,0 +1,15 @@
+## Source
+//! language-version: 2.5
+//! verdict: kotlinc 2.5.0 reject h=ea23119953381028 SYNTAX@4:15 SYNTAX@4:15 SYNTAX@5:20 SYNTAX@5:20 SYNTAX@6:22 SYNTAX@6:22 INITIALIZER_TYPE_MISMATCH@7:19
+// A `?` with no type before it is one fault, and what follows is kept.
+val property: ? = 1 //~ K01010 question-mark-without-type
+val argument: List<?> = listOf(1) //~ K01030 question-mark-without-type
+fun parameter(value: ?) {} //~ K01010 question-mark-without-type
+val after: String = 1 //~ K08001
+
+## Diagnostics
+  (count: 4)
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  4:15..4:16    "?"
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  5:20..5:21    "?"
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  6:22..6:23    "?"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  7:21..7:22    "1"

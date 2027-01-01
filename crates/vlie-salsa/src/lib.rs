@@ -16,6 +16,7 @@
 //! | Stale lazy-load tracking is scoped to the current Salsa revision and `gc_sweep` preserves query results. | incremental recomputation | REQ-9897 | `db::tests::stale_load_is_scoped_to_current_revision_and_gc_sweep_preserves_results` |
 //! | Availability level advances monotonically through all four levels and never regresses. | pure data structure or algorithm | REQ-9910 | `db::tests::set_availability_monotonic_rejects_regression` |
 //! | Database clones share the live file map without duplicating registered handles. | concurrency or cancellation | REQ-8302 | `db::tests::clone_shares_files` |
+//! | Raising the availability level neither waits for a snapshot nor cancels its query. | concurrency or cancellation | REQ-7920 | `db::tests::raising_availability_leaves_a_snapshot_running` |
 //! | Database clones share availability updates immediately. | concurrency or cancellation | REQ-8302 | `db::tests::clone_shares_availability` |
 //! | Self-referential queries with `cycle_initial` converge via fixpoint iteration without panicking. | incremental recomputation | REQ-7921 | `db::tests::cycle_recovery_converges_without_panic` |
 //! | A writer cancels a concurrent worker snapshot and completes once the worker drops its handle. | concurrency or cancellation | REQ-1031 | `db::tests::writer_cancels_concurrent_snapshot_and_completes_once_dropped` |
@@ -51,8 +52,6 @@
 //! | Cancellation during a lazy load leaves the source input consistent. | concurrency or cancellation | REQ-8304 | `text_source::tests::cancellation_during_lazy_load_leaves_input_consistent` |
 //! | `SourceText` and `LazyText` constructors and `Debug` redact source content. | pure data structure or algorithm | — | `text_source::tests::source_text_and_lazy_text_constructors_and_debug_redact_content` |
 //! | Hand-written `PartialEq` proxies on `Persisted` and `SharedContent` compare every key field plus pointer identity and guard corrupt/unknown inputs. | pure data structure or algorithm | REQ-8307 | `inputs::tests::persisted_and_shared_content_equality_and_guards` |
-//! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
-//! | A compilation reads its own source path, then its build module's, and the default only when no build module owns it. | pure data structure or algorithm | REQ-9509 | `inputs::tests::a_compilation_of_no_build_module_reads_the_default_source_path` |
 //! | Generated-source checks follow `[lint].generated` while fixed errors always run. | configuration, project-model or command-line parsing | — | `inputs::tests::generated_files_run_configurable_checks_only_when_the_setting_is_on` |
 //! | Conventional generated directories are matched only below the workspace root. | configuration, project-model or command-line parsing | — | `inputs::tests::generated_directories_are_matched_below_the_workspace_root` |
 //! | `enable_all` turns every configurable check on over a restrictive configuration. | configuration, project-model or command-line parsing | — | `inputs::tests::enable_all_turns_every_configurable_check_on_over_a_restrictive_config` |
@@ -70,12 +69,10 @@
 //! | `FqName` and `TypeId` match well-known types and annotations across package and nested paths. | pure data structure or algorithm | — | `well_known::tests::fq_name_and_type_id_match_well_known_types_and_annotations` |
 //! | Baseline matching normalizes paths, tracks per-file counts, and stabilizes volatile sync/workspace messages. | pure data structure or algorithm | — | `baseline::tests::baseline_counts_normalize_paths_and_stabilize_volatile_messages` |
 //! | Observational slow-parse timings are shared across clones, preserved across rebuilds, and cleared on file removal. | pure data structure or algorithm | — | `parse_observations::tests::parse_observations_records_slow_parses_and_survives_fast_reparse` |
-//! | Independent compilations skip declaring-file lookups until a compilation refines another. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
 //! | `DeclOrigin::in_declaring_file` rewrites every source-bearing origin variant to its declaring file. | pure data structure or algorithm | REQ-2547 | `declaring::tests::decl_origin_in_declaring_file_rewrites_every_source_variant` |
 //! | KMP refinement ancestors are transitive and exclude non-refining compilations. | pure data structure or algorithm | — | `refinement::tests::ancestors_are_transitive_and_plain_compilations_stay_out` |
 //! | A reader is covered by the shared source sets compiled for all of its targets. | pure data structure or algorithm | — | `refinement::tests::a_reader_is_covered_by_the_shared_sets_compiled_for_all_its_targets` |
 //! | Cyclic `kmp_depends_on` edges terminate without hanging and empty graphs stay empty. | pure data structure or algorithm | REQ-9889 | `refinement::tests::cyclic_kmp_depends_on_terminates_and_empty_graph_stays_empty` |
-//! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
 //! | Rule parameter lookup selects the configuration of the file's owning workspace folder. | configuration, project-model or command-line parsing | — | `rule_params::tests::rule_params_accessor_respects_workspace_folder_selection` |
 //! | Javac option parsing reads separate and inline option spellings identically. | configuration, project-model or command-line parsing | — | `javac_options::tests::separate_and_inline_values_read_alike` |
 //! | Javac `-deprecation` and `-warnunchecked` aliases enable their lint categories. | configuration, project-model or command-line parsing | — | `javac_options::tests::deprecation_and_warnunchecked_enable_their_lint_categories` |
@@ -87,11 +84,15 @@
 //! | Malformed, duplicate, and trailing javac options parse without panicking. | configuration, project-model or command-line parsing | — | `javac_options::tests::malformed_and_trailing_options_do_not_panic` |
 //! | Kotlinc array options normalize empty comma items, honor `-Xjsr305-annotations`, and reject missing or invalid `-Xexplicit-api` operands. | configuration, project-model or command-line parsing | — | `kotlinc_options::tests::empty_comma_items_jsr305_aliases_and_explicit_api_operands_are_handled` |
 //! | Kotlinc `-Wextra` enables extra warnings while `-nowarn` suppresses warnings. | configuration, project-model or command-line parsing | — | `kotlinc_options::tests::wextra_turns_on_extra_warnings` |
-//! | Per-compilation Kotlin Java-nullability settings invalidate only when that compilation's options change. | incremental recomputation | — | `kotlinc_options::tests::java_nullability_settings_track_per_compilation_options_and_invalidation` |
+//! | Kotlin Java-nullability settings are read once per file, and again only when the compiler's options change. | incremental recomputation | — | `kotlinc_options::tests::java_nullability_settings_are_read_once_per_file_and_change_of_options` |
+//! | A compiler plugin's annotations come only from the options under its exact id. | configuration, project-model or command-line parsing | — | `kotlinc_options::tests::plugin_annotations_come_only_from_the_plugin_kotlinc_loads` |
 //! | `can_read_internal` follows friend archives and KMP refinements without transitivity. | configuration, project-model or command-line parsing | — | `kotlinc_options::tests::can_read_internal_follows_friends_and_refinement_without_transitivity` |
 //! | Kotlinc target-platform and remaining option flags parse into structured fields. | configuration, project-model or command-line parsing | — | `kotlinc_options::tests::target_platform_and_remaining_kotlinc_flags_are_parsed` |
 //! | `TestDb` clears transient input state on text edits and splits multi-file fixtures cleanly. | incremental recomputation | — | `test_db::tests::set_file_text_clears_transient_state_and_load_fixture_splits_files` |
 //! | Every specification names only the four `AvailabilityLevel` variants in rising order. | pure data structure or algorithm | REQ-9891 | `tests/it/availability_levels.rs::specifications_name_only_the_four_levels` |
+//! | An input is found at any depth and with any attribute arguments, and one with no assertion is reported. | pure data structure or algorithm | REQ-1044 | `tests/it/input_handle_guard.rs::an_input_with_no_assertion_is_reported` |
+//! | Every `#[salsa::input]` handle is asserted `Send` and `Sync`. | pure data structure or algorithm | REQ-1044 | `tests/it/input_handle_guard.rs::every_input_handle_is_asserted_send_and_sync` |
+//! | A hand-written `PartialEq` is found however its header is written, and a bound or another type's comparison is not. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::a_hand_written_partial_eq_is_found_however_its_header_is_written` |
 //! | Every hand-written `impl PartialEq` across the workspace is listed in `REVIEWED` with no stale entries. | pure data structure or algorithm | REQ-1038 | `tests/it/partial_eq_guard.rs::hand_written_partial_eq_impls_are_reviewed` |
 //! | Every `SalsaValue` opt-out carries a standalone `// SAFETY:` blocker comment and `vlie-common` stays free of `salsa`. | pure data structure or algorithm | REQ-1040 | `tests/it/salsa_value_guard.rs::every_salsa_value_opt_out_names_its_blocker` |
 
@@ -144,7 +145,7 @@ pub use inputs::{
     SourceFile, SourcePaths, TokenCacheSnapshot, UsageCounts, Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
-pub use interned::{InternedPath, JarId, MemberId, Name, TypeId};
+pub use interned::{InternedPath, JarId, Name, TypeId};
 pub use javac_options::{
     AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,
     is_java_name,
@@ -166,12 +167,27 @@ pub use well_known::{WellKnownAnnotation, WellKnownType};
 
 /// Database trait for the Vlie platform.
 ///
-/// Extends [`salsa::Database`] with file-map access and availability queries.
-/// All tracked functions in the workspace accept `db: &dyn Db`. Implement this
-/// trait on any custom database that needs to participate in the Salsa query graph.
+/// Extends [`salsa::Database`] with the file map and the input singletons.
+/// Every tracked function in the workspace takes `db: &dyn Db`, so whatever
+/// this trait offers can become part of a memoized result. The availability
+/// level is no Salsa input, and a query that read it would keep an answer
+/// that a later level makes wrong. It is therefore a method of
+/// [`VlieDatabase`] alone, and a query can't reach it:
 ///
-/// The `#[salsa::db]` attribute wires the Salsa internal plumbing so that
-/// `#[salsa::tracked]` functions can accept `&dyn Db` as their database parameter.
+/// ```compile_fail,E0599
+/// fn level(db: &dyn vlie_salsa::Db) -> vlie_salsa::AvailabilityLevel {
+///     db.availability()
+/// }
+/// ```
+///
+/// An entry point outside Salsa takes the concrete database and reads it:
+///
+/// ```
+/// # use vlie_test_support as _;
+/// fn level(db: &vlie_salsa::VlieDatabase) -> vlie_salsa::AvailabilityLevel {
+///     db.availability()
+/// }
+/// ```
 #[salsa::db]
 pub trait Db: salsa::Database {
     /// Whether a finite call using this handle has been stopped.
@@ -190,11 +206,6 @@ pub trait Db: salsa::Database {
     fn lookup_file(&self, id: FileId) -> Option<SourceFile>;
     /// Observational full-parse timings, shared outside Salsa across snapshots.
     fn full_parse_observations(&self) -> &FullParseObservations;
-    /// Current availability level of the database.
-    fn availability(&self) -> AvailabilityLevel;
-    /// Advance availability to `level`. Monotonic — ignored if `level` is below the
-    /// current value (see `VlieDatabase::set_availability`).
-    fn set_availability(&mut self, level: AvailabilityLevel);
     /// Register or update a file handle in the database's file map.
     fn insert_file(&mut self, id: FileId, file: SourceFile);
     /// The conservative minimum durability recorded across `id`'s fields, or
@@ -614,7 +625,7 @@ fn javac_lint_on(
     {
         return false;
     }
-    match kind.javac_lint() {
+    match kind.javac_lint_at(versions.java_compiler) {
         None => kind.enabled_by_default(),
         Some("always") => true,
         Some(hidden) if hidden.starts_with("-XD") => javac.hidden.enables(hidden),
@@ -716,7 +727,7 @@ pub enum AvailabilityLevel {
 
 impl AvailabilityLevel {
     /// The level a stored byte names.
-    pub fn from_u8(val: u8) -> Self {
+    pub(crate) fn from_u8(val: u8) -> Self {
         match val {
             0 => Self::Lexical,
             1 => Self::OpenFilesParsed,

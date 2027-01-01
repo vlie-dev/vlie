@@ -15,7 +15,7 @@ use super::*;
 /// and returns each warning the scan raised: a toolchain JDK whose platform it
 /// couldn't read (REQ-9471), or a dependency archive it couldn't resolve.
 #[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
-pub fn bootstrap_classpath<D: Db>(db: &mut D, workspace_root: &Path) -> Vec<ClasspathWarning> {
+pub fn bootstrap_classpath(db: &mut VlieDatabase, workspace_root: &Path) -> Vec<ClasspathWarning> {
     bootstrap_classpath_roots(db, std::slice::from_ref(&workspace_root.to_path_buf()))
 }
 
@@ -26,8 +26,8 @@ pub fn bootstrap_classpath<D: Db>(db: &mut D, workspace_root: &Path) -> Vec<Clas
 /// The classpath is one input for the whole database, so indexing roots one
 /// at a time would leave only the last root's dependencies on it.
 #[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
-pub fn bootstrap_classpath_roots<D: Db>(
-    db: &mut D,
+pub fn bootstrap_classpath_roots(
+    db: &mut VlieDatabase,
     workspace_roots: &[PathBuf],
 ) -> Vec<ClasspathWarning> {
     apply_classpath(db, scan_classpath(workspace_roots))
@@ -82,7 +82,7 @@ impl ClasspathScan {
 /// scan's library-cache lease to `db`, and return each warning the scan
 /// raised, for the caller to report where its user reads warnings.
 #[must_use = "report every ClasspathWarning where the user reads warnings (REQ-8661)"]
-pub fn apply_classpath<D: Db>(db: &mut D, scan: ClasspathScan) -> Vec<ClasspathWarning> {
+pub fn apply_classpath(db: &mut VlieDatabase, scan: ClasspathScan) -> Vec<ClasspathWarning> {
     let jars_arc: Arc<[JarEntry]> = Arc::from(scan.0);
     let classpath = ClasspathInput::builder(jars_arc)
         .durability(vlie_salsa::Durability::HIGH)

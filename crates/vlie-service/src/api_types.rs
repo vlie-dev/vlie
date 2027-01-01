@@ -13,7 +13,7 @@ use rowan::{TextRange, TextSize};
 use vlie_def::ClassViewKey;
 use vlie_ext_abi as api;
 use vlie_hir::{DefKind, MemberId};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::navigation::{def_target, symbol_at, symbol_view, type_decl, unnamed_companion_at};
@@ -26,7 +26,7 @@ const MAX_DEPTH: u32 = 64;
 /// function returns, and a field's, property's, local's or enum constant's
 /// own type. A written type keeps its spelling; an inferred one names its
 /// classes in full. `None` when neither the source nor inference gives one.
-pub fn declaration_type(db: &dyn Db, symbol: &DefKind<'_>) -> Option<api::Type> {
+pub fn declaration_type(db: &VlieDatabase, symbol: &DefKind<'_>) -> Option<api::Type> {
     match symbol {
         DefKind::Type(tid) => Some(class(db, *tid)),
         DefKind::TypeAlias(loc) => {
@@ -66,7 +66,7 @@ pub fn declaration_type(db: &dyn Db, symbol: &DefKind<'_>) -> Option<api::Type> 
 
 /// The type of the smallest expression at `offset` of `file`, or, on a
 /// declaration's name, the declaration's type.
-pub fn type_at_offset(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<api::Type> {
+pub fn type_at_offset(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<api::Type> {
     if !crate::semantic(db) {
         return None;
     }
@@ -99,7 +99,7 @@ fn is_kotlin(db: &dyn Db, file: SourceFile) -> bool {
 /// What the body of a Kotlin function or property without a written type
 /// gives it.
 fn inferred<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     symbol: &DefKind<'db>,
     member: MemberId<'db>,
 ) -> Option<api::Type> {
@@ -234,7 +234,6 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
         }
         // A platform type is written once, with a nullness nobody states.
         TypeKind::Flexible { lower, .. } => inner(*lower),
-        TypeKind::Alias { expansion, .. } => inner(*expansion),
         TypeKind::Captured { .. } => inner(ty.capture_upper_bound(db)),
         TypeKind::Error | TypeKind::IntegerLiteral(_) | TypeKind::InferVar { .. } => {
             api::Type::Other

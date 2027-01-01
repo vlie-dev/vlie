@@ -236,7 +236,7 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `collection_mutation.rs`                           | `collection_mutation_analysis` Salsa query (`CollectionMutationResult`, `CollectionKind`) identifying `List`/`Set`/`Map` locals and mutating calls/operators for Java and Kotlin bodies.                                                                                                                                                                                                                                  |
 | `nullability_flow.rs`                              | `nullability_flow` Salsa query (`NullabilityFlowResult`, `FlowNullability`, monotone `NullabilityState { normal, exception }` splitting normal and exceptional exits so mid-block null writes before throwing calls remain visible in `catch` blocks) tracking per-use local nullability across branches, narrowings, loops, `try`/`finally`, and lambdas for Java and Kotlin bodies.                                     |
 | `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking with bottom-up `CallbackSummaries`, `definite_assignment_with_lambdas`, `final_write_violations`, `not_effectively_final`, `unassigned_at_exit`, `unassigned_at_normal_completion`.                                                                                                                    |
-| `reachability.rs`                                  | Iterative DFS `reachable_blocks`, `unreachable_blocks`, and `unreachable_code` (accounting for duplicated `finally` blocks via `expr_copy_blocks`).                                                                                                                                                                                                                                                                       |
+| `reachability.rs`                                  | Iterative DFS `reachable_blocks`, `unreachable_blocks`, `unreachable_code` and `never_run_exprs` (accounting for duplicated `finally` blocks via `expr_copy_blocks`).                                                                                                                                                                                                                                                     |
 | `flow_body.rs`                                     | `body_flow_graph` (cached materialized graph), `body_cfg` (explicit-input materialization), and `FlowBody::prepare` and pass methods for timing a body’s graph, definite assignment, Java capture diagnostics, liveness and reachability independently.                                                                                                                                                                   |
 | `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                                                                                                                                 |
 | `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                                                                                                                                                    |
@@ -600,6 +600,9 @@ Key CFG lowering invariants and trade-offs:
 - **Reachability (`reachability.rs`)**: Iterative DFS (`Vec::pop`) from
   `cfg.entry`; `unreachable_code` flags an expression only when its
   primary block and all `expr_copy_blocks` copies are unreachable.
+  `never_run_exprs` enters no `Vacuous` block either, so it also has the
+  code that a constant operand of a condition keeps from running, which
+  JLS 14.22 takes as reachable, and the bodies of the lambdas there.
 - **Liveness (`liveness.rs`)** — `liveness(cfg, candidate)` solves a
   backward union analysis over the body and each nested lambda graph. A
   read makes the binding live. A declaration or an `Unassign` ends its
@@ -886,7 +889,8 @@ The CFG runs the following passes:
   `infer.is_self_recursive_call`, deduplicated across `finally` copies).
 - **Clean-parse gated CFG checks**:
 - `K20003 KUnreachableCode`: Warning (configurable via `check_enabled`,
-  `REQ-7556`) reported at the earliest unreachable expression from
+  `REQ-7556`; off by default, as kotlinc reports it only under
+  `-Wextra`) reported at the earliest unreachable expression from
   `unreachable_code(&cfg)`.
 - `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function or
   getter with a return type that doesn't expand to `Unit` or `Nothing`

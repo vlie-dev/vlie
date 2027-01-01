@@ -197,7 +197,7 @@ fn workspace_reads_source_text_through_the_vfs_only() {
     let mut stages = [
         ("bootstrap/model.rs", "fn synced_model(", false),
         ("bootstrap/discovery.rs", "fn discover_workspace(", false),
-        ("bootstrap/apply.rs", "fn apply_workspace_scan<", false),
+        ("bootstrap/apply.rs", "fn apply_workspace_scan(", false),
         ("bootstrap/synced.rs", "fn synced_modules(", false),
         ("bootstrap/walk.rs", "fn walk_source_files(", false),
     ];

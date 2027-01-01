@@ -147,15 +147,17 @@ pub trait FixProvider: Sync {
  fn handles_quick_fix(&self, data: &FixData) -> bool { false }
  fn offer(&self, context: &mut QuickFixContext<'_>, diagnostic: &Diagnostic)
  -> Vec<(String, FixData)>;
- fn offer_file(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
+ fn offer_file(&self, registry: &[&dyn FixProvider], db: &VlieDatabase, file: SourceFile, shown: &[Diagnostic],
  layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
- fn offer_range(&self, db: &dyn Db, file: SourceFile, range: TextRange)
+ fn offer_range(&self, db: &VlieDatabase, file: SourceFile, range: TextRange)
  -> Vec<(String, FixData)>;
- fn options(&self, db: &dyn Db, file: SourceFile, data: &FixData)
+ fn options(&self, db: &VlieDatabase, file: SourceFile, data: &FixData)
  -> Vec<RefactoringOption>;
- fn compute(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions)
+ fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile,
+                    data: &FixData) -> Vec<SmolStr>;
+ fn compute(&self, registry: &[&dyn FixProvider], db: &VlieDatabase, file: SourceFile, data: &FixData, options: &FormatOptions)
  -> Option<Result<RefactoringTransaction, TransactionError>>;
- fn compute_with_options(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions, refactor_options: &[(String, String)])
+ fn compute_with_options(&self, registry: &[&dyn FixProvider], db: &VlieDatabase, file: SourceFile, data: &FixData, options: &FormatOptions, refactor_options: &[(String, String)])
  -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
@@ -175,10 +177,11 @@ pub fn check_identifier(key: &str, value: &str, language: Language)
 
 pub struct FixRegistry; // Default: PROVIDERS
 // FixRegistry::{new(providers), code_actions(db, file, &Listing), options(db, file, data),
+//               cli_option_keys(db, file, data),
 //               compute_fix(db, file, data, options), offered_kinds()}
 
 pub fn code_actions(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  range: Option<TextRange>,
  diagnostics: &[Diagnostic],
@@ -187,13 +190,13 @@ pub fn code_actions(
  layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction>;
 pub fn compute_fix(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  data: &FixData,
  options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError>;
 pub fn compute_fix_with_options(
- db: &dyn Db,
+ db: &VlieDatabase,
  file: SourceFile,
  data: &FixData,
  options: &FormatOptions,

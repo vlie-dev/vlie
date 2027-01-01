@@ -54,6 +54,7 @@ mod tests {
             source: Arc::from("class A {\n  bad\n  bad\n}\n"),
             language: vlie_common::Language::Java,
             severity: Severity::Error,
+            lint: kind.javac_lint(),
             related: Vec::new(),
             compilations: Vec::new(),
             partial: false,

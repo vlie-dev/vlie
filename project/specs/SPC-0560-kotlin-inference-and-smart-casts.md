@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2250,
@@ -254,24 +254,24 @@ return the property's type with receiver arguments substituted.
   parameter at a lambda argument is such an interface is not potentially
   applicable (`walk/func.rs` `potentially_applicable`,
   `walk/overload.rs` `is_never_functional`, `SPC-0550`). When the
-  compilation's Kotlin options configure `sam-with-receiver`
-  (`KotlincOptions::sam_with_receiver_annotations`, supporting both
-  `annotation=<fqn>` and `preset=gradle` for
-  `org.gradle.api.HasImplicitReceiver`), `walk/functional.rs` moves the
-  first parameter of an annotated functional interface (or one
-  inheriting from an annotated interface) into `FunctionType::receiver`
-  so SAM lambdas bind that argument as their implicit receiver. The
-  configured annotation is read from the interface's source or class
-  file, including the JVM's runtime-visible and runtime-invisible class
-  annotations. A Kotlin fun interface whose abstract method is an
-  extension supplies its declared receiver and suspend shape through
-  `FunctionType`, with the interface's generic type arguments
-  substituted in both the receiver and its value parameters. The same
-  descriptor supplies direct SAM conversion, the function type of a SAM
-  constructor, and common callback input selection across overloads.
-  Java readers keep the JVM parameter representation of an extension or
-  suspension. Kotlin `FunctionN` / `KFunctionN` applied values also
-  participate in SAM conversion and arity matching
+  compilation's Kotlin options configure the plugin
+  `org.jetbrains.kotlin.samWithReceiver` with `annotation=<fqn>`
+  (`KotlincOptions::sam_with_receiver_annotations`), which has no
+  presets, `walk/functional.rs` moves the first parameter of an
+  annotated functional interface (or one inheriting from an annotated
+  interface) into `FunctionType::receiver` so SAM lambdas bind that
+  argument as their implicit receiver. The configured annotation is read
+  from the interface's source or class file, including the JVM's
+  runtime-visible and runtime-invisible class annotations. A Kotlin fun
+  interface whose abstract method is an extension supplies its declared
+  receiver and suspend shape through `FunctionType`, with the
+  interface's generic type arguments substituted in both the receiver
+  and its value parameters. The same descriptor supplies direct SAM
+  conversion, the function type of a SAM constructor, and common
+  callback input selection across overloads. Java readers keep the JVM
+  parameter representation of an extension or suspension. Kotlin
+  `FunctionN` / `KFunctionN` applied values also participate in SAM
+  conversion and arity matching
   (`subtype_checker::function_value_signature`,
   `walk/solve.rs::lift_function_arg`). A value whose nominal class or
   interface implements a Kotlin function class supplies the substituted
@@ -409,9 +409,9 @@ return the property's type with receiver arguments substituted.
   result type uses that parameter in an invariant or contravariant
   position (`walk/nullable_inference.rs::widen_to_type_variables`), the
   result widens `T & Any` back to `T` across compound types (including
-  enclosing `outer` types, intersections, aliases, and flexible types)
-  using bounded iterative traversal (`MAX_TYPE_VISIT_NODES = 512`,
-  returning the conservative choice when the cap is reached).
+  enclosing `outer` types, intersections, and flexible types) using
+  bounded iterative traversal (`MAX_TYPE_VISIT_NODES = 512`, returning
+  the conservative choice when the cap is reached).
 - Context parameter patterns are lexical bindings separate from the
   positional parameters. Body and local function entry resolves their
   declared types before inferring defaults and body expressions. Named
@@ -1501,12 +1501,12 @@ pub(crate) enum Narrowing<'db> {
   worklist proves Kotlin types exclude null through their shape: an
   intersection or type parameter needs a component or declared bound
   that excludes null, including `T & Any`. A flexible type or capture
-  needs a non-null upper bound, and an alias needs a non-null expansion.
-  Nullable types, unresolved inference variables, errors, and unknown
-  bounds supply no proof. The modeled non-null `kotlin.Any` counts as a
-  known type. The same predicate determines whether an assignment
-  establishes non-nullness or a type fact excludes null from its
-  original type. Java joins retain exact common facts.
+  needs a non-null upper bound. Nullable types, unresolved inference
+  variables, errors, and unknown bounds supply no proof. The modeled
+  non-null `kotlin.Any` counts as a known type. The same predicate
+  determines whether an assignment establishes non-nullness or a type
+  fact excludes null from its original type. Java joins retain exact
+  common facts.
 - An `if` joins the two exits. A missing `else` contributes the entry
   facts plus the condition's negative facts. When only one branch
   diverges, the other supplies the continuation (`REQ-2254`,

@@ -20,10 +20,8 @@ pub struct JavaVersion(pub u8);
 impl JavaVersion {
     pub const MIN: JavaVersion = JavaVersion(8);
     pub const V14: JavaVersion = JavaVersion(14);
-    pub const V15: JavaVersion = JavaVersion(15);
     pub const V16: JavaVersion = JavaVersion(16);
     pub const V17: JavaVersion = JavaVersion(17);
-    pub const V19: JavaVersion = JavaVersion(19);
     pub const V21: JavaVersion = JavaVersion(21);
     /// Java 25 — introduces `import module M;` as a final feature (JEP 511).
     pub const V25: JavaVersion = JavaVersion(25);
@@ -114,7 +112,8 @@ pub enum JavaFeature {
     UnconditionalInstanceofPattern,
     /// Statements before an explicit constructor invocation (JEP 513).
     FlexibleConstructorBodies,
-    /// `requires transitive java.base` (JEP 511).
+    /// `requires transitive java.base` (JEP 511). A feature added after it
+    /// takes its place in the assertion over [`JAVA_FEATURES`].
     JavaBaseTransitive,
 }
 
@@ -149,8 +148,9 @@ pub enum FeatureStatus {
     Absent,
 }
 
-/// The Java feature table, one row per feature, from javac's
-/// `Source.Feature` and the JEPs that finalized each feature.
+/// The Java feature table, one row per feature in the order of
+/// [`JavaFeature`], from javac's `Source.Feature` and the JEPs that finalized
+/// each feature.
 pub const JAVA_FEATURES: &[JavaFeatureRow] = &[
     JavaFeatureRow {
         feature: JavaFeature::SwitchExpressions,
@@ -371,13 +371,20 @@ pub const JAVA_FEATURES: &[JavaFeatureRow] = &[
     },
 ];
 
+// `JavaFeature::row` indexes the table by the feature.
+const _: () = {
+    let mut index = 0;
+    while index < JAVA_FEATURES.len() {
+        assert!(JAVA_FEATURES[index].feature as usize == index);
+        index += 1;
+    }
+    assert!(JavaFeature::JavaBaseTransitive as usize + 1 == index);
+};
+
 impl JavaFeature {
     /// The feature's row of [`JAVA_FEATURES`].
     pub fn row(self) -> &'static JavaFeatureRow {
-        JAVA_FEATURES
-            .iter()
-            .find(|row| row.feature == self)
-            .expect("every Java feature has a row")
+        &JAVA_FEATURES[self as usize]
     }
 
     /// How `versions` treat the feature: as [`status`](Self::status) says,
@@ -489,14 +496,20 @@ impl std::str::FromStr for KotlinVersion {
         let (major, minor) = s
             .split_once('.')
             .ok_or_else(|| ParseKotlinVersionError(s.to_string()))?;
-        let major: u8 = major
-            .parse()
-            .map_err(|_| ParseKotlinVersionError(s.to_string()))?;
-        let minor: u8 = minor
-            .parse()
-            .map_err(|_| ParseKotlinVersionError(s.to_string()))?;
-        Ok(KotlinVersion::new(major, minor))
+        match (version_number(major), version_number(minor)) {
+            (Some(major), Some(minor)) => Ok(KotlinVersion::new(major, minor)),
+            _ => Err(ParseKotlinVersionError(s.to_string())),
+        }
     }
+}
+
+/// The number one part of a version spells in digits alone. Rust's parser
+/// also takes a leading `+`, which no version has.
+pub(crate) fn version_number<T: std::str::FromStr>(text: &str) -> Option<T> {
+    text.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| text.parse().ok())
+        .flatten()
 }
 
 /// The `"major.minor"` form [`KotlinVersion`] parses from.
@@ -598,6 +611,7 @@ impl TargetVersions {
     pub fn kotlin_feature_enabled(&self, feature: &str) -> bool {
         self.kotlin_features.enabled(feature, self.kotlin)
     }
+
     /// The newest class-file major version the compiling JDK's javac reads
     /// without a warning, its `ClassFile.Version.MAX`: release N writes
     /// major version N + 44 (JVM Spec 4.1).
@@ -607,9 +621,9 @@ impl TargetVersions {
 }
 
 /// The feature version of the JDK installed at `home`, from the
-/// `JAVA_VERSION` of its `release` file: `21` for `"21.0.2"` and `8` for
-/// `"1.8.0_402"`, as Java itself numbers them. `None` without a readable
-/// `release` file.
+/// `JAVA_VERSION` of its `release` file: `21` for `"21.0.2"`, `26` for
+/// `"26-ea+12"` and `8` for `"1.8.0_402"`, as Java itself numbers them. `None`
+/// without a readable `release` file that states one.
 pub fn jdk_feature_version(home: &std::path::Path) -> Option<u32> {
     use std::io::Read as _;
     let mut release = String::new();
@@ -620,9 +634,10 @@ pub fn jdk_feature_version(home: &std::path::Path) -> Option<u32> {
     let version = release
         .lines()
         .find_map(|l| l.strip_prefix("JAVA_VERSION="))?
+        .trim()
         .trim_matches('"');
     let version = version.strip_prefix("1.").unwrap_or(version);
-    version.split(['.', '+', '-', '_']).next()?.parse().ok()
+    version_number(version.split(['.', '+', '-', '_']).next()?)
 }
 
 #[cfg(test)]
@@ -648,8 +663,8 @@ mod tests {
     #[test]
     fn java_version_ordering() {
         assert!(JavaVersion::MIN < JavaVersion::V17);
-        assert!(JavaVersion::V17 < JavaVersion::V19);
-        assert!(JavaVersion::V19 < JavaVersion::LATEST);
+        assert!(JavaVersion::V17 < JavaVersion::V21);
+        assert!(JavaVersion::V21 < JavaVersion::LATEST);
     }
 
     #[test]
@@ -854,5 +869,66 @@ mod tests {
             ]),
             None
         );
+    }
+
+    /// The forms JDK vendors write in a `release` file, and the malformed
+    /// ones, which name no version.
+    #[test]
+    fn a_release_file_gives_its_jdk_feature_version() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(jdk_feature_version(home.path()), None);
+        for (line, feature) in [
+            ("JAVA_VERSION=\"21\"", Some(21)),
+            ("JAVA_VERSION=\"21.0.13.1\"", Some(21)),
+            ("JAVA_VERSION=\"26-ea\"", Some(26)),
+            ("JAVA_VERSION=\"26-ea+12\"", Some(26)),
+            ("JAVA_VERSION=\"27+35\"", Some(27)),
+            ("JAVA_VERSION=\"17.0.9-graal\"", Some(17)),
+            ("JAVA_VERSION=\"1.8.0_402\"", Some(8)),
+            ("JAVA_VERSION=\"1.8.0_402-b06\"", Some(8)),
+            ("JAVA_VERSION=21", Some(21)),
+            ("JAVA_VERSION=\"21\" ", Some(21)),
+            ("JAVA_VERSION= \"21\"\t", Some(21)),
+            ("IMPLEMENTOR=\"x\"\r\nJAVA_VERSION=\"21\"\r", Some(21)),
+            ("JAVA_VERSION=\"99999999999999999999\"", None),
+            ("JAVA_VERSION=\"\"", None),
+            ("JAVA_VERSION=\"1.\"", None),
+            ("JAVA_VERSION=\"+21\"", None),
+            ("JAVA_VERSION=\"-21\"", None),
+            ("JAVA_VERSION=\"twenty\"", None),
+            ("JAVA_VERSION_DATE=\"2024-10-15\"", None),
+            ("", None),
+        ] {
+            std::fs::write(home.path().join("release"), format!("{line}\n")).unwrap();
+            assert_eq!(jdk_feature_version(home.path()), feature, "{line:?}");
+        }
+    }
+
+    /// The suffixes kotlinc releases carry, and numbers no release has.
+    #[test]
+    fn a_kotlin_release_suffix_leaves_its_language_version() {
+        for (release, version) in [
+            ("2.4.20-Beta1", Some(KotlinVersion::V2_4)),
+            ("2.4.20-RC", Some(KotlinVersion::V2_4)),
+            ("2.4.20-dev-1234", Some(KotlinVersion::V2_4)),
+            ("2.4.21-release-301", Some(KotlinVersion::V2_4)),
+            ("2.4-", None),
+            ("999.0.0", None),
+            ("2.4.99999999999", None),
+            ("-2.4", None),
+        ] {
+            assert_eq!(KotlinVersion::of_release(release), version, "{release}");
+        }
+    }
+
+    /// A version is digits; Rust's number parser also takes a sign.
+    #[test]
+    fn a_signed_kotlin_version_is_malformed() {
+        for text in ["+2.1", "2.+1", "2.-1", " 2.1", "2.1 ", "256.0"] {
+            assert!(text.parse::<KotlinVersion>().is_err(), "{text:?}");
+        }
+        for text in ["+2.1.0", "2.+1.0", "2.1.+0"] {
+            assert_eq!(KotlinVersion::of_release(text), None, "{text:?}");
+        }
     }
 }

@@ -99,7 +99,7 @@ fn map_string_case(text: &JvmString, upper: bool) -> Constant {
             Err(lone) => out.push(lone.unpaired_surrogate()),
         }
     }
-    Constant::String(JvmString::from_units(&out))
+    Constant::String(JvmString::from_units(&out).into())
 }
 
 fn trim_units(units: &[u16], start: bool, end: bool) -> JvmString {
@@ -172,11 +172,11 @@ pub(super) fn trim_margin(text: &JvmString, prefix: &JvmString) -> Option<Consta
         };
         out.push(trimmed);
     }
-    Some(Constant::String(join_lines_units(&out)))
+    Some(Constant::String(join_lines_units(&out).into()))
 }
 
 /// Evaluates `kotlin.text` unary string intrinsics gated by
-/// `LanguageFeature.IntrinsicConstEvaluation`.
+/// `LanguageFeature.IntrinsicConstEvaluation`, for a string that is kept.
 pub(super) fn string_intrinsic_unary(
     canonical_name: &str,
     receiver: &Constant,
@@ -184,13 +184,15 @@ pub(super) fn string_intrinsic_unary(
     let Constant::String(text) = receiver else {
         return None;
     };
+    let text = text.text()?;
+    let trimmed = |start, end| Constant::String(trim_units(&text.to_units(), start, end).into());
     match canonical_name {
         "uppercase" => Some(map_string_case(text, true)),
         "lowercase" => Some(map_string_case(text, false)),
-        "trim" => Some(Constant::String(trim_units(&text.to_units(), true, true))),
-        "trimStart" => Some(Constant::String(trim_units(&text.to_units(), true, false))),
-        "trimEnd" => Some(Constant::String(trim_units(&text.to_units(), false, true))),
-        "trimIndent" => Some(Constant::String(trim_indent_units(&text.to_units()))),
+        "trim" => Some(trimmed(true, true)),
+        "trimStart" => Some(trimmed(true, false)),
+        "trimEnd" => Some(trimmed(false, true)),
+        "trimIndent" => Some(Constant::String(trim_indent_units(&text.to_units()).into())),
         "trimMargin" => trim_margin(text, &JvmString::from("|")),
         _ => None,
     }
@@ -229,13 +231,17 @@ pub(super) fn byte_short_inv(receiver: &Constant) -> Option<Constant> {
 }
 
 /// Evaluates `String.get(Int)` (including `s[i]`), returning `None` when the
-/// index is out of UTF-16 bounds.
+/// index is out of UTF-16 bounds or the string is too long to be kept.
 pub(super) fn string_get(receiver: &Constant, index: &Constant) -> Option<Constant> {
     let (Constant::String(text), Constant::Int(idx)) = (receiver, index) else {
         return None;
     };
     let idx = usize::try_from(*idx).ok()?;
-    text.to_units().get(idx).copied().map(Constant::Char)
+    text.text()?
+        .to_units()
+        .get(idx)
+        .copied()
+        .map(Constant::Char)
 }
 
 fn ord_to_int(ord: Ordering) -> i32 {
@@ -287,8 +293,8 @@ fn jvm_compare_f64(a: f64, b: f64) -> i32 {
 pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Constant> {
     match (receiver, argument) {
         (Constant::String(a), Constant::String(b)) => {
-            let au = a.to_units();
-            let bu = b.to_units();
+            let au = a.text()?.to_units();
+            let bu = b.text()?.to_units();
             for (x, y) in au.iter().zip(bu.iter()) {
                 if x != y {
                     return Some(Constant::Int(i32::from(*x) - i32::from(*y)));
@@ -356,16 +362,7 @@ pub(super) fn kotlin_equals(receiver: &Constant, argument: &Constant) -> Option<
     if matches!(receiver, Constant::Unsigned(_)) {
         return None;
     }
-    let eq = match (receiver, argument) {
-        (Constant::Float(a), Constant::Float(b)) => {
-            (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits()
-        }
-        (Constant::Double(a), Constant::Double(b)) => {
-            (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits()
-        }
-        _ => receiver == argument,
-    };
-    Some(Constant::Boolean(eq))
+    Some(Constant::Boolean(receiver == argument))
 }
 
 /// Evaluates `kotlin.floorDiv` on signed integers (`Byte`, `Short`, `Int`,

@@ -121,6 +121,17 @@ pub(crate) fn skip_type_annotations(p: &Parser, offset: usize) -> Option<usize> 
     (!ambiguous).then_some(after)
 }
 
+/// Whether the token at `offset`, after an annotation's name, opens its
+/// arguments. A `(` before `val` or `var` opens a destructuring declaration:
+/// `@A (val a, val b) = pair`.
+pub(crate) fn annotation_arguments_at(p: &Parser, offset: usize) -> bool {
+    p.nth(offset) == SyntaxKind::L_PAREN
+        && !matches!(
+            p.nth(offset + 1),
+            SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW
+        )
+}
+
 fn skip_annotations_with(
     p: &Parser,
     mut offset: usize,
@@ -142,7 +153,7 @@ fn skip_annotations_with(
         while p.nth(offset) == SyntaxKind::DOT && p.nth(offset + 1) == SyntaxKind::IDENT {
             offset = skip_balanced_angles(p, offset + 2);
         }
-        if p.nth(offset) == SyntaxKind::L_PAREN && are_args(p, offset) {
+        if annotation_arguments_at(p, offset) && are_args(p, offset) {
             offset = p.skip_group(offset);
         }
     }

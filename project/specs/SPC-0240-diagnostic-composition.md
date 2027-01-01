@@ -486,5 +486,5 @@ compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
 - **Non-configurable compiler errors**: Hard compiler errors
   (`!kind.configurable_at(base)`) cannot be disabled or downgraded by
   `.vlie.toml` or source suppressions (`SPC-0100`), except that a Kotlin
-  `@Suppress` silences `K04002`–`K04004` and `K13005` by their kotlinc
-  names.
+  `@Suppress` silences `K04002`–`K04004`, `K13005` and `K15001` by their
+  kotlinc names.

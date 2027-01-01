@@ -95,7 +95,7 @@ pub struct Parse<T: AstNode> {
 | Mode   | Behavior                                                                                                                                                                                                                                                               | Consumers                                                                                                      |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `Full` | Expands every declaration and body into CST nodes                                                                                                                                                                                                                      | `full_cst`, `syntax_check_diagnostics`, `syntax_diagnostics`, HIR lowering, formatting, open-file IDE features |
-| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, non-`const` Kotlin property initializer, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `expanded_cst`, `parser_diagnostics`, `ItemTree` (`vlie-def`), cross-file indexing                 |
+| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, non-`const` Kotlin property initializer, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `parser_diagnostics`, `ItemTree` (`vlie-def`), cross-file indexing                                 |
 
 A Kotlin expression stub ends where the full parser ends the expression.
 An unclosed `(` or `[` in one ends at the declaration it runs into, so
@@ -110,8 +110,8 @@ Java `static final` field initializers, Kotlin `const val` initializers
 
 `crates/vlie-parser/src/queries.rs` (detailed in `SPC-0470`) exposes the
 pipeline to the rest of the workspace through `ParseResult`
-(`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and nine tracked queries:
-`lexed`, `diet_cst`, `full_cst`, `expanded_cst`, `lexer_diagnostics`,
+(`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and eight tracked queries:
+`lexed`, `diet_cst`, `full_cst`, `lexer_diagnostics`,
 `parser_diagnostics`, `full_parser_diagnostics`,
 `syntax_check_diagnostics`, and `syntax_diagnostics`. Full-CST
 diagnostics (`syntax_check_diagnostics`, `syntax_diagnostics`) are

@@ -1,0 +1,16 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1","kotlinc":"2.3.0"},
+"source_hash":"9991e8d4e26c6b34",
+"files":["a/Api.java","usage.kt"],
+"records":[
+[0,"5:36-40","e",":bottom?"],
+[0,"5:36-40","x","java.lang.String"],
+[1,"3:5-13","d","kotlin.Unit!"],
+[1,"3:24-5:2","e","kotlin.Int!"],
+[1,"4:5-8","e","a.Api!"],
+[1,"4:5-16","e","x(kotlin.String!,kotlin.String?)"],
+[1,"4:5-16","s","f(;;x(kotlin.String!,kotlin.String?))"],
+[1,"4:5-23","e","kotlin.Int!"]
+]
+}

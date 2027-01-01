@@ -376,7 +376,7 @@ enum LabelValue<'db> {
     Integral(i64),
     FloatBits(u32),
     DoubleBits(u64),
-    String(vlie_common::JvmString),
+    String(vlie_types::constant::ConstantString),
     EnumConstant(TypeId<'db>, SmolStr),
 }
 

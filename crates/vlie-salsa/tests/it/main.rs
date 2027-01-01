@@ -7,5 +7,7 @@
 use vlie_test_support as _;
 
 mod availability_levels;
+mod input_handle_guard;
 mod partial_eq_guard;
+mod rust_source;
 mod salsa_value_guard;

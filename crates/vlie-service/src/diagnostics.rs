@@ -230,6 +230,9 @@ pub struct CompilationReport {
     pub diagnostic: Diagnostic,
     /// Effective reporting severity.
     pub severity: Severity,
+    /// The javac lint category that switches the diagnostic in the javac of
+    /// the compilation that found it.
+    pub lint: Option<&'static str>,
 }
 
 /// Resolve compilation findings. Callers with completed class-file analysis
@@ -301,11 +304,7 @@ pub fn report_compilations(
         };
         let level = vlie_salsa::compilation_level_by(db, files, diagnostic.kind, || true);
         if let Some(severity) = level {
-            let finding = CompilationDiagnostic {
-                module,
-                diagnostic,
-                severity,
-            };
+            let finding = CompilationDiagnostic::new(module, diagnostic, severity);
             vlie_analysis::add_finding(&mut found, finding);
         }
     }
@@ -334,6 +333,7 @@ pub fn report_compilations(
                 .map(|m| SmolStr::new(options.model_module_id(db, m.as_str()))),
             diagnostic: c.diagnostic,
             severity: c.severity,
+            lint: c.lint,
         })
         .collect()
 }
@@ -778,9 +778,9 @@ mod tests {
         db.db_mut().set_compiler_options(options);
 
         let class_file_diags = vec![
-            CompilationDiagnostic {
-                module: Some(core_mod),
-                diagnostic: Diagnostic::of_compilation(
+            CompilationDiagnostic::new(
+                Some(core_mod),
+                Diagnostic::of_compilation(
                     DiagnosticKind::ClassFileBigMajorVersion,
                     [
                         SmolStr::new("CoreGate"),
@@ -788,11 +788,11 @@ mod tests {
                         SmolStr::new("69"),
                     ],
                 ),
-                severity: Severity::Warning,
-            },
-            CompilationDiagnostic {
-                module: Some(web_mod),
-                diagnostic: Diagnostic::of_compilation(
+                Severity::Warning,
+            ),
+            CompilationDiagnostic::new(
+                Some(web_mod),
+                Diagnostic::of_compilation(
                     DiagnosticKind::ClassFileBigMajorVersion,
                     [
                         SmolStr::new("WebGate"),
@@ -800,8 +800,8 @@ mod tests {
                         SmolStr::new("69"),
                     ],
                 ),
-                severity: Severity::Warning,
-            },
+                Severity::Warning,
+            ),
         ];
 
         let reports = report_compilations(

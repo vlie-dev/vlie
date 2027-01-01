@@ -58,10 +58,7 @@ pub(crate) fn type_graph_all<'db>(
                 pending.extend(args.iter().filter_map(TypeArg::inner));
                 pending.extend(outer.iter().copied());
             }
-            TypeKind::Array(element)
-            | TypeKind::Alias {
-                expansion: element, ..
-            } => {
+            TypeKind::Array(element) => {
                 pending.push(*element);
             }
             TypeKind::Function {
@@ -713,9 +710,6 @@ pub(crate) fn holds_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type
                 };
                 work.push((upper, depth + 1));
             }
-            TypeKind::Alias { expansion, .. } => {
-                work.push((*expansion, depth + 1));
-            }
             TypeKind::Flexible { lower, .. } => {
                 work.push((*lower, depth + 1));
             }
@@ -777,7 +771,6 @@ pub(crate) fn array_element<'db>(
     for _ in 0..MAX_UNWRAP {
         match array.kind(db) {
             TypeKind::Flexible { lower, .. } => array = *lower,
-            TypeKind::Alias { expansion, .. } => array = *expansion,
             _ => break,
         }
     }
@@ -815,6 +808,42 @@ pub(crate) fn array_element<'db>(
         }
         _ => None,
     }
+}
+
+/// The reference array `array` with `element` in place of its element, in
+/// both bounds of one that Kotlin reads from Java. Any other type is
+/// returned as it is.
+pub(crate) fn with_array_element<'db>(
+    db: &'db dyn Db,
+    array: Type<'db>,
+    element: Type<'db>,
+) -> Type<'db> {
+    let kind = match array.kind(db) {
+        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+            lower: with_array_element(db, *lower, element),
+            upper: with_array_element(db, *upper, element),
+        },
+        TypeKind::Array(_) => TypeKind::Array(element),
+        TypeKind::Applied { base, args, outer } => {
+            let arg = match args.as_ref() {
+                [TypeArg::Invariant(_)] => TypeArg::Invariant(element),
+                [TypeArg::Covariant(_)] => TypeArg::Covariant(element),
+                _ => return array,
+            };
+            TypeKind::Applied {
+                base: *base,
+                args: Box::new([arg]),
+                outer: *outer,
+            }
+        }
+        _ => return array,
+    };
+    Type::new_with_warning(
+        db,
+        kind,
+        array.nullability(db),
+        array.warning_enhancement(db),
+    )
 }
 
 /// The variable-arity parameter type `array` as inference reads one, the
@@ -897,10 +926,7 @@ mod tests {
         assert!(is_unit(db, kotlin, Type::new_unit(db)));
         assert!(is_unit(db, kotlin, kotlin_unit));
         assert_eq!(primitive_of(db, int), Some(PrimitiveType::Int));
-        assert_eq!(
-            primitive_of(db, crate::context::nullable_type(db, int)),
-            None
-        );
+        assert_eq!(primitive_of(db, int.or_null(db)), None);
     }
 
     #[test]

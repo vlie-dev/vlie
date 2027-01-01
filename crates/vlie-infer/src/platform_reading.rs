@@ -93,10 +93,7 @@ fn canonicalize_in_view<'db>(
                     push(*ret);
                 }
                 TypeKind::Intersection(parts) => parts.iter().copied().for_each(push),
-                TypeKind::Array(element)
-                | TypeKind::Alias {
-                    expansion: element, ..
-                } => push(*element),
+                TypeKind::Array(element) => push(*element),
                 TypeKind::Flexible { lower, upper } => {
                     push(*lower);
                     push(*upper);
@@ -289,20 +286,6 @@ fn replace<'db>(
                 lower: new_lower,
                 site: *site,
                 siblings: new_siblings,
-            }
-        }
-        TypeKind::Alias {
-            alias_id,
-            expansion,
-        } => {
-            let new_alias_id = vlie_def::canonical_in_view(db, view, *alias_id);
-            let new_expansion = recur(*expansion);
-            if new_alias_id == *alias_id && new_expansion == *expansion {
-                return unchanged_with_warning(db, ty, orig_warning, warning);
-            }
-            TypeKind::Alias {
-                alias_id: new_alias_id,
-                expansion: new_expansion,
             }
         }
         _ => return unchanged_with_warning(db, ty, orig_warning, warning),

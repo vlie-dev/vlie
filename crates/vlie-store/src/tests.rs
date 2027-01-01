@@ -14,6 +14,23 @@ fn store() -> (tempfile::TempDir, Arc<Store>) {
 }
 
 #[test]
+fn sequential_reads_on_different_threads_reuse_one_reader_slot() {
+    let (_dir, store) = store();
+    store
+        .write(|w| w.put(Table::ItemTree, b"key", &42u32))
+        .unwrap();
+    let read = || assert_eq!(store.get::<u32>(Table::ItemTree, b"key"), Some(42));
+    read();
+    // The first thread stays alive throughout the second read. LMDB
+    // reports the high-water mark, so even a short-lived second slot
+    // would still be visible after the worker finishes.
+    std::thread::scope(|scope| {
+        scope.spawn(read);
+    });
+    assert_eq!(store.env().info().number_of_readers, 1);
+}
+
+#[test]
 fn review_map_growth_fails_when_capacity_cannot_double() {
     assert_eq!(doubled_map_size(1024).unwrap(), 2048);
     assert!(matches!(

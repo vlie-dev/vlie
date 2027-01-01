@@ -583,7 +583,7 @@ fn literal(kind: &LiteralKind) -> Option<Constant> {
         LiteralKind::Float(v) => Constant::Float(*v),
         LiteralKind::Double(v) => Constant::Double(*v),
         LiteralKind::Char(c) => Constant::Char(*c),
-        LiteralKind::String(s) => Constant::String(s.clone()),
+        LiteralKind::String(s) => Constant::String(s.clone().into()),
         _ => return None,
     })
 }

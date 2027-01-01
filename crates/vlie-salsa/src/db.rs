@@ -208,6 +208,9 @@ impl VlieDatabase {
     }
 
     /// Returns the current [`AvailabilityLevel`] of the database.
+    ///
+    /// Salsa doesn't track this read, so only code outside a tracked query
+    /// may branch on it. [`crate::Db`] leaves it out for that reason.
     pub fn availability(&self) -> AvailabilityLevel {
         AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
     }
@@ -592,14 +595,6 @@ impl crate::Db for VlieDatabase {
         &self.full_parse_observations
     }
 
-    fn availability(&self) -> AvailabilityLevel {
-        AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
-    }
-
-    fn set_availability(&mut self, level: AvailabilityLevel) {
-        VlieDatabase::set_availability(self, level);
-    }
-
     fn insert_file(&mut self, id: FileId, file: SourceFile) {
         VlieDatabase::insert_file(self, id, file);
     }
@@ -796,26 +791,40 @@ impl Clone for VlieDatabase {
 //
 // The rest of the struct is chosen to preserve `Send + Clone`: `Arc<DashMap>`
 // and `Arc<AtomicU8>` rather than `Rc<RefCell<_>>`, and `Copy` input handles.
-// Nothing enforced that before these assertions, so an `Rc` introduced here
-// would have compiled fine and surfaced much later as an unexplained error in
-// the analysis driver.
+// Without these assertions, an `Rc` introduced here would compile and surface
+// as an unexplained error in the analysis driver.
 //
-// See `project/adrs/ADR-1011-database-send-clone-not-sync.md`.
+// See `project/specs/SPC-0110-salsa-query-database.md`.
 const _: fn() = || {
     fn assert_send_sync<T: Send + Sync>() {}
     // The bound every parallel consumer of the database must use.
     fn assert_parallel_handle<T: Send + Clone>() {}
 
     assert_parallel_handle::<VlieDatabase>();
-    // Input handles are interned ids and do cross threads freely.
+    // Input handles are interned ids and do cross threads freely. Every
+    // `#[salsa::input]` of this crate is listed, which
+    // `tests/it/input_handle_guard.rs` checks.
+    assert_send_sync::<crate::ClasspathCompleteness>();
+    assert_send_sync::<crate::ClasspathInput>();
+    assert_send_sync::<crate::CompilerOptions>();
+    assert_send_sync::<crate::CompletionStats>();
+    assert_send_sync::<crate::DefaultBuild>();
+    assert_send_sync::<crate::DiagnosticsConfig>();
+    assert_send_sync::<crate::ExtensionConfigFiles>();
+    assert_send_sync::<crate::ExternalDiagnostics>();
+    assert_send_sync::<crate::FileCompilations>();
+    assert_send_sync::<Handles>();
+    assert_send_sync::<crate::LanguageVersions>();
+    assert_send_sync::<crate::ModuleAssignments>();
+    assert_send_sync::<crate::ModulePlacements>();
     assert_send_sync::<crate::SourceFile>();
-    assert_send_sync::<crate::SourceText>();
+    assert_send_sync::<crate::SourcePaths>();
+    assert_send_sync::<crate::Workspace>();
+    // The values an input field holds cross with them.
     assert_send_sync::<crate::LazyText>();
     assert_send_sync::<crate::ReparseBase>();
+    assert_send_sync::<crate::SourceText>();
     assert_send_sync::<crate::TokenCacheSnapshot>();
-    assert_send_sync::<crate::ClasspathInput>();
-    assert_send_sync::<crate::Workspace>();
-    assert_send_sync::<crate::DiagnosticsConfig>();
     assert_send_sync::<vlie_common::FileId>();
 };
 
@@ -951,6 +960,19 @@ mod tests {
         assert!(db2.lookup_file(file_id).is_some());
 
         assert_eq!(db.availability(), db2.availability());
+    }
+
+    /// Raising the level is no Salsa write, so it neither waits for a
+    /// snapshot nor cancels the query one runs (REQ-7920).
+    #[test]
+    fn raising_availability_leaves_a_snapshot_running() {
+        let mut db = VlieDatabase::new();
+        let snapshot = db.clone();
+        let revision = salsa::plumbing::current_revision(&snapshot);
+        db.set_availability(AvailabilityLevel::FullSemantic);
+        snapshot.unwind_if_revision_cancelled();
+        assert_eq!(salsa::plumbing::current_revision(&snapshot), revision);
+        assert_eq!(snapshot.availability(), AvailabilityLevel::FullSemantic);
     }
 
     #[test]

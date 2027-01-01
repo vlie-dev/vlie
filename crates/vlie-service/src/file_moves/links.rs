@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use salsa::Database as _;
 use vlie_common::FileId;
 use vlie_hir::DefKind;
 use vlie_salsa::{DeclOrigin, SourceFile};

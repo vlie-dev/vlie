@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 fun twice(c: Boolean): Int {
@@ -12,4 +13,4 @@ fun twice(c: Boolean): Int {
 
 ## Diagnostics
   (count: 1)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  6:9..6:18     "println()"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  7:9..7:18     "println()"

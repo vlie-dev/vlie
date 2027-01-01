@@ -99,7 +99,9 @@ pub enum SourceSetKind {
 /// Whether a source set is a production (`…Main`) or test (`…Test`) compilation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Compilation {
+    /// A name that ends in `Main`, or `main` itself.
     Main,
+    /// A name that ends in `Test`, or `test` itself.
     Test,
 }
 
@@ -108,6 +110,7 @@ pub enum Compilation {
 pub struct SourceSet {
     /// The source-set directory name verbatim (e.g. `commonMain`, `jvmTest`).
     pub name: SmolStr,
+    /// Whether it holds common or platform code.
     pub kind: SourceSetKind,
     /// `Main`/`Test` when the name carries the conventional suffix; `None` for a
     /// custom source set that follows neither (e.g. `desktopIntegration`).
@@ -146,28 +149,19 @@ pub fn classify_source_set(logical_path: &str) -> Option<SourceSet> {
     })
 }
 
-/// Whether a logical path belongs to a KMP *common* source set — where `expect`
-/// declarations are legal.
-pub fn is_common_source(logical_path: &str) -> bool {
-    classify_source_set(logical_path).is_some_and(|s| s.kind == SourceSetKind::Common)
-}
-
 /// The directory segment immediately after the last `src` component, or `None`.
 ///
 /// The candidate must be a *directory* — i.e. followed by at least one more
 /// segment (the language dir and the file) — so a flat `src/File.kt` (where the
 /// segment after `src` is the file itself) is not mistaken for a source set.
 fn source_set_segment(logical_path: &str) -> Option<&str> {
-    let segments: Vec<&str> = logical_path.split('/').collect();
-    let mut found: Option<&str> = None;
-    for i in 0..segments.len() {
-        // `segments[i+1]` is the source-set candidate; it must itself be a
-        // directory, so there must be a further `segments[i+2]`.
-        if segments[i] == "src" && i + 2 < segments.len() {
-            found = Some(segments[i + 1]);
-        }
-    }
-    found
+    let mut segments = logical_path.rsplit('/');
+    segments.next()?;
+    let mut candidate = segments.next()?;
+    segments.find_map(|segment| {
+        let below = std::mem::replace(&mut candidate, segment);
+        (segment == "src").then_some(below)
+    })
 }
 
 /// The default named imports of Kotlin, as `(name, package)` in the order of
@@ -353,10 +347,17 @@ mod tests {
         assert!(classify_source_set("src/File0.kt").is_none());
     }
 
+    /// The lookup is a binary search, which finds a name only in a sorted
+    /// table.
     #[test]
-    fn is_common_source_helper() {
-        assert!(is_common_source("/p/src/commonMain/kotlin/A.kt"));
-        assert!(!is_common_source("/p/src/jvmMain/kotlin/A.kt"));
-        assert!(!is_common_source("/p/no/here.kt"));
+    fn every_default_named_import_is_found() {
+        for pair in KOTLIN_DEFAULT_NAMED_IMPORTS.windows(2) {
+            assert!(pair[0].0 < pair[1].0, "{pair:?}");
+        }
+        assert_eq!(
+            kotlin_default_named_import("List"),
+            Some("kotlin.collections")
+        );
+        assert_eq!(kotlin_default_named_import("Ljst"), None);
     }
 }

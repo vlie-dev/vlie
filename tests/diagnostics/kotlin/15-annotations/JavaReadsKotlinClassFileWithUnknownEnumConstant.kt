@@ -1,3 +1,4 @@
+//! xlint: classfile
 //! tests: J33056 enum-class-of-a-kotlin-class-annotation-value-not-found
 //! compilation: J33056 J33057 J33057
 // ===== file: e/p/E.java =====

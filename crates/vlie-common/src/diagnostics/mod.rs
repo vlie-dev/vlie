@@ -4,9 +4,8 @@
 //! Unified diagnostic infrastructure for all Vlie pipeline stages.
 //!
 //! All pipeline stages produce the same [`Diagnostic`] type. [`DiagnosticKind`]
-//! is a single flat enum covering every stage's error taxonomy. Every variant
-//! is [`Copy`] — the only heap-allocated field is [`Diagnostic::label`], which
-//! carries the label name for [`DiagnosticKind::JDuplicateLabel`].
+//! is one flat [`Copy`] enum covering every stage's taxonomy, and what a
+//! message interpolates is in [`Diagnostic::args`].
 //!
 //! # Code format
 //!

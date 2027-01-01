@@ -1,3 +1,4 @@
+//! enable: K20003
 //! verdict: kotlinc 2.5.0 accept h=b3f5ea01b3adaaeb
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

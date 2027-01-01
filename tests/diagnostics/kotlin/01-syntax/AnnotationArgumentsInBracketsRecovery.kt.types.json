@@ -1,0 +1,26 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"bb2fe418ab616d54",
+"files":["AnnotationArgumentsInBracketsRecovery.kt"],
+"records":[
+["5:1-31","e","kotlin.annotation.Target!"],
+["5:9-30","e","kotlin.annotation.AnnotationTarget!"],
+["8:15-26","e","Level!"],
+["8:22-23","e","kotlin.Int!"],
+["8:24-25","e","kotlin.Int!"],
+["8:34-35","e","kotlin.Int!"],
+["8:34-35","x","kotlin.Int!"],
+["9:14-23","e","Level!"],
+["9:21-22","e","kotlin.Int!"],
+["9:31-32","e","kotlin.Int!"],
+["9:31-32","x","kotlin.Int!"],
+["10:21-22","e","kotlin.Int!"],
+["10:21-22","x","kotlin.String!"]
+],
+"known_differences":[
+["5:1-31","e",["kotlin.annotation.Target!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["8:15-26","e",["Level!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."],
+["9:14-23","e",["Level!"],[],3787,"FIR annotation constructor/value attribution differs from the HIR annotation observations; retain the resolved annotation owner, element mapping and contextual target type."]
+]
+}

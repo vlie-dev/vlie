@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 dead-code-in-each-body-kind
 // Code after a jump starts from the state the jump leaves in every body a
 // Kotlin file has, and in a loop whose `continue` goes to its next step.

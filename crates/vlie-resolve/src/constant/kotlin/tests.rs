@@ -513,57 +513,58 @@ fn trim_and_case_intrinsics_preserve_lone_utf16_surrogates() {
     let lower_a = u16::from(b'a');
     let upper_a = u16::from(b'A');
 
-    let padded = Constant::String(JvmString::from_units(&[space, lone_high, lower_a, space]));
+    let padded =
+        Constant::String(JvmString::from_units(&[space, lone_high, lower_a, space]).into());
     assert_eq!(
         string_intrinsic_unary("trim", &padded),
-        Some(Constant::String(JvmString::from_units(&[
-            lone_high, lower_a
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[lone_high, lower_a]).into()
+        ))
     );
     assert_eq!(
         string_intrinsic_unary("trimStart", &padded),
-        Some(Constant::String(JvmString::from_units(&[
-            lone_high, lower_a, space
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[lone_high, lower_a, space]).into()
+        ))
     );
     assert_eq!(
         string_intrinsic_unary("trimEnd", &padded),
-        Some(Constant::String(JvmString::from_units(&[
-            space, lone_high, lower_a
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[space, lone_high, lower_a]).into()
+        ))
     );
     assert_eq!(
         string_intrinsic_unary("uppercase", &padded),
-        Some(Constant::String(JvmString::from_units(&[
-            space, lone_high, upper_a, space
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[space, lone_high, upper_a, space]).into()
+        ))
     );
     assert_eq!(
         string_intrinsic_unary(
             "lowercase",
-            &Constant::String(JvmString::from_units(&[lone_high, upper_a]))
+            &Constant::String(JvmString::from_units(&[lone_high, upper_a]).into())
         ),
-        Some(Constant::String(JvmString::from_units(&[
-            lone_high, lower_a
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[lone_high, lower_a]).into()
+        ))
     );
 
-    let indented = Constant::String(JvmString::from_units(&[
-        nl, space, space, lone_high, nl, space, space, lower_a, nl,
-    ]));
+    let indented = Constant::String(
+        JvmString::from_units(&[nl, space, space, lone_high, nl, space, space, lower_a, nl]).into(),
+    );
     assert_eq!(
         string_intrinsic_unary("trimIndent", &indented),
-        Some(Constant::String(JvmString::from_units(&[
-            lone_high, nl, lower_a
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[lone_high, nl, lower_a]).into()
+        ))
     );
 
     let margined = JvmString::from_units(&[nl, space, bar, lone_high, nl, space, bar, lower_a, nl]);
     assert_eq!(
         trim_margin(&margined, &JvmString::from("|")),
-        Some(Constant::String(JvmString::from_units(&[
-            lone_high, nl, lower_a
-        ])))
+        Some(Constant::String(
+            JvmString::from_units(&[lone_high, nl, lower_a]).into()
+        ))
     );
 }
 
@@ -951,6 +952,40 @@ fn kotlin_string_concat_folds_many_parts_linearly() {
     assert_eq!(
         STRING_CONCAT_UNITS_COPIED.with(|copied| copied.get()),
         5_000
+    );
+}
+
+/// Parts that are kept can make a value that isn't. The buffer stops
+/// growing there, and the parts after it still count.
+#[test]
+fn kotlin_string_concat_past_the_kept_length_copies_no_more_units() {
+    let mut db = TestDb::new();
+    db.add_kotlin(BUILTINS);
+    let (sf, _) = db.add_kotlin("const val X = \"a\"\n");
+    db.seal_workspace();
+    let db = db.db();
+    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+    let mut bwsm = (*vlie_hir::function_body(db, func)).clone();
+    let half = "ab".repeat(MAX_KEPT_UNITS / 4);
+    let parts: Box<[ExprId<'_>]> = [half.as_str(), half.as_str(), "c", "d"]
+        .map(|text| {
+            let kind = LiteralKind::String(text.into());
+            bwsm.body
+                .exprs
+                .alloc(Expr::Literal(vlie_hir::Literal { kind }))
+        })
+        .into();
+    let root = bwsm.body.exprs.alloc(Expr::StringConcat(parts));
+    let fim = file_import_map(db, sf);
+    STRING_CONCAT_UNITS_COPIED.with(|copied| copied.set(0));
+    let value = value_in(db, func, &bwsm, &fim, root);
+    assert_eq!(
+        value,
+        Some(Constant::String(format!("{half}{half}cd").into()))
+    );
+    assert_eq!(
+        STRING_CONCAT_UNITS_COPIED.with(|copied| copied.get()),
+        MAX_KEPT_UNITS
     );
 }
 

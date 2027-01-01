@@ -87,8 +87,8 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols>;
 #[salsa::tracked(returns(clone))]
 pub fn unit_index<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitIndex>;
 
-pub fn workspace_symbols(db: &dyn Db, query: &str, scope: &SearchScope) -> Vec<FoundSymbol>;
-pub fn all_symbol_matches(db: &dyn Db, query: &str, scope: &SearchScope, kind: Option<SymbolKind>) -> Vec<FoundSymbol>;
+pub fn workspace_symbols(db: &VlieDatabase, query: &str, scope: &SearchScope) -> Vec<FoundSymbol>;
+pub fn all_symbol_matches(db: &VlieDatabase, query: &str, scope: &SearchScope, kind: Option<SymbolKind>) -> Vec<FoundSymbol>;
 
 // crates/vlie-stubs/src/queries.rs
 #[salsa::tracked(returns(clone))]

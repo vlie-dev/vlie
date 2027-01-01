@@ -1,0 +1,27 @@
+## Source
+//! language-version: 2.5
+//! tests: K01020 pattern-then-code-after
+//! tests: K01024 pattern-then-code-after
+//! verdict: kotlinc 2.5.0 reject h=43ecc023d05a641a SYNTAX@10:5 SYNTAX@12:1 SYNTAX@15:17 SYNTAX@16:5
+// Only a local variable can be destructured, not a property.
+data class Two(val first: Int, val second: Int)
+
+val pair = Two(1, 2)
+
+val (first, second) = pair //~ K01020 property-pattern
+
+(val first, val second) = pair //~ K01020 full-form
+
+class Holder {
+    private val (first, second) = pair //~ K01024 property-pattern
+    (val first, val second) = pair //~ K01024 full-form
+}
+
+fun after(): Int = pair.first
+
+## Diagnostics
+  (count: 4)
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  10:5..10:6    "("
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  12:1..12:2    "("
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  15:17..15:18  "("
+K01024    KUnexpectedInClassBody               This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class.  16:5..16:6    "("

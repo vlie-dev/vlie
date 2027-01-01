@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+/// The language a source file is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Language {
     #[default]
@@ -14,6 +15,8 @@ pub enum Language {
 }
 
 impl Language {
+    /// The language of a file whose name ends in `ext`, given without the dot
+    /// and compared by case, or [`Self::Unknown`].
     pub fn from_extension(ext: &str) -> Self {
         match ext {
             "java" => Self::Java,
@@ -29,10 +32,6 @@ impl Language {
     /// Whether the language is Kotlin, in a source file or a script.
     pub fn is_kotlin(self) -> bool {
         matches!(self, Self::Kotlin | Self::KotlinScript)
-    }
-
-    pub fn is_string_template_language(self) -> bool {
-        matches!(self, Self::Kotlin | Self::KotlinScript | Self::Groovy)
     }
 }
 
@@ -63,7 +62,5 @@ mod tests {
         assert_eq!(Language::from_extension("unknown"), Language::Unknown);
         assert!(Language::Kotlin.is_kotlin() && Language::KotlinScript.is_kotlin());
         assert!(!Language::Java.is_kotlin());
-        assert!(Language::Groovy.is_string_template_language());
-        assert!(!Language::Java.is_string_template_language());
     }
 }

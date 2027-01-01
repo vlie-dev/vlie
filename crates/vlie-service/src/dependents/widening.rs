@@ -8,7 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_def::{DeclarationNodeTable, ImportItem, ItemTree, TypeRef};
-use vlie_parser::ast::kotlin::{HasExpr, HasExprs, KtFunDecl, KtPropertyDecl};
+use vlie_parser::ast::kotlin::{HasExpr, KtFunDecl, KtPropertyDecl};
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_resolve::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
@@ -406,7 +406,7 @@ fn file_names(names: &FxHashSet<SmolStr>, imports: &[ImportItem]) -> FxHashSet<S
 fn mentions_in_value(node: &SyntaxNode, names: &FxHashSet<SmolStr>) -> bool {
     let mut values = Vec::new();
     if let Some(function) = KtFunDecl::cast(node.clone()) {
-        values.extend(function.exprs().map(|expr| expr.syntax().clone()));
+        values.extend(function.expr().map(|expr| expr.syntax().clone()));
     } else if let Some(property) = KtPropertyDecl::cast(node.clone()) {
         values.extend(property.expr().map(|expr| expr.syntax().clone()));
         if let Some(delegate) = property.property_delegate() {
@@ -420,9 +420,12 @@ fn mentions_in_value(node: &SyntaxNode, names: &FxHashSet<SmolStr>) -> bool {
                 .filter_map(|field| field.expr())
                 .map(|expr| expr.syntax().clone()),
         );
-        if let Some(getter) = property.getter() {
-            values.extend(getter.exprs().map(|expr| expr.syntax().clone()));
-        }
+        values.extend(
+            property
+                .getters()
+                .filter_map(|getter| getter.expr())
+                .map(|expr| expr.syntax().clone()),
+        );
     }
     values.iter().any(|value| {
         let text = value.text().to_string();

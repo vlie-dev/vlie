@@ -39,8 +39,8 @@ mod sys {
     /// This process's peak resident memory in bytes.
     #[cfg(unix)]
     pub fn peak_rss() -> Option<u64> {
-        // SAFETY: `getrusage` writes one `rusage` into the zeroed value it's given
-        // and reads nothing else.
+        // SAFETY: `rusage` holds only integers, so all zeros is a value of it.
+        // `getrusage` writes one `rusage` there and reads nothing else.
         let usage = unsafe {
             let mut usage: libc::rusage = std::mem::zeroed();
             if libc::getrusage(libc::RUSAGE_SELF, &mut usage) != 0 {
@@ -53,15 +53,16 @@ mod sys {
         if cfg!(target_os = "macos") {
             Some(max)
         } else {
-            Some(max * 1024)
+            max.checked_mul(1024)
         }
     }
 
     /// This process's resident memory now, in bytes.
     #[cfg(target_os = "macos")]
     pub fn current_rss() -> Option<u64> {
-        // SAFETY: `proc_pid_rusage` writes one `rusage_info_v0` for this process
-        // into the zeroed value it's given, which has that type's size.
+        // SAFETY: `rusage_info_v0` holds only integers, so all zeros is a value
+        // of it. `RUSAGE_INFO_V0` makes `proc_pid_rusage` write one value of
+        // exactly that type there.
         unsafe {
             let mut info: libc::rusage_info_v0 = std::mem::zeroed();
             let rc = libc::proc_pid_rusage(
@@ -80,7 +81,7 @@ mod sys {
         let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
         // SAFETY: `sysconf` reads a configuration value and has no preconditions.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        Some(pages * u64::try_from(page).ok()?)
+        pages.checked_mul(u64::try_from(page).ok()?)
     }
 
     /// This process's resident memory now, in bytes.
@@ -92,8 +93,9 @@ mod sys {
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
         let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
-        // SAFETY: the counter struct is writable for exactly size bytes, and the
-        // pseudo-handle returned by GetCurrentProcess is valid for this process.
+        // SAFETY: the counter struct holds only integers, so all zeros is a
+        // value of it. It is writable for exactly `size` bytes, and the
+        // pseudo-handle GetCurrentProcess returns is valid for this process.
         unsafe {
             let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
             counters.cb = size;
@@ -129,8 +131,9 @@ mod sys {
         use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
         let size = u32::try_from(std::mem::size_of::<MEMORYSTATUSEX>()).ok()?;
-        // SAFETY: the status struct is writable and `dwLength` names its size,
-        // as the call requires.
+        // SAFETY: the status struct holds only integers, so all zeros is a
+        // value of it. It is writable and `dwLength` names its size, as the
+        // call requires.
         unsafe {
             let mut status: MEMORYSTATUSEX = std::mem::zeroed();
             status.dwLength = size;
@@ -149,8 +152,9 @@ mod sys {
     /// which the kernel can drop and read back from the file.
     #[cfg(target_os = "macos")]
     pub fn private_rss() -> Option<u64> {
-        // SAFETY: `proc_pid_rusage` writes one `rusage_info_v0` for this process
-        // into the zeroed value it's given, which has that type's size.
+        // SAFETY: `rusage_info_v0` holds only integers, so all zeros is a value
+        // of it. `RUSAGE_INFO_V0` makes `proc_pid_rusage` write one value of
+        // exactly that type there.
         unsafe {
             let mut info: libc::rusage_info_v0 = std::mem::zeroed();
             let rc = libc::proc_pid_rusage(
@@ -173,7 +177,9 @@ mod sys {
         let shared: u64 = fields.next()?.parse().ok()?;
         // SAFETY: `sysconf` reads a configuration value and has no preconditions.
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        Some(resident.saturating_sub(shared) * u64::try_from(page).ok()?)
+        resident
+            .saturating_sub(shared)
+            .checked_mul(u64::try_from(page).ok()?)
     }
 
     /// The memory this process alone holds now, in bytes.

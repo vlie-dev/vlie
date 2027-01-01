@@ -494,7 +494,7 @@ fn check_concrete_arg<'db>(
     if let Some(leaves) = expr.and_then(|e| super::branch_results(ctx, e)) {
         return leaves.into_iter().all(|(leaf, nullable_target)| {
             let target = if nullable_target {
-                crate::context::nullable_type(ctx.db, param)
+                param.or_null(ctx.db)
             } else {
                 param
             };

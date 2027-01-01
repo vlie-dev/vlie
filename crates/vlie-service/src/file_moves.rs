@@ -15,8 +15,9 @@
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use salsa::Database as _;
 use vlie_common::{FileId, Language};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use crate::formatting::ImportLayout;
 use crate::rename::{RenameError, rename};
@@ -54,7 +55,7 @@ pub struct FileMove {
 /// imports it edits, or why it can't be made whole. A file
 /// whose new name doesn't name a type it declares renames nothing.
 pub fn moved_files(
-    db: &dyn Db,
+    db: &VlieDatabase,
     moves: &[FileMove],
     layout_of: &dyn Fn(FileId) -> ImportLayout,
 ) -> Result<RefactoringTransaction, RenameError> {
@@ -193,7 +194,7 @@ fn physical_transaction(
 /// else the facade's rename alone. The editor moves the files, so rename's
 /// moves are dropped.
 fn renamed_types(
-    db: &dyn Db,
+    db: &VlieDatabase,
     moves: &[FileMove],
 ) -> Result<Vec<(FileId, TextRange, SmolStr)>, RenameError> {
     let mut edits = Vec::new();

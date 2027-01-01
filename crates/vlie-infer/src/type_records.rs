@@ -902,9 +902,6 @@ impl<'db> Collector<'_, 'db> {
                 let upper = Box::new(self.semantic_bounded(*upper, captures, next_depth));
                 SemanticShape::Flexible { lower, upper }
             }
-            TypeKind::Alias { expansion, .. } => {
-                return self.semantic_bounded(*expansion, captures, next_depth);
-            }
             TypeKind::Captured { .. } if captures.contains(&ty) => SemanticShape::CaptureRef,
             TypeKind::Captured { upper, lower, .. } => {
                 let mut within = captures.to_vec();

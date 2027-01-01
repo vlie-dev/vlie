@@ -4,7 +4,7 @@
 // Guard only the current thread's active data.mdb mapping.
 //
 // A probe or pure read-only operation (`vlie_probe`, `vlie_fault_try`) jumps
-// back into its own C frame on SIGBUS, so read-transaction LMDB lookups,
+// back into its own C frame on a mapping fault, so LMDB lookups,
 // iterator steps, metadata extent checks, and slice copies abort immediately
 // instead of substituting a zero page under LMDB. Outside those frames (such
 // as opening a read transaction or inside a write transaction), a SIGBUS maps
@@ -49,14 +49,21 @@ static _Thread_local sigjmp_buf *volatile target
     __attribute__((tls_model("initial-exec")));
 static _Thread_local volatile sig_atomic_t faulted
     __attribute__((tls_model("initial-exec")));
-static struct sigaction previous;
+static struct sigaction previous_bus, previous_segv;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static int installed;
 static uintptr_t page_mask;
 
-static void on_bus(int sig, siginfo_t *info, void *context) {
-    if (info->si_code > 0 && (uintptr_t)info->si_addr - active.base < active.len) {
-        if (target) siglongjmp(*target, 1);
+static void on_fault(int sig, siginfo_t *info, void *context) {
+    // Only recover address or protection faults in a pure mapped read.
+    // Never replace a page on SIGSEGV: resuming a protection violation
+    // could fault forever, and a jump across an LMDB lock is unsafe.
+    const int in_map = info->si_code > 0 &&
+        (uintptr_t)info->si_addr - active.base < active.len;
+    if (in_map && target && (sig == SIGBUS || info->si_code == SEGV_MAPERR ||
+                             info->si_code == SEGV_ACCERR))
+        siglongjmp(*target, 1);
+    if (in_map && sig == SIGBUS) {
         const int saved = errno;
         void *page = (void *)((uintptr_t)info->si_addr & page_mask);
         void *zero = mmap(page, ~page_mask + 1, PROT_READ,
@@ -67,15 +74,16 @@ static void on_bus(int sig, siginfo_t *info, void *context) {
             return;
         }
     }
-    if (previous.sa_handler == SIG_IGN)
+    const struct sigaction *previous = sig == SIGBUS ? &previous_bus : &previous_segv;
+    if (previous->sa_handler == SIG_IGN)
         return;
-    if (previous.sa_handler == SIG_DFL) {
-        sigaction(sig, &previous, NULL);
+    if (previous->sa_handler == SIG_DFL) {
+        sigaction(sig, previous, NULL);
         raise(sig);
-    } else if (previous.sa_flags & SA_SIGINFO) {
-        previous.sa_sigaction(sig, info, context);
+    } else if (previous->sa_flags & SA_SIGINFO) {
+        previous->sa_sigaction(sig, info, context);
     } else {
-        previous.sa_handler(sig);
+        previous->sa_handler(sig);
     }
 }
 
@@ -87,8 +95,13 @@ static void install(void) {
     sigemptyset(&action.sa_mask);
     // Chained stack-overflow handlers may require the alternate stack.
     action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    action.sa_sigaction = on_bus;
-    installed = sigaction(SIGBUS, &action, &previous) == 0;
+    action.sa_sigaction = on_fault;
+    if (sigaction(SIGBUS, &action, &previous_bus)) return;
+    if (sigaction(SIGSEGV, &action, &previous_segv)) {
+        sigaction(SIGBUS, &previous_bus, NULL);
+        return;
+    }
+    installed = 1;
 }
 
 // Install the handler once per process. Returns 0 when it can't be.
@@ -178,7 +191,7 @@ int vlie_probe(const volatile unsigned char *bytes, size_t len) {
 }
 
 // Run a pure read callback (such as an LMDB lookup or metadata read that holds
-// no locks and owns no destructors) with SIGBUS jumping back into this C frame
+// no locks and owns no destructors) with faults jumping back into this C frame
 // instead of substituting a zero page under LMDB.
 int vlie_fault_try(void (*fn)(void *), void *ctx) {
     sigjmp_buf here;

@@ -89,16 +89,13 @@ pub(super) fn receiver_class<'db>(
     };
     let class = match library {
         Some((owner, member_index, written)) => {
-            if let Some(mut resolved) = crate::member_parameters::resolve_kotlin_member_type_ref(
+            if let Some(resolved) = crate::member_parameters::resolve_kotlin_member_type_ref(
                 ctx.db,
                 ctx.fim(),
                 owner,
                 member_index,
                 &written,
             ) {
-                while let TypeKind::Alias { expansion, .. } = resolved.kind(ctx.db) {
-                    resolved = *expansion;
-                }
                 match resolved.kind(ctx.db) {
                     TypeKind::Applied { base, .. } => *base,
                     _ => return None,
@@ -146,9 +143,6 @@ pub(super) fn receiver_accepts<'db>(
     value: Type<'db>,
 ) -> bool {
     let mut nominal = receiver;
-    while let TypeKind::Alias { expansion, .. } = nominal.kind(ctx.db) {
-        nominal = *expansion;
-    }
     if let Some(class) = crate::subtype_checker::function_class(ctx.db, ctx.view, nominal) {
         nominal = class;
     }
@@ -413,22 +407,17 @@ pub(super) fn takes_receiver<'db>(
             .into_iter()
             .any(|member| super::bare_call::takes_arguments(ctx, call, member))
     };
-    let function_takes = |mut ty: Type<'db>| {
-        while let TypeKind::Alias { expansion, .. } = ty.kind(ctx.db) {
-            ty = *expansion;
-        }
-        match ty.kind(ctx.db) {
-            TypeKind::Function {
-                receiver: Some(formal),
-                ..
-            } => SubtypeChecker::with_rigid(
-                ctx.db,
-                ctx.view,
-                super::resolve::rigid_type_param_owners(ctx).clone(),
-            )
-            .is_subtype(receiver, *formal),
-            _ => false,
-        }
+    let function_takes = |ty: Type<'db>| match ty.kind(ctx.db) {
+        TypeKind::Function {
+            receiver: Some(formal),
+            ..
+        } => SubtypeChecker::with_rigid(
+            ctx.db,
+            ctx.view,
+            super::resolve::rigid_type_param_owners(ctx).clone(),
+        )
+        .is_subtype(receiver, *formal),
+        _ => false,
     };
     let extension = |name: &Reached<'db>| match &name.name {
         ResolvedName::Local(binding) => match ctx.binding_types.get(binding) {

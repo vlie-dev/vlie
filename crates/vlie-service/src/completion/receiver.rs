@@ -290,11 +290,10 @@ fn is_classless<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
             | TypeKind::Function { .. }
             | TypeKind::Intersection(_)
             | TypeKind::Flexible { .. }
-            | TypeKind::Alias { .. }
     )
 }
 
-/// How many bounds, aliases and intersections [`member_classes`] follows, so
+/// How many bounds and intersections [`member_classes`] follows, so
 /// a type parameter that names itself ends.
 const MAX_TYPE_DEPTH: usize = 8;
 
@@ -341,10 +340,6 @@ pub(crate) fn member_classes<'db>(
             }
             TypeKind::Flexible { lower, .. } => {
                 pending.push((*lower, depth + 1));
-                None
-            }
-            TypeKind::Alias { expansion, .. } => {
-                pending.push((*expansion, depth + 1));
                 None
             }
             TypeKind::Array(_)

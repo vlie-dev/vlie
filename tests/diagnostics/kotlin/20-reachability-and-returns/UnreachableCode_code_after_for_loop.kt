@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K20003 code-after-for-loop
 //! expect: none
 // A `for` loop ends when its iterator is exhausted, so the code after it is

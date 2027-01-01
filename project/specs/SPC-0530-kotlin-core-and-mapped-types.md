@@ -445,26 +445,80 @@ the compilation's Kotlin language version
   `javax.annotation.{Nonnull,Nullable,CheckForNull}`, `androidx.*`,
   `android.annotation.{NonNull,Nullable}`, `org.eclipse.jdt.*`,
   `org.checkerframework.*`, `edu.umd.cs.findbugs.*`, `lombok.NonNull`,
-  `io.reactivex.rxjava3.annotations.*`) default to `strict` and accept
-  per-annotation or per-package overrides via
-  `-Xnullability-annotations`.
+  `io.reactivex.rxjava3.annotations.*`, `io.reactivex.annotations.*`,
+  `com.android.annotations.*`) default to `strict` and accept overrides
+  via `-Xnullability-annotations`. An override names one annotation or
+  the package that declares it, and the annotation's own entry wins; an
+  entry for an outer package has no effect.
 - JSR-305 qualifiers (`@ParametersAreNonnullByDefault`,
   `@ParametersAreNullableByDefault`, custom `@TypeQualifierNickname` and
   `@TypeQualifierDefault` annotations, Spring `@NonNullApi` and
-  `@NonNullFields`) default to `warn` and follow `-Xjsr305` (global,
-  `under-migration:`, and `@<fqn>:` overrides) and `@UnderMigration`.
-- JSpecify (`org.jspecify.annotations.*`, `org.jspecify.nullness.*`) and
-  Jakarta (`jakarta.annotation.*`) default to `warn` before Kotlin 2.1
-  and `strict` from Kotlin 2.1 onward; JSpecify follows
-  `-Xjspecify-annotations` and `-Xnullability-annotations`.
-- Android `@RecentlyNullable` and `@RecentlyNonNull` default to `warn`.
+  `@NonNullFields`) default to `warn` and follow `-Xjsr305` alone. An
+  `@<fqn>:` entry wins. An annotation marked `@UnderMigration` then
+  takes the `under-migration:` level, else a global `strict` or
+  `ignore`, else its own status, and any other the global level.
+  `enable` is an old spelling of the global `strict`.
+- JSpecify (`org.jspecify.annotations.*`, `org.jspecify.nullness.*`) has
+  one level: `-Xjspecify-annotations`, else the
+  `-Xnullability-annotations` entry of `org.jspecify.annotations`, else
+  `warn` before Kotlin 2.1 and `strict` from Kotlin 2.1 onward.
+- Jakarta (`jakarta.annotation.*`) defaults to `warn` before Kotlin 2.4
+  and `strict` from Kotlin 2.4 onward, with overrides like a direct
+  annotation's.
+- `io.vertx.codegen.annotations.Nullable` defaults to `warn` before
+  Kotlin 2.5 and `strict` from Kotlin 2.5 onward. A compiler before
+  2.3.20 doesn't read it (`KotlincChange::VertxAnnotations`).
+- `androidx.annotation.{RecentlyNullable,RecentlyNonNull}` default to
+  `warn`.
+- `android.annotation.{RecentlyNullable,RecentlyNonNull}`,
+  `com.google.errorprone.annotations.*`,
+  `org.jetbrains.annotations.NonNull` and
+  `org.jspecify.nullness.NonNull` state nothing under any option,
+  because kotlinc reads none of them.
 - JetBrains `@Unmodifiable` and `@UnmodifiableView` default to `warn`
   before Kotlin 2.5 and `strict` from Kotlin 2.5 onward, and map a Java
   collection to its read-only Kotlin interface when in `warn` or
   `strict` mode (overridable to `ignore` or `strict` via
   `-Xnullability-annotations`).
 
-`vlie_infer::java_nullability` applies the resolved mode to both Java
+`JavaNullabilitySettings::nullness_of` reads one annotation as non-null,
+nullable or unspecified (`@NullnessUnspecified` and
+`@Nonnull(when = UNKNOWN)`). An annotation that the compilation ignores
+or its compiler doesn't read states nothing, so it hides neither another
+annotation of the type nor the default of the scope. Java source and
+class files share the rules that follow:
+
+- **One type** (`JavaQualifier::agreed`): the annotations of the
+  declaration count first, then the type-use annotations. A `strict`
+  statement prevails over a `warn` one. Two statements of one strength
+  that contradict each other leave the type without a statement. An
+  annotation before an array type is about the element when it is a
+  type-use annotation, also when it is a declaration annotation too, and
+  about the array otherwise.
+- **Scope defaults** (`JavaScopeDefaults`): a type without a statement
+  takes the default of its position: a parameter, a method's return
+  type, a field, or a type argument or array element. `@NullMarked` and
+  `@NullUnmarked` cover all four, and a custom `@TypeQualifierDefault`
+  covers those it names. The scopes are the module, the package and each
+  enclosing class, and in Java source also the member and each parameter
+  by itself. The innermost scope with a default for the position
+  decides, and the defaults of one scope have to agree as the
+  annotations of one type do. A compiler before 2.0.20
+  (`KotlincChange::JavaScopeDefaults`) takes the last default of one
+  scope and doesn't read `@NullUnmarked`.
+- **Defaults that are off**: a compilation that ignores JSpecify, or
+  JSR-305 with no `under-migration:` or `@<fqn>:` entry that says
+  otherwise, has no scope defaults at all, of either family.
+- **No default**: `jakarta.annotation.ParametersAreNonnullByDefault` and
+  `org.jetbrains.annotations.ParametersAreNonnullByDefault` give none,
+  because kotlinc reads neither.
+- **Overrides**: a position that a `strict` statement or default leaves
+  unspecified stays a platform type. Any other position without a
+  nullability takes the one of the declaration it overrides. Each type
+  argument and array element is a position of its own, whatever the type
+  around it states.
+
+`vlie_infer::java_nullability` applies the resulting mode to both Java
 source signatures (`enhance_java_member_signature`,
 `enhance_java_field_type`) and bytecode stubs
 (`DeclProvider::java_member_nullability_info`): `strict` updates the
@@ -473,10 +527,15 @@ flexible type for inference while attaching a `WarningEnhancement`
 (`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`). In a strict
 `@NullMarked` scope an unannotated type variable is as null as its type
 argument, so `identity<String>(null)` is rejected where a platform
-variable would accept it. `vlie_infer::java_null_marked` says whether a
-Java class of source or a class file is in a `@NullMarked` scope,
-whatever the mode, for the code that writes an override of its members
-(`SPC-0300`).
+variable would accept it. A written Java source bound that excludes null
+requires `T & Any`, as do explicit `@NonNull` and non-null JSR-305
+defaults. A bare `T` stays `T` when no bound is written or all written
+bounds are nullable. In warning mode, an explicit non-null qualifier
+applies to the warning projection alone.
+
+`vlie_infer::java_null_marked` says whether a Java class in source or
+a class file is in a `@NullMarked` scope, whatever the mode, for the
+code that writes an override of its members (`SPC-0300`).
 
 Direct `@Nonnull(when = When.UNKNOWN)` and JSpecify
 `@NullnessUnspecified` keep Java parameters, fields and method results

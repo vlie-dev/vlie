@@ -18,7 +18,7 @@ use rowan::TextSize;
 use vlie_def::{FunctionItem, MemberItem, Modifiers, TypeRef, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 mod erasure;
 pub(crate) use erasure::{
@@ -64,7 +64,7 @@ pub const MONIKER_SCHEME: &str = "jvm";
 
 /// The moniker of the type or member the name at `offset` declares or
 /// names. A local has none, because no other document can name it.
-pub fn moniker(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Moniker> {
+pub fn moniker(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<Moniker> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return None;
     }

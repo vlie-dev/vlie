@@ -107,7 +107,6 @@ impl<'db> Semantic<'db> {
                 _ => return None,
             },
             TypeKind::Flexible { lower, .. } => self.read(*lower, depth)?,
-            TypeKind::Alias { expansion, .. } => self.read(*expansion, depth)?,
             _ => return None,
         })
     }

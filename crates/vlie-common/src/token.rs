@@ -27,24 +27,4 @@ impl Token {
     pub fn new(kind: SyntaxKind, len: u32) -> Self {
         Self { kind, len }
     }
-
-    /// Create a zero-length synthetic token (`INDENT`, `OUTDENT`,
-    /// `SIGNIFICANT_NEWLINE`).
-    #[inline]
-    pub fn synthetic(kind: SyntaxKind) -> Self {
-        Self { kind, len: 0 }
-    }
-
-    /// Returns `true` if this token is an `ERROR` token (unknown/invalid
-    /// character).
-    ///
-    /// The parser uses this to decide whether to consume the token or skip it
-    /// during error recovery. Note: tokens with error diagnostics (unterminated
-    /// strings, malformed numbers) are not marked as erroneous via this method
-    /// — their kind is unchanged (`STRING_LITERAL`, `INT_LITERAL`, etc.) and
-    /// the diagnostic must be consulted separately to determine if recovery is
-    /// needed.
-    pub fn is_erroneous(self) -> bool {
-        self.kind == SyntaxKind::ERROR
-    }
 }

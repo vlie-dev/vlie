@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1680,
@@ -638,16 +638,20 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   parser attempts a value-argument list after the annotation name. If
   the list cannot be parsed or an arrow follows, it rolls back to parse
   the parenthesized type, provided whitespace or a comment separates the
-  opening parenthesis from the annotation. This applies to nullable and
-  non-nullable types and to type projections. An argument list that
-  parses successfully remains part of the annotation even when a
-  nullable marker follows. Types also include definitely-non-null types
-  (`T & Any`, `REQ-8092`), `in`/`out` variance and `*` star projections
-  (`REQ-8093`), whose variance comes before the annotations of the type.
-  When a type argument or parameter is followed by another recognizable
-  element without a comma, the parser reports a missing `>` (`K01008`)
-  and retains the next element for recovery. If parsing an entry makes
-  no progress, recovery skips to a comma, a closer, or a declaration
+  opening parenthesis from the annotation and the name stands in no
+  bracketed list (`@[A (1)] T`), whose parentheses are always arguments.
+  A `(` before `val` or `var` never opens the arguments of an
+  annotation. This applies to nullable and non-nullable types and to
+  type projections. An argument list that parses successfully remains
+  part of the annotation even when a nullable marker follows. A `?` with
+  no type before it is one fault, which takes the markers after it.
+  Types also include definitely-non-null types (`T & Any`, `REQ-8092`),
+  `in`/`out` variance and `*` star projections (`REQ-8093`), whose
+  variance comes before the annotations of the type. When a type
+  argument or parameter is followed by another recognizable element
+  without a comma, the parser reports a missing `>` (`K01008`) and
+  retains the next element for recovery. If parsing an entry makes no
+  progress, recovery skips to a comma, a closer, or a declaration
   boundary. Types also have `where` constraint lists (`REQ-8094`), whose
   constraint ends at a `,`, a newline, the declaration's body,
   initializer, `by` delegate, `contract` clause or accessor, a modifier
@@ -698,15 +702,27 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `KT_DESTRUCTURING_COMPONENT` inside the `KT_DESTRUCTURING_DECL`, whose
   `KT_MODIFIER_LIST` holds its annotations, modifiers and `val` or
   `var`, so a soft keyword before `]` or `)`
-  (`{ [index, value] -> ... }`) is the entry name, not a modifier. A
-  statement starting with `(` or `[` followed by optional annotations,
-  modifier keywords and `val`/`var` is a full-form destructuring
-  declaration (`(@Ann val a, var b: String = second) = x`,
-  `[val a, var b] = x`) and entries may span lines; a parenthesized
+  (`{ [index, value] -> ... }`) is the entry name, not a modifier. The
+  form of the declaration says which keywords its entries take: none
+  after a `val` or `var` that stands before the pattern, whose entries
+  can have annotations and modifiers; one `val` or `var` first on each
+  entry of a full form; and in a loop or a lambda either none or one
+  `val` first on each. The name comes right after the keyword, so
+  `private` is the name in `(val private, val b) = x`. An entry that
+  takes another keyword or a second one, lacks the one it needs, or has
+  an annotation or a modifier beside it gets one `K01035` at the first
+  token out of place and stays in the pattern. A statement starting with
+  `(` or `[` whose first entry has a `val` or `var` is a full-form
+  destructuring declaration (`(val a, var b: String = second) = x`,
+  `[val a, var b] = x`), also after annotations and modifiers of its own
+  (`@A (val a, val b) = x`), and entries may span lines; a parenthesized
   annotated expression (`(@Ann x as T)`) or collection literal
-  (`[x, y]`) is an expression. `val (a, b)` followed by an identifier on
-  a new line or by `by` stays a `KT_DESTRUCTURING_DECL` rather than a
-  parenthesized receiver type (`REQ-1688`).
+  (`[x, y]`) is an expression. Only a body holds a destructuring
+  declaration. In a file or a class either form is one `K01020` or
+  `K01024` at its bracket and is parsed on, so the declaration after it
+  is kept; a script's statements are a body. `val (a, b)` followed by an
+  identifier on a new line or by `by` stays a `KT_DESTRUCTURING_DECL`
+  rather than a parenthesized receiver type (`REQ-1688`).
 
 Kotlin infix binding powers
 (`kotlin/expressions/05_infix_binding_power.rs`):

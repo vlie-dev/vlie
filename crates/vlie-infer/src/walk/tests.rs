@@ -93,10 +93,6 @@ fn fixup_substitutes_inference_variables_in_every_compound_position() {
                 lower: other,
                 upper: leaf,
             },
-            TypeKind::Alias {
-                alias_id: owner,
-                expansion: leaf,
-            },
         ]
         .map(|kind| Type::new(db, kind, Nullability::Nullable))
     };

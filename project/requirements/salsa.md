@@ -10,9 +10,10 @@ revised: 2026-12-23
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+- tests: [crates/vlie-salsa/src/lib.rs,
+  crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
 Every tracked function MUST take the one `Db` trait defined in
@@ -193,13 +194,15 @@ and reuse it across that worker's items, never one per work item.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/input_handle_guard.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-The input handles `SourceFile`, `ClasspathInput`, `Workspace`,
-`DiagnosticsConfig`, and `FileId` MUST implement `Send` and `Sync`.
+Every Salsa input handle of `vlie-salsa`, such as `SourceFile`,
+`ClasspathInput`, `Workspace`, and `DiagnosticsConfig`, and `FileId`
+MUST implement `Send` and `Sync`.
 
 ## REQ-1045
 
@@ -320,9 +323,10 @@ even though no query panicked.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+- tests: [crates/vlie-salsa/src/db.rs,
+  crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
 A change of the server's availability level MUST NOT cancel valid

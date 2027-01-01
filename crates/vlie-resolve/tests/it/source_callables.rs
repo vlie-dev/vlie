@@ -156,7 +156,7 @@ fn an_edit_rebuilds_the_tables_of_its_own_module_alone() {
         let ran = logs.lock().take().unwrap();
         let count = |query: &str| ran.iter().filter(|q| q.contains(query)).count();
         assert_eq!(count("jar_symbol_index"), 0, "{ran:#?}");
-        assert_eq!(count("jar_class_index"), 0, "{ran:#?}");
+        assert_eq!(count("indexed_archive"), 0, "{ran:#?}");
         let tables = (count("unit_top_levels"), count("unit_extensions"));
         assert!(count("item_tree") > 0, "the edit was seen: {ran:#?}");
         (answer, tables)

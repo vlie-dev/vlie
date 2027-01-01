@@ -37,10 +37,8 @@ pub struct Diagnostic {
     /// Message arguments, substituted positionally into the kind's message
     /// template at `{0}`, `{1}`, … Empty for diagnostics with a static message.
     pub args: Box<[SmolStr]>,
-    /// Structured context for AI-agent consumption (`vlie check`'s agent output
-    /// mode — issue #318), populated only at the handful of parser recovery
-    /// points that choose to record it via [`Diagnostic::with_expected_tokens`].
-    /// `None` everywhere else.
+    /// What this diagnostic carries beside its message, such as related
+    /// locations. `None` for a diagnostic with no extras.
     pub context: Option<Box<DiagnosticContext>>,
 }
 
@@ -48,9 +46,9 @@ pub struct Diagnostic {
 /// that has none stays small. No field is part of the message.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DiagnosticContext {
-    /// Token kinds that would have been valid at the error position, for
-    /// `vlie check`'s AI-agent output format (issue #318). Empty when the
-    /// emitting call site didn't record this (most don't).
+    /// Token kinds that would have been valid at the error position, which
+    /// `vlie check` prints in its `agent` format. Empty where the parser
+    /// records none.
     pub expected_tokens: Box<[SyntaxKind]>,
     /// The other locations a conflict involves, such as the first
     /// declaration of a redeclared name (REQ-3420).

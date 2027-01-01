@@ -314,24 +314,34 @@ pub enum CompanionFact {
     Unknown,
 }
 
-/// Java bytecode nullability and mutability annotation provenance for one
-/// member of a Java class file (without Kotlin metadata).
+/// The annotations that state a nullability or mutability in the types of one
+/// member of a Java class file without Kotlin metadata, and in the scopes
+/// around it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JavaMemberNullabilityInfo {
-    /// Class-level default nullability annotation FQN (e.g.
-    /// `"org.jspecify.annotations.NullMarked"`), if present.
-    pub class_default_fqn: Option<SmolStr>,
-    /// Class-level parameter default annotation FQN (e.g.
-    /// `"javax.annotation.ParametersAreNonnullByDefault"`), if present.
-    pub params_default_fqn: Option<SmolStr>,
-    /// Return/field type nullability or mutability annotation provenance.
-    pub member: Option<vlie_stubs::JavaNullabilityAnnotation>,
-    /// Per-parameter nullability or mutability annotation provenance.
-    pub params: Vec<Option<vlie_stubs::JavaNullabilityAnnotation>>,
+    /// The scopes that give the member's types a default.
+    pub scopes: JavaNullabilityScopes,
+    /// The annotations of the return or field type.
+    pub member: Vec<vlie_stubs::JavaTypeAnnotation>,
+    /// The annotations of each parameter type, empty when none has one.
+    pub params: Vec<Vec<vlie_stubs::JavaTypeAnnotation>>,
     /// Whether the bytecode return or field type is a JVM primitive or `void`.
     pub return_is_primitive: bool,
     /// Per-parameter flag indicating whether the bytecode parameter is a JVM primitive.
     pub params_are_primitive: Vec<bool>,
+}
+
+/// The module, package and classes around a class-file declaration that
+/// default the nullability of the types in it, and its own class.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JavaNullabilityScopes {
+    /// Whether the declaration's types are non-null where nothing else is
+    /// stated, as `@NullMarked` makes them. The types of the declaration
+    /// carry it already, whatever the options of the reader are.
+    pub null_marked: bool,
+    /// The dotted names of each scope's default annotations, outermost
+    /// first, without the scopes that have none.
+    pub annotations: Vec<Vec<SmolStr>>,
 }
 
 /// Classification of a nominal type declaration.

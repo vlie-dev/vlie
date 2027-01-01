@@ -4,10 +4,19 @@
 //! Capture conversion's fresh type variables (JLS 5.1.10): what a
 //! [`TypeKind::Captured`] stores, and the bounds read from it.
 
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use super::structure::{Rewrite, Search};
 use super::{Type, TypeKind};
 use crate::InferVarId;
+use crate::graph::strongly_connected_components;
 use crate::nullability::Nullability;
-use crate::type_arg::TypeArg;
+
+#[cfg(test)]
+thread_local! {
+    /// How many bounds [`Type::capture_group`] rewrote on this thread.
+    static SETTLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// The bit that sets a capture's self placeholder apart from its class's
 /// real type variable of the same index; no class declares this many.
@@ -249,85 +258,65 @@ impl<'db> Type<'db> {
     /// A parameter whose bound is itself, directly or through other
     /// parameters (`<A extends B, B extends A>`), is an error (JLS 8.1.2), and
     /// its bound is the error type, as javac's `Check.checkNonCyclic` sets it.
+    ///
+    /// Every capture of the group has `nullability`, also where it stands in
+    /// another capture's bound.
     pub fn capture_group(
-        db: &'db dyn vlie_salsa::Db,
-        owner: vlie_salsa::TypeId<'db>,
-        site: CaptureSite,
-        bounds: &[CaptureBounds<'db>],
-    ) -> Vec<Self> {
-        Self::capture_group_with_nullability(db, owner, site, bounds, Nullability::Unknown)
-    }
-
-    /// Like [`Type::capture_group`], creating every capture in the group (and
-    /// every settled sibling substituted into another capture's bounds) with
-    /// `nullability`.
-    pub fn capture_group_with_nullability(
         db: &'db dyn vlie_salsa::Db,
         owner: vlie_salsa::TypeId<'db>,
         site: CaptureSite,
         bounds: &[CaptureBounds<'db>],
         nullability: Nullability,
     ) -> Vec<Self> {
-        let bounds = with_cyclic_bounds_unknown(db, owner, bounds);
-        let count = bounds.len();
-        let names = |bound: &CaptureBounds<'db>, index: u16| {
-            let replaced = |i: u16| (i == index).then(|| Type::new_error(db));
-            std::iter::once(bound.upper)
-                .chain(bound.lower)
-                .any(|t| t.replace_capture_placeholders(db, owner, &replaced) != t)
-        };
-        // `reaches[i][j]`: the bounds of `i` lead to `j`, itself included.
-        let mut reaches: Vec<Vec<bool>> = bounds
+        let positions = positions_by_index(bounds);
+        let bounds = with_cyclic_bounds_unknown(db, owner, bounds, &positions);
+        let names: Vec<Vec<usize>> = bounds
             .iter()
-            .enumerate()
-            .map(|(i, bound)| {
-                (0..count)
-                    .map(|j| i == j || names(bound, bounds[j].index))
-                    .collect()
+            .map(|bound| {
+                let mut named = FxHashSet::default();
+                for ty in std::iter::once(bound.upper).chain(bound.lower) {
+                    ty.find_capture_placeholder(db, owner, |index| {
+                        named.extend(positions.get(&index).copied());
+                        false
+                    });
+                }
+                named.into_iter().collect()
             })
             .collect();
-        for through in 0..count {
-            let onward = reaches[through].clone();
-            for row in reaches.iter_mut().filter(|row| row[through]) {
-                for (reached, &next) in row.iter_mut().zip(&onward) {
-                    *reached |= next;
-                }
-            }
+        // A cycle is one component, and what its bounds name beside it is in
+        // the components before it.
+        let component = strongly_connected_components(&names);
+        let mut cycles: Vec<Vec<usize>> = vec![Vec::new(); bounds.len()];
+        for (position, &component) in component.iter().enumerate() {
+            cycles[component].push(position);
         }
-        // A capture leads to all that one it names leads to, so ordering by
-        // how many each reaches puts every capture after those its bounds
-        // name, but for the ones of its own cycle, which reach as many.
-        let mut order: Vec<usize> = (0..count).collect();
-        order.sort_by_key(|&i| reaches[i].iter().filter(|&&reached| reached).count());
-        let mut captures: Vec<Option<Self>> = vec![None; count];
-        for i in order {
-            let in_cycle = |j: usize| reaches[i][j] && reaches[j][i];
-            let settled = |index: u16| {
-                let j = bounds.iter().position(|b| b.index == index)?;
-                captures[j].filter(|_| !in_cycle(j))
+        let mut captures: Vec<Option<Self>> = vec![None; bounds.len()];
+        for cycle in cycles {
+            let settled = |index: u16| captures[*positions.get(&index)?];
+            let settle = |bound: Self| {
+                #[cfg(test)]
+                SETTLED.with(|settled| settled.set(settled.get() + 1));
+                bound.replace_capture_placeholders(db, owner, &settled)
             };
-            let settle = |bound: &CaptureBounds<'db>| CaptureBounds {
-                index: bound.index,
-                upper: bound
-                    .upper
-                    .replace_capture_placeholders(db, owner, &settled),
-                lower: bound
-                    .lower
-                    .map(|t| t.replace_capture_placeholders(db, owner, &settled)),
-            };
-            let own = settle(&bounds[i]);
-            let siblings = (0..count)
-                .filter(|&j| j != i && in_cycle(j))
-                .map(|j| settle(&bounds[j]))
+            let group: Vec<CaptureBounds<'db>> = cycle
+                .iter()
+                .map(|&position| CaptureBounds {
+                    index: bounds[position].index,
+                    upper: settle(bounds[position].upper),
+                    lower: bounds[position].lower.map(settle),
+                })
                 .collect();
-            captures[i] = Some(Self::of_capture_bounds(
-                db,
-                owner,
-                site,
-                own,
-                siblings,
-                nullability,
-            ));
+            for (own, position) in cycle.into_iter().enumerate() {
+                let siblings = group[..own].iter().chain(&group[own + 1..]);
+                captures[position] = Some(Self::of_capture_bounds(
+                    db,
+                    owner,
+                    site,
+                    group[own],
+                    siblings.copied().collect(),
+                    nullability,
+                ));
+            }
         }
         captures.into_iter().flatten().collect()
     }
@@ -387,80 +376,52 @@ impl<'db> Type<'db> {
         owner: vlie_salsa::TypeId<'db>,
         with: &dyn Fn(u16) -> Option<Type<'db>>,
     ) -> Self {
-        let replaced = |o: vlie_salsa::TypeId<'db>, i: u16| {
-            o == owner && i & CAPTURE_SELF != 0 && with(i & !CAPTURE_SELF).is_some()
-        };
-        if !self.mentions_type_param_where(db, &replaced) {
+        if !self.find_capture_placeholder(db, owner, |index| with(index).is_some()) {
             return self;
         }
-        self.replace_placeholders_below(db, owner, with, &replaced)
+        self.rewrite(
+            db,
+            |ty| match ty.kind(db) {
+                TypeKind::TypeParam { owner: o, index } if *o == owner => Rewrite::To(
+                    Self::decode_capture_placeholder(*index)
+                        .and_then(with)
+                        .unwrap_or(ty),
+                ),
+                TypeKind::Captured { owner: o, .. } if *o == owner => Rewrite::To(ty),
+                _ if ty.has_type_param(db) => Rewrite::Inside,
+                _ => Rewrite::To(ty),
+            },
+            |ty, kind, warning| Type::new_with_warning(db, kind, ty.nullability(db), warning),
+        )
     }
 
-    /// [`Type::replace_capture_placeholders`] past its one search for a
-    /// placeholder: each level tests the flags alone, so a part with no type
-    /// parameter is kept as it is, and one with another class's rebuilds to
-    /// the same interned type.
-    fn replace_placeholders_below(
+    /// Whether `wanted` holds for the parameter index of a placeholder
+    /// [`Type::capture_self_placeholder`] makes for `owner`, among those
+    /// [`Type::replace_capture_placeholders`] replaces.
+    fn find_capture_placeholder(
         self,
         db: &'db dyn vlie_salsa::Db,
         owner: vlie_salsa::TypeId<'db>,
-        with: &dyn Fn(u16) -> Option<Type<'db>>,
-        replaced: &dyn Fn(vlie_salsa::TypeId<'db>, u16) -> bool,
-    ) -> Self {
-        if !self.has_type_param(db) {
-            return self;
-        }
-        let recur = |t: Type<'db>| t.replace_placeholders_below(db, owner, with, replaced);
-        let kind = match self.kind(db) {
-            TypeKind::TypeParam { owner: o, index } if replaced(*o, *index) => {
-                return with(index & !CAPTURE_SELF).unwrap_or(self);
+        mut wanted: impl FnMut(u16) -> bool,
+    ) -> bool {
+        self.find_part(db, |ty| match ty.kind(db) {
+            TypeKind::TypeParam { owner: o, index } if *o == owner => {
+                match Self::decode_capture_placeholder(*index) {
+                    Some(index) if wanted(index) => Search::Found,
+                    _ => Search::Skip,
+                }
             }
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
-                        TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
-                        TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(recur),
-            },
-            TypeKind::Array(e) => TypeKind::Array(recur(*e)),
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
-            }
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(recur),
-                params: params.iter().map(|p| recur(*p)).collect(),
-                ret: recur(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
-                lower: recur(*lower),
-                upper: recur(*upper),
-            },
-            TypeKind::Alias {
-                alias_id,
-                expansion,
-            } => TypeKind::Alias {
-                alias_id: *alias_id,
-                expansion: recur(*expansion),
-            },
-            captured @ TypeKind::Captured { owner: o, .. } if *o != owner => {
-                captured.map_capture_bounds(recur)
-            }
-            _ => return self,
-        };
-        Type::new(db, kind, self.nullability(db))
+            TypeKind::Captured { owner: o, .. } if *o == owner => Search::Skip,
+            _ if ty.has_type_param(db) => Search::Inside,
+            _ => Search::Skip,
+        })
     }
+}
+
+/// Where the bounds of each parameter stand in `bounds`.
+fn positions_by_index(bounds: &[CaptureBounds<'_>]) -> FxHashMap<u16, usize> {
+    let indices = bounds.iter().map(|bound| bound.index);
+    indices.enumerate().map(|(at, index)| (index, at)).collect()
 }
 
 /// `bounds` with the error type for the upper bound of each capture that is
@@ -469,43 +430,33 @@ fn with_cyclic_bounds_unknown<'db>(
     db: &'db dyn vlie_salsa::Db,
     owner: vlie_salsa::TypeId<'db>,
     bounds: &[CaptureBounds<'db>],
+    positions: &FxHashMap<u16, usize>,
 ) -> Vec<CaptureBounds<'db>> {
     // The parameters whose captures `ty` is, not those it only names.
-    let captures_of = |ty: Type<'db>| {
+    let captures_of = |ty: Type<'db>| -> Vec<usize> {
         let parts = match ty.kind(db) {
-            TypeKind::Intersection(parts) => parts.to_vec(),
-            _ => vec![ty],
+            TypeKind::Intersection(parts) => &parts[..],
+            _ => &[ty],
         };
-        parts.into_iter().filter_map(|part| match part.kind(db) {
+        let captures = parts.iter().filter_map(|part| match part.kind(db) {
             TypeKind::TypeParam { owner: o, index } if *o == owner => {
-                Type::decode_capture_placeholder(*index)
+                positions.get(&Type::decode_capture_placeholder(*index)?)
             }
             _ => None,
-        })
+        });
+        captures.copied().collect()
     };
-    let bounded_by_itself = |index: u16| {
-        let mut reached: Vec<u16> = Vec::new();
-        let mut pending = vec![index];
-        while let Some(at) = pending.pop() {
-            let Some(bound) = bounds.iter().find(|b| b.index == at) else {
-                continue;
-            };
-            for next in captures_of(bound.upper) {
-                if next == index {
-                    return true;
-                }
-                if !reached.contains(&next) {
-                    reached.push(next);
-                    pending.push(next);
-                }
-            }
-        }
-        false
-    };
+    let is: Vec<Vec<usize>> = bounds.iter().map(|b| captures_of(b.upper)).collect();
+    let component = strongly_connected_components(&is);
+    let mut sizes = vec![0; bounds.len()];
+    for &component in &component {
+        sizes[component] += 1;
+    }
     bounds
         .iter()
-        .map(|b| CaptureBounds {
-            upper: if bounded_by_itself(b.index) {
+        .enumerate()
+        .map(|(at, b)| CaptureBounds {
+            upper: if sizes[component[at]] > 1 || is[at].contains(&at) {
                 Type::new_error(db)
             } else {
                 b.upper

@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! verdict: kotlinc 2.5.0 accept h=b3f5ea01b3adaaeb
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
@@ -43,5 +44,5 @@ fun requiredReturnsLocally(): Int {
 
 ## Diagnostics
   (count: 2)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  21:5..21:14   "println()"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  27:9..27:18   "println()"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  22:5..22:14   "println()"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  28:9..28:18   "println()"

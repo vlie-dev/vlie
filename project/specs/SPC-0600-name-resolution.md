@@ -647,27 +647,26 @@ cross-file lookup backbone, with module and compilation ranking in
   workspace-wide `Workspace { files: Arc<[FileId]> }` Salsa singleton
   input (exposed via `Db::workspace`/`Db::set_workspace`, populated by
   `bootstrap_workspace`/`apply_workspace_scan` in production and
-  `TestDb::seal_workspace` in tests) rather than per-source-root
-  `SourceRoot`/`FileSet` Salsa inputs, with module and compilation
-  isolation layered on top via `ScopedTypeIndex`. `Workspace::files`
-  preserves deterministic discovery order (earlier declarations win
-  within the same visibility rank). `workspace_type_index` uses
-  `ModuleAssignments` from disk scans to distinguish module files from
-  unassigned catch-all files. It keeps every top-level class from module
-  files under `(package, simple_name)`, including collisions within or
-  across modules, and lets the catch-all fill vacant slots in discovery
-  order. This also applies to convention modules with incomplete
-  classpaths. Workspaces without scanned roots index their declarations
-  in discovery order. Kotlin source facade classes
-  (`source_facade_classes`) fill slots where no class is indexed. Both
-  indexes read `indexed_file_types`, a per-file projection of the
-  package, class names, and Kotlin facade name. The projection takes
-  names from the matching persisted index or the live declarations and
-  backdates on body-only edits. Adding or removing a workspace file
-  updates the singleton and re-runs `workspace_type_index`, relying on
-  derived structural `PartialEq` backdating on `TypeIndex` (`REQ-2508`)
-  and `FileImportMap` to contain downstream invalidation. Classpath (JDK
-  and dependency JAR) types are never eagerly inserted into
+  `TestDb::seal_workspace` in tests). Module and compilation isolation
+  is layered on top via `ScopedTypeIndex`. `Workspace::files` preserves
+  deterministic discovery order (earlier declarations win within the
+  same visibility rank). `workspace_type_index` uses `ModuleAssignments`
+  from disk scans to distinguish module files from unassigned catch-all
+  files. It keeps every top-level class from module files under
+  `(package, simple_name)`, including collisions within or across
+  modules, and lets the catch-all fill vacant slots in discovery order.
+  This also applies to convention modules with incomplete classpaths.
+  Workspaces without scanned roots index their declarations in discovery
+  order. Kotlin source facade classes (`source_facade_classes`) fill
+  slots where no class is indexed. Both indexes read
+  `indexed_file_types`, a per-file projection of the package, class
+  names, and Kotlin facade name. The projection takes names from the
+  matching persisted index or the live declarations and backdates on
+  body-only edits. Adding or removing a workspace file updates the
+  singleton and re-runs `workspace_type_index`, relying on derived
+  structural `PartialEq` backdating on `TypeIndex` (`REQ-2508`) and
+  `FileImportMap` to contain downstream invalidation. Classpath (JDK and
+  dependency JAR) types are never eagerly inserted into
   `workspace_type_index`; they are resolved lazily via
   `classpath_type_id_from` and `resolve_type_id_from`.
 - **Kotlin source top-level index**. Each module's `unit_top_levels`

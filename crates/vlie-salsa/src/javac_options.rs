@@ -479,8 +479,6 @@ pub struct HiddenOptions {
     /// `-XDprocess.packages`: annotation processing takes package names among
     /// its class names.
     pub process_packages: bool,
-    /// `-XDallowStaticInterfaceMethods`, which javac 25 reads nowhere.
-    pub allow_static_interface_methods: bool,
     /// `-XDrawDiagnostics`: besides printing each diagnostic by its key,
     /// it turns `Resolve`'s compact method diagnostics off unless
     /// `-Xdiags:compact` turns them back on (ADR-0586).
@@ -521,7 +519,6 @@ impl HiddenOptions {
             "useBeforeDeclarationWarning" => self.use_before_declaration_warning = true,
             "warnOnAccessToMembers" => self.warn_on_access_to_members = true,
             "process.packages" => self.process_packages = true,
-            "allowStaticInterfaceMethods" => self.allow_static_interface_methods = true,
             "rawDiagnostics" => self.raw_diagnostics = true,
             _ => {}
         }

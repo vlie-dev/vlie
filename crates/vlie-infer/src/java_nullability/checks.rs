@@ -867,14 +867,17 @@ mod tests {
         );
         db.add_java(
             "package org.jspecify.annotations;\n\
+             @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)\n\
              public @interface Nullable {}\n",
         );
+        db.add_java("package androidx.annotation; public @interface Nullable {}");
         db.add_java(
             "package a;\n\
              import org.jspecify.annotations.*;\n\
              @NullMarked\n\
              public class Arrays {\n\
                  public static @Nullable Box[] nullableElements() { return null; }\n\
+                 public static @androidx.annotation.Nullable Box[] nullableArray() { return null; }\n\
                  public static Box[] nonNullElements() { return null; }\n\
              }\n",
         );
@@ -884,6 +887,7 @@ mod tests {
              fun f() {\n\
                  val a = Arrays.nonNullElements()\n\
                  val b = Arrays.nullableElements()\n\
+                 Arrays.nullableArray()\n\
                  val ok: Array<Box> = a\n\
                  val bad: Array<Box> = b\n\
              }\n",
@@ -899,7 +903,7 @@ mod tests {
         let bwsm = vlie_hir::function_body(db.db(), func);
         let result = crate::inference_cyclic(db.db(), func);
         let view = vlie_def::ClassViewKey::of_file(db.db(), kt.file_id(db.db()));
-        let call_elem_nullability = |method: &str| {
+        let array_nullability = |method: &str| {
             let call = bwsm
                 .body
                 .exprs
@@ -913,17 +917,21 @@ mod tests {
                 .expect("call expression");
             let ty = result.expr_types.get(call).expect("inferred call type");
             let elem = crate::kotlin_view::array_element(db.db(), view, ty).expect("array element");
-            elem.nullability(db.db())
+            (ty.nullability(db.db()), elem.nullability(db.db()))
         };
         assert_eq!(
-            call_elem_nullability("nonNullElements"),
-            Nullability::NotNull,
-            "@NullMarked Java source String[] must enhance element to NotNull"
+            array_nullability("nonNullElements"),
+            (Nullability::NotNull, Nullability::NotNull)
         );
         assert_eq!(
-            call_elem_nullability("nullableElements"),
-            Nullability::Nullable,
-            "@Nullable String[] in @NullMarked Java source must enhance element to Nullable"
+            array_nullability("nullableElements"),
+            (Nullability::NotNull, Nullability::Nullable),
+            "a type-use annotation before Box[] qualifies the element"
+        );
+        assert_eq!(
+            array_nullability("nullableArray"),
+            (Nullability::Nullable, Nullability::NotNull),
+            "a declaration annotation qualifies the returned array"
         );
         let mismatch_count = result
             .diagnostics
@@ -939,7 +947,7 @@ mod tests {
             .count();
         assert_eq!(
             mismatch_count, 1,
-            "nonNullElements() should fit Array<String> while nullableElements() should fail element nullability, got: {:?}",
+            "nonNullElements() should fit Array<Box> while nullableElements() should fail element nullability, got: {:?}",
             result.diagnostics
         );
     }

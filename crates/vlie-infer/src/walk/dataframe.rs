@@ -214,7 +214,7 @@ fn column_name<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Option<Sm
     else {
         return None;
     };
-    Some(value.as_str()?.into())
+    Some(value.text()?.as_str()?.into())
 }
 
 /// The selected standard Kotlin `to` call originates a pair. The name is

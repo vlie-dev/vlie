@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 jump-inside-expression
 // The rest of an expression that can complete without its jump is live, so
 // the jump's state doesn't reach the dead code after the whole statement,
@@ -48,8 +49,8 @@ fun oneArmLeavesItUnassigned(a: Int?): Int {
 
 ## Diagnostics
   (count: 5)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  13:5..13:11   "use(x)"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  22:12..26:6   "{\n //        ^ K20003\n        x = 2\n        return 2\n    }"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  33:5..33:11   "use(x)"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  43:5..43:11   "use(x)"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  43:9..43:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  14:5..14:11   "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  23:12..27:6   "{\n //        ^ K20003\n        x = 2\n        return 2\n    }"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  34:5..34:11   "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  44:5..44:11   "use(x)"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  44:9..44:10   "x"

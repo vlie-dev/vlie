@@ -58,7 +58,7 @@ pub(super) fn local_function_candidate<'db>(
         _ => None,
     };
     let (fallback_params, fallback_ret, suspend) = match fn_ty {
-        Some(InferTy::Resolved(ty)) => match super::peel_alias(db, ty).kind(db) {
+        Some(InferTy::Resolved(ty)) => match ty.kind(db) {
             TypeKind::Function {
                 receiver: None,
                 params,

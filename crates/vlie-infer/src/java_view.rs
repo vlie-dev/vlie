@@ -42,7 +42,7 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
                     stack.push((child, child_pos, false));
                 }
             };
-            push_children(db, current, pos, &mut push);
+            push_children(db, current, &mut push);
             continue;
         }
         let converted = convert_node(db, current, pos, &|child, child_pos| {
@@ -56,7 +56,6 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
 fn push_children<'db>(
     db: &'db dyn Db,
     mut ty: Type<'db>,
-    pos: Position,
     push: &mut impl FnMut(Type<'db>, Position),
 ) {
     while let TypeKind::Flexible { lower, .. } = ty.kind(db) {
@@ -75,9 +74,6 @@ fn push_children<'db>(
         }
         TypeKind::Array(element) if !matches!(element.kind(db), TypeKind::Primitive(_)) => {
             push(*element, Position::Reference);
-        }
-        TypeKind::Alias { expansion, .. } => {
-            push(*expansion, pos);
         }
         TypeKind::Function {
             receiver,
@@ -246,7 +242,6 @@ fn convert_node<'db>(
         TypeKind::Unit if position == Position::Reference => {
             named(db, "kotlin", "Unit", Vec::new(), Nullability::NotNull).unwrap_or(ty)
         }
-        TypeKind::Alias { expansion, .. } => part(*expansion, position),
         TypeKind::Flexible { lower, .. } => {
             let mut inner = *lower;
             while let TypeKind::Flexible { lower, .. } = inner.kind(db) {

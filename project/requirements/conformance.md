@@ -1049,10 +1049,17 @@ rules of its own release, as javac 27 applies them for that release.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
   tests/diagnostics/kotlin/12-nullability/MiskReceiverSam.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-annotations-of-one-type.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-declaration-annotations-first.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-ignored-annotation.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-scope-defaults.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-unread-annotation_before_compiler_2_3_20.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-unspecified-nested-nullness.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-unspecified-nullness-is-not-inherited.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-bytecode-warn.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-callback-warn.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatchBasedOnExplicitTypeArgumentsForJava_explicit-nullable-type-arg-lv23-gate.kt,
@@ -1061,9 +1068,15 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-ignore-gate.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-lv25-default-strict.kt,
   tests/diagnostics/kotlin/12-nullability/ReceiverMutabilityMismatchBasedOnJavaAnnotations_mutability-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverNullabilityMismatchBasedOnJavaAnnotations_java-qualifiers-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/ReceiverNullabilityMismatchBasedOnJavaAnnotations_vertx-lv24-default-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_android-recently-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_bytecode-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_ignored-family-turns-defaults-off-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_ignored-jspecify-turns-defaults-off-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jakarta-lv20-default-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_java-scope-defaults-warn.kt,
+  tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_java-scope-defaults_before_compiler_2_0_20.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-ignore-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-lv20-default-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchBasedOnJavaAnnotations_jspecify-null-marked-warn.kt,
@@ -1079,6 +1092,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam-constructor-jdk-bytecode-warn.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam-constructor-lv20-gate.kt,
   tests/diagnostics/kotlin/12-nullability/TypeMismatchWhenFlexibilityChanges_sam-constructor-strict-gate.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-of-an-array.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_default_off.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/UnreachableCode_wextra.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_never_used.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt,

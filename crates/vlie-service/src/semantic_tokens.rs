@@ -20,7 +20,7 @@ use vlie_common::Language;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::token_at_offset;
-use vlie_salsa::{AvailabilityLevel, Db};
+use vlie_salsa::{AvailabilityLevel, Db, VlieDatabase};
 
 use crate::document::SyntaxDocument;
 use crate::references::{ReferenceKind, ValueNullness, file_references};
@@ -175,7 +175,7 @@ pub struct SemanticToken {
 /// analyzed, so it gets the lexical tokens and its outline's declarations
 /// (ADR-0458).
 pub fn semantic_tokens(
-    db: &dyn Db,
+    db: &VlieDatabase,
     document: &SyntaxDocument,
     within: Option<TextRange>,
 ) -> Vec<SemanticToken> {

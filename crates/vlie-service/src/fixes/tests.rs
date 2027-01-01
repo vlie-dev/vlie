@@ -3,7 +3,7 @@
 
 use rowan::TextSize;
 use vlie_common::{JavaVersion, KotlinVersion};
-use vlie_salsa::TestDb;
+use vlie_salsa::{TestDb, VlieDatabase};
 
 use vlie_formatter::imports::ImportLayout;
 
@@ -121,7 +121,11 @@ pub(super) fn unused(text: &str, statement: &str) -> Diagnostic {
 }
 
 /// The quick fixes `diagnostics` offer.
-fn code_actions(db: &dyn Db, file: SourceFile, diagnostics: &[Diagnostic]) -> Vec<CodeAction> {
+fn code_actions(
+    db: &VlieDatabase,
+    file: SourceFile,
+    diagnostics: &[Diagnostic],
+) -> Vec<CodeAction> {
     super::code_actions(
         db,
         file,
@@ -577,7 +581,7 @@ impl FixProvider for Panicking {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        _: &dyn Db,
+        _: &VlieDatabase,
         _: SourceFile,
         _: &FixData,
         _: &FormatOptions,
@@ -602,7 +606,7 @@ impl FixProvider for Refactoring {
         &[Language::Java, Language::Kotlin]
     }
 
-    fn offer_range(&self, _: &dyn Db, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
         vec![(
             "Extract".to_owned(),
             FixData::OrganizeImports {
@@ -616,7 +620,7 @@ impl FixProvider for Refactoring {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        _: &dyn Db,
+        _: &VlieDatabase,
         _: SourceFile,
         _: &FixData,
         _: &FormatOptions,
@@ -778,7 +782,7 @@ impl FixProvider for InsertMember {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         _: &FixData,
         options: &FormatOptions,
@@ -1263,7 +1267,7 @@ impl FixProvider for LevelBounded {
         Some(self.1)
     }
 
-    fn offer_range(&self, _: &dyn Db, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+    fn offer_range(&self, _: &VlieDatabase, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
         vec![(
             "Rewrite".into(),
             FixData::OrganizeImports {
@@ -1277,7 +1281,7 @@ impl FixProvider for LevelBounded {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        _: &dyn Db,
+        _: &VlieDatabase,
         _: SourceFile,
         _: &FixData,
         _: &FormatOptions,

@@ -6,5 +6,5 @@ fun fullForm(source: Source) {
     (val first, val second) = source
     (val number: Int = first, val text = second) = source
     (var mutableNumber = first, var mutableText: String = second) = source
-    (@Ann val annotatedFirst, @Ann var annotatedSecond: String = second) = source
+    @Ann (val annotatedFirst = first, var annotatedSecond: String = second) = source
 }

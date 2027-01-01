@@ -119,7 +119,6 @@ pub(crate) fn function_value_signature_in_view<'db>(
     let mut unwrap_depth = 0u8;
     while unwrap_depth < 16 {
         match ty.kind(db) {
-            TypeKind::Alias { expansion, .. } => ty = *expansion,
             TypeKind::Flexible { lower, .. } => ty = *lower,
             _ => break,
         }
@@ -141,7 +140,6 @@ pub(crate) fn function_value_signature_in_view<'db>(
             return Some(signature);
         }
         match part.kind(db) {
-            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
             TypeKind::Flexible { lower, .. } => pending.push(*lower),
             TypeKind::Intersection(parts) => {
                 if let Some(signature) = parts
@@ -468,25 +466,13 @@ mod tests {
     }
 
     #[test]
-    fn function_value_signature_in_view_unwraps_alias_flexible_and_intersection() {
+    fn function_value_signature_in_view_unwraps_flexible_and_intersection() {
         let db = TestDb::new();
         let db = db.db();
         let view = ClassViewKey::POOL;
         let int = crate::kotlin_view::value_type(db, view, PrimitiveType::Int);
         let string = crate::kotlin_view::builtin(db, view, "String");
         let fn_ty = function(db, None, &[int], string);
-        let alias = Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id: vlie_salsa::TypeId::new(
-                    db,
-                    vlie_salsa::DeclOrigin::Error,
-                    vlie_salsa::FqName::from_segments("p", &["FnAlias"]),
-                ),
-                expansion: fn_ty,
-            },
-            Nullability::NotNull,
-        );
         let flex = Type::new(
             db,
             TypeKind::Flexible {
@@ -497,10 +483,10 @@ mod tests {
         );
         let inter = Type::new(
             db,
-            TypeKind::Intersection(Box::new([string, alias])),
+            TypeKind::Intersection(Box::new([string, fn_ty])),
             Nullability::NotNull,
         );
-        for candidate in [alias, flex, inter] {
+        for candidate in [fn_ty, flex, inter] {
             let sig = function_value_signature_in_view(db, view, candidate, true);
             assert_eq!(sig, Some((vec![int], string, false)), "{candidate:?}");
         }

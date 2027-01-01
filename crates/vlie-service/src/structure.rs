@@ -17,7 +17,7 @@ use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::{Annotation, ClassItem, ClassKind, Item, MemberItem, declaration_nodes};
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use crate::document::SyntaxDocument;
 use crate::navigation::identifier_at;
@@ -352,7 +352,11 @@ pub(crate) fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
 /// this file holds it; where no name resolves, and in a library document,
 /// whose body isn't analyzed, every identifier with the same text, the
 /// syntax tree's answer to document highlight (REQ-8802).
-pub fn highlights(db: &dyn Db, document: &SyntaxDocument, offset: TextSize) -> Vec<TextRange> {
+pub fn highlights(
+    db: &VlieDatabase,
+    document: &SyntaxDocument,
+    offset: TextSize,
+) -> Vec<TextRange> {
     if let SyntaxDocument::File(file) = document
         && crate::semantic(db)
         && let Some(found) = resolved_highlights(db, *file, offset)
@@ -372,7 +376,11 @@ pub fn highlights(db: &dyn Db, document: &SyntaxDocument, offset: TextSize) -> V
 
 /// The uses of the symbols at `offset` in `file`, or `None` when no name
 /// there resolves to one with a use.
-fn resolved_highlights(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Vec<TextRange>> {
+fn resolved_highlights(
+    db: &VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<Vec<TextRange>> {
     use crate::references::{class_constructors, reference_declaration};
 
     let index = crate::file_references(db, file);

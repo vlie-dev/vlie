@@ -13,7 +13,7 @@ use rowan::{TextRange, TextSize};
 use vlie_common::Language;
 use vlie_hir::{DefKind, Expr, ExprId, FunctionLoc};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_types::constant::Constant;
 
 /// How a call writes its color, which a picked color keeps. The channels are
@@ -48,11 +48,11 @@ pub struct DocumentColor {
 }
 
 /// The colors the calls of `file` build, in offset order (REQ-9844).
-pub fn document_colors(db: &dyn Db, file: SourceFile) -> Vec<DocumentColor> {
+pub fn document_colors(db: &VlieDatabase, file: SourceFile) -> Vec<DocumentColor> {
     colors(db, file, None)
 }
 
-fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<DocumentColor> {
+fn colors(db: &VlieDatabase, file: SourceFile, focus: Option<TextRange>) -> Vec<DocumentColor> {
     if !crate::semantic(db) {
         return Vec::new();
     }
@@ -152,7 +152,7 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
 /// The edit that writes `rgba` into the call at `call`, in the call's own
 /// form, and the call as it then reads (REQ-9845).
 pub fn color_presentation(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     call: TextRange,
     rgba: [f64; 4],

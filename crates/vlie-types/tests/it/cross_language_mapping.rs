@@ -5,24 +5,8 @@
 
 use expect_test::expect;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_types::mapping::{classify_nullability_annotation, java_primitive_keyword};
+use vlie_types::mapping::classify_nullability_annotation;
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
-
-#[test]
-fn java_int_maps_to_primitive_not_null() {
-    let db = TestDb::default();
-    let ty = match java_primitive_keyword("int") {
-        Some(p) => Type::new_primitive(db.db(), p),
-        None => unreachable!(),
-    };
-    expect![[r#"Primitive(Int)"#]].assert_eq(&format!("{:?}", ty.kind(db.db())));
-    assert_eq!(ty.nullability(db.db()), Nullability::NotNull);
-}
-
-#[test]
-fn java_void_is_not_a_primitive() {
-    assert_eq!(java_primitive_keyword("void"), None);
-}
 
 #[test]
 fn org_annotations_nonnull_annotation_maps_to_not_null() {

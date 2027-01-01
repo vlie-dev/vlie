@@ -115,8 +115,8 @@ pool thundering herd, which `prefetch_archives` and the per-archive
 single-flight `OnceLock` memo mitigate.
 
 `crates/vlie-stubs/src/{queries.rs, jdk_modules.rs}` exposes seven
-`#[salsa::tracked(returns(clone))]` queries (plus the ergonomic `StubDb`
-trait, the readers `jdk_module_descriptors_for_file` and
+`#[salsa::tracked(returns(clone))]` queries (plus the readers
+`jdk_module_descriptors_for_file` and
 `jdk_module_descriptors_for_release`, and the per-compilation JDK
 archive selectors `jdk_module_archive_for_file`,
 `jdk_module_archive_for_release`, and `jdk_module_archive_for_platform`,
@@ -603,7 +603,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 92` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 94` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 59` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 31` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |

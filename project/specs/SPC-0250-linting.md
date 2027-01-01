@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-29
+revised: 2026-12-31
 states:
   [
     REQ-1280,
@@ -278,7 +278,10 @@ so no group holds a compiler error without an option of its own, the
 stale-model notice or a `Category::Internal` code. An `xlint:` group
 exists for each category that such a code names. `always`, which marks a
 warning javac prints with no category, and the values that start with
-`-`, which name options of their own, form no group. A theme is switched
+`-`, which name options of their own, form no group. A group is part of
+the configuration, which compilations with different javac versions
+share, so a code belongs to the category it has in the newest javac that
+Vlie supports, whatever javac a compilation uses. A theme is switched
 under `[lint.categories]` and has no group spelling.
 
 `DiagnosticGroup::parse` reads a group's exact spelling, the one
@@ -546,10 +549,10 @@ precedence:
    flags that change what `javac` 25 reports (`-XDforcePreview`,
    `-XDfind=mode(,mode)*` supporting `all` and `-mode`,
    `-XDuseBeforeDeclarationWarning`, `-XDwarnOnAccessToMembers`,
-   `-XDrawDiagnostics`, plus parsed `-XDprocess.packages` and
-   `-XDallowStaticInterfaceMethods`) and ignores unknown `-XD` flags
-   because most do not affect diagnostics. `-XD` options follow two
-   paths: lint-gating options (`-XDfind=diamond|local|lambda|method`,
+   `-XDrawDiagnostics` and `-XDprocess.packages`) and ignores every
+   other `-XD` flag, as most do not affect diagnostics and `javac`
+   rejects none. `-XD` options follow two paths: lint-gating options
+   (`-XDfind=diamond|local|lambda|method`,
    `-XDuseBeforeDeclarationWarning`, `-XDwarnOnAccessToMembers`) flow
    through `check_enabled` beneath `.vlie.toml` overrides, whereas
    behavior-changing options (`-XDforcePreview` via
@@ -557,8 +560,9 @@ precedence:
    `javac_options_of`) are read directly by the checks whose rule they
    change.
 4. **`-nowarn` (`REQ-1292`)**: Drops every javac warning except
-   mandatory warnings (`deprecation`, `removal`, `unchecked`, `preview`,
-   and `sun.proprietary`), which `-Xlint` controls.
+   mandatory warnings (`deprecation` except `J15017`, `removal`,
+   `unchecked`, `preview`, and `sun.proprietary`), which `-Xlint`
+   controls.
 5. **`-Werror`**: Emits one compilation-level `J33002` error when a
    compilation reports at least one javac warning and no error
    (`SPC-1833`), leaving individual warnings at `Warning` severity to
@@ -623,18 +627,18 @@ precedence:
   per-compilation Java annotation modes from `-Xjsr305`,
   `-Xjspecify-annotations`, `-Xnullability-annotations`, and Kotlin
   language version), `K19008 KDuplicateLabel`,
-  `K20003 KUnreachableCode`, `K01066 KWrappedLhsInAssignment`, which is
-  a warning only in a file that doesn't enable
-  `ForbidParenthesizedLhsInAssignments`, `K32001 KDivisionByZero` and
-  `K32003 KTrimMarginBlankPrefix` (`SPC-1932`), which are on by default,
-  and the six theme-29 warnings `K29001 KUnusedVariable`,
+  `K01066 KWrappedLhsInAssignment`, which is a warning only in a file
+  that doesn't enable `ForbidParenthesizedLhsInAssignments`,
+  `K32001 KDivisionByZero` and `K32003 KTrimMarginBlankPrefix`
+  (`SPC-1932`), which are on by default, `K20003 KUnreachableCode`
+  (`SPC-1710`) and the six theme-29 warnings `K29001 KUnusedVariable`,
   `K29002 KVariableNeverRead`, `K29003 KAssignedValueIsNeverRead`,
   `K29004 KVariableInitializerIsRedundant`,
   `K29005 KRedundantReturnUnitType` and
-  `K29006 KRedundantSetterParameterType` (`SPC-1929`), which kotlinc
-  reports only under `-Wextra` and so are off by default and run for a
-  file whose module's `kotlin_compiler_args` carry `-Wextra`
-  (`DiagnosticKind::kotlinc_extra_warning`,
+  `K29006 KRedundantSetterParameterType` (`SPC-1929`), all seven of
+  which kotlinc reports only under `-Wextra` and so are off by default
+  and run for a file whose module's `kotlin_compiler_args` carry
+  `-Wextra` (`DiagnosticKind::kotlinc_extra_warning`,
   `vlie_common::kotlinc_extra_warnings`,
   `KotlincOptions::extra_warnings`), and `K32002 KEmptyRange`
   (`SPC-1932`), which kotlinc reports only through its experimental
@@ -698,9 +702,6 @@ precedence:
   (`// CHECKSTYLE:OFF` / `// CHECKSTYLE:ON`) suppress configurable
   Vlie-only diagnostics, with foreign markers restricted to the declared
   names of their respective tools (`SPC-0240`).
-  `DiagnosticKind::vlie_suppression_name` exposes the preferred neutral
-  or Vlie synonym for documentation and suppression quick fixes while
-  never writing foreign vendor-prefixed names.
 - Detection stages emit only diagnostics. The service registry in
   `vlie_service::fixes` offers import or qualification actions and
   unused-import removal by diagnostic kind, plus organize imports and

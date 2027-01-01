@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 dead-code-after-finally
 // When control enters a `try` and no path completes into its `finally`, kotlinc
 // checks the code after it from no facts. Any other `finally` passes on the
@@ -67,11 +68,11 @@ fun everyPathJumps(): Int {
 
 ## Diagnostics
   (count: 8)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  14:5..14:11   "use(x)"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  25:5..25:10   "x = 2"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  36:5..36:11   "use(x)"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  36:9..36:10   "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  44:5..49:6    "try {\n // ^ K20003\n        return 2\n    } finally {\n        use(2)\n    }"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  50:9..50:10   "x"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  62:5..62:11   "use(x)"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  62:9..62:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  15:5..15:11   "use(x)"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  26:5..26:10   "x = 2"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  37:5..37:11   "use(x)"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  37:9..37:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  45:5..50:6    "try {\n // ^ K20003\n        return 2\n    } finally {\n        use(2)\n    }"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  51:9..51:10   "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  63:5..63:11   "use(x)"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  63:9..63:10   "x"

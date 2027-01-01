@@ -1,4 +1,5 @@
-//! verdict: kotlinc 2.5.0 accept h=e37baeb4c4f092cd RETURN_VALUE_NOT_USED@39:22 RETURN_VALUE_NOT_USED@44:15 RETURN_VALUE_NOT_USED@54:17 RETURN_VALUE_NOT_USED@59:15
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 accept h=e37baeb4c4f092cd RETURN_VALUE_NOT_USED@40:22 RETURN_VALUE_NOT_USED@45:15 RETURN_VALUE_NOT_USED@55:17 RETURN_VALUE_NOT_USED@60:15
 class W(val next: W?)
 
 fun returnOperand(x: W?): W? {

@@ -5,6 +5,7 @@
 //! other methods of its name.
 
 use rustc_hash::FxHashMap;
+use salsa::Database as _;
 use vlie_common::SyntaxKind::ENUM_CONSTANT;
 use vlie_def::Modifiers;
 use vlie_hir::{ExprId, FunctionLoc};

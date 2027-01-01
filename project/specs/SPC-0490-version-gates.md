@@ -46,9 +46,8 @@ to `SPC-0180`.
 
 ## Boundary
 
-`vlie_common::TargetVersions`
-(`crates/vlie-common/src/version.rs:470-491`) carries the resolved
-compilation settings per file:
+`vlie_common::TargetVersions` (`crates/vlie-common/src/version.rs`)
+carries the resolved compilation settings per file:
 
 | Field                | Type            | Meaning                                                                                    |
 | -------------------- | --------------- | ------------------------------------------------------------------------------------------ |
@@ -101,8 +100,8 @@ compilation settings per file:
 
 ### Java feature table and preview gating
 
-`JAVA_FEATURES` (`crates/vlie-common/src/version.rs:145-363`) is the
-single table defining every gated `JavaFeature`'s finalizing `release`,
+`JAVA_FEATURES` (`crates/vlie-common/src/version.rs`) is the single
+table defining every gated `JavaFeature`'s finalizing `release`,
 `preview` release window, diagnostic `code`, display `name`, and
 `every_use` flag:
 
@@ -179,18 +178,17 @@ the file's kotlinc arguments opt into the feature: `-Xwhen-guards`
 `-Xmulti-dollar-interpolation` (`MultiDollarInterpolation`),
 `-Xcontext-parameters` for a context list naming its parameters
 (`ContextParameters`), `-Xcontext-receivers` for a list of bare receiver
-types (`ContextReceivers`), `-Xmulti-dollar-interpolation`,
-`-Xnon-local-break-continue`, `-Xexplicit-backing-fields`,
-`-Xname-based-destructuring` (`=only-syntax`, `=name-mismatch`,
-`=complete`), `-Xlocal-type-aliases`, `-Xcollection-literals`, or
-`-XXLanguage:+Feature` for any of them. A feature no released version
-turns on (`LocalTypeAliases`, `CollectionLiterals`, `ContractSyntaxV2`)
-is reported at every version until its flag or switch enables it. Shared
-syntax shapes gate at the stable feature's release (for example,
-`KT_CONTEXT_RECEIVER_LIST` gates at 2.4 for `ContextParameters`,
-`REQ-7655`). Whenever `JavaVersion::LATEST` or `KotlinVersion::LATEST`
-advances, gates sitting at `LATEST` are re-checked for newly eligible
-features.
+types (`ContextReceivers`), `-Xnon-local-break-continue`,
+`-Xexplicit-backing-fields`, `-Xname-based-destructuring`
+(`=only-syntax`, `=name-mismatch`, `=complete`), `-Xlocal-type-aliases`,
+`-Xcollection-literals`, or `-XXLanguage:+Feature` for any of them. A
+feature no released version turns on (`LocalTypeAliases`,
+`CollectionLiterals`, `ContractSyntaxV2`) is reported at every version
+until its flag or switch enables it. Shared syntax shapes gate at the
+stable feature's release (for example, `KT_CONTEXT_RECEIVER_LIST` gates
+at 2.4 for `ContextParameters`, `REQ-7655`). Whenever
+`JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting
+at `LATEST` are re-checked for newly eligible features.
 
 | Code   | Name                                          | Trigger node / shape                                                     | Fires when target is                            | Req        |
 | ------ | --------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------- | ---------- |

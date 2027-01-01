@@ -5,10 +5,11 @@
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
+use salsa::Database as _;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
-use vlie_salsa::Db;
+use vlie_salsa::VlieDatabase;
 
 use crate::navigation::{declared_here, def_target, header_name};
 use crate::range_tree::RangeTree;
@@ -30,13 +31,13 @@ pub struct Call {
 /// The callers of `symbol`, grouped by the declaration each call sits in,
 /// method and constructor references, operators and writes through an
 /// accessor included (REQ-9847).
-pub fn incoming_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
+pub fn incoming_calls(db: &VlieDatabase, symbol: &DefKind<'_>) -> Vec<Call> {
     incoming_calls_in(db, ClassViewKey::POOL, symbol)
 }
 
 /// The callers of a symbol in the class view that supplied its member index.
 pub fn incoming_calls_in<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Vec<Call> {
@@ -62,7 +63,7 @@ pub fn incoming_calls_in<'db>(
                 continue;
             }
             let declarations = declarations.get_or_insert_with(|| {
-                let parse = vlie_parser::queries::expanded_cst(db, source);
+                let parse = vlie_parser::queries::diet_cst(db, source);
                 let root = SyntaxNode::new_root(parse.green().clone());
                 RangeTree::new(
                     vlie_def::declaration_nodes(&root, source.language(db))
@@ -96,7 +97,7 @@ pub fn incoming_calls_in<'db>(
 
 /// The calls `symbol`'s declaration makes, grouped by callee, in source
 /// order (REQ-9848). A library declaration has no body, so it makes none.
-pub fn outgoing_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
+pub fn outgoing_calls(db: &VlieDatabase, symbol: &DefKind<'_>) -> Vec<Call> {
     if !crate::semantic(db) {
         return Vec::new();
     }

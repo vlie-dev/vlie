@@ -1,0 +1,19 @@
+{
+"schema":2,
+"compilers":{"javac":"27.0.1.1"},
+"source_hash":"3ec01da94e569216",
+"files":["InadmissibleTypeAnnotation_several_annotations.java"],
+"records":[
+["5:13-30","e","java.lang.annotation.ElementType"],
+["5:13-30","x","java.lang.annotation.ElementType"],
+["7:13-33","e","java.lang.annotation.ElementType"],
+["7:13-33","x","java.lang.annotation.ElementType"],
+["9:13-33","e","java.lang.annotation.ElementType"],
+["9:13-33","x","java.lang.annotation.ElementType"]
+],
+"known_differences":[
+["5:13-30","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["7:13-33","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."],
+["9:13-33","x",["java.lang.annotation.ElementType"],[],3772,"Java annotation/default values are lowered separately and lose the annotation element target or aggregate source site; javac retains the element attribution."]
+]
+}

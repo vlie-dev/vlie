@@ -190,7 +190,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 let (_, canonical) =
                     self.resolve_stdlib_extension(at, written_name, KOTLIN_TEXT_TRIM_MARGIN)?;
                 (canonical == "trimMargin")
-                    .then(|| trim_margin(text, prefix))
+                    .then(|| trim_margin(text.text()?, prefix.text()?))
                     .flatten()
             }
             Constant::Float(_) | Constant::Double(_) => {

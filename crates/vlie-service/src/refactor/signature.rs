@@ -42,11 +42,12 @@ use std::collections::BTreeMap;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use salsa::Database as _;
 use vlie_common::{FileId, Language, SyntaxKind::*};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxToken;
 use vlie_parser::positioning::significant_range;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 pub(in crate::refactor) use options::ChangeSignatureOptions;
 pub use options::{
@@ -95,7 +96,12 @@ impl FixProvider for ChangeSignature {
         SmolStr::new_static("change-signature")
     }
 
-    fn options(&self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
+    fn options(
+        &self,
+        db: &VlieDatabase,
+        file: SourceFile,
+        data: &FixData,
+    ) -> Vec<RefactoringOption> {
         let FixData::ChangeSignature { target, .. } = data else {
             return Vec::new();
         };
@@ -142,7 +148,7 @@ impl FixProvider for ChangeSignature {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -176,7 +182,7 @@ impl FixProvider for ChangeSignature {
     fn compute(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         format: &FormatOptions,
@@ -187,7 +193,7 @@ impl FixProvider for ChangeSignature {
     fn compute_with_options(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         format: &FormatOptions,
@@ -279,7 +285,7 @@ fn option_specs(db: &dyn Db, file: SourceFile, target: DefKind<'_>) -> Vec<Signa
 /// an added checked exception is unhandled by a caller, or a method/callable
 /// reference or side-effecting call cannot be rewritten safely.
 pub(in crate::refactor) fn change_signature(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     target: DefKind<'_>,
     options: &ChangeSignatureOptions,
@@ -354,7 +360,7 @@ pub(in crate::refactor) fn change_signature(
 /// Java method or constructor, [`TransactionError::Refused`] for an unknown
 /// key or a malformed value, and what `change_signature` returns.
 pub fn change_signature_with_answers(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     target: &SymbolId,
     answers: &BTreeMap<SmolStr, SmolStr>,
@@ -375,7 +381,7 @@ pub fn change_signature_with_answers(
 
 /// Locates a Java method or constructor declaration or call at `range`.
 fn target_at<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     range: TextRange,
 ) -> Option<(DefKind<'db>, SmolStr)> {
@@ -419,7 +425,7 @@ fn target_at<'db>(
 }
 
 fn call_target_at<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     token: &SyntaxToken,
 ) -> Option<DefKind<'db>> {

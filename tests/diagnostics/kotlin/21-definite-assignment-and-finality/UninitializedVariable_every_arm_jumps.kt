@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 every-arm-jumps
 // Every arm of the `when` returns, so the code after it is dead and starts
 // from the arms' jumps, where `x` is still unassigned.

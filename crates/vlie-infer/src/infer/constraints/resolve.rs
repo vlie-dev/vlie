@@ -116,7 +116,7 @@ pub(crate) fn captured_type<'db>(
 
 /// Add to `owners` the owner of each type variable `t` names at any depth: in
 /// a type argument, an array's element type, a function type, an
-/// intersection's part, a flexible or alias type, or a capture's bounds.
+/// intersection's part, a flexible type, or a capture's bounds.
 pub(crate) fn collect_type_variable_owners<'db>(
     db: &'db dyn Db,
     t: Type<'db>,
@@ -169,7 +169,6 @@ pub(crate) fn collect_type_variable_owners<'db>(
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
             _ => {}
         }
@@ -335,15 +334,6 @@ pub(crate) fn canonical_type_key<'db>(db: &'db dyn Db, root: Type<'db>) -> Strin
                         stack.push(Step::Ty(*upper));
                         stack.push(Step::Lit(".."));
                         stack.push(Step::Ty(*lower));
-                    }
-                    TypeKind::Alias {
-                        alias_id,
-                        expansion,
-                    } => {
-                        let fqn = alias_id.fqn(db);
-                        let _ = write!(out, "Al:{}.{}=", fqn.package, fqn.class_path.join("."));
-                        stack.push(Step::Lit("#"));
-                        stack.push(Step::Ty(*expansion));
                     }
                     TypeKind::Captured {
                         owner,

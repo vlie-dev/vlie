@@ -1,0 +1,25 @@
+{
+"schema":2,
+"compilers":{"kotlinc":"2.5.0"},
+"source_hash":"a353cc8c18938a7d",
+"files":["NullableMarkerWithoutTypeRecovery.kt"],
+"records":[
+["4:19-20","e","kotlin.Int!"],
+["4:19-20","x",":error"],
+["5:25-34","e","kotlin.collections.List<kotlin.Int!>!"],
+["5:25-34","t","t(kotlin.Int!)"],
+["5:25-34","s","f(;kotlin.Int!;kotlin.collections.List<kotlin.Int!>!)"],
+["5:25-34","x","kotlin.collections.List<:error>!"],
+["5:32-33","e","kotlin.Int!"],
+["5:32-33","x","kotlin.Int!"],
+["6:5-14","d","kotlin.Unit!"],
+["6:25-27","e","kotlin.Unit!"],
+["7:21-22","e","kotlin.Int!"],
+["7:21-22","x","kotlin.String!"]
+],
+"known_differences":[
+["4:15-16","e",[],[":error"],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:19-20","e",["kotlin.Int!"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."],
+["4:19-20","x",[":error"],[],3788,"The compiler and Vlie recover malformed source with different attributed error/value nodes or source ranges; align recovery attribution at the written construct."]
+]
+}

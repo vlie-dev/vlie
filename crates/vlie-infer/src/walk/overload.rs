@@ -830,13 +830,6 @@ fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) ->
                     .with_top_nullability(ctx.db, ty.nullability(ctx.db))
             }
         }
-        TypeKind::Alias { expansion, .. } => {
-            if depth < MAX_BOUND_CHAIN {
-                erasure_within(ctx, *expansion, depth + 1)
-            } else {
-                super::entry::object_type(ctx.db, ctx.view)
-            }
-        }
         TypeKind::Flexible { lower, .. } => {
             if depth < MAX_BOUND_CHAIN {
                 erasure_within(ctx, *lower, depth + 1)
@@ -2972,7 +2965,7 @@ fn explicit_lambda_fits<'db>(
         }
         super::solve::LambdaResult::Branches(branches) => branches.iter().all(|b| {
             let target = if b.nullable_target {
-                crate::context::nullable_type(db, function.ret)
+                function.ret.or_null(db)
             } else {
                 function.ret
             };

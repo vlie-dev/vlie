@@ -23,8 +23,8 @@ for equality in constant time.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-types/tests/it/cross_language_mapping.rs,
-  crates/vlie-types/src/kind.rs]
+- tests: [crates/vlie-types/src/kind/tests.rs,
+  crates/vlie-types/tests/it/cross_language_mapping.rs]
 
 The type representation MUST keep `Nullability::Unknown` as a third
 state for platform types, distinct from `NotNull` and `Nullable`.
@@ -59,6 +59,8 @@ null pointer exception.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
+  crates/vlie-infer/src/java_nullability/checks.rs,
+  crates/vlie-infer/src/java_nullability/tests.rs,
   crates/vlie-def/src/source_nullability/tests.rs]
 
 The analyzer MUST recognize nullability annotations from the
@@ -494,7 +496,6 @@ fully qualified name. In Kotlin style the same holds for a primitive
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/type_printer/tests.rs]
 
 The type printer MUST display a type alias by the alias name, not by its
 expansion.

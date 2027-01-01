@@ -20,7 +20,7 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_hir::{BindingId, BodyWithSourceMap, DefKind, Expr, FunctionLoc, ScopeIdx};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 /// One variable for the debugger to look up.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +34,7 @@ pub struct InlineLookup {
 /// The variable lookups of `file` inside `range`, with execution stopped at
 /// `stopped`, in offset order (REQ-9853).
 pub fn inline_values(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     range: TextRange,
     stopped: TextRange,

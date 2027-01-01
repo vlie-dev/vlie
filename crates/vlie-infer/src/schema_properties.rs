@@ -111,7 +111,6 @@ pub fn schema_properties<'db>(
                     }
                 }
             }
-            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
             TypeKind::Flexible { lower, .. } => pending.push(*lower),
             TypeKind::Intersection(parts) => pending.extend(parts.iter().rev().copied()),
             TypeKind::Captured { upper, .. } => {
@@ -268,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn nullable_typealias_yields_no_non_safe_call_schema_properties() {
+    fn nullable_row_yields_no_non_safe_call_schema_properties() {
         let mut fixture = TestDb::new();
         let (_, file) = fixture.add_kotlin(
             "package org.jetbrains.kotlinx.dataframe\n\
@@ -324,24 +323,9 @@ mod tests {
             },
             Nullability::Nullable,
         );
-        let alias_id = TypeId::new(
-            db,
-            DeclOrigin::Source(file),
-            FqName::from_segments(DATAFRAME_PACKAGE, &["NullableRow"]),
-        );
-        // `typealias NullableRow = DataRow<S>?` — outer Alias node is NotNull,
-        // while its expansion is Nullable.
-        let alias_ty = Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id,
-                expansion: nullable_row,
-            },
-            Nullability::NotNull,
-        );
         assert!(
-            schema_properties(db, view, alias_ty).is_empty(),
-            "nullable typealias must not yield non-safe-call schema properties"
+            schema_properties(db, view, nullable_row).is_empty(),
+            "nullable row must not yield non-safe-call schema properties"
         );
     }
 }

@@ -66,9 +66,9 @@ pub fn path_from_bytes(bytes: &[u8]) -> PathBuf {
 /// missed match leaves the text naming its checkout, which is never wrong.
 ///
 /// A Windows directory matches each way a tool spells it: with or without
-/// the verbatim prefix `\\?\`, with either separator, and in any case. `text`
-/// must hold its paths as they are, since a backslash doubled by an escape is
-/// no separator.
+/// the verbatim prefix `\\?\`, with either separator, and with its ASCII
+/// letters in any case. `text` must hold its paths as they are, since a
+/// backslash doubled by an escape is no separator.
 pub fn replace_root<'a>(text: &'a str, root: &str, marker: &str) -> Cow<'a, str> {
     let Some(root) = RootSpelling::of(root).filter(|root| !root.is_volume()) else {
         return Cow::Borrowed(text);
@@ -97,7 +97,8 @@ pub fn replace_root<'a>(text: &'a str, root: &str, marker: &str) -> Cow<'a, str>
 ///
 /// A Unix directory has one name. A Windows directory is named with or without
 /// the verbatim prefix `\\?\`, with either separator between any two parts, as
-/// in the logical path `\\?\UNC\server\share/dir`, and in any case.
+/// in the logical path `\\?\UNC\server\share/dir`, and with its ASCII letters
+/// in any case.
 #[derive(Clone, Copy, Debug)]
 pub struct RootSpelling<'a> {
     /// What a Windows directory may start with, the longest first, and nothing
@@ -266,8 +267,10 @@ fn cache_dir(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Opti
 /// workspace bootstrap and the incremental change pipeline call this, keeping
 /// bootstrap-interned and later-created files mutually consistent.
 ///
-/// `.` / `..` components (which never appear in canonicalized VFS paths) are
-/// dropped.
+/// `.` and `..` components, which no canonical VFS path has, are dropped, so a
+/// path that may hold `..` is resolved on the file system first. A name that
+/// isn't Unicode keeps its place with the replacement character for each part
+/// of it that isn't.
 pub fn logical_path(path: &Path) -> SmolStr {
     use std::path::Component;
     let mut out = String::new();
@@ -363,7 +366,8 @@ fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
 /// authorizes its own handle through [`crate::filesystem`].
 ///
 /// # Errors
-/// Returns the filesystem error or rejects a nonabsolute path.
+/// Returns the filesystem error or rejects a relative path or a path with
+/// `..` after a missing directory.
 pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() {
         return Err(io::Error::new(
@@ -371,7 +375,6 @@ pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
             format!("invalid absolute path {}", path.display()),
         ));
     }
-    let unresolved = || io::Error::new(io::ErrorKind::InvalidInput, "unresolved path");
     let mut existing = path;
     let mut missing = Vec::new();
     loop {
@@ -386,8 +389,16 @@ pub fn canonical_target(path: &Path) -> io::Result<PathBuf> {
                     Err(error) => return Err(error),
                     Ok(_) => return Err(error),
                 }
-                missing.push(existing.file_name().ok_or_else(unresolved)?);
-                existing = existing.parent().ok_or_else(unresolved)?;
+                // A missing directory could become a symlink, so a following
+                // `..` has no known target.
+                let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("unresolved path {}", path.display()),
+                    ));
+                };
+                missing.push(name);
+                existing = parent;
             }
             Err(error) => return Err(error),
         }
@@ -635,6 +646,25 @@ mod tests {
                 logical
             );
         }
+    }
+
+    /// `..` after a missing name has no target the file system agrees on, so
+    /// it is refused, and the error names the path.
+    #[test]
+    fn a_parent_of_a_missing_directory_is_refused_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        assert_eq!(
+            canonical_target(&root.join("new/A.java")).unwrap(),
+            root.join("new/A.java")
+        );
+        let path = root.join("new/../../A.java");
+        let error = canonical_target(&path).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            error.to_string().contains(&path.display().to_string()),
+            "{error}"
+        );
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! verdict: kotlinc 2.5.0 reject h=c04453ff886bcd65 UNINITIALIZED_VARIABLE@40:12 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@44:86 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@47:53 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@50:57
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 reject h=c04453ff886bcd65 UNINITIALIZED_VARIABLE@41:12 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@45:86 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@48:53 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@51:57
 // A lambda that its contract runs exactly once and that can't complete
 // normally ends the code around it, at any depth.
 import kotlin.contracts.ExperimentalContracts

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 mod batch;
 mod builtin;
@@ -382,12 +382,17 @@ pub trait FixProvider: Sync {
     /// offered and for an action that needs none. `compute` reads the
     /// answers from `data`, completed with the defaults and checked against
     /// each option's kind.
-    fn options(&self, _db: &dyn Db, _file: SourceFile, _data: &FixData) -> Vec<RefactoringOption> {
+    fn options(
+        &self,
+        _db: &VlieDatabase,
+        _file: SourceFile,
+        _data: &FixData,
+    ) -> Vec<RefactoringOption> {
         Vec::new()
     }
 
     /// The caller-supplied option keys accepted for this action on the CLI.
-    fn cli_option_keys(&self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
         self.options(db, file, data)
             .into_iter()
             .map(|option| option.key)
@@ -417,7 +422,7 @@ pub trait FixProvider: Sync {
     fn offer_file(
         &self,
         _registry: &[&dyn FixProvider],
-        _db: &dyn Db,
+        _db: &VlieDatabase,
         _file: SourceFile,
         _shown: &[Diagnostic],
         _layout: &dyn Fn() -> ImportLayout,
@@ -429,7 +434,7 @@ pub trait FixProvider: Sync {
     /// selection or, when empty, the cursor.
     fn offer_range(
         &self,
-        _db: &dyn Db,
+        _db: &VlieDatabase,
         _file: SourceFile,
         _range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -440,7 +445,7 @@ pub trait FixProvider: Sync {
     /// options are supplied (for example, `vlie refactor --option key=value`).
     fn offer_range_with_options(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
         _refactor_options: &[(String, String)],
@@ -453,7 +458,7 @@ pub trait FixProvider: Sync {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        _db: &dyn Db,
+        _db: &VlieDatabase,
         _file: SourceFile,
         _data: &FixData,
         _options: &FormatOptions,
@@ -466,7 +471,7 @@ pub trait FixProvider: Sync {
     fn compute_with_options(
         &self,
         registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -528,7 +533,7 @@ fn indices(block: &ImportBlock, ranges: &[(u32, u32)]) -> Vec<usize> {
 /// generated edits through `vlie-formatter` (`SPC-0370`, `SPC-0340`), or a
 /// stale content error when there's no edit to make.
 fn transaction_of(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     label: &str,
     edit: Option<(TextRange, String)>,
@@ -569,7 +574,7 @@ impl FixProvider for OrganizeImports {
     fn offer_file(
         &self,
         _registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         shown: &[Diagnostic],
         layout: &dyn Fn() -> ImportLayout,
@@ -600,7 +605,7 @@ impl FixProvider for OrganizeImports {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -643,7 +648,7 @@ impl FixProvider for FixAll {
     fn offer_file(
         &self,
         registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         shown: &[Diagnostic],
         _layout: &dyn Fn() -> ImportLayout,
@@ -658,7 +663,7 @@ impl FixProvider for FixAll {
     fn compute(
         &self,
         registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -672,7 +677,7 @@ impl FixProvider for FixAll {
 
 /// The qualified names of the types named `name` that `file` can import.
 #[cfg(test)]
-fn import_candidates(db: &dyn Db, file: SourceFile, name: &str) -> Vec<SmolStr> {
+fn import_candidates(db: &VlieDatabase, file: SourceFile, name: &str) -> Vec<SmolStr> {
     let kind = if file.language(db).is_kotlin() {
         DiagnosticKind::KUnresolvedTypeRef
     } else {

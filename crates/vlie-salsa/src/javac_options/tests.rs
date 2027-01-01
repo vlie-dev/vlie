@@ -27,6 +27,16 @@ fn hidden_options_read_as_javac_reads_them() {
     assert!(!parse(&["-Xlint:all"]).hidden.enables("-XDfind=local"));
 }
 
+/// `javac` accepts any `-XD` name. One it reads nowhere, such as
+/// `allowStaticInterfaceMethods`, sets nothing and is no wrong value.
+#[test]
+fn a_hidden_option_javac_does_not_read_is_accepted() {
+    let options = parse(&["-XDallowStaticInterfaceMethods", "-XDnoSuchName=1"]);
+    assert_eq!(options.hidden, HiddenOptions::default());
+    assert_eq!(options.rejected, []);
+    assert_eq!(options.class_names, [] as [SmolStr; 0]);
+}
+
 #[test]
 fn separate_and_inline_values_read_alike() {
     let separate = parse(&["--add-modules", "a,b", "--module-path", "x.jar"]);

@@ -21,7 +21,7 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_def::FileAstId;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
 
 use vlie_def::ClassViewKey;
 
@@ -41,7 +41,7 @@ pub struct HoverResult {
 
 /// The hover for the name at `offset`, or `None` when it names nothing.
 /// Documentation references show as code.
-pub fn hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverResult> {
+pub fn hover(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<HoverResult> {
     hover_linked(db, file, offset, None)
 }
 
@@ -53,7 +53,7 @@ pub type LinkUri<'a> = &'a dyn Fn(&crate::navigation::Destination) -> Option<Str
 /// that resolves, a Javadoc `{@link}`, `{@linkplain}` or `@see` and a KDoc
 /// `[name]`, a Markdown link to its declaration through `uri` (REQ-9843).
 pub fn hover_linked(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     offset: TextSize,
     uri: Option<LinkUri<'_>>,
@@ -418,7 +418,7 @@ fn declared_node(
     }
     let location = def_location(db, symbol)?;
     let source = db.lookup_file(location.file)?;
-    let parse = vlie_parser::queries::expanded_cst(db, source);
+    let parse = vlie_parser::queries::diet_cst(db, source);
     let root = SyntaxNode::new_root(parse.green().clone());
     let nodes = vlie_def::declaration_nodes(&root, source.language(db));
     let index = location.ast_id.0 as usize;
@@ -641,7 +641,7 @@ fn hugs(before: Option<SyntaxKind>, next: &SyntaxToken) -> bool {
 /// query.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub(crate) fn doc_comment(db: &dyn Db, file: SourceFile, ast_id: FileAstId) -> Option<Arc<str>> {
-    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let parse = vlie_parser::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let nodes = vlie_def::declaration_nodes(&root, file.language(db));
     let markdown = node_documentation(nodes.get(ast_id.0 as usize)?, file.language(db))?;

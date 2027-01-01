@@ -419,13 +419,6 @@ impl<'db> CompareCtx<'db> {
     /// projection, and any pair the model can't relate, stay undecided.
     fn distinct(self, a: Type<'db>, b: Type<'db>) -> bool {
         let db = self.db;
-        let expand = |mut ty: Type<'db>| {
-            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
-                ty = *expansion;
-            }
-            ty
-        };
-        let (a, b) = (expand(a), expand(b));
         let nullability = [a.nullability(db), b.nullability(db)];
         if !nullability.contains(&Nullability::Unknown) && nullability[0] != nullability[1] {
             return true;

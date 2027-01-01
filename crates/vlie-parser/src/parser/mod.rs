@@ -10,6 +10,7 @@ pub(crate) mod core;
 mod event;
 pub(crate) mod marker;
 pub mod reparse;
+pub mod support;
 mod token_source;
 mod tree_sink;
 
@@ -86,58 +87,6 @@ pub trait AstNode: Sized {
 
     /// Access the underlying untyped `SyntaxNode`.
     fn syntax(&self) -> &SyntaxNode;
-}
-
-/// Helpers used by generated typed-AST child accessors.
-///
-/// Accessors navigate the rowan tree transiently; per [the rowan/Salsa
-/// boundary](crate), neither these helpers' results nor the typed nodes they
-/// return may be stored across a Salsa query.
-pub mod support {
-    use std::marker::PhantomData;
-
-    use super::{AstNode, SyntaxNode, VlieLang};
-
-    /// First child node castable to `N`.
-    pub fn child<N: AstNode>(parent: &SyntaxNode) -> Option<N> {
-        parent.children().find_map(N::cast)
-    }
-
-    /// Iterator over child nodes castable to `N`, in tree order.
-    pub fn children<N: AstNode>(parent: &SyntaxNode) -> AstChildren<N> {
-        AstChildren::new(parent)
-    }
-
-    /// First direct child token of the given kind (e.g. a `val`/`var` keyword).
-    pub fn token(parent: &SyntaxNode, kind: vlie_common::SyntaxKind) -> Option<super::SyntaxToken> {
-        parent
-            .children_with_tokens()
-            .filter_map(|it| it.into_token())
-            .find(|t| t.kind() == kind)
-    }
-
-    /// Typed iterator over the `N`-castable children of a node.
-    pub struct AstChildren<N> {
-        inner: rowan::SyntaxNodeChildren<VlieLang>,
-        _ph: PhantomData<N>,
-    }
-
-    impl<N> AstChildren<N> {
-        fn new(parent: &SyntaxNode) -> Self {
-            AstChildren {
-                inner: parent.children(),
-                _ph: PhantomData,
-            }
-        }
-    }
-
-    impl<N: AstNode> Iterator for AstChildren<N> {
-        type Item = N;
-
-        fn next(&mut self) -> Option<N> {
-            self.inner.by_ref().find_map(N::cast)
-        }
-    }
 }
 
 // === Parse Result ===

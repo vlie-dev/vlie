@@ -10,7 +10,7 @@ use vlie_common::SyntaxKind::*;
 use vlie_def::{KotlinValueParam, LastArgument};
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::clash::ResolvedSignature;
 use super::family::{FamilyMember, param_node_name, value_parameter_nodes};
@@ -41,7 +41,7 @@ pub(super) enum UseSite {
 /// Returns [`Refusal::NotACall`] for a use of another kind, and
 /// [`Refusal::ArgumentMismatch`] for a call whose arguments don't fit.
 pub(super) fn classify_use<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     token: &SyntaxToken,
     family: &[FamilyMember<'db>],
@@ -86,7 +86,7 @@ pub(super) fn classify_use<'db>(
 
 /// The parameter names of the member of `family` that `token` names.
 fn called_parameter_names(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     token: &SyntaxToken,
     family: &[FamilyMember<'_>],

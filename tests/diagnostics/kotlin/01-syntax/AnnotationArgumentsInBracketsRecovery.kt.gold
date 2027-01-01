@@ -1,0 +1,16 @@
+## Source
+//! language-version: 2.5
+//! tests: K01048 fault-in-bracketed-annotation-arguments
+//! verdict: kotlinc 2.5.0 reject h=92df4184663be967 SYNTAX@8:23 TOO_MANY_ARGUMENTS@8:24 INITIALIZER_TYPE_MISMATCH@10:19
+// A fault in the arguments of an annotation in brackets stays in them.
+@Target(AnnotationTarget.TYPE)
+annotation class Level(val value: Int)
+
+val faulty: @[Level (1 2)] Int = 1 //~ K01048 fault-in-bracketed-annotation-arguments
+val sound: @[Level (1)] Int = 1
+val after: String = 1 //~ K08001
+
+## Diagnostics
+  (count: 2)
+K01048    KUnexpectedInCallArguments           This token is not valid in an argument list. Arguments are expressions, named arguments 'name = expr', or spreads '*expr'.  8:23..8:23    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  10:21..10:22  "1"

@@ -5,9 +5,10 @@
 //! class, one it would override, and an overload a call would then mean.
 
 use rustc_hash::FxHashSet;
+use salsa::Database as _;
 use vlie_def::{ClassViewKey, MemberDeclKind, Modifiers};
 use vlie_hir::MemberId;
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{Db, DeclOrigin, TypeId, VlieDatabase};
 
 use super::call::Call;
 use super::declaration::Declaration;
@@ -415,7 +416,7 @@ fn check_overload_calls<'db>(
 /// # Errors
 /// Returns [`Refusal::UnresolvedCall`] when the call's overloads are unknown.
 pub(in crate::refactor) fn rivals_of_family<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     evaluation: &Evaluation<'_>,
     family: &[vlie_hir::DefKind<'db>],
     call: &Call,

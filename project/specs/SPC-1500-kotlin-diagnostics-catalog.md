@@ -172,7 +172,7 @@ internal failure codes (`K90001`, `K90002`).
 | `90`      | — (`Category::Internal`)               | Internal Vlie failures               | internal      | `SPC-0230` | 2           | 2       | 0       |
 | **Total** |                                        |                                      |               |            | **360**     | **337** | **22**  |
 
-The fifteen default-on Kotlin warnings are `K01066`
+The fourteen default-on Kotlin warnings are `K01066`
 (`KWrappedLhsInAssignment`, `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` /
 `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`, gated
 `Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), `K03006`
@@ -191,14 +191,14 @@ The fifteen default-on Kotlin warnings are `K01066`
 `NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA`),
 `K12017` (`KTypeMismatchWhenFlexibilityChanges`,
 `TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES`), `K19008` (`KDuplicateLabel`,
-`LABEL_NAME_CLASH`), `K20003` (`KUnreachableCode`, `UNREACHABLE_CODE`,
-`tag = Unnecessary`), `K32001` (`KDivisionByZero`, `DIVISION_BY_ZERO`),
+`LABEL_NAME_CLASH`), `K32001` (`KDivisionByZero`, `DIVISION_BY_ZERO`),
 `K32003` (`KTrimMarginBlankPrefix`, `TRIM_MARGIN_BLANK_PREFIX`), and
 `K46001` (`KPlatformTypeCoercion`, `vlie_only`). The one Kotlin
 `Information` diagnostic is `K50001` (`KUnusedImport`, `vlie_only`,
-`tag = Unnecessary`, `SPC-1950`), on by default. The six default-off
-theme-29 warnings (matching `kotlinc -Wextra`, each `tag = Unnecessary`)
-are `K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002`
+`tag = Unnecessary`, `SPC-1950`), on by default. The seven default-off
+warnings that match `kotlinc -Wextra`, each `tag = Unnecessary`, are
+`K20003` (`KUnreachableCode`, `UNREACHABLE_CODE`) and theme 29's
+`K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002`
 (`KVariableNeverRead`, `VARIABLE_NEVER_READ`), `K29003`
 (`KAssignedValueIsNeverRead`, `ASSIGNED_VALUE_IS_NEVER_READ`), `K29004`
 (`KVariableInitializerIsRedundant`,

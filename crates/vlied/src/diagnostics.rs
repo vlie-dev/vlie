@@ -41,6 +41,9 @@ pub struct FileDiagnostic {
     /// before reaching [`FileDiagnostic`], so this is always the severity to
     /// display.
     pub severity: Severity,
+    /// The javac lint category that switches the diagnostic in the javac of
+    /// its compilation, or `None` where no category does.
+    pub lint: Option<&'static str>,
     /// The diagnostic's related locations, each resolved to its file's path
     /// and text (REQ-3420). Empty for most diagnostics.
     pub related: Vec<RelatedLocation>,
@@ -212,6 +215,7 @@ impl Reporter<'_> {
         let path = relativize(self.vfs.file_path(file_id), self.project_root);
         let source = sf.content(self.db).clone();
         let language = sf.language(self.db);
+        let java_compiler = vlie_salsa::resolve_target_versions(self.db, file_id).java_compiler;
         let start = out.len();
         for (diagnostic, severity) in
             vlie_service::diagnostics::report_view(self.db, report, Some(self.config))
@@ -222,6 +226,7 @@ impl Reporter<'_> {
                 language,
                 related: resolve_related(self.db, self.vfs, self.project_root, &diagnostic),
                 fixes: Vec::new(),
+                lint: diagnostic.kind.javac_lint_at(java_compiler),
                 diagnostic,
                 partial: report.partial,
                 severity,
@@ -291,6 +296,7 @@ pub fn stale_model_diagnostic(
         language: Language::Java,
         diagnostic: Diagnostic::of_compilation(kind, []),
         severity,
+        lint: kind.javac_lint(),
         related: Vec::new(),
         fixes: Vec::new(),
         compilations: Vec::new(),
@@ -327,6 +333,7 @@ pub(crate) fn compilation_reports_with_class_files<'a>(
             language: Language::Java,
             diagnostic: report.diagnostic,
             severity: report.severity,
+            lint: report.lint,
             related: Vec::new(),
             fixes: Vec::new(),
             compilations: Vec::new(),

@@ -382,16 +382,6 @@ fn type_excludes_null_checks_compound_types_and_bounds() {
             Nullability::NotNull,
         )
     };
-    let alias = |expansion| {
-        Type::new(
-            db,
-            TypeKind::Alias {
-                alias_id: id("MaybeA"),
-                expansion,
-            },
-            Nullability::NotNull,
-        )
-    };
     let infer_var = Type::new(
         db,
         TypeKind::InferVar {
@@ -447,11 +437,9 @@ fn type_excludes_null_checks_compound_types_and_bounds() {
         ),
         ("nullable capture upper", captured(nullable_a), false),
         ("non-null capture upper", captured(a), true),
-        ("nullable alias expansion", alias(nullable_a), false),
-        ("non-null alias expansion", alias(a), true),
         (
             "nested nullable compounds",
-            alias(flexible(captured(intersection(vec![t, u])))),
+            flexible(captured(intersection(vec![t, u]))),
             false,
         ),
     ] {

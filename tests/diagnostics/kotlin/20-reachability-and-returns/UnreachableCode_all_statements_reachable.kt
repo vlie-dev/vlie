@@ -1,3 +1,4 @@
+//! enable: K20003
 //! expect: none
 //! tests: K20003 all-statements-reachable
 fun f(): Int {

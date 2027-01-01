@@ -206,7 +206,6 @@ matched to their lifetime and scope:
 | ------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
 | `TypeId<'db>`      | `vlie-salsa::interned`    | Canonical identity of a type (`DeclOrigin` + `FqName`)                                                                       | Yes (`#[salsa::interned]`) |
 | `MemberId<'db>`    | `vlie-hir::def_id`        | Member within a type (`owner: TypeId<'db>`, `index: u32`)                                                                    | No (`Copy` struct)         |
-| `MemberId`         | `vlie-salsa::interned`    | Owner-index pair (`owner_id: u32`, `index: u32`)                                                                             | No (plain struct)          |
 | `DefId<'db>`       | `vlie-hir::def_id`        | Any definition via `DefKind<'db>` (type, type alias, function, field, property, constructor, local, type parameter, package) | No (plain struct)          |
 | `FunctionLoc<'db>` | `vlie-hir::lib`           | Key for a lowered body (`file`, `item_loc`, `member_index`, optional `inner_path` of `InnerStep`s)                           | Yes (`#[salsa::interned]`) |
 | `ItemLoc`          | `vlie-def::decl_provider` | Structural path to a class inside an `ItemTree` (`top_level: u32`, `nesting: Box<[u32]>`)                                    | No (plain struct)          |

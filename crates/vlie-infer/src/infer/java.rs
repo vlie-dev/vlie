@@ -264,7 +264,7 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
             edges.sort_unstable();
             edges.dedup();
         }
-        let component = strongly_connected_components(&depends);
+        let component = vlie_types::graph::strongly_connected_components(&depends);
         // A component is ready when none of its variables depends on a
         // variable outside it: javac's `GraphSolver` solves such a node
         // first, so `PriorityQueue.of(Tuple.of(1, "a"), Tuple.of(2, "b"))`
@@ -1221,76 +1221,6 @@ fn project_fresh<'db>(
         ),
         _ => t,
     }
-}
-
-/// The strongly connected component of each node of the graph whose edges
-/// `depends` lists per node, as a component number per node (iterative Tarjan's
-/// algorithm so deep variable chains cannot overflow the stack). Two nodes
-/// share a number exactly when each reaches the other.
-fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
-    let n = depends.len();
-    let mut index: Vec<Option<usize>> = vec![None; n];
-    let mut low = vec![0usize; n];
-    let mut on_stack = vec![false; n];
-    let mut tarjan_stack = Vec::new();
-    let mut next_index = 0usize;
-    let mut component = vec![0usize; n];
-    let mut next_component = 0usize;
-    let mut call_stack: Vec<(usize, usize)> = Vec::new();
-
-    for start in 0..n {
-        if index[start].is_some() {
-            continue;
-        }
-        index[start] = Some(next_index);
-        low[start] = next_index;
-        next_index += 1;
-        tarjan_stack.push(start);
-        on_stack[start] = true;
-        call_stack.push((start, 0));
-
-        while let Some((v, next_edge)) = call_stack.last_mut() {
-            let v = *v;
-            if *next_edge < depends[v].len() {
-                let w = depends[v][*next_edge];
-                *next_edge += 1;
-                if w >= n {
-                    continue;
-                }
-                match index[w] {
-                    None => {
-                        index[w] = Some(next_index);
-                        low[w] = next_index;
-                        next_index += 1;
-                        tarjan_stack.push(w);
-                        on_stack[w] = true;
-                        call_stack.push((w, 0));
-                    }
-                    Some(w_idx) if on_stack[w] => {
-                        low[v] = low[v].min(w_idx);
-                    }
-                    Some(_) => {}
-                }
-            } else {
-                if Some(low[v]) == index[v] {
-                    while let Some(w) = tarjan_stack.pop() {
-                        on_stack[w] = false;
-                        component[w] = next_component;
-                        if w == v {
-                            break;
-                        }
-                    }
-                    next_component += 1;
-                }
-                let finished_low = low[v];
-                call_stack.pop();
-                if let Some(&(parent, _)) = call_stack.last() {
-                    low[parent] = low[parent].min(finished_low);
-                }
-            }
-        }
-    }
-    component
 }
 
 #[cfg(test)]

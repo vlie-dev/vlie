@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::{Durability, Setter};
 use vlie_common::TargetVersions;
-use vlie_salsa::{Db, FileId, VfsChange};
+use vlie_salsa::{Db, FileId, VfsChange, VlieDatabase};
 use vlie_vfs::{DiskRead, DiskReader, FileLanguage, Vfs};
 
 use crate::bootstrap::{DiscoveredWorkspace, WorkspaceScan, discover_workspace, map_language};
@@ -177,7 +177,7 @@ struct Inputs {
 }
 
 impl Inputs {
-    fn read<D: Db>(db: &D) -> Self {
+    fn read(db: &VlieDatabase) -> Self {
         Self {
             overrides: db
                 .language_versions()
@@ -333,7 +333,7 @@ impl Inputs {
 
     /// Write every map back into its input, creating an input bootstrap
     /// left unset.
-    fn write<D: Db>(self, db: &mut D) {
+    fn write(self, db: &mut VlieDatabase) {
         match db.language_versions() {
             Some(lv) => {
                 lv.set_overrides(db).to(self.overrides);
@@ -430,7 +430,7 @@ impl Inputs {
 /// each one the discovery selects as a fresh bootstrap does and retires
 /// each one it leaves out. A file an editor holds, or one the workspace
 /// already lists, is left to that reconciliation. Returns the files placed.
-pub fn place_arrivals<D: Db>(db: &mut D, vfs: &mut Vfs, arrived: &[FileId]) -> Vec<FileId> {
+pub fn place_arrivals(db: &mut VlieDatabase, vfs: &mut Vfs, arrived: &[FileId]) -> Vec<FileId> {
     let Some(workspace) = db.workspace() else {
         return Vec::new();
     };
@@ -494,8 +494,8 @@ fn nearest_members(vfs: &Vfs, members: &[FileId], arriving: &[FileId]) -> Vec<Op
 /// it, so its errors count.
 ///
 /// Returns `None` when `db` holds no workspace.
-pub fn add_text_file<D: Db>(
-    db: &mut D,
+pub fn add_text_file(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     path: &Path,
     language: FileLanguage,
@@ -553,8 +553,8 @@ pub fn add_text_file<D: Db>(
 /// are gone (REQ-8266): a member there stays, and an arrival there waits. The
 /// same holds for a file that itself couldn't be read when its editor closed
 /// it (REQ-8799).
-pub fn reconcile_membership<D: Db>(
-    db: &mut D,
+pub fn reconcile_membership(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     discovery: &Discovery,
     arrived: &[FileId],
@@ -758,8 +758,8 @@ fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> std::io::Result<Option<
 
 /// Record the members `discovery` kept a byte-identical copy out for, so a
 /// later disk change to one discovers the membership again (REQ-7029).
-fn record_copy_keepers<D: Db>(
-    db: &mut D,
+fn record_copy_keepers(
+    db: &mut VlieDatabase,
     vfs: &Vfs,
     discovery: &Discovery,
     members: &FxHashSet<FileId>,
@@ -782,8 +782,8 @@ fn record_copy_keepers<D: Db>(
 /// order, then their views in the order the scan gives them, then any
 /// member no discovered root holds, in the order it had. Returns whether
 /// the list changed.
-fn set_bootstrap_order<D: Db>(
-    db: &mut D,
+fn set_bootstrap_order(
+    db: &mut VlieDatabase,
     vfs: &Vfs,
     discovery: &Discovery,
     order_by_root: &[Vec<&Path>],

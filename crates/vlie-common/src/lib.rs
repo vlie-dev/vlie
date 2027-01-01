@@ -67,6 +67,31 @@
 //! | A confined publication replaces a report a reader holds open | concurrency or cancellation | REQ-9501 | `filesystem::publish::tests::confined_publication_replaces_a_file_a_reader_holds_open` |
 //! | A confined publication refuses a FIFO that took the destination's place | concurrency or cancellation | REQ-8259 | `filesystem::publish::tests::confined_publication_refuses_a_late_fifo_without_blocking` |
 //! | A confined publication refuses a destination replaced by a link | concurrency or cancellation | REQ-8259 | `filesystem::publish::tests::confined_publication_refuses_a_linked_destination` |
+//! | An answer no caller waits for, a panic's payload and what dropping them raises can panic when dropped without ending the process. | concurrency or cancellation | — | `scheduler::tests::an_unread_answer_that_panics_when_dropped_stays_in_its_worker` |
+//! | A caller that waits gets the payload of a panic in its work. | concurrency or cancellation | — | `scheduler::tests::a_waiting_caller_gets_the_payload_of_a_panic` |
+//! | A directory that two Windows variables name is searched once for JDKs. | configuration, project-model or command-line parsing | — | `jdk::tests::each_program_files_directory_is_searched_once` |
+//! | A resized block that is freed is not retained by its span. | a pure data structure or algorithm | REQ-3909 | `alloc_stats::tests::a_resized_and_freed_block_is_not_retained` |
+//! | A stack size that is not Unicode warns like any other malformed one. | configuration, project-model or command-line parsing | — | `depth::tests::a_stack_size_that_is_not_unicode_warns` |
+//! | `..` after a missing directory is refused, and the error names the path. | an error path that no source file can reach | — | `path::tests::a_parent_of_a_missing_directory_is_refused_by_name` |
+//! | Every default named import is in the order its binary search needs. | a pure data structure or algorithm | — | `kmp::tests::every_default_named_import_is_found` |
+//! | Vendor and early-access forms of a JDK `release` file give its feature version, and malformed ones give none. | configuration, project-model or command-line parsing | REQ-9985 | `version::tests::a_release_file_gives_its_jdk_feature_version` |
+//! | A Kotlin release suffix leaves its language version, and a number no release has gives none. | configuration, project-model or command-line parsing | — | `version::tests::a_kotlin_release_suffix_leaves_its_language_version` |
+//! | A signed Kotlin version is malformed. | configuration, project-model or command-line parsing | — | `version::tests::a_signed_kotlin_version_is_malformed` |
+//! | A named language feature switch beats an opt-in flag in either order. | configuration, project-model or command-line parsing | — | `kotlin_features::tests::a_named_switch_beats_an_opt_in_flag_in_either_order` |
+//! | `-progressive` leaves off a change that kotlinc keeps out of it. | configuration, project-model or command-line parsing | — | `kotlin_features::tests::progressive_leaves_the_flexible_type_argument_change_off` |
+//! | `-Xintrinsic-const-evaluation` opts in to its feature. | configuration, project-model or command-line parsing | — | `kotlin_features::tests::the_intrinsic_const_evaluation_flag_opts_in` |
+//! | An annotation kotlinc never reads is ignored under every option. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::an_annotation_kotlinc_never_reads_stays_ignored_under_every_option` |
+//! | A nullability override of a package covers only what the package declares. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::a_package_override_covers_only_the_package_it_names` |
+//! | An ignored annotation says nothing, a strict one prevails and contradicting ones cancel. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::the_annotations_of_a_type_have_to_agree` |
+//! | The innermost scope with a default decides, unless its defaults contradict each other. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::the_innermost_scope_gives_the_default` |
+//! | Ignoring JSpecify or all of JSR-305 turns every scope default off. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::ignoring_one_family_turns_every_scope_default_off` |
+//! | JSpecify has one level for its whole package. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::jspecify_has_one_level_for_the_whole_package` |
+//! | Only `-Xjsr305` decides the level of a JSR-305 qualifier. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::a_nullability_override_leaves_jsr305_qualifiers_alone` |
+//! | A global JSR-305 `strict` or `ignore` reaches annotations under migration. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::a_global_jsr305_level_reaches_annotations_under_migration` |
+//! | `enable` is the global JSR-305 `strict`. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::the_enable_spelling_of_the_jsr305_level_is_strict` |
+//! | Jakarta annotations are strict from Kotlin 2.4. | configuration, project-model or command-line parsing | REQ-9721 | `java_nullability::tests::androidx_recently_annotations_warn_and_jakarta_is_strict_from_2_4` |
+//! | A content hash reads back from 32 hexadecimal digits and from no other text. | a pure data structure or algorithm | — | `file_id::tests::a_hash_reads_back_from_hexadecimal_digits_alone` |
+//! | A change time out of a clock's range never settles. | an error path that no source file can reach | REQ-3108 | `file_id::tests::a_change_time_out_of_range_never_settles` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -136,14 +161,15 @@ pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
 pub use java_charset::java_charset;
 pub use java_nullability::{
-    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, is_jspecify_fqn,
-    is_known_jsr305_qualifier_fqn, is_mutability_annotation_fqn,
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness,
+    JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePosition, JavaTypePositions,
+    is_java_scope_default_fqn, is_mutability_annotation_fqn, java_nullness_annotation,
 };
 pub use javac_args::javac_option_takes_value;
 pub use jvm_string::JvmString;
 pub use kmp::{
     Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, KmpMetadataVisibility, SourceSet, SourceSetKind,
-    TargetPlatform, classify_source_set, is_common_source, kotlin_default_named_import,
+    TargetPlatform, classify_source_set, kotlin_default_named_import,
 };
 pub use kotlin_features::{
     KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures, kotlin_feature,

@@ -45,11 +45,8 @@ fn a_warm_import_map_parses_only_to_report() {
         files
     }
     fn parsed(ran: &[String]) -> bool {
-        ran.iter().any(|event| {
-            event.contains("diet_cst")
-                || event.contains("expanded_cst")
-                || event.contains("full_cst")
-        })
+        ran.iter()
+            .any(|event| event.contains("diet_cst") || event.contains("full_cst"))
     }
 
     let dir = tempfile::tempdir().unwrap();

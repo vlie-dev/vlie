@@ -39,7 +39,7 @@ pub(super) fn add_new_overloads<'db>(
     };
     let class = if site.receiver.is_some() || site.type_ref.is_some() {
         crate::walk::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
-            .map(|(ty, _)| super::peel_alias(ctx.db, ty))
+            .map(|(ty, _)| ty)
     } else {
         crate::walk::receivers::implicit_receivers(ctx, site.expr_id)
             .into_iter()

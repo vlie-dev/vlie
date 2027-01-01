@@ -203,12 +203,12 @@ crosses the boundary.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
 
 The AST generator MUST NOT emit a `*_token()` accessor for a punctuation
-token that occurs more than once in its grammar rule.
+token that a node can have more than once by its grammar rule.
 
 ## REQ-1803
 
@@ -216,7 +216,8 @@ token that occurs more than once in its grammar rule.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/ast_accessors.rs,
+  crates/vlie-xtask/src/codegen/accessors.rs]
 
 The AST generator MUST emit a `*_token()` accessor for every keyword
 slot in a grammar rule.
@@ -225,25 +226,31 @@ slot in a grammar rule.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [crates/vlie-parser/src/parser/support.rs,
+  crates/vlie-parser/tests/it/ast_accessors.rs,
+  crates/vlie-parser/tests/it/ast_slots.rs,
+  crates/vlie-xtask/src/codegen/accessors.rs]
 
-The AST generator MUST emit a positional accessor such as `lhs()` or
-`then_branch()` only when no preceding optional or repeated slot of the
-same type can shift the child's index.
+When two slots of a grammar rule can hold a child of the same kind, such
+as `lhs` and `rhs` or `then_branch` and `else_branch`, each accessor
+MUST return the child of its own slot or nothing, also when recovery
+left a slot empty before the token that ends it and when a node of
+another kind stands in the place of the child. The AST generator MUST
+fail for a rule that doesn't tell such slots apart.
 
 ## REQ-1805
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [crates/vlie-parser/tests/it/ast_accessors.rs,
+  crates/vlie-xtask/src/codegen/accessors.rs]
 
-When a node names a positional element of type `T`, the AST generator
-MUST NOT also emit a bulk list accessor over all `T` children of that
-node.
+When a node names an element of type `T`, a list accessor over `T`
+children of that node MUST leave the named element out.
 
 ## REQ-1806
 
@@ -251,7 +258,7 @@ node.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [crates/vlie-xtask/src/codegen/naming.rs]
 
 Typed AST accessor method names MUST omit the language prefix
 (`KtClassDecl::name()`, not `kt_name()`), while wrapper type names keep
@@ -261,13 +268,13 @@ their `Kt` prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [crates/vlie-xtask/src/codegen/naming.rs]
 
-A typed AST accessor whose name collides with a Rust keyword MUST take a
-trailing underscore (`type` becomes `type_()`), so the singular and
-plural forms share one stem.
+A typed AST accessor whose name is a strict or a reserved keyword of the
+Rust 2024 edition MUST take a trailing underscore (`type` becomes
+`type_()`), so the singular and plural forms share one stem.
 
 ## REQ-1808
 
@@ -286,13 +293,17 @@ bodies.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/emit.rs]
 
-When the same accessor signature appears on two or more node types, the
-AST generator MUST expose it through a shared `Has*` trait implemented
-by each of those types.
+When the same accessor signature (method name, node type, and list or
+single child) appears on two or more node types, the AST generator MUST
+expose it through a shared `Has*` trait implemented by each of those
+types. Two kinds of accessor stay methods of their node alone: one that
+finds its child by the other slots of the node, and one whose method
+name more node types have with another signature, which takes the trait
+of that name.
 
 ## REQ-1860
 

@@ -120,16 +120,16 @@ to match (`REQ-2907`).
 Builders are named after the model they produce, with variants expressed
 as qualifiers (`REQ-2901`):
 
-| Model                 | Builder                                | Crate           | Intrinsic diagnostics query                                   |
-| --------------------- | -------------------------------------- | --------------- | ------------------------------------------------------------- |
-| `TokenStream`         | `lexer::{java,kotlin}::token_stream`   | `vlie-parser`   | `lexer_diagnostics`                                           |
-| `ParseResult` (`Cst`) | `diet_cst`, `full_cst`, `expanded_cst` | `vlie-parser`   | `parser_diagnostics`                                          |
-| `ItemTree`            | `item_tree`                            | `vlie-def`      | —                                                             |
-| `FileImportMap`       | `file_import_map`                      | `vlie-resolve`  | `resolution_diagnostics`                                      |
-| `BodyWithSourceMap`   | `function_body`                        | `vlie-hir`      | `BodySourceMap::diagnostics` (forwarded by `hir_diagnostics`) |
-| `InferenceResult`     | `inference`                            | `vlie-infer`    | `type_diagnostics`                                            |
-| `Cfg`                 | `cfg`                                  | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
-| `ModuleGraph`         | `module_graph`                         | `vlie-analysis` | `module_diagnostics`                                          |
+| Model                 | Builder                              | Crate           | Intrinsic diagnostics query                                   |
+| --------------------- | ------------------------------------ | --------------- | ------------------------------------------------------------- |
+| `TokenStream`         | `lexer::{java,kotlin}::token_stream` | `vlie-parser`   | `lexer_diagnostics`                                           |
+| `ParseResult` (`Cst`) | `diet_cst`, `full_cst`               | `vlie-parser`   | `parser_diagnostics`                                          |
+| `ItemTree`            | `item_tree`                          | `vlie-def`      | —                                                             |
+| `FileImportMap`       | `file_import_map`                    | `vlie-resolve`  | `resolution_diagnostics`                                      |
+| `BodyWithSourceMap`   | `function_body`                      | `vlie-hir`      | `BodySourceMap::diagnostics` (forwarded by `hir_diagnostics`) |
+| `InferenceResult`     | `inference`                          | `vlie-infer`    | `type_diagnostics`                                            |
+| `Cfg`                 | `cfg`                                | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
+| `ModuleGraph`         | `module_graph`                       | `vlie-analysis` | `module_diagnostics`                                          |
 
 The workspace module graph reads structural descriptor and package
 projections. Descriptor trivia and source body edits preserve its
@@ -232,7 +232,8 @@ package-independent descriptor catalog (see `SPC-0630`).
   `J27013`, `J27014`, `J27022`), synthetic-name conflicts (`J05016`),
   possible `this` escape (`J24011`), varargs of an anonymous class's
   constructor (`J09015`), deprecation of the constructor an anonymous
-  class calls (`J30001`, `J30002`), and the initializer forward
+  class calls (`J30001`, `J30002`), the limits of the constant strings a
+  class writes (`J08040`, `J08041`), and the initializer forward
   references and early construction-context member uses (`J24001`,
   `J24002`). Kotlin's file checks are the unused-import rule (`K50001`,
   `SPC-1950`), which reads what every body of the file calls by

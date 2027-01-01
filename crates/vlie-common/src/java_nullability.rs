@@ -3,7 +3,10 @@
 
 //! Effective report modes for Java nullability and mutability annotations as
 //! `kotlinc` interprets `-Xjsr305`, `-Xjspecify-annotations`, and
-//! `-Xnullability-annotations` per Kotlin language version.
+//! `-Xnullability-annotations` per Kotlin language version, and what the
+//! annotations of a Java type and its scopes come to under them.
+
+mod qualifiers;
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -11,6 +14,12 @@ use std::str::FromStr;
 use smol_str::SmolStr;
 
 use crate::KotlinVersion;
+
+pub use qualifiers::{
+    JavaNullness, JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePosition,
+    JavaTypePositions, is_java_scope_default_fqn, is_mutability_annotation_fqn,
+    java_nullness_annotation,
+};
 
 /// Report level for a Java nullability or mutability annotation set.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -60,6 +69,12 @@ pub enum JavaAnnotationKind {
 /// The package of Jakarta's annotations, with its trailing dot.
 const JAKARTA_PACKAGE: &str = "jakarta.annotation.";
 
+/// The nullability annotation of Vert.x.
+const VERTX_NULLABLE: &str = "io.vertx.codegen.annotations.Nullable";
+
+/// The package whose `-Xnullability-annotations` level JSpecify takes.
+const JSPECIFY_PACKAGE: &str = "org.jspecify.annotations";
+
 /// Per-compilation Java nullability annotation report settings computed from
 /// Kotlin language version and compiler arguments (`-Xjsr305`,
 /// `-Xjspecify-annotations`, `-Xnullability-annotations`).
@@ -70,14 +85,17 @@ pub struct JavaNullabilitySettings {
     /// Global JSR-305 level (`-Xjsr305={ignore|warn|strict}`), defaulting to
     /// [`JavaAnnotationReportLevel::Warn`].
     pub jsr305_global: JavaAnnotationReportLevel,
-    /// Override for `@kotlin.annotations.jvm.UnderMigration` JSR-305
-    /// annotations (`-Xjsr305=under-migration:{ignore|warn|strict}`).
+    /// Level of the JSR-305 annotations marked
+    /// `@kotlin.annotations.jvm.UnderMigration`, from
+    /// `-Xjsr305=under-migration:{ignore|warn|strict}` or else from a global
+    /// `ignore` or `strict`. `None` leaves each its own status.
     pub jsr305_migration: Option<JavaAnnotationReportLevel>,
     /// Per-annotation JSR-305 overrides (`-Xjsr305=@<fqn>:{ignore|warn|strict}`).
     pub jsr305_user_defined: BTreeMap<SmolStr, JavaAnnotationReportLevel>,
     /// Explicit JSpecify mode (`-Xjspecify-annotations={ignore|warn|strict}`).
     pub jspecify: Option<JavaAnnotationReportLevel>,
-    /// Per-annotation or per-package overrides
+    /// Overrides for one annotation or for the annotations a package
+    /// declares itself
     /// (`-Xnullability-annotations=@<fqn-or-pkg>:{ignore|warn|strict}`).
     pub nullability_annotations: BTreeMap<SmolStr, JavaAnnotationReportLevel>,
     /// Whether the compiler reads collection-mutability annotations at all
@@ -86,6 +104,14 @@ pub struct JavaNullabilitySettings {
     /// Whether the compiler reads `jakarta.annotation`
     /// ([`KotlincChange::JakartaAnnotations`](crate::KotlincChange::JakartaAnnotations)).
     pub jakarta_annotations: bool,
+    /// Whether the compiler reads the nullability annotation of Vert.x
+    /// ([`KotlincChange::VertxAnnotations`](crate::KotlincChange::VertxAnnotations)).
+    pub vertx_annotations: bool,
+    /// Whether two defaults of one declaration have to agree and
+    /// `@NullUnmarked` ends an outer default. Otherwise the last default
+    /// written holds
+    /// ([`KotlincChange::JavaScopeDefaults`](crate::KotlincChange::JavaScopeDefaults)).
+    pub agreeing_scope_defaults: bool,
 }
 
 impl Default for JavaNullabilitySettings {
@@ -106,6 +132,8 @@ impl JavaNullabilitySettings {
             nullability_annotations: BTreeMap::new(),
             mutability_annotations: true,
             jakarta_annotations: true,
+            vertx_annotations: true,
+            agreeing_scope_defaults: true,
         }
     }
 
@@ -122,6 +150,11 @@ impl JavaNullabilitySettings {
             for part in entry.split(',') {
                 settings.apply_jsr305(part);
             }
+        }
+        if settings.jsr305_global != JavaAnnotationReportLevel::Warn {
+            settings
+                .jsr305_migration
+                .get_or_insert(settings.jsr305_global);
         }
         if let Some(level) = jspecify.and_then(|s| s.parse().ok()) {
             settings.jspecify = Some(level);
@@ -144,50 +177,42 @@ impl JavaNullabilitySettings {
     ) -> JavaAnnotationReportLevel {
         if (kind == JavaAnnotationKind::Mutability && !self.mutability_annotations)
             || (fqn.starts_with(JAKARTA_PACKAGE) && !self.jakarta_annotations)
+            || (fqn == VERTX_NULLABLE && !self.vertx_annotations)
         {
             return JavaAnnotationReportLevel::Ignore;
         }
 
-        // 1. Explicit `-Xnullability-annotations` (exact FQN or longest enclosing package).
-        if let Some(level) = self.match_nullability_override(fqn) {
-            return level;
-        }
-
-        // 2. JSpecify annotations and `@NullMarked`/`@NullUnmarked`.
+        // JSpecify has one level for all its annotations.
         if is_jspecify_fqn(fqn) || kind == JavaAnnotationKind::JSpecifyDefault {
-            return self.jspecify.unwrap_or_else(|| {
-                if self.language_version >= KotlinVersion::V2_1 {
-                    JavaAnnotationReportLevel::Strict
-                } else {
-                    JavaAnnotationReportLevel::Warn
-                }
-            });
+            return self.jspecify_level();
         }
 
-        // 3. JSR-305 `@TypeQualifierDefault` / `@TypeQualifierNickname`.
+        // JSR-305 defaults and nicknames answer to `-Xjsr305` alone.
         if kind == JavaAnnotationKind::Jsr305Qualifier {
             if let Some(&level) = self.jsr305_user_defined.get(fqn) {
                 return level;
             }
-            if let Some(migration_default) = under_migration {
-                return self.jsr305_migration.unwrap_or(migration_default);
+            if let Some(status) = under_migration {
+                return self.jsr305_migration.unwrap_or(status);
             }
             return self.jsr305_global;
         }
 
-        // 4. JetBrains mutability annotations (`@Unmodifiable`, `@UnmodifiableView`)
-        // default to `Warn` before Kotlin 2.5 and `Strict` from it on
-        // (overridable via `-Xnullability-annotations`).
-        if kind == JavaAnnotationKind::Mutability {
-            return if self.language_version >= KotlinVersion::V2_5 {
-                JavaAnnotationReportLevel::Strict
-            } else {
-                JavaAnnotationReportLevel::Warn
-            };
+        if let Some(level) = self.nullability_override(fqn) {
+            return level;
         }
+        match kind {
+            JavaAnnotationKind::Mutability => {
+                strict_from(KotlinVersion::V2_5, self.language_version)
+            }
+            _ => default_direct_report_level(fqn, self.language_version),
+        }
+    }
 
-        // 5. Direct nullability annotations — defaults per family and version.
-        default_direct_report_level(fqn, self.language_version)
+    fn jspecify_level(&self) -> JavaAnnotationReportLevel {
+        self.jspecify
+            .or_else(|| self.nullability_annotations.get(JSPECIFY_PACKAGE).copied())
+            .unwrap_or_else(|| strict_from(KotlinVersion::V2_1, self.language_version))
     }
 
     fn apply_jsr305(&mut self, value: &str) {
@@ -202,6 +227,10 @@ impl JavaNullabilitySettings {
             {
                 self.jsr305_user_defined.insert(SmolStr::new(fqn), level);
             }
+        } else if value == "enable" {
+            // The deprecated spelling of `strict`, which kotlinc reads for
+            // the global level only.
+            self.jsr305_global = JavaAnnotationReportLevel::Strict;
         } else if let Ok(level) = value.parse() {
             self.jsr305_global = level;
         }
@@ -222,51 +251,31 @@ impl JavaNullabilitySettings {
         }
     }
 
-    /// Match `fqn` against `-Xnullability-annotations` entries, preferring
-    /// exact FQN matches and then the longest matching package prefix.
-    fn match_nullability_override(&self, fqn: &str) -> Option<JavaAnnotationReportLevel> {
-        if self.nullability_annotations.is_empty() {
-            return None;
-        }
-        if let Some(&exact) = self.nullability_annotations.get(fqn) {
-            return Some(exact);
-        }
-        let mut cursor = fqn;
-        while let Some((prefix, _)) = cursor.rsplit_once('.') {
-            if let Some(&level) = self.nullability_annotations.get(prefix) {
-                return Some(level);
-            }
-            cursor = prefix;
-        }
-        None
+    /// The `-Xnullability-annotations` level of `fqn`: of its own name, or of
+    /// the package that declares it. An outer package doesn't count.
+    fn nullability_override(&self, fqn: &str) -> Option<JavaAnnotationReportLevel> {
+        self.nullability_annotations
+            .get(fqn)
+            .or_else(|| {
+                let (package, _) = fqn.rsplit_once('.')?;
+                self.nullability_annotations.get(package)
+            })
+            .copied()
+    }
+}
+
+/// `strict` from the language version `since` on, and `warn` before it.
+fn strict_from(since: KotlinVersion, language: KotlinVersion) -> JavaAnnotationReportLevel {
+    if language >= since {
+        JavaAnnotationReportLevel::Strict
+    } else {
+        JavaAnnotationReportLevel::Warn
     }
 }
 
 /// Whether `fqn` belongs to the JSpecify annotation packages.
-pub fn is_jspecify_fqn(fqn: &str) -> bool {
+fn is_jspecify_fqn(fqn: &str) -> bool {
     fqn.starts_with("org.jspecify.annotations.") || fqn.starts_with("org.jspecify.nullness.")
-}
-
-/// Whether `fqn` is one of JetBrains' collection-mutability annotations.
-pub fn is_mutability_annotation_fqn(fqn: &str) -> bool {
-    matches!(
-        fqn,
-        "org.jetbrains.annotations.Unmodifiable" | "org.jetbrains.annotations.UnmodifiableView"
-    )
-}
-
-/// Whether `fqn` is a known built-in JSR-305 default/nickname qualifier whose
-/// report level is governed by `-Xjsr305` (default `Warn`).
-pub fn is_known_jsr305_qualifier_fqn(fqn: &str) -> bool {
-    matches!(
-        fqn,
-        "javax.annotation.ParametersAreNonnullByDefault"
-            | "javax.annotation.ParametersAreNullableByDefault"
-            | "org.springframework.lang.NonNullApi"
-            | "org.springframework.lang.NonNullFields"
-            | "org.springframework.lang.NonNull"
-            | "org.springframework.lang.Nullable"
-    )
 }
 
 /// Default report level for a direct nullability annotation `fqn` at
@@ -276,28 +285,15 @@ fn default_direct_report_level(
     language_version: KotlinVersion,
 ) -> JavaAnnotationReportLevel {
     if fqn.starts_with(JAKARTA_PACKAGE) {
-        return if language_version >= KotlinVersion::V2_1 {
-            JavaAnnotationReportLevel::Strict
-        } else {
+        return strict_from(KotlinVersion::V2_4, language_version);
+    }
+    match fqn {
+        "androidx.annotation.RecentlyNullable" | "androidx.annotation.RecentlyNonNull" => {
             JavaAnnotationReportLevel::Warn
-        };
+        }
+        VERTX_NULLABLE => strict_from(KotlinVersion::V2_5, language_version),
+        _ => JavaAnnotationReportLevel::Strict,
     }
-    if matches!(
-        fqn,
-        "androidx.annotation.RecentlyNullable"
-            | "androidx.annotation.RecentlyNonNull"
-            | "android.annotation.RecentlyNullable"
-            | "android.annotation.RecentlyNonNull"
-    ) {
-        return JavaAnnotationReportLevel::Warn;
-    }
-    if fqn.starts_with("io.reactivex.rxjava3.annotations.") {
-        return JavaAnnotationReportLevel::Strict;
-    }
-    if fqn.starts_with("com.google.errorprone.annotations.") {
-        return JavaAnnotationReportLevel::Ignore;
-    }
-    JavaAnnotationReportLevel::Strict
 }
 
 #[cfg(test)]
@@ -321,8 +317,10 @@ mod tests {
         );
 
         settings.jakarta_annotations = false;
+        settings.vertx_annotations = false;
         settings.mutability_annotations = false;
         assert_eq!(level(&settings, jakarta, direct), ignored);
+        assert_eq!(level(&settings, VERTX_NULLABLE, direct), ignored);
         assert_eq!(
             level(&settings, unmodifiable, JavaAnnotationKind::Mutability),
             ignored
@@ -331,6 +329,24 @@ mod tests {
             level(&settings, "javax.annotation.Nullable", direct),
             ignored
         );
+    }
+
+    #[test]
+    fn the_vertx_annotation_is_strict_from_2_5() {
+        for (version, expected) in [
+            (KotlinVersion::V2_4, JavaAnnotationReportLevel::Warn),
+            (KotlinVersion::V2_5, JavaAnnotationReportLevel::Strict),
+        ] {
+            assert_eq!(
+                JavaNullabilitySettings::for_version(version).report_level_for(
+                    VERTX_NULLABLE,
+                    JavaAnnotationKind::DirectNullability,
+                    None
+                ),
+                expected,
+                "{version}"
+            );
+        }
     }
 
     #[test]
@@ -452,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn nullability_annotations_override_longest_package_and_exact_fqn() {
+    fn nullability_annotations_override_a_package_and_an_exact_name() {
         let settings = JavaNullabilitySettings::from_options(
             KotlinVersion::V2_4,
             &[],
@@ -530,8 +546,8 @@ mod tests {
     }
 
     #[test]
-    fn android_recently_defaults_warn_and_jakarta_tracks_2_1() {
-        let v2_0 = JavaNullabilitySettings::for_version(KotlinVersion::V2_0);
+    fn androidx_recently_annotations_warn_and_jakarta_is_strict_from_2_4() {
+        let v2_3 = JavaNullabilitySettings::for_version(KotlinVersion::V2_3);
         let v2_4 = JavaNullabilitySettings::for_version(KotlinVersion::V2_4);
         assert_eq!(
             v2_4.report_level_for(
@@ -542,7 +558,7 @@ mod tests {
             JavaAnnotationReportLevel::Warn
         );
         assert_eq!(
-            v2_0.report_level_for(
+            v2_3.report_level_for(
                 "jakarta.annotation.Nonnull",
                 JavaAnnotationKind::DirectNullability,
                 None
@@ -557,5 +573,310 @@ mod tests {
             ),
             JavaAnnotationReportLevel::Strict
         );
+    }
+
+    /// The level `fqn` of `kind` gets at Kotlin 2.4 under the three options.
+    fn level_with(
+        (jsr305, jspecify, nullability): (&[&str], Option<&str>, &[&str]),
+        fqn: &str,
+        kind: JavaAnnotationKind,
+        under_migration: Option<JavaAnnotationReportLevel>,
+    ) -> JavaAnnotationReportLevel {
+        let words = |values: &[&str]| values.iter().map(SmolStr::new).collect::<Vec<_>>();
+        JavaNullabilitySettings::from_options(
+            KotlinVersion::V2_4,
+            &words(jsr305),
+            jspecify,
+            &words(nullability),
+        )
+        .report_level_for(fqn, kind, under_migration)
+    }
+
+    /// kotlinc has no entry for these annotations, so no option makes them
+    /// say anything.
+    #[test]
+    fn an_annotation_kotlinc_never_reads_stays_ignored_under_every_option() {
+        for (package, name) in [
+            ("android.annotation", "RecentlyNullable"),
+            ("android.annotation", "RecentlyNonNull"),
+            ("org.jetbrains.annotations", "NonNull"),
+            ("org.jspecify.nullness", "NonNull"),
+            ("com.google.errorprone.annotations", "Nullable"),
+        ] {
+            let strict = format!("@{package}:strict");
+            let settings = JavaNullabilitySettings::from_options(
+                KotlinVersion::V2_4,
+                &[],
+                Some("strict"),
+                &[SmolStr::new(&strict)],
+            );
+            assert_eq!(
+                settings.nullness_of(&format!("{package}.{name}"), None),
+                None,
+                "{package}.{name}"
+            );
+        }
+    }
+
+    /// An override names an annotation or the package that declares it; one
+    /// for an outer package reaches nothing below it.
+    #[test]
+    fn a_package_override_covers_only_the_package_it_names() {
+        for (target, level) in [
+            (
+                "@javax.annotation:ignore",
+                JavaAnnotationReportLevel::Ignore,
+            ),
+            ("@javax:ignore", JavaAnnotationReportLevel::Strict),
+        ] {
+            assert_eq!(
+                level_with(
+                    (&[], None, &[target]),
+                    "javax.annotation.Nonnull",
+                    JavaAnnotationKind::DirectNullability,
+                    None
+                ),
+                level,
+                "{target}"
+            );
+        }
+    }
+
+    /// `-Xjspecify-annotations` beats an override of the JSpecify package,
+    /// and an override of one of its annotations has no effect.
+    #[test]
+    fn jspecify_has_one_level_for_the_whole_package() {
+        let package: &[&str] = &["@org.jspecify.annotations:ignore"];
+        let single: &[&str] = &["@org.jspecify.annotations.NonNull:ignore"];
+        for (jspecify, overrides, level) in [
+            (None, package, JavaAnnotationReportLevel::Ignore),
+            (Some("strict"), package, JavaAnnotationReportLevel::Strict),
+            (Some("warn"), single, JavaAnnotationReportLevel::Warn),
+            (None, single, JavaAnnotationReportLevel::Strict),
+        ] {
+            assert_eq!(
+                level_with(
+                    (&[], jspecify, overrides),
+                    "org.jspecify.annotations.NonNull",
+                    JavaAnnotationKind::DirectNullability,
+                    None
+                ),
+                level,
+                "{jspecify:?} {overrides:?}"
+            );
+        }
+    }
+
+    /// Only `-Xjsr305` decides the level of a JSR-305 default or nickname.
+    #[test]
+    fn a_nullability_override_leaves_jsr305_qualifiers_alone() {
+        assert_eq!(
+            level_with(
+                (&[], None, &["@javax.annotation:ignore"]),
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Warn
+        );
+    }
+
+    /// Without `under-migration:`, a global `strict` or `ignore` also sets
+    /// the level of `@UnderMigration` annotations, and `warn` leaves them
+    /// their own status.
+    #[test]
+    fn a_global_jsr305_level_reaches_annotations_under_migration() {
+        for (jsr305, level) in [
+            (&["strict"][..], JavaAnnotationReportLevel::Strict),
+            (&["ignore"], JavaAnnotationReportLevel::Ignore),
+            (&["warn"], JavaAnnotationReportLevel::Strict),
+            (
+                &["ignore", "under-migration:warn"],
+                JavaAnnotationReportLevel::Warn,
+            ),
+        ] {
+            assert_eq!(
+                level_with(
+                    (jsr305, None, &[]),
+                    "com.example.NonNullApi",
+                    JavaAnnotationKind::Jsr305Qualifier,
+                    Some(if jsr305 == ["warn"] {
+                        JavaAnnotationReportLevel::Strict
+                    } else {
+                        JavaAnnotationReportLevel::Warn
+                    })
+                ),
+                level,
+                "{jsr305:?}"
+            );
+        }
+    }
+
+    /// kotlinc still reads `-Xjsr305=enable`, its old spelling of `strict`,
+    /// as the global level only.
+    #[test]
+    fn the_enable_spelling_of_the_jsr305_level_is_strict() {
+        for (jsr305, level) in [
+            ("enable", JavaAnnotationReportLevel::Strict),
+            (
+                "@com.example.NonNullApi:enable",
+                JavaAnnotationReportLevel::Warn,
+            ),
+        ] {
+            assert_eq!(
+                level_with(
+                    (&[jsr305], None, &[]),
+                    "com.example.NonNullApi",
+                    JavaAnnotationKind::Jsr305Qualifier,
+                    None
+                ),
+                level,
+                "{jsr305}"
+            );
+        }
+    }
+
+    fn at_2_4(options: (&[&str], Option<&str>, &[&str])) -> JavaNullabilitySettings {
+        let words = |values: &[&str]| values.iter().map(SmolStr::new).collect::<Vec<_>>();
+        JavaNullabilitySettings::from_options(
+            KotlinVersion::V2_4,
+            &words(options.0),
+            options.1,
+            &words(options.2),
+        )
+    }
+
+    /// What `annotations` on one type come to under `settings`, as the
+    /// nullness and whether it only warns.
+    fn agreed(
+        settings: &JavaNullabilitySettings,
+        annotations: &[&str],
+    ) -> Option<(JavaNullness, bool)> {
+        JavaQualifier::agreed(
+            annotations
+                .iter()
+                .filter_map(|fqn| settings.nullness_of(fqn, None)),
+        )
+        .map(|qualifier| (qualifier.value, qualifier.for_warning))
+    }
+
+    /// An ignored annotation says nothing, a strict one prevails over a
+    /// warning, and two of one strength that contradict each other cancel.
+    #[test]
+    fn the_annotations_of_a_type_have_to_agree() {
+        const NULLABLE: &str = "org.jetbrains.annotations.Nullable";
+        const NOT_NULL: &str = "org.jetbrains.annotations.NotNull";
+        const RECENTLY: &str = "androidx.annotation.RecentlyNullable";
+        let settings = at_2_4((&[], None, &[]));
+        let non_null = Some((JavaNullness::NonNull, false));
+        assert_eq!(agreed(&settings, &[NOT_NULL, NOT_NULL]), non_null);
+        assert_eq!(agreed(&settings, &[NOT_NULL, NULLABLE]), None);
+        assert_eq!(agreed(&settings, &[VERTX_NULLABLE, NOT_NULL]), non_null);
+        assert_eq!(agreed(&settings, &[NOT_NULL, RECENTLY]), non_null);
+        assert_eq!(
+            agreed(&settings, &[VERTX_NULLABLE, RECENTLY]),
+            Some((JavaNullness::Nullable, true))
+        );
+
+        let warned = at_2_4((&[], None, &["@org.jetbrains.annotations:warn"]));
+        assert_eq!(agreed(&warned, &[VERTX_NULLABLE, NOT_NULL]), None);
+        let ignored = at_2_4((&[], None, &["@org.jetbrains.annotations.Nullable:ignore"]));
+        assert_eq!(agreed(&ignored, &[NOT_NULL, NULLABLE]), non_null);
+    }
+
+    /// The default at a parameter under the scopes `scopes`, outermost
+    /// first, as the nullness and whether it only warns.
+    fn parameter_default(
+        settings: &JavaNullabilitySettings,
+        scopes: &[&[&str]],
+    ) -> Option<(JavaNullness, bool)> {
+        let mut defaults = JavaScopeDefaults::default();
+        for scope in scopes {
+            defaults.enter(
+                settings,
+                scope
+                    .iter()
+                    .filter_map(|fqn| settings.scope_default_of(fqn)),
+            );
+        }
+        defaults
+            .get(JavaTypePosition::Parameter)
+            .map(|default| (default.nullness.value, default.nullness.for_warning))
+    }
+
+    const MARKED: &str = "org.jspecify.annotations.NullMarked";
+    const UNMARKED: &str = "org.jspecify.annotations.NullUnmarked";
+    const NON_NULL_PARAMETERS: &str = "javax.annotation.ParametersAreNonnullByDefault";
+    const NULLABLE_PARAMETERS: &str = "javax.annotation.ParametersAreNullableByDefault";
+
+    /// The innermost scope that says something decides, and in one scope a
+    /// strict default prevails and contradicting ones cancel.
+    #[test]
+    fn the_innermost_scope_gives_the_default() {
+        let settings = at_2_4((&[], None, &[]));
+        let marked = Some((JavaNullness::NonNull, false));
+        let nullable = Some((JavaNullness::Nullable, true));
+        for (scopes, expected) in [
+            (&[&[NON_NULL_PARAMETERS][..], &[MARKED]][..], marked),
+            (
+                &[&[MARKED], &[NON_NULL_PARAMETERS]],
+                Some((JavaNullness::NonNull, true)),
+            ),
+            (&[&[MARKED], &[NULLABLE_PARAMETERS]], nullable),
+            (&[&[NULLABLE_PARAMETERS, MARKED]], marked),
+            (&[&[MARKED, NULLABLE_PARAMETERS]], marked),
+            (&[&[NON_NULL_PARAMETERS, NULLABLE_PARAMETERS]], None),
+            (
+                &[&[MARKED], &[NON_NULL_PARAMETERS, NULLABLE_PARAMETERS]],
+                marked,
+            ),
+            (
+                &[&[NON_NULL_PARAMETERS], &[UNMARKED]],
+                Some((JavaNullness::Unspecified, false)),
+            ),
+        ] {
+            assert_eq!(parameter_default(&settings, scopes), expected, "{scopes:?}");
+        }
+
+        let mut before = settings;
+        before.agreeing_scope_defaults = false;
+        assert_eq!(
+            parameter_default(&before, &[&[MARKED, NULLABLE_PARAMETERS]]),
+            nullable
+        );
+        assert_eq!(
+            parameter_default(&before, &[&[MARKED], &[UNMARKED]]),
+            marked
+        );
+    }
+
+    /// kotlinc reads no default at all once JSpecify or all of JSR-305 is
+    /// ignored.
+    #[test]
+    fn ignoring_one_family_turns_every_scope_default_off() {
+        for (options, marked, parameters) in [
+            ((&["ignore"][..], None, &[][..]), false, false),
+            ((&[], Some("ignore"), &[]), false, false),
+            (
+                (&[], None, &["@org.jspecify.annotations:ignore"]),
+                false,
+                false,
+            ),
+            ((&["ignore,under-migration:warn"], None, &[]), true, false),
+            ((&["ignore,@a.B:warn"], None, &[]), true, false),
+            ((&[], None, &[]), true, true),
+        ] {
+            let settings = at_2_4(options);
+            assert_eq!(
+                parameter_default(&settings, &[&[MARKED]]).is_some(),
+                marked,
+                "{options:?}"
+            );
+            assert_eq!(
+                parameter_default(&settings, &[&[NON_NULL_PARAMETERS]]).is_some(),
+                parameters,
+                "{options:?}"
+            );
+        }
     }
 }

@@ -6,10 +6,11 @@
 //! Rules over the resolved annotation type. Ranges come from the CST
 //! (`cx.cst_root()`), which the diet item tree does not carry.
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{DeclKind, Name, TypeRef};
-use vlie_parser::ast::java::{Annotation, modifier_annotations};
+use vlie_parser::ast::java::{AnnotatedDeclarations, Annotation, modifier_annotations};
 use vlie_parser::positioning::declaration_header;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownAnnotation, WellKnownType};
@@ -763,7 +764,7 @@ pub(crate) fn annotation_applies_to(
     tid: TypeId<'_>,
     element: &str,
 ) -> Option<bool> {
-    let targets: Option<rustc_hash::FxHashSet<String>> = match tid.origin(db) {
+    let targets: Option<FxHashSet<String>> = match tid.origin(db) {
         DeclOrigin::Source(_) => target_element_types(&annotation_decl_node(db, tid)?),
         _ => vlie_def::type_decl(db, tid)
             .class_file_targets(db)
@@ -876,7 +877,7 @@ const ELEMENT_TYPES: &[&str] = &[
 /// nothing to check). Extracted by simple name from the `@Target` argument
 /// tokens, so it works whether the constants are written `ElementType.METHOD`,
 /// imported bare (`METHOD`), or fully qualified.
-fn target_element_types(annotation_decl: &SyntaxNode) -> Option<rustc_hash::FxHashSet<String>> {
+fn target_element_types(annotation_decl: &SyntaxNode) -> Option<FxHashSet<String>> {
     let modifiers = annotation_decl
         .children()
         .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)?;
@@ -884,7 +885,7 @@ fn target_element_types(annotation_decl: &SyntaxNode) -> Option<rustc_hash::FxHa
         .children()
         .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
         .find(|a| annotation_type_name(a).as_deref() == Some("Target"))?;
-    let set: rustc_hash::FxHashSet<String> = target
+    let set: FxHashSet<String> = target
         .descendants_with_tokens()
         .filter_map(|c| c.into_token())
         .filter(|t| t.kind() == SyntaxKind::IDENT)
@@ -894,16 +895,17 @@ fn target_element_types(annotation_decl: &SyntaxNode) -> Option<rustc_hash::FxHa
     if set.is_empty() { None } else { Some(set) }
 }
 
-/// [`Annotation::annotated_declaration`] of the node `annotation`.
-fn annotated_declaration(annotation: &SyntaxNode) -> Option<SyntaxNode> {
-    Annotation::cast(annotation.clone())?.annotated_declaration()
+/// The declaration that the node `annotation` annotates.
+fn annotated_declaration(
+    declarations: &mut AnnotatedDeclarations,
+    annotation: &SyntaxNode,
+) -> Option<SyntaxNode> {
+    declarations.annotated_by(&Annotation::cast(annotation.clone())?)
 }
 
-/// The `ElementType` of the declaration a declaration annotation modifies
-/// (JLS 9.6.4.1), or `None` for an annotation that modifies no declaration,
-/// which this check never flags.
-fn annotated_element_type(annotation: &SyntaxNode) -> Option<&'static str> {
-    let declaration = annotated_declaration(annotation)?;
+/// The `ElementType` of `declaration`, which an annotation annotates
+/// (JLS 9.6.4.1), or `None` for one that no annotation interface can name.
+fn element_type(declaration: &SyntaxNode) -> Option<&'static str> {
     match declaration.kind() {
         SyntaxKind::CLASS_DECL
         | SyntaxKind::INTERFACE_DECL
@@ -940,7 +942,7 @@ fn annotated_element_type(annotation: &SyntaxNode) -> Option<&'static str> {
 
 /// Whether an annotation whose `@Target` allows `targets` may appear on an
 /// element of kind `element`.
-fn target_applicable(element: &str, targets: &rustc_hash::FxHashSet<String>) -> bool {
+fn target_applicable(element: &str, targets: &FxHashSet<String>) -> bool {
     match element {
         // A plain type declaration needs `TYPE`.
         "TYPE" => targets.contains("TYPE"),
@@ -974,11 +976,14 @@ impl SemanticCheck for AnnotationTargetCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(AnnotationTargetVisitor)
+        Box::new(AnnotationTargetVisitor::default())
     }
 }
 
-struct AnnotationTargetVisitor;
+#[derive(Default)]
+struct AnnotationTargetVisitor {
+    declarations: AnnotatedDeclarations,
+}
 
 impl SemanticVisitor for AnnotationTargetVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -1007,7 +1012,8 @@ impl SemanticVisitor for AnnotationTargetVisitor {
         if targets.contains("TYPE_USE") {
             return; // type-use annotations appear in too many positions to classify
         }
-        let Some(element) = annotated_element_type(node) else {
+        let declaration = annotated_declaration(&mut self.declarations, node);
+        let Some(element) = declaration.as_ref().and_then(element_type) else {
             return;
         };
         if !target_applicable(element, &targets) {
@@ -1043,11 +1049,16 @@ impl SemanticCheck for TypeAnnotationCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(TypeAnnotationVisitor)
+        Box::new(TypeAnnotationVisitor::default())
     }
 }
 
-struct TypeAnnotationVisitor;
+#[derive(Default)]
+struct TypeAnnotationVisitor {
+    declarations: AnnotatedDeclarations,
+    /// The declarations whose first type-only annotation was visited.
+    decided: FxHashSet<SyntaxNode>,
+}
 
 /// The source declaration of the annotation interface `annotation` names.
 fn source_annotation_decl(cx: &SemanticContext<'_>, annotation: &SyntaxNode) -> Option<SyntaxNode> {
@@ -1061,14 +1072,18 @@ fn source_annotation_decl(cx: &SemanticContext<'_>, annotation: &SyntaxNode) -> 
 
 /// Whether `annotation`, a modifier of `decl`, is a type annotation only:
 /// its interface applies in type contexts and not to `decl`'s kind.
-fn only_type_annotation(cx: &SemanticContext<'_>, annotation: &SyntaxNode) -> bool {
-    let Some(element) = annotated_element_type(annotation) else {
+fn only_type_annotation(
+    cx: &SemanticContext<'_>,
+    annotation: &SyntaxNode,
+    decl: &SyntaxNode,
+) -> bool {
+    let Some(element) = element_type(decl) else {
         return false;
     };
-    let Some(decl) = source_annotation_decl(cx, annotation) else {
+    let Some(interface) = source_annotation_decl(cx, annotation) else {
         return false;
     };
-    let targets = applicable_targets(&decl);
+    let targets = applicable_targets(&interface);
     targets.contains("TYPE_USE") && !target_applicable(element, &targets)
 }
 
@@ -1087,7 +1102,7 @@ impl SemanticVisitor for TypeAnnotationVisitor {
         if node.ancestors().any(|a| a.kind() == SyntaxKind::ERROR) {
             return;
         }
-        if let Some(decl) = annotated_declaration(node) {
+        if let Some(decl) = annotated_declaration(&mut self.declarations, node) {
             self.inadmissible(node, &decl, cx, out);
             return;
         }
@@ -1121,7 +1136,7 @@ impl TypeAnnotationVisitor {
     /// when `decl`'s type is `Outer.Inner` with `Inner` a static member of
     /// the type `Outer`.
     fn inadmissible(
-        &self,
+        &mut self,
         node: &SyntaxNode,
         decl: &SyntaxNode,
         cx: &SemanticContext<'_>,
@@ -1133,17 +1148,13 @@ impl TypeAnnotationVisitor {
                 | SyntaxKind::METHOD_DECL
                 | SyntaxKind::PARAM
                 | SyntaxKind::LOCAL_VAR_DECL
-        ) || !only_type_annotation(cx, node)
+        ) || self.decided.contains(decl)
+            || !only_type_annotation(cx, node, decl)
         {
             return;
         }
-        let earlier = modifier_annotations(decl)
-            .map(|a| a.syntax().clone())
-            .take_while(|a| a != node)
-            .any(|a| only_type_annotation(cx, &a));
-        if earlier {
-            return;
-        }
+        // The walk visits the modifiers of a declaration in source order.
+        self.decided.insert(decl.clone());
         // An array's annotation applies to its element type (JLS 9.7.4).
         let is_type =
             |c: &SyntaxNode| matches!(c.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE);
@@ -1285,7 +1296,7 @@ const DEFAULT_TARGETS: &[&str] = &[
 
 /// The `ElementType` constants an annotation interface applies to: its
 /// `@Target`'s, or [`DEFAULT_TARGETS`] without one.
-fn applicable_targets(annotation_decl: &SyntaxNode) -> rustc_hash::FxHashSet<String> {
+fn applicable_targets(annotation_decl: &SyntaxNode) -> FxHashSet<String> {
     let explicit = meta_annotations(annotation_decl)
         .any(|a| annotation_type_name(&a).as_deref() == Some("Target"));
     if explicit {
@@ -1298,7 +1309,7 @@ fn applicable_targets(annotation_decl: &SyntaxNode) -> rustc_hash::FxHashSet<Str
 /// `target` of its container (JLS 9.6.3): a type use covers a type, an
 /// annotation interface and a type parameter, and a type covers an
 /// annotation interface.
-fn target_covers(targets: &rustc_hash::FxHashSet<String>, target: &str) -> bool {
+fn target_covers(targets: &FxHashSet<String>, target: &str) -> bool {
     targets.contains(target)
         || (target == "ANNOTATION_TYPE" && targets.contains("TYPE"))
         || (matches!(target, "TYPE" | "ANNOTATION_TYPE" | "TYPE_PARAMETER")
@@ -1539,31 +1550,45 @@ impl SemanticCheck for RepeatableAnnotationCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(RepeatableAnnotationVisitor)
+        Box::new(RepeatableAnnotationVisitor::default())
     }
 }
 
-struct RepeatableAnnotationVisitor;
+#[derive(Default)]
+struct RepeatableAnnotationVisitor {
+    declarations: AnnotatedDeclarations,
+    /// The annotations whose place was checked with an earlier one of it.
+    checked: FxHashSet<SyntaxNode>,
+}
+
+/// The annotations written in one place: the modifiers of a declaration, or the
+/// annotations written together on one type.
+struct AnnotationPlace<'db> {
+    declaration: Option<SyntaxNode>,
+    annotations: Vec<SyntaxNode>,
+    /// Each interface whose annotations stand there, with the index of its
+    /// first annotation and their number.
+    interfaces: FxHashMap<TypeId<'db>, (usize, usize)>,
+}
 
 /// The annotations written in the same place as `annotation`: the modifiers
-/// of the declaration it modifies, or the annotations beside it on one type.
-/// `None` for an annotation used as an element value, and for one whose
-/// place isn't read.
-fn sibling_annotations(annotation: &SyntaxNode) -> Option<(Vec<SyntaxNode>, bool)> {
-    if let Some(decl) = Annotation::cast(annotation.clone()).and_then(|a| a.modified_declaration())
-    {
-        return Some((
-            modifier_annotations(&decl)
-                .map(|a| a.syntax().clone())
-                .collect(),
-            true,
-        ));
+/// of the declaration it modifies, with that declaration, or the annotations
+/// beside it on one type.
+fn sibling_annotations(
+    declarations: &mut AnnotatedDeclarations,
+    annotation: &SyntaxNode,
+) -> Option<(Vec<SyntaxNode>, Option<SyntaxNode>)> {
+    if let Some(decl) = declarations.modified_by(&Annotation::cast(annotation.clone())?) {
+        let annotations = modifier_annotations(&decl)
+            .map(|a| a.syntax().clone())
+            .collect();
+        return Some((annotations, Some(decl)));
     }
     let parent = annotation.parent()?;
     if matches!(
         parent.kind(),
         SyntaxKind::ANNOTATION_ELEM | SyntaxKind::ANNOTATION | SyntaxKind::MODIFIER_LIST
-    ) || annotated_declaration(annotation).is_some()
+    ) || annotated_declaration(declarations, annotation).is_some()
     {
         return None;
     }
@@ -1582,7 +1607,7 @@ fn sibling_annotations(annotation: &SyntaxNode) -> Option<(Vec<SyntaxNode>, bool
             _ => run.clear(),
         }
     }
-    Some((run, false))
+    Some((run, None))
 }
 
 impl SemanticVisitor for RepeatableAnnotationVisitor {
@@ -1591,30 +1616,60 @@ impl SemanticVisitor for RepeatableAnnotationVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(name) = annotation_type_name(node) else {
+        if self.checked.contains(node) {
+            return;
+        }
+        let Some((annotations, declaration)) = sibling_annotations(&mut self.declarations, node)
+        else {
             return;
         };
-        let Some((siblings, on_declaration)) = sibling_annotations(node) else {
-            return;
-        };
-        let resolve =
-            |n: &SyntaxNode| annotation_type_ref(n).and_then(|r| cx.resolve_type_ref_at(n, &r));
-        let Some(tid) = resolve(node) else {
-            return;
-        };
+        self.checked.extend(annotations.iter().cloned());
+        let resolved: Vec<_> = annotations
+            .iter()
+            .map(|n| annotation_type_ref(n).and_then(|r| cx.resolve_type_ref_at(n, &r)))
+            .collect();
         // JLS 9.7.5 constrains repeats of one annotation interface, so
         // sameness is type identity, not the simple name: lombok's own output
         // writes `@javax.annotation.Generated` beside `@lombok.Generated`.
         // Both sides must resolve, so an unresolved sibling never stands in
         // for the same type.
-        let same: Vec<&SyntaxNode> = siblings
-            .iter()
-            .filter(|s| resolve(s) == Some(tid))
-            .collect();
-        if same.len() < 2 {
-            return;
+        let mut interfaces = FxHashMap::default();
+        for (index, interface) in resolved.iter().enumerate() {
+            if let Some(interface) = *interface {
+                interfaces.entry(interface).or_insert((index, 0)).1 += 1;
+            }
         }
-        let first = same[0] == node;
+        let place = AnnotationPlace {
+            declaration,
+            annotations,
+            interfaces,
+        };
+        for (index, interface) in resolved.into_iter().enumerate() {
+            if let Some(interface) = interface
+                && let Some(&(first, count)) = place.interfaces.get(&interface)
+                && count > 1
+            {
+                place.check_repeated(interface, index, index == first, cx, out);
+            }
+        }
+    }
+}
+
+impl<'db> AnnotationPlace<'db> {
+    /// The rules on the annotation `index` of the interface `tid`, which has
+    /// others in this place; `first` for the first one of them.
+    fn check_repeated(
+        &self,
+        tid: TypeId<'db>,
+        index: usize,
+        first: bool,
+        cx: &SemanticContext<'db>,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        let node = &self.annotations[index];
+        let Some(name) = annotation_type_name(node) else {
+            return;
+        };
         if !matches!(cx.type_decl(tid).kind(cx.db()), DeclKind::AnnotationDecl) {
             return;
         }
@@ -1667,17 +1722,17 @@ impl SemanticVisitor for RepeatableAnnotationVisitor {
         if !first {
             return;
         }
-        if let Some(present) = siblings.iter().find(|s| resolve(s) == Some(container.tid)) {
+        if let Some(&(present, _)) = self.interfaces.get(&container.tid) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::RepeatedAnnotationWithContainer,
-                annotation_range(present),
+                annotation_range(&self.annotations[present]),
                 [container.name.clone()],
             ));
             return;
         }
         let container_targets = applicable_targets(&container.decl);
-        let applies = if on_declaration {
-            let Some(element) = annotated_element_type(node) else {
+        let applies = if let Some(declaration) = &self.declaration {
+            let Some(element) = element_type(declaration) else {
                 return;
             };
             // A type use annotates the declared type, and a type parameter

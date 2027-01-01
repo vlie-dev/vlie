@@ -63,7 +63,8 @@ keyword renders the class name with the constructor parameters.
 byte-offset data that `crates/vlie-lsp/src/assist.rs` converts to LSP
 responses:
 
-- `hover(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<HoverResult>`
+- `hover(db: &VlieDatabase, file: SourceFile,
+  offset: TextSize) -> Option<HoverResult>`
   (`crates/vlie-service/src/hover.rs`)
 - `library_hover(db: &dyn Db, document: &LibraryDocument, offset: TextSize) -> Option<HoverResult>`
   (`crates/vlie-service/src/library.rs`)
@@ -74,7 +75,8 @@ responses:
   syntax, which `vlie hover` prints as text (SPC-0750)
 - `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>`
   (reused by `completionItem/resolve` in `SPC-0300`)
-- `signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<SignatureHelp>`
+- `signature_help(db: &VlieDatabase, file: SourceFile,
+  offset: TextSize) -> Option<SignatureHelp>`
   (`crates/vlie-service/src/signature.rs`)
 
 Workspace `hover` and `signature_help` read library declarations through
@@ -154,7 +156,7 @@ same rules as below. The rest of the behavior below applies at
   and `Type name` in Java.
 - **Source declarations (`Type`, `TypeAlias`, `Function`, `Field`,
   `Property`, `Constructor`)**: loads the declaration node from
-  `vlie_parser::queries::expanded_cst` or for an anonymous method or
+  `vlie_parser::queries::diet_cst` or for an anonymous method or
   property through its body collector index and the full CST, and
   extracts `header_text` when the declaration and hovered file share a
   language, keeping modifiers, type, name, and parameters while
@@ -228,7 +230,7 @@ same rules as below. The rest of the behavior below applies at
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
 `crates/vlie-service/src/hover.rs`, found through `def_location`, whose
 result is the declaration's documentation as CommonMark. It reads
-`vlie_parser::queries::expanded_cst` (the diet tree, which keeps a
+`vlie_parser::queries::diet_cst` (the diet tree, which keeps a
 declaration's leading trivia and spares a full parse of a closed file)
 and takes the comment `vlie_parser::doc_comment::attached_comment`
 names: a `/** ... */` comment, or, in a Java file only, a run of JEP 467

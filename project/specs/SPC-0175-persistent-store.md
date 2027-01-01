@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-01
 states:
   [
     REQ-1162,
@@ -170,7 +170,7 @@ and, except the `body_cost` table's raw integers, serialized with
 | `declaration_hash` (`DeclarationHash`) | `content_key`                                                                                                                                                                                                                                                                                                                                        | Per-file `DeclarationHash` for the declaration fingerprints                                                                                                                                                                                                                                                                                        | `vlie-service::declarations::DeclarationHashIndex` (`content_indexes`)              |
 | `subtype_edges` (`SubtypeEdges`)       | `path_key`                                                                                                                                                                                                                                                                                                                                           | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 1                                                                                                                                       | `vlie-resolve::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                |
 | `usage` (`Usage`)                      | `path_key`                                                                                                                                                                                                                                                                                                                                           | `StoredUsages`: one `FileUsages` (`stamp` + resolved symbol usages with receiver/expected context) per declaration state, each with the checkouts that read it (`NEEDS_CURRENT_CHECK = true`, checked against the closure or workspace fingerprint the stamp names, `SPC-0270`)                                                                    | `vlie-service::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
-| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                                                                                                                   | `ClassStub` (`CACHE_FORMAT_VERSION = 92`)                                                                                                                                                                                                                                                                                                          | `vlie-stubs::disk_cache`                                                            |
+| `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                                                                                                                   | `ClassStub` (`CACHE_FORMAT_VERSION = 94`)                                                                                                                                                                                                                                                                                                          | `vlie-stubs::disk_cache`                                                            |
 | `decl_index` (`DeclIndex`)             | `<ver:4><jar_hash:16>[release:2]<schema:4><stub_format:4>`; symbol index `<ver:4><jar_hash:16>symbols\0<symbol_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]`; Kotlin class flag `<ver:4><jar_hash:16>kotlin\0\0<presence_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]` | `JarClassIndex` including embedded Kotlin stubs, version 59; `LibrarySymbolIndex` (`LIBRARY_SYMBOL_SCHEMA_VERSION = 3`) under the symbol key (`SPC-0270`); `ClassReferences` (`CLASS_REFERENCES_SCHEMA_VERSION = 1`) under the same key with the marker `classref` (`SPC-0740`); whether the archive has a class with Kotlin metadata (`SPC-0740`) | `vlie-stubs::disk_cache`                                                            |
 | `type_index` (`TypeIndex`)             | `path_key`                                                                                                                                                                                                                                                                                                                                           | `FileTypes` with package, top-level class names and optional Kotlin facade, version 2                                                                                                                                                                                                                                                              | `vlie-def::persist::TypeIndexPersist`                                               |
 | `body_cost` (`BodyCost`)               | `<ver:4><kind:1><content_hash:16>`                                                                                                                                                                                                                                                                                                                   | Little-endian `u64` nanoseconds of measured inference wall time: a body's, or a file's bodies plus its collection (`COST_FORMAT_VERSION = 1`), written by `vlie_analysis::StoreCosts`                                                                                                                                                              | `vlie-analysis::StoreCosts`                                                         |
@@ -548,30 +548,33 @@ pin older retirement markers once pre-retirement leases end.
   validation, and a C `sigsetjmp` trampoline guards every
   read-transaction LMDB lookup (`Database::get`), read-only iterator
   step (`iter` and `prefix_iter`), table-record load before a cursor
-  opens, metadata extent check (`Env::info`), and mapped-slice copy so a
-  `SIGBUS` during a read aborts immediately without substituting a zero
-  page. `Store::get_with`, `Store::get_each_with`, `Store::access`, and
-  reclaim claim retirement copy mapped payloads into a heap buffer
-  inside the trampoline and verify their checksums on the copy after the
-  trampoline returns, before invoking caller callbacks, so callbacks
-  never fault on mapped pages or trigger process-wide zero-page
-  substitution over live B-tree pages. A cursor's creation and drop
-  allocate, so they stay outside the jump. A read transaction reads a
-  table's record from the B-tree at its first use of the table, so every
-  read-side cursor opens through a helper that loads the record with
-  `Database::stat` inside the trampoline first, and the opening itself
-  reads nothing from the map. Linux and macOS identify the LMDB mapping
-  by device, inode and size at open and after resizing. For a fault
-  inside that range outside a `sigsetjmp` frame (such as opening a read
-  transaction or a write transaction), the handler substitutes a zero
-  page and records the fault so locks and destructors run to completion;
-  `Store::read` re-checks the file extent immediately after opening a
-  read transaction so a zeroed meta page never reaches a lookup. Write
-  transactions cannot jump across LMDB's writer mutex, so a truncation
-  racing an active write mutation can still abort inside LMDB. Other
-  faults pass to the preceding handler. Without a known mapping range,
-  only the C probe catches faults. Non-Unix builds use extent, checksum
-  and archive checks.
+  opens, metadata extent check (`Env::info`), and mapped-slice copy.
+  Within the thread's active mapping, a hardware `SIGBUS` or an address
+  or protection fault (`SIGSEGV`) aborts the guarded read immediately
+  without substituting a zero page. `Store::get_with`,
+  `Store::get_each_with`, `Store::access`, and reclaim claim retirement
+  copy mapped payloads into a heap buffer inside the trampoline and
+  verify their checksums on the copy after the trampoline returns,
+  before invoking caller callbacks, so callbacks never fault on mapped
+  pages or trigger process-wide zero-page substitution over live B-tree
+  pages. A cursor's creation and drop allocate, so they stay outside the
+  jump. A read transaction reads a table's record from the B-tree at its
+  first use of the table, so every read-side cursor opens through a
+  helper that loads the record with `Database::stat` inside the
+  trampoline first, and the opening itself reads nothing from the map.
+  Linux and macOS identify the LMDB mapping by device, inode and size at
+  open and after resizing. For a `SIGBUS` inside that range outside a
+  `sigsetjmp` frame (such as opening a read transaction or a write
+  transaction), the handler substitutes a zero page and records the
+  fault so locks and destructors run to completion; `Store::read`
+  re-checks the file extent immediately after opening a read transaction
+  so a zeroed meta page never reaches a lookup. Write transactions
+  cannot jump across LMDB's writer mutex, so a truncation racing an
+  active write mutation can still abort inside LMDB. Other faults,
+  including `SIGSEGV` outside a jump frame and software-raised signals,
+  pass to the preceding handler for that signal. Without a known mapping
+  range, only the C probe catches faults. Non-Unix builds use extent,
+  checksum and archive checks.
 - **Map growth**: An `RwLock` (`gate`) coordinates transactions within a
   process (shared lock for `read`/`try_write`, exclusive lock for `grow`
   and `adopt_map_size`). On `MdbError::MapFull`, `Store::write` doubles
@@ -619,6 +622,11 @@ pin older retirement markers once pre-retirement leases end.
   version while a peer holds the lock leave the store read-only when the
   tables already exist in the format directory, regardless of the
   recorded format metadata.
+- **Reader lifetime (REQ-9899)**. Shared and maintenance environments
+  use `MDB_NOTLS`. Each read transaction releases its slot in `lock.mdb`
+  when it ends, while the environment is still open. Worker threads can
+  finish their thread-local cleanup after the last lease closes without
+  touching the unmapped reader table.
 - **Cross-process concurrency (REQ-9899)**: `Store::shared` enforces one
   open LMDB `Env` per canonical directory per process. `record_format`
   runs once under a per-directory guard, recording the store format and
@@ -647,7 +655,7 @@ pin older retirement markers once pre-retirement leases end.
 | Bad checksum or invalid archive in a read      | Quarantines the store and returns a miss.                                                                                                                 |
 | Bad checksum or invalid archive in a merge     | Quarantines the store, keeps the stored value and fails the write with `StoreError::Corrupt`.                                                             |
 | A value can't be encoded or merged             | The transaction ends without a change, and the write returns the error.                                                                                   |
-| Unix read guard encounters `SIGBUS`            | Aborts the read via `sigsetjmp`, discards the result, and marks the environment corrupt without issuing a write into the damaged map.                     |
+| Unix read guard catches a mapping fault        | Aborts the read via `sigsetjmp`, discards the result, and marks the environment corrupt without issuing a write into the damaged map.                     |
 | Another build's table version                  | Treated as a miss; other build's entries remain untouched (up to 4 retained versions per table, REQ-1162).                                                |
 | Different `STORE_FORMAT_VERSION`               | Opens a separate `format-<N>` directory beside the existing one.                                                                                          |
 | LMDB `MapFull`                                 | Acquires exclusive `gate`, doubles `map_size`, and retries the write transaction.                                                                         |

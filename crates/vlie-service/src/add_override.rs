@@ -10,7 +10,7 @@ use vlie_def::{DeclKind, MemberItem, Modifiers, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::{make, modifier_annotations};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, FqName, SourceFile, WellKnownAnnotation};
+use vlie_salsa::{Db, FqName, SourceFile, VlieDatabase, WellKnownAnnotation};
 
 use crate::fixes::{ActionKind, FixData, FixProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
@@ -40,7 +40,7 @@ impl FixProvider for AddOverride {
 
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -56,7 +56,7 @@ impl FixProvider for AddOverride {
     fn compute(
         &self,
         _registry: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,

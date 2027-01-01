@@ -16,7 +16,7 @@ use rowan::NodeOrToken;
 use text_size::TextRange;
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::ast::java::{ParamList, modifier_annotations};
-use vlie_parser::ast::kotlin::{KtParamList, KtPrimaryConstructor};
+use vlie_parser::ast::kotlin::{HasParams, KtParamList, KtPrimaryConstructor};
 use vlie_parser::{AstNode, SyntaxNode};
 
 use crate::ClassParameterRole;

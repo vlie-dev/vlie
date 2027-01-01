@@ -1,3 +1,4 @@
+//! enable: K20003
 //! varies: the `val` has its value from its declaration
 //! tests: K21002 dead-code-after-jump
 // The dead assignment after the `return` starts from the state the `return`

@@ -339,7 +339,7 @@ mod tests {
     use salsa::{Database, Durability};
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
     use vlie_common::{ContentHash, Language};
-    use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+    use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
     use vlie_service::fixes::{ActionKind, FixData, FixProvider, FixRegistry};
     use vlie_service::formatting::FormatOptions;
     use vlie_service::transaction::{RefactoringTransaction, TransactionError};
@@ -354,7 +354,7 @@ mod tests {
     static OPTION_ENTERED: Mutex<Option<oneshot::Sender<()>>> = Mutex::new(None);
     static COMPUTE_ENTERED: Mutex<Option<oneshot::Sender<()>>> = Mutex::new(None);
 
-    fn pause_until_cancelled(db: &dyn Db, entered: &Mutex<Option<oneshot::Sender<()>>>) {
+    fn pause_until_cancelled(db: &VlieDatabase, entered: &Mutex<Option<oneshot::Sender<()>>>) {
         if let Some(tx) = entered.lock().take() {
             let _ = tx.send(());
         }
@@ -379,7 +379,7 @@ mod tests {
 
         fn offer_range(
             &self,
-            db: &dyn Db,
+            db: &VlieDatabase,
             file: SourceFile,
             _: TextRange,
         ) -> Vec<(String, FixData)> {
@@ -398,7 +398,12 @@ mod tests {
             )]
         }
 
-        fn options(&self, db: &dyn Db, _: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
+        fn options(
+            &self,
+            db: &VlieDatabase,
+            _: SourceFile,
+            data: &FixData,
+        ) -> Vec<RefactoringOption> {
             let FixData::Refactoring { .. } = data else {
                 return Vec::new();
             };
@@ -416,7 +421,7 @@ mod tests {
         fn compute(
             &self,
             _: &[&dyn FixProvider],
-            db: &dyn Db,
+            db: &VlieDatabase,
             file: SourceFile,
             data: &FixData,
             _: &FormatOptions,

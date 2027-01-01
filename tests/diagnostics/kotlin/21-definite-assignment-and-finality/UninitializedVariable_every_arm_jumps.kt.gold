@@ -1,4 +1,5 @@
 ## Source
+//! enable: K20003
 //! tests: K21001 every-arm-jumps
 // Every arm of the `when` returns, so the code after it is dead and starts
 // from the arms' jumps, where `x` is still unassigned.
@@ -14,5 +15,5 @@ fun f(b: Boolean): Int {
 
 ## Diagnostics
   (count: 2)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..10:13   "return x"
-K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  10:12..10:13  "x"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:5..11:13   "return x"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  11:12..11:13  "x"

@@ -50,7 +50,7 @@ pub fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'d
     out
 }
 
-/// Where each declaration node of `file`'s expanded tree lies, in collector
+/// Where each declaration node of `file`'s diet tree lies, in collector
 /// order, so the span of `FileAstId` `n` is at index `n`. It holds ranges
 /// and kinds and no syntax node, because a node can't cross a query
 /// boundary, and [`declaration_node_at`] finds the node again. A lookup by
@@ -59,7 +59,7 @@ pub fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'d
 /// (BUG-0906).
 #[salsa::tracked(returns(clone))]
 pub fn declaration_spans(db: &dyn Db, file: SourceFile) -> Arc<[(TextRange, SyntaxKind)]> {
-    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let parse = vlie_parser::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     declaration_nodes(&root, file.language(db))
         .iter()
@@ -68,7 +68,7 @@ pub fn declaration_spans(db: &dyn Db, file: SourceFile) -> Arc<[(TextRange, Synt
 }
 
 /// The declaration node `span`, one of [`declaration_spans`], names in
-/// `root`, the expanded tree of the file the span came from.
+/// `root`, the diet tree of the file the span came from.
 pub fn declaration_node_at(
     root: &SyntaxNode,
     (range, kind): (TextRange, SyntaxKind),
@@ -117,7 +117,7 @@ pub fn declaration_named(
         .enumerate()
         .filter(|(_, (range, _))| range.contains_range(token.text_range()))
         .min_by_key(|(_, (range, _))| range.len())?;
-    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let parse = vlie_parser::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let declaration = declaration_node_at(&root, span)?;
     // The declarators of a Java field share its declaration node, and each
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn declaration_node_at_returns_none_for_out_of_bounds_range() {
         let (db, file) = vlie_salsa::TestDb::single_java("class A {}");
-        let root = vlie_parser::queries::expanded_cst(db.db(), file).cst();
+        let root = vlie_parser::queries::diet_cst(db.db(), file).cst();
         let past_end = TextRange::new(rowan::TextSize::from(50), rowan::TextSize::from(60));
         assert!(declaration_node_at(&root, (past_end, SyntaxKind::CLASS_DECL)).is_none());
     }

@@ -63,11 +63,7 @@ impl SyntaxDocument {
         match self {
             SyntaxDocument::File(file) => (
                 vlie_def::queries::item_tree(db, *file).clone(),
-                SyntaxNode::new_root(
-                    vlie_parser::queries::expanded_cst(db, *file)
-                        .green()
-                        .clone(),
-                ),
+                SyntaxNode::new_root(vlie_parser::queries::diet_cst(db, *file).green().clone()),
             ),
             SyntaxDocument::Library(document) => {
                 let (tree, root) = library_declarations(document);

@@ -76,7 +76,7 @@ read.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/33-compilation/WarningsWithWerror.java,
@@ -98,8 +98,7 @@ javac 25's `JavaCompiler.errorCount` reports
 set, `log.nerrors` is 0, and `log.nwarnings` is above 0, counted over
 one javac run; a compilation that already has an error gets no second
 one, and a non-mandatory javac warning suppressed by `-nowarn` (any
-warning outside javac's mandatory `deprecation`, `removal`, `unchecked`,
-`preview`, and `sun.proprietary` categories) is not counted.
+warning that REQ-1292 doesn't list as mandatory) is not counted.
 
 ## REQ-6903
 
@@ -1251,12 +1250,14 @@ it, which the Gradle cache does not hold, causing spring's
 
 - class: functional
 - status: approved
-- revised: 2026-12-05
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/33-compilation/UnknownEnumConstant.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_negative.java,
+  tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_javac27_classfile_lint.java,
   tests/diagnostics/java/33-compilation/UnknownEnumConstantReason_another_compilation.java]
 
 For each enum constant that an annotation in a class file a
@@ -1270,7 +1271,9 @@ and for a constant the enum class the compilation finds doesn't declare,
 because javac 25's `ClassReader` looks each constant up as it completes
 the class file's annotations, logs why the first look for a missing
 class fails, and marks the class missing for the rest of the
-compilation.
+compilation. From javac 27 on, both are warnings of the lint category
+`classfile`, so Vlie MUST report them in a compilation by javac 27 or
+newer only where that category is on.
 
 A compilation whose class path holds spotbugs' `NonNull.class`,
 annotated `@Nonnull(when = When.ALWAYS)`, but not jsr305's

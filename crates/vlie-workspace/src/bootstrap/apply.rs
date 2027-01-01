@@ -7,8 +7,8 @@ use super::*;
 
 /// Intern a scan's files into `vfs` and `db` and populate the Salsa
 /// [`Workspace`] input, merged with what earlier roots put there.
-pub fn apply_workspace_scan<D: Db>(
-    db: &mut D,
+pub fn apply_workspace_scan(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     scan: WorkspaceScan,
 ) -> BootstrapReport {
@@ -17,8 +17,8 @@ pub fn apply_workspace_scan<D: Db>(
 
 /// Intern a scan's files into `vfs` and `db`, optionally sharing source texts
 /// and derived artifacts through `interner_ctx`.
-pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
-    db: &mut D,
+pub(crate) fn apply_workspace_scan_with_interner(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     scan: WorkspaceScan,
     mut interner_ctx: Option<(
@@ -413,8 +413,8 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
 /// VFS already holds: a scanned file's, installed from its read, or a
 /// view's, which shares its file's. Nothing here reads the disk, so the
 /// language server applies a scan on its main loop without blocking on I/O.
-pub(crate) fn intern_into_db_with_shared<D: Db>(
-    db: &mut D,
+pub(crate) fn intern_into_db_with_shared(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     file_id: FileId,
     shared: Option<vlie_salsa::SharedContent>,

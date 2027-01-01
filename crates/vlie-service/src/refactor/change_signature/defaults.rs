@@ -228,7 +228,7 @@ fn java_constant(
         Constant::Long(value) => Some(format!("{value}L")),
         Constant::Float(value) => Some(floating(f64::from(value), value, "f")),
         Constant::Double(value) => Some(floating(value, value, "d")),
-        Constant::String(value) => Some(quoted(value.to_units(), '"')),
+        Constant::String(value) => Some(quoted(value.text()?.to_units(), '"')),
         Constant::Unsigned(_) => None,
     }
 }

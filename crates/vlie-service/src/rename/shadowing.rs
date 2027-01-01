@@ -7,10 +7,11 @@ use std::cmp::Reverse;
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
+use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_hir::{BindingId, BodyWithSourceMap, DefKind, ScopeIdx};
-use vlie_salsa::Db;
+use vlie_salsa::VlieDatabase;
 
 use crate::navigation::symbol_at;
 use crate::range_tree::RangeTree;
@@ -26,7 +27,7 @@ use crate::range_tree::RangeTree;
 ///
 /// The HIR scope of each expression decides whether the binding reaches it.
 pub(super) fn shadowing<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     symbol: &DefKind<'db>,
     new_name: &str,
     ranges: &[(FileId, TextRange)],

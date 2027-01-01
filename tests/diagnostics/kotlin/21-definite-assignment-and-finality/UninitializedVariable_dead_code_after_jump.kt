@@ -1,3 +1,4 @@
+//! enable: K20003
 //! tests: K21001 dead-code-after-jump
 // Dead code after `throw`, `break` and `continue` starts from the state each
 // jump left: a local assigned before the jump reads as assigned, one left

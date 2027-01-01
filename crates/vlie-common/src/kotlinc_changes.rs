@@ -7,6 +7,7 @@
 //! See `project/specs/SPC-0180-target-language-versions.md` for the rule.
 
 use crate::KotlinVersion;
+use crate::version::version_number;
 
 /// The version of a kotlinc release, such as `2.4.20` or `2.5.0-RC`.
 ///
@@ -42,9 +43,9 @@ impl KotlinCompilerVersion {
             .split_once('-')
             .map_or((text, None), |(version, suffix)| (version, Some(suffix)));
         let mut parts = version.split('.');
-        let major = parts.next()?.parse().ok()?;
-        let minor = parts.next()?.parse().ok()?;
-        let patch = parts.next().map_or(Some(0), |patch| patch.parse().ok())?;
+        let major = version_number(parts.next()?)?;
+        let minor = version_number(parts.next()?)?;
+        let patch = parts.next().map_or(Some(0), version_number)?;
         if parts.next().is_some() {
             return None;
         }
@@ -87,6 +88,9 @@ pub enum KotlincChange {
     /// A lambda of a constructor of a `java.util.function` interface is
     /// warned about when it gives `null` for a non-null result.
     SamConstructorResult,
+    /// Two nullability defaults of one Java declaration have to agree, and
+    /// JSpecify's `@NullUnmarked` ends an outer default.
+    JavaScopeDefaults,
     /// A `when` statement has to cover a subject whose type is an intersection,
     /// a captured type or a type parameter, where an enum, a sealed type or
     /// `Boolean` is a part or a bound of it. The bounds of a type parameter
@@ -123,6 +127,8 @@ pub enum KotlincChange {
     /// `@Unmodifiable` and `@UnmodifiableView` make a Java collection
     /// read-only.
     JavaMutabilityAnnotations,
+    /// `io.vertx.codegen.annotations.Nullable` says what is nullable in Java.
+    VertxAnnotations,
     /// A comparison whose left operand is of a type parameter's type no
     /// longer gives either operand the other's type.
     TypeParameterEquality,
@@ -138,7 +144,8 @@ impl KotlincChange {
             Self::UpdateNeedsSetter => version(2, 0, 10),
             Self::DestructuringInWhenSubject
             | Self::RedundantProjectionInAnyType
-            | Self::SamConstructorResult => version(2, 0, 20),
+            | Self::SamConstructorResult
+            | Self::JavaScopeDefaults => version(2, 0, 20),
             Self::WhenOverCompoundType
             | Self::InlineValueConflict
             | Self::SuperCallInheritedDefault => version(2, 1, 20),
@@ -150,7 +157,7 @@ impl KotlincChange {
             | Self::JavaNullabilityOfReturnedValue
             | Self::ExplicitNullableJavaTypeArgument => version(2, 2, 0),
             Self::RedundantNullable | Self::ContextSensitiveAmbiguity => version(2, 3, 0),
-            Self::JavaMutabilityAnnotations => version(2, 3, 20),
+            Self::JavaMutabilityAnnotations | Self::VertxAnnotations => version(2, 3, 20),
             Self::TypeParameterEquality => version(2, 4, 0),
             Self::NoSamConversionToSealedJava => version(2, 5, 0),
         }

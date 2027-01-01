@@ -549,7 +549,7 @@ impl DeclarationValue {
         call: &'static str,
         limit: i32,
         eval: &Evaluator<'v, '_, '_>,
-        query: fn(&dyn vlie_salsa::Db, &DefKind<'_>) -> Vec<vlie_service::Call>,
+        query: fn(&vlie_salsa::VlieDatabase, &DefKind<'_>) -> Vec<vlie_service::Call>,
         callers: Callers,
     ) -> starlark::Result<Value<'v>> {
         let limit = Limit::new(limit)?;

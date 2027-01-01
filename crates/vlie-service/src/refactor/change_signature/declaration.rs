@@ -9,7 +9,7 @@ use vlie_common::{Language, SyntaxKind};
 use vlie_def::{FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_salsa::{DeclOrigin, SourceFile, VlieDatabase};
 
 use super::Refusal;
 use super::effects::tokens;
@@ -21,7 +21,7 @@ use crate::symbol::SymbolId;
 
 /// A Java method or a Kotlin function of a workspace file.
 pub(super) struct Declaration<'db> {
-    pub(super) db: &'db dyn Db,
+    pub(super) db: &'db VlieDatabase,
     pub(super) file: SourceFile,
     pub(super) view: vlie_def::ClassViewKey<'db>,
     pub(super) member: MemberId<'db>,
@@ -36,7 +36,11 @@ pub(super) struct Declaration<'db> {
 impl<'db> Declaration<'db> {
     /// The function whose parameter `range` stands in, and the parameter's
     /// index.
-    pub(super) fn at(db: &'db dyn Db, file: SourceFile, range: TextRange) -> Option<(Self, usize)> {
+    pub(super) fn at(
+        db: &'db VlieDatabase,
+        file: SourceFile,
+        range: TextRange,
+    ) -> Option<(Self, usize)> {
         let root = vlie_parser::queries::full_cst(db, file).cst();
         let (parameter, node) = vlie_parser::positioning::token_at_offset(&root, range.start())
             .filter_map(|token| {
@@ -61,7 +65,7 @@ impl<'db> Declaration<'db> {
     }
 
     /// The function `id` names, when `file` still declares it.
-    pub(super) fn named(db: &'db dyn Db, file: SourceFile, id: &SymbolId) -> Option<Self> {
+    pub(super) fn named(db: &'db VlieDatabase, file: SourceFile, id: &SymbolId) -> Option<Self> {
         let symbol = id.resolve(db)?;
         let DefKind::Function(member) = symbol else {
             return None;
@@ -78,7 +82,7 @@ impl<'db> Declaration<'db> {
     }
 
     fn new(
-        db: &'db dyn Db,
+        db: &'db VlieDatabase,
         file: SourceFile,
         member: MemberId<'db>,
         node: SyntaxNode,
@@ -461,7 +465,7 @@ pub(super) fn may_read(token: &SyntaxToken, name: &str) -> bool {
 
 /// The item of `member`, a member of a source class or of a Kotlin file's
 /// facade.
-fn function_item(db: &dyn Db, member: MemberId<'_>) -> Option<FunctionItem> {
+fn function_item(db: &VlieDatabase, member: MemberId<'_>) -> Option<FunctionItem> {
     let DeclOrigin::Source(file) = member.owner.origin(db) else {
         return None;
     };

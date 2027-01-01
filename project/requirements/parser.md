@@ -539,9 +539,11 @@ release builds. Debug builds MUST assert that the context is set.
   tests/diagnostics/java/01-syntax/NotAStatement_switch_rule_expression.java,
   tests/diagnostics/java/01-syntax/UnexpectedInExpression_void_without_class.java,
   tests/diagnostics/java/01-syntax/UnexpectedInExpression_void_without_class_negative.java,
+  tests/diagnostics/kotlin/01-syntax/AnnotationArgumentsInBracketsRecovery.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_missing_type.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedType_missing_type_negative.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_missing_condition.kt,
+  tests/diagnostics/kotlin/01-syntax/NullableMarkerWithoutTypeRecovery.kt,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInAsExpression_missing_type.kt,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInCallArguments_two_arguments_without_comma.kt,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInCatchClause_missing_type.kt,
@@ -639,7 +641,8 @@ Running the typed-CST code generator twice on the same `java.ungram` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/java_make.rs,
+- tests: [crates/vlie-parser/tests/it/ast_accessors.rs,
+  crates/vlie-parser/tests/it/java_make.rs,
   crates/vlie-parser/tests/it/kotlin_make.rs]
 
 Every generated typed CST node for Java and Kotlin MUST cast from a
@@ -1344,8 +1347,8 @@ The Kotlin parser MUST parse type aliases, secondary constructors, and
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/AnnotationShapesBeforeDeclarationsAreClean.kt,
+- tests: [crates/vlie-parser/tests/it/kotlin_annotations.rs,
+  tests/diagnostics/kotlin/01-syntax/AnnotationShapesBeforeDeclarationsAreClean.kt,
   tests/layers/cst/kotlin/unit_annotation_with_type_arg_no_wrapper_node.kt,
   tests/layers/cst/kotlin/unit_annotation_qualified_with_type_arg_flat.kt,
   tests/layers/cst/kotlin/unit_annotation_multiple_type_args_flat.kt,
@@ -1405,9 +1408,11 @@ statements such as `+=` and `-=`.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/DestructuringEntriesAreClean.kt,
+- tests: [crates/vlie-parser/tests/it/kotlin_destructuring.rs,
+  tests/diagnostics/kotlin/01-syntax/DestructuringEntriesAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/DestructuringEntryErrors.kt,
+  tests/diagnostics/kotlin/01-syntax/DestructuringInBodiesIsClean.kt,
+  tests/diagnostics/kotlin/01-syntax/DestructuringOutsideBody.kt,
   tests/layers/cst/kotlin/DestructuringDecl.kt,
   tests/pipeline/kotlin/02-statements/stmt_val_destructuring_decl.kt]
 
@@ -1934,7 +1939,10 @@ declarations.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/corpus/check/mod.rs,
+  crates/vlie-parser/tests/it/kotlin_annotations.rs,
+  crates/vlie-parser/tests/it/kotlin_destructuring.rs,
   crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/01-syntax/AnnotatedFullFormDestructuringIsClean.kt,
   crates/vlie-testsuite/tests/diagnostics.rs,
   tests/pipeline/kotlin/03-declarations/decl_full_form_destructuring_declarations.kt,
   tests/layers/cst/kotlin/NameBasedDestructuring.kt]

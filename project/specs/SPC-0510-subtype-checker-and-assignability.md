@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-2050,
@@ -237,18 +237,15 @@ impl<'db> SubtypeChecker<'db> {
 
 `SubtypeChecker::is_subtype` guards against recursive cycles via
 `visited` and depth bounds (`MAX_SUBTYPE_DEPTH = 64`,
-`MAX_ALIAS_UNWRAP_DEPTH = 16`, `MAX_ENCLOSING_TYPE_ARG_DEPTH = 16`,
-returning `false` on a cycle or depth cap), memoizes non-cycle-dependent
-top-level and nested results in `subtype_memo` (evicting and clearing
-the cache on reaching `MAX_SUBTYPE_MEMO = 2048` so active comparisons on
-reused checkers stay memoized without unbounded growth), and checks
-rules in order, returning on the first match (REQ-2050). `is_subtype`,
-`is_assignable`, and `unify` return `bool` and never panic (REQ-2013).
+`MAX_ENCLOSING_TYPE_ARG_DEPTH = 16`, returning `false` on a cycle or
+depth cap), memoizes non-cycle-dependent top-level and nested results in
+`subtype_memo` (evicting and clearing the cache on reaching
+`MAX_SUBTYPE_MEMO = 2048` so active comparisons on reused checkers stay
+memoized without unbounded growth), and checks rules in order, returning
+on the first match (REQ-2050). `is_subtype`, `is_assignable`, and
+`unify` return `bool` and never panic (REQ-2013).
 
-1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs. **Alias
-   transparency**: Expands `Alias { expansion, .. }` on either side and
-   retries before inspecting either type's kind or nullability in the
-   remaining rules.
+1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs.
 2. **Error and inference-variable absorption**: `Error` and `InferVar`
    absorb on either side (`Error <: T`, `T <: Error`, `InferVar <: T`,
    `T <: InferVar`).
@@ -260,7 +257,7 @@ rules in order, returning on the first match (REQ-2050). `is_subtype`,
   null-to-primitive rejection (`REQ-2460`) across both non-generic
   overload applicability (`walk/overload.rs`) and
   `JavaPolicy::reduce_ground` (`infer/java.rs`), relying on
-  `Type::with_nullability_everywhere` preserving `TypeKind::Never`'s
+  `Type::with_nullability_stripped` preserving `TypeKind::Never`'s
   nullability when stripping to `Nullability::Unknown` (`SPC-0500`).
 - Kotlin `Nothing` (`Never + NotNull`) and `Nothing?`
   (`Never + Nullable`) check `sub_null.is_subtype_of(sup_null)`,
@@ -332,8 +329,8 @@ rules in order, returning on the first match (REQ-2050). `is_subtype`,
   `Nullability::Unknown` via `with_nullability_stripped` only when at
   least one side carries platform nullability
   (`contains_platform_nullability`), including platform nullability
-  within intersection components, captured or flexible bounds, and alias
-  expansions. Pure-Kotlin comparisons retain their nullability.
+  within intersection components and captured or flexible bounds.
+  Pure-Kotlin comparisons retain their nullability.
   `star_within_upper_bound` checks whether a `*` / `?` argument's
   declared upper bounds from the reader's declaration provider
   (including modeled Kotlin builtins) reach a covariant target bound,
@@ -355,13 +352,13 @@ rules in order, returning on the first match (REQ-2050). `is_subtype`,
   canonicalized symmetric pair memoization in `invariant_memo`, cleared
   on reaching `MAX_SUBTYPE_MEMO = 2048` so fresh deep comparisons on a
   reused checker stay linear rather than exponential in depth), and
-  checks exact `TypeKind` equality otherwise. Aliases on either side
-  expand before the invariant comparison. The rigid type-variable guard
-  applies at each invariant position, including nested array elements
-  and enclosing types, and rejects every concrete type kind against a
-  rigid variable. A platform variable matches a definitely non-null
-  occurrence of that same variable, including in an invariant argument.
-  Under `distinct_rigid`, distinct rigid variables also fail to match. A
+  checks exact `TypeKind` equality otherwise. Type resolution expands
+  aliases before comparison. The rigid type-variable guard applies at
+  each invariant position, including nested array elements and enclosing
+  types, and rejects every concrete type kind against a rigid variable.
+  A platform variable matches a definitely non-null occurrence of that
+  same variable, including in an invariant argument. Under
+  `distinct_rigid`, distinct rigid variables also fail to match. A
   `Captured` type is distinct from a rigid `TypeParam` in invariant
   type-argument positions (`rigid_mismatch`, making `(List<T>) some` on
   `List<? extends T>` unchecked `J09012`).
@@ -433,9 +430,8 @@ rules in order, returning on the first match (REQ-2050). `is_subtype`,
 - **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`;
   `T <: Flexible(L, U)` iff `T <: U`. Constraint reduction constructs
   these intervals for Kotlin's platform inference variables (SPC-0570).
-  The checker expands the appropriate end after alias expansion and
-  before the nullability, bottom, rigid type parameter and capture
-  rules.
+  The checker expands the appropriate end before the nullability,
+  bottom, rigid type parameter and capture rules.
 
 `is_subtype_or_primitive_widening` adds JLS §5.1.2 primitive widening on
 top of `is_subtype` for overload most-specific selection (JLS
@@ -702,8 +698,8 @@ recursion bounding keeping probe-set latency regression below 10%):
   ID, and `lub_memo` is bypassed whenever `lub_in_progress` or `visited`
   is non-empty.
 - **`common_supertype(&mut self, a: Type, b: Type)`**: Pairwise LUB used
-  by Kotlin and 2-argument callers, handling identity, type-alias
-  expansion, `Error`/`InferVar` absorption (REQ-7902), bottom (`Never` /
+  by Kotlin and 2-argument callers, handling identity,
+  `Error`/`InferVar` absorption (REQ-7902), bottom (`Never` /
   `kotlin.Nothing`) absorption preserving nullable bottom (`Nothing?` /
   `null`) as `Nullable` on the result (materializing an untyped
   `IntegerLiteral` to its default `Int`/`UInt` before marking it

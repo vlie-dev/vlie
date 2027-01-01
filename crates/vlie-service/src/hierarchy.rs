@@ -13,7 +13,7 @@ use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind};
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, VlieDatabase};
 
 use crate::navigation::{
     Destination, def_location, def_name, destination, location_target, symbol_at, symbols_at,
@@ -29,7 +29,7 @@ pub use vlie_infer::{warm_subtypes, workspace_subtypes as subtypes};
 
 /// The declaration of the name at `offset`: the `expect` declaration for a
 /// Kotlin `actual`, and the definition otherwise (REQ-9834).
-pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
+pub fn declaration(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec<Destination> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
     }
@@ -90,7 +90,11 @@ pub struct HierarchyItem {
 
 /// The type the name at `offset` declares or names, or the local or
 /// anonymous class [`body_class_at`] finds there when no name does.
-pub fn type_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<TypeId<'db>> {
+pub fn type_at<'db>(
+    db: &'db VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<TypeId<'db>> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return None;
     }
@@ -197,7 +201,11 @@ pub fn supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
 /// The methods, constructors or Kotlin properties the name at `offset`
 /// declares or names ([`symbols_at`]): a property's accessors are calls,
 /// which run its getter's and setter's bodies.
-pub fn callables_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>> {
+pub fn callables_at<'db>(
+    db: &'db VlieDatabase,
+    file: SourceFile,
+    offset: TextSize,
+) -> Vec<DefKind<'db>> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return Vec::new();
     }
@@ -296,7 +304,11 @@ mod tests {
     }
 
     /// The one callable the name at `offset` denotes.
-    fn only_callable<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> DefKind<'db> {
+    fn only_callable<'db>(
+        db: &'db VlieDatabase,
+        file: SourceFile,
+        offset: TextSize,
+    ) -> DefKind<'db> {
         let found = callables_at(db, file, offset);
         assert_eq!(found.len(), 1);
         found[0]

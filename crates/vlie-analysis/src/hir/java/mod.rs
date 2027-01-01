@@ -15,6 +15,7 @@ mod library_calls;
 pub(super) use library_calls::SimplifiableLibraryCalls;
 mod pattern_redeclaration;
 mod preview_use;
+mod string_limits;
 mod synthetic_names;
 mod this_escape;
 mod varargs;
@@ -36,5 +37,6 @@ pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
         &varargs::AnonymousConstructorVarargsCheck,
         &this_escape::ThisEscapeCheck,
         &pattern_redeclaration::PatternRedeclarationCheck,
+        &string_limits::StringConstantLimitsCheck,
     ]
 }

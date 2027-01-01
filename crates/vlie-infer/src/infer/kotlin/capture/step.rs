@@ -240,18 +240,6 @@ pub(super) fn eval_type<'db>(
                 capture_depth,
             });
         }
-        TypeKind::Alias { expansion, .. } => {
-            stack.push(Step::FinishAlias {
-                orig: ty,
-                expansion: *expansion,
-                dir,
-            });
-            stack.push(Step::Eval {
-                ty: *expansion,
-                dir,
-                capture_depth,
-            });
-        }
         _ => values.push((ty, false)),
     }
 }

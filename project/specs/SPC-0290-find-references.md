@@ -63,8 +63,8 @@ build directly on these queries.
 search and persisted usage projection.
 
 ```rust
-pub fn symbols_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>>;
-pub fn find_references(db: &dyn Db, symbol: &DefKind<'_>, include_declaration: bool) -> Vec<Reference>;
+pub fn symbols_at<'db>(db: &'db VlieDatabase, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>>;
+pub fn find_references(db: &VlieDatabase, symbol: &DefKind<'_>, include_declaration: bool) -> Vec<Reference>;
 
 pub enum ReferenceKind { Declaration, Read, Write, TypeRef, Import, Operator }
 pub struct Reference { pub file: FileId, pub range: TextRange, pub kind: ReferenceKind }

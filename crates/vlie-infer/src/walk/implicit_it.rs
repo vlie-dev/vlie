@@ -480,7 +480,6 @@ fn is_no_target_bounded<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: 
     }
     match ty.kind(ctx.db) {
         TypeKind::Primitive(_) | TypeKind::Array(_) | TypeKind::Unit => true,
-        TypeKind::Alias { expansion, .. } => is_no_target_bounded(ctx, *expansion, depth + 1),
         TypeKind::Flexible { lower, .. } => is_no_target_bounded(ctx, *lower, depth + 1),
         TypeKind::Applied { .. } => {
             matches!(target_descriptor(ty, ctx), Descriptor::NotFunctional(_))

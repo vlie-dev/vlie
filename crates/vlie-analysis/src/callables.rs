@@ -420,7 +420,6 @@ impl<'db> ReceiverKeys<'db> {
                     stack.push((*upper, depth));
                     stack.push((*lower, depth));
                 }
-                TypeKind::Alias { expansion, .. } => stack.push((*expansion, depth)),
                 TypeKind::TypeParam { .. }
                 | TypeKind::Error
                 | TypeKind::Never

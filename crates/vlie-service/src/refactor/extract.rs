@@ -11,7 +11,7 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{ContentHash, Language, SyntaxKind};
 use vlie_parser::{SyntaxNode, positioning::significant_range};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_types::{Type, TypeFlags, TypeKind};
 
 use super::change_signature::effects::{Evaluation, tokens};
@@ -47,7 +47,7 @@ impl FixProvider for ExtractLocal {
     }
     fn offer_range(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
@@ -55,7 +55,7 @@ impl FixProvider for ExtractLocal {
     }
     fn offer_range_with_options(
         &self,
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         range: TextRange,
         refactor_options: &[(String, String)],
@@ -115,7 +115,7 @@ impl FixProvider for ExtractLocal {
         }
         actions
     }
-    fn cli_option_keys(&self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
+    fn cli_option_keys(&self, db: &VlieDatabase, file: SourceFile, data: &FixData) -> Vec<SmolStr> {
         if !matches!(data, FixData::ExtractLocal { .. }) {
             return Vec::new();
         }
@@ -127,7 +127,7 @@ impl FixProvider for ExtractLocal {
     fn compute(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -137,7 +137,7 @@ impl FixProvider for ExtractLocal {
     fn compute_with_options(
         &self,
         _: &[&dyn FixProvider],
-        db: &dyn Db,
+        db: &VlieDatabase,
         file: SourceFile,
         data: &FixData,
         options: &FormatOptions,
@@ -327,7 +327,7 @@ fn expression_type<'db>(
 /// one of its arguments, and moving the selection to the front of the
 /// statement could change that value.
 fn overtakes_callee(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     selection: &Selection,
@@ -379,7 +379,7 @@ fn keep_constant(
 }
 
 fn typed_occurrences<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &SyntaxNode,
     constants: &Constants<'db>,
@@ -520,7 +520,7 @@ struct ExtractRequest<'a> {
 }
 
 fn compute(
-    db: &dyn Db,
+    db: &VlieDatabase,
     file: SourceFile,
     request: ExtractRequest<'_>,
 ) -> Result<RefactoringTransaction, TransactionError> {

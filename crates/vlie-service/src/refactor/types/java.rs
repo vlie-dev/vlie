@@ -103,7 +103,6 @@ fn check_denotable<'db>(db: &'db dyn Db, ty: Type<'db>) -> Result<(), Unrepresen
             TypeKind::Flexible { lower, upper } => {
                 pending.extend([(*lower, reference), (*upper, reference)]);
             }
-            TypeKind::Alias { expansion, .. } => pending.push((*expansion, reference)),
             TypeKind::Captured {
                 owner,
                 index,
@@ -192,7 +191,6 @@ impl<'db> Writer<'_, 'db> {
                 node
             }
             TypeKind::Flexible { lower, .. } => self.node(*lower, reference),
-            TypeKind::Alias { expansion, .. } => self.node(*expansion, reference),
             TypeKind::Intersection(_) => Err(Unrepresentable::Intersection),
             TypeKind::Error
             | TypeKind::Never

@@ -26,6 +26,9 @@ vlie-test-support = { path = "../vlie-test-support" }
 text-size = { workspace = true }
 parking_lot = { workspace = true }
 proptest = "1"
+# The tree grammars the typed AST is generated from, which the tests compare
+# with the trees the parsers build.
+ungrammar = "1.16"
 
 [[test]]
 name = "it"

@@ -13,12 +13,12 @@ fun softKeywordBracketLambda(block: (Pair<Int, Int>) -> Int) {
 }
 
 fun annotatedFullForm(source: Source) {
-    (@Ann val a, @Ann var b: String = second) = source
+    @Ann (val a = first, var b: String = second) = source
 }
 
 fun bracketedFullForm(source: Source) {
     [val a, var b: String] = source
-    [@Ann val c, var d] = source
+    @Ann [val c, var d] = source
 }
 
 fun multiLineFullForm(source: Source) {

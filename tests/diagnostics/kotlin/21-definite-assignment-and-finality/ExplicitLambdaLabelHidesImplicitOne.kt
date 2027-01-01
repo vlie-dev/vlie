@@ -1,4 +1,5 @@
-//! verdict: kotlinc 2.5.0 reject h=9f19dd1ebd4fe8d8 UNINITIALIZED_VARIABLE@20:12 UNINITIALIZED_VARIABLE@30:12
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 reject h=9f19dd1ebd4fe8d8 UNINITIALIZED_VARIABLE@21:12 UNINITIALIZED_VARIABLE@31:12
 // `return@name` leaves the innermost function literal of that name, whether
 // the name is written on the literal or is the called function's. A literal
 // with a written label doesn't have the function's name.

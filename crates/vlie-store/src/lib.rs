@@ -52,10 +52,12 @@
 //! | Clearing a closed store removes all retained versions. | pure data structure or algorithm | REQ-8620 | `tests::maintenance_clear_respects_live_mapping_and_removes_all_versions` |
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
 //! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
+//! | Inaccessible B-tree and metadata pages abort the read and mark the store corrupt. | concurrency or error path | REQ-8632 | `sys::tests::inaccessible_pages_abort_btree_and_metadata_reads` |
 //! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
 //! | Malformed version metadata quarantines the store before pruning. | error path | REQ-1162 | `tests::review_malformed_version_record_quarantines_store_before_pruning` |
 //! | Prefix retention and deletion preserve adjacent keys and other versions. | pure data structure or algorithm | REQ-1162 | `tests::review_prefix_retention_keeps_adjacent_matching_keys_and_other_versions` |
 //! | Independent directories can open while another directory is busy. | concurrency or cancellation | REQ-9899 | `tests::review_store_open_is_independent_of_another_directory` |
+//! | A finished read releases its slot while its thread is still alive. | concurrency or cancellation | REQ-9899 | `tests::sequential_reads_on_different_threads_reuse_one_reader_slot` |
 //! | A semantic decoding failure quarantines the store after byte validation. | error path | REQ-8628 | `tests::review_deserialization_failure_after_bytecheck_quarantines_store` |
 //! | A map cannot overflow its address space while growing. | error path | REQ-9899 | `tests::review_map_growth_fails_when_capacity_cannot_double` |
 //! | A persisted reserved or invalid file ID quarantines the store and recovers on reopen. | error path | REQ-8628 | `tests::corrupted_persisted_file_id_quarantines_and_recovers_on_reopen` |
@@ -102,8 +104,8 @@ use self::lease::LeaseCounters;
 use self::lease::{PublisherRegistry, RecoveryLease};
 use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
+use heed::Database;
 use heed::types::Bytes;
-use heed::{Database, Env};
 use parking_lot::RwLock;
 use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::rancor::Error;
@@ -181,6 +183,7 @@ pub enum StoreError {
     },
 }
 
+type Env = heed::Env<heed::WithoutTls>;
 type Db<'env> = Database<'env, Bytes, Bytes>;
 
 /// The data handles borrow the environment for its entire life.

@@ -12,7 +12,7 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_common::SyntaxKind::*;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::clash::{ParamSource, ResolvedSignature};
 use super::family::{FamilyMember, param_node_name, value_parameter_nodes};
@@ -22,7 +22,7 @@ use crate::references::ReferenceKind;
 use crate::rename::kotlin_name;
 
 struct BodyCtx<'a, 'db> {
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     file: SourceFile,
     root: &'a SyntaxNode,
     node: &'a SyntaxNode,
@@ -37,7 +37,7 @@ struct BodyCtx<'a, 'db> {
 /// Returns [`Refusal::Used`] for a removed parameter that the body uses, and
 /// [`Refusal::InvalidOption`] for a new name that means something else there.
 pub(super) fn prepare_body_edits<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     entry: &FamilyMember<'db>,
     sig: &ResolvedSignature<'db>,
     edits: &mut Edits,

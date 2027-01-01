@@ -79,19 +79,17 @@ multi-file parallel scheduling lives in `SPC-0130`.
 
 Every tracked query in the workspace takes `&dyn Db`, the single
 database trait defined in `crates/vlie-salsa/src/lib.rs` and implemented
-by `VlieDatabase` (`REQ-1030`). Using one `Db` trait rather than
-per-domain Salsa database traits (`ParserDb`, `DefDb`, `SemanticDb`) or
-separate database types lets every tracked query compose across crates
-without trait-object adapters, cyclic trait bounds, or incompatible
-database types, while sharing snapshots and cancellation state. The
-trade-off is that most workspace crates depend on `vlie-salsa`
-(rebuilding when `Db` or an input changes), crates cannot keep private
-databases with isolated inputs or durability, and `&dyn Db` does not
-restrict which queries a crate may call; architectural layering is
-enforced by Cargo crate dependencies (`SPC-0100`) instead. Blanket
-convenience traits such as `ParseDb`, `DefDb`, and `StubDb` over `Db`
-are ordinary method wrappers, never `#[salsa::db]` traits or
-tracked-function parameters. `TestDb` wraps `VlieDatabase` and
+by `VlieDatabase` (`REQ-1030`). Using one `Db` trait rather than one
+Salsa database trait per domain or separate database types lets every
+tracked query compose across crates without trait-object adapters,
+cyclic trait bounds, or incompatible database types, while sharing
+snapshots and cancellation state. The trade-off is that most workspace
+crates depend on `vlie-salsa` (rebuilding when `Db` or an input
+changes), crates cannot keep private databases with isolated inputs or
+durability, and `&dyn Db` does not restrict which queries a crate may
+call; architectural layering is enforced by Cargo crate dependencies
+(`SPC-0100`) instead. A query is called as a function of its module,
+never as a method of the database. `TestDb` wraps `VlieDatabase` and
 implements `Deref` and `DerefMut` to it for tests.
 
 ### Dependencies
@@ -100,14 +98,13 @@ implements `Deref` and `DerefMut` to it for tests.
 `vlie-ext-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
 `smol_str`, and `tracing` (`crates/vlie-salsa/Cargo.toml`). It depends
 on no parser, HIR, or semantic crate (`REQ-9101`). Domain tracked
-queries (`lexed`, `diet_cst`, `full_cst`, `expanded_cst` in
-`vlie-parser`, `item_tree` in `vlie-def`, and later-stage queries in
-their owning crates) live outside `vlie-salsa` to prevent upward
-dependencies from the database crate onto domain types. The trade-off is
-that `vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
-parser cannot be built or reused without Salsa and callers needing
-database-backed parses must depend on `vlie-parser` rather than
-`vlie-salsa` alone.
+queries (`lexed`, `diet_cst`, `full_cst` in `vlie-parser`, `item_tree`
+in `vlie-def`, and later-stage queries in their owning crates) live
+outside `vlie-salsa` to prevent upward dependencies from the database
+crate onto domain types. The trade-off is that `vlie-parser` depends
+directly on `vlie-salsa` and `salsa`, so the parser cannot be built or
+reused without Salsa and callers needing database-backed parses must
+depend on `vlie-parser` rather than `vlie-salsa` alone.
 
 ### Inputs and interned types
 
@@ -251,21 +248,21 @@ the declaring-file query both use it (SPC-0700).
   including these fields, so `gc_sweep` preserves option checks and
   archive selection across analysis waves.
 - **Interned handles (`crates/vlie-salsa/src/interned.rs`)**: `Name`,
-  `InternedPath`, `JarId`, and `TypeId` (plus value struct `MemberId`).
-  `TypeId::new` names the declaring file of a shared Kotlin
-  multiplatform source in the origin it interns (`SPC-0700`), and
-  `clippy.toml` bans the generated `TypeId::new_raw`. A compiler-plugin
-  schema origin interns the producing body's location, the call's
-  occurrence index in its expression arena, and ordered column names.
-  The file is canonicalized to its declaring file. Absolute source
-  ranges and column provenance do not enter the key. A source-map-only
-  edit leaves the schema's `TypeId` and cross-file readers valid;
-  navigation reads the current source map on demand.
-- **Thread-safe handles**: Input handles (`SourceFile`,
-  `ClasspathInput`, `Workspace`, `DiagnosticsConfig`), `SourceText`,
-  `LazyText`, `ReparseBase`, `TokenCacheSnapshot`, and `FileId` are
-  `Send + Sync`, verified by compile-time assertions in
-  `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
+  `InternedPath`, `JarId`, and `TypeId`. `TypeId::new` names the
+  declaring file of a shared Kotlin multiplatform source in the origin
+  it interns (`SPC-0700`), and `clippy.toml` bans the generated
+  `TypeId::new_raw`. A compiler-plugin schema origin interns the
+  producing body's location, the call's occurrence index in its
+  expression arena, and ordered column names. The file is canonicalized
+  to its declaring file. Absolute source ranges and column provenance do
+  not enter the key. A source-map-only edit leaves the schema's `TypeId`
+  and cross-file readers valid; navigation reads the current source map
+  on demand.
+- **Thread-safe handles**: The handle of every `#[salsa::input]` struct,
+  `SourceText`, `LazyText`, `ReparseBase`, `TokenCacheSnapshot`, and
+  `FileId` are `Send + Sync`, verified by compile-time assertions in
+  `crates/vlie-salsa/src/db.rs` (`REQ-1044`). A guard test reads the
+  sources of the crate and fails for an input that no assertion names.
 
 ## Behaviour
 
@@ -291,14 +288,17 @@ language features and plugin options. It also keeps the version of the
 compiler that the build runs (`compiler_version`), which no argument
 states, or none where the build doesn't give it.
 `resolve_target_versions` puts it into `TargetVersions::kotlin_compiler`
-(SPC-0180). `java_nullability_settings_of` computes each file's
-effective `JavaNullabilitySettings` from its compilation's
-`KotlincOptions` and `TargetVersions`: the language version gives the
-default modes, and the compiler version decides whether the
-`jakarta.annotation` annotations (`KotlincChange::JakartaAnnotations`)
-and the mutability annotations
-(`KotlincChange::JavaMutabilityAnnotations`) count. Java plugin entries
-retain the plugin name and arguments. These records are data only. Build
+(SPC-0180). `java_nullability_settings_of` gives each file's effective
+`JavaNullabilitySettings`, which one tracked query per `SourceFile`
+derives from its compilation's `KotlincOptions` and `TargetVersions`:
+the language version gives the default modes, and the compiler version
+decides whether the `jakarta.annotation` annotations
+(`KotlincChange::JakartaAnnotations`), the annotation of Vert.x
+(`KotlincChange::VertxAnnotations`) and the mutability annotations
+(`KotlincChange::JavaMutabilityAnnotations`) count, and whether the
+defaults of one scope have to agree
+(`KotlincChange::JavaScopeDefaults`). Java plugin entries retain the
+plugin name and arguments. These records are data only. Build
 diagnostics distinguish `BuildKotlinc` from `BuildJavac`. A tracked
 lookup returns each file’s effective options so a change to an unrelated
 classpath can leave its target versions unchanged.
@@ -320,8 +320,9 @@ bootstrap, and project reloads); read-only request handlers clone
 (`REQ-1031`, `REQ-8302`). LSP request handlers
 (`crates/vlie-lsp/src/executor/requests.rs::on_snapshot` taking
 `Fn(&VlieDatabase)`) and service functions (`vlie-service` taking
-`&dyn Db`) receive immutable references, enforcing `REQ-1031` and
-`REQ-1230` at compile time while only the LSP main loop or CLI main
+`&VlieDatabase` where the answer depends on the availability level, and
+`&dyn Db` elsewhere) receive immutable references, enforcing `REQ-1031`
+and `REQ-1230` at compile time while only the LSP main loop or CLI main
 thread holds `&mut VlieDatabase`.
 
 Because a Salsa write waits until every other handle on the same
@@ -457,12 +458,15 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   bumps no revision, invalidates no memoized query, and cancels no
   in-flight query (`REQ-1035`, `REQ-7920`). Because `Arc<AtomicU8>` is
   shared across all `VlieDatabase` clones without acquiring the Salsa
-  write lock and Salsa does not track reads of `availability`, no
-  `#[salsa::tracked]` query may branch on `db.availability` (doing so
-  would memoize a stale result across readiness transitions), and a
-  reader snapshot can observe a level out of step with the Salsa
-  revision it is querying; readiness gating stays at the caller outside
-  Salsa in `vlie-lsp` or service boundaries.
+  write lock and Salsa does not track reads of `availability`, a query
+  that branched on it would memoize a stale result across readiness
+  transitions. `availability` and `set_availability` are therefore
+  methods of `VlieDatabase`, not of `Db`, so a query that takes
+  `&dyn Db` and reads the level does not compile. An entry point outside
+  Salsa takes `&VlieDatabase` and reads it; code that a tracked query
+  also calls takes an `AvailabilityLevel` argument. A reader snapshot
+  can observe a level out of step with the Salsa revision it is
+  querying.
 - **Return modes**: Every Salsa input field, interned struct field, and
   tracked function declares its return mode explicitly (`REQ-1036`) so
   call cost is visible at the declaration site — preventing accidental
@@ -487,20 +491,21 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `crates/vlie-salsa/tests/it/partial_eq_guard.rs` enforces this across
   all workspace crates, failing on any hand-written `impl PartialEq`
   missing from its `REVIEWED` table (`REQ-1038`) or any stale entry
-  (`REQ-1048`). The table records the reason for each comparison.
-  `IndexIdentity` keys the merged and source-set caches in `SPC-0740`.
-  It holds an immutable archive index alive and compares and hashes its
-  allocation. Salsa still compares the returned indexes structurally.
-  `ExpandedAliasType` compares every field and visits each pair of
-  shared nodes once. `LazyText` compares `expected_hash` and
-  `Arc::ptr_eq` on its shared slot, so replacing a lazy input with a new
-  slot or loaded text always invalidates while equal slots share one
-  hash-verified text. `PathGlobs` compares the patterns its compiled
-  matcher is a pure function of, because the matcher type has no
-  equality to derive from. `BitSet`, the dataflow state of `vlie-cfg`,
-  compares its width and its whole canonical tree, as a derive would,
-  and is hand-written only to count the nodes a comparison visits in
-  `flow_state_words`.
+  (`REQ-1048`). It reads each `impl` header whole, over however many
+  lines, and leaves out a comparison with another type. The table
+  records the reason for each comparison. `IndexIdentity` keys the
+  merged and source-set caches in `SPC-0740`. It holds an immutable
+  archive index alive and compares and hashes its allocation. Salsa
+  still compares the returned indexes structurally. `ExpandedAliasType`
+  compares every field and visits each pair of shared nodes once.
+  `LazyText` compares `expected_hash` and `Arc::ptr_eq` on its shared
+  slot, so replacing a lazy input with a new slot or loaded text always
+  invalidates while equal slots share one hash-verified text.
+  `PathGlobs` compares the patterns its compiled matcher is a pure
+  function of, because the matcher type has no equality to derive from.
+  `BitSet`, the dataflow state of `vlie-cfg`, compares its width and its
+  whole canonical tree, as a derive would, and is hand-written only to
+  count the nodes a comparison visits in `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
   declaration kind structurally, including the reading compilation for
   view-dependent declarations. Only the derived member cache is

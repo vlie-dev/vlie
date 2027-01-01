@@ -72,7 +72,7 @@ states:
 ## Status
 
 - **Implemented codes:** 64 (`J33001`–`J33064`) — 27 `Error` codes, 36
-  `Warning` codes (7 `options`, 14 `always`, 9 `processing`, 1
+  `Warning` codes (7 `options`, 12 `always`, 9 `processing`, 3
   `classfile`, 1 `preview`, 1 `path`, and 3 `vlie_only` warnings
   `J33058`, `J33061`, and `J33062`), and 1 `vlie_only` `Information`
   notice `J33063`.
@@ -164,12 +164,14 @@ Compiler rule (`SPC-1000`). Across the 64 descriptors:
   `J33064`.
 - **Warnings in `options` (7, on by default, off under `-Xlint:-options`
   or `-Xlint:none`):** `J33005`–`J33009`, `J33016`, and `J33021`.
-- **Warnings in `always` (14, on by default):** `J33018`, `J33026`,
+- **Warnings in `always` (12, on by default):** `J33018`, `J33026`,
   `J33027`, `J33032`, `J33035`, `J33038`, `J33039`, `J33042`, `J33046`,
-  `J33048`, `J33050`, `J33056`, `J33057`, and `J33060`.
+  `J33048`, `J33050`, and `J33060`.
 - **Warnings in `processing` (9, off by default):** `J33028`–`J33031`,
   `J33033`, `J33034`, `J33040`, `J33041`, and `J33043`.
-- **Warnings in `classfile` (1, off by default):** `J33049`.
+- **Warnings in `classfile` (3, off by default):** `J33049`, `J33056`,
+  and `J33057`. A javac before 27 reports the last two with no option,
+  so they are in `always`, and on by default, in its compilations.
 - **Warnings in `preview` (1, `default = off`, mandatory):** `J33052`.
 - **Warnings in `path` (1, off by default):** `J33055`.
 - **Vlie advisories (3, on by default, `Counterpart::VlieOnly`):**
@@ -799,12 +801,14 @@ once in binary-name order.
   markers under `jdk.internal`, such as `PreviewFeature`) and resolved
   during completion (REQ-6968). With both codes off for the compilation,
   no constant is resolved. The first lookup for a missing enum class
-  reports `J33056 UnknownEnumConstantReason` (`Warning`, lint `always`);
-  every subsequent lookup for that missing enum class, as well as any
-  missing constant on a found enum class, reports
-  `J33057 UnknownEnumConstant` (`Warning`, lint `always`). Each warning
-  names the class file being read: the annotation interface's class file
-  when found (including for an element's `default` value, where
+  reports `J33056 UnknownEnumConstantReason`; every subsequent lookup
+  for that missing enum class, as well as any missing constant on a
+  found enum class, reports `J33057 UnknownEnumConstant`. Both are
+  warnings in `always` for a javac before 27 and in `classfile` from
+  javac 27 on (`DiagnosticKind::javac_lint_at`), so javac 27 reports
+  them only under `-Xlint:classfile` or `-Xlint`. Each warning names the
+  class file being read: the annotation interface's class file when
+  found (including for an element's `default` value, where
   `AnnotationEnumConstant::annotation` is `None`), or the annotated
   class file otherwise. javac refs:
   `compiler.warn.unknown.enum.constant.reason`,
@@ -819,6 +823,8 @@ once in binary-name order.
 | `J33056` | enum-class-in-a-completed-annotation-interface-not-found           | `UnknownEnumConstantReason_completed_annotation_interface.java`                                                                  | reports the key  |
 | `J33056` | enum-class-of-an-annotation-value-in-another-compilation-not-found | `UnknownEnumConstantReason_another_compilation.java`, `UnknownEnumConstantReason_another_compilation_without_the_interface.java` | reports the key  |
 | `J33056` | enum-class-of-a-kotlin-class-annotation-value-not-found            | `kotlin/15-annotations/JavaReadsKotlinClassFileWithUnknownEnumConstant.kt`, with no verdict, as javac compiles no Kotlin         | reports the key  |
+| `J33056` | javac-27-with-the-classfile-lint                                   | `UnknownEnumConstantReason_javac27_classfile_lint.java`                                                                          | reports the key  |
+| `J33056` | javac-27-without-the-classfile-lint                                | `UnknownEnumConstantReason_javac27_negative.java`                                                                                | accepts silently |
 | `J33048` | class-file-one-major-version-newer                                 | `ClassFileBigMajorVersion.java`                                                                                                  | reports the key  |
 | `J33048` | class-completed-by-type-import-on-demand                           | `ClassFileBigMajorVersion_type_import_on_demand.java`                                                                            | reports the key  |
 | `J33048` | class-not-completed-by-package-import-on-demand                    | `ClassFileBigMajorVersion_package_import_on_demand_negative.java`                                                                | accepts silently |

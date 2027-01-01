@@ -266,13 +266,14 @@ javac 25 rejects it with `compiler.err.intf.annotation.member.clash`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-29
+- revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_catch_foreach_resource.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param.java,
+  tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_nowarn_negative.java,
   tests/diagnostics/java/15-annotations/IneffectiveDeprecatedAnnotation_lambda_param_shadowed_negative.java]
 
 When `@java.lang.Deprecated` annotates a local variable, including one a
@@ -282,7 +283,8 @@ semantic analysis MUST report the warning J15017
 IneffectiveDeprecatedAnnotation at each variable's name, in javac's lint
 category `deprecation`, off by default, because javac 25 reports
 `compiler.warn.deprecated.annotation.has.no.effect` there under
-`-Xlint:deprecation` (JLS 9.6.4.6).
+`-Xlint:deprecation` (JLS 9.6.4.6). The warning is not mandatory, so
+`-nowarn` turns it off (REQ-1292).
 
 ## REQ-4868
 

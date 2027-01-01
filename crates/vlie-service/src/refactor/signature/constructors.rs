@@ -7,6 +7,7 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::format_smolstr;
+use salsa::Database as _;
 use vlie_common::{
     FileId,
     SyntaxKind::{self, *},
@@ -15,7 +16,7 @@ use vlie_def::DeclKind;
 use vlie_hir::{DefKind, ExprId, FunctionLoc, MemberId};
 use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 use super::FileEditsMap;
 use super::call_checks::check_caller_access;
@@ -272,7 +273,7 @@ fn needs_arguments(sig: &ResolvedSignature<'_>) -> bool {
 /// Returns [`Refusal::InvalidOption`] for a subclass that declares no
 /// constructor to write it in, and the refusals of a call that can't stay valid.
 pub(super) fn rewrite_implicit_super_calls<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     entry: &FamilyMember<'db>,
     sig: &ResolvedSignature<'db>,
     file_edits: &mut FileEditsMap,
@@ -368,7 +369,7 @@ fn leaves_out_delegation(node: &SyntaxNode) -> bool {
 
 /// [`rewrite_implicit_super_calls`] in the Java class `node`.
 fn rewrite_subclass<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     entry: &FamilyMember<'db>,
     sig: &ResolvedSignature<'db>,
     source: SourceFile,

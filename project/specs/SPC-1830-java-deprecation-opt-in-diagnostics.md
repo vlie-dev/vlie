@@ -67,8 +67,8 @@ and using a preview API without preview enabled is `J27019`
   silenced by code or by javac lint category in `@SuppressWarnings`
   (`SPC-0240`); errors (`J30005`) cannot be silenced (`SPC-0780`). Under
   `-nowarn`, `J30001` and `J30002` still fire because javac reports them
-  as mandatory warnings, whereas `J15016` (`dep-ann`) is suppressed
-  (REQ-1292).
+  as mandatory warnings, whereas `J15016` (`dep-ann`) and `J15017`
+  (`deprecation`, but not mandatory) are suppressed (REQ-1292).
 - **Deprecation sources:** Class files carry deprecation via
   `@Deprecated` (including `forRemoval`) or the class-file `Deprecated`
   attribute, stored in class stubs as `vlie_stubs::Deprecation`. Source

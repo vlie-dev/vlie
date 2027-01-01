@@ -13,7 +13,7 @@ use vlie_common::TargetVersions;
 use vlie_project::sync::SourceFilter;
 use vlie_salsa::{
     ClasspathCompleteness, ClasspathInput, ContentHash, Db, FileId, JarEntry, LanguageVersions,
-    VfsChange, Workspace, apply_vfs_changes,
+    VfsChange, VlieDatabase, Workspace, apply_vfs_changes,
 };
 use vlie_vfs::{FileLanguage, Vfs};
 use walkdir::WalkDir;
@@ -117,8 +117,8 @@ pub struct BootstrapReport {
 ///
 /// Raises `db`'s [`vlie_salsa::AvailabilityLevel`] to `FullyParsed` once population
 /// finishes. Classpath wiring raises availability to `FullSemantic`.
-pub fn bootstrap_workspace<D: Db>(
-    db: &mut D,
+pub fn bootstrap_workspace(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     workspace_root: &Path,
 ) -> BootstrapReport {

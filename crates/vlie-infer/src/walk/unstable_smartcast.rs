@@ -650,7 +650,7 @@ fn joined_declared_type<'db>(ctx: &InferenceContext<'db>, value: ExprId<'db>) ->
     }
     let joined = joined.unwrap_or_else(|| Type::new_error(ctx.db));
     if has_null {
-        crate::context::nullable_type(ctx.db, joined)
+        joined.or_null(ctx.db)
     } else {
         joined
     }

@@ -17,7 +17,7 @@ use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
 use crate::navigation::def_target;
 use crate::spelling::Spellings;
@@ -96,7 +96,7 @@ pub(crate) fn class_constructors<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) ->
 /// A method or property's references include those to its entire override
 /// family (REQ-8604), including the other members of the family.
 pub fn find_references(
-    db: &dyn Db,
+    db: &VlieDatabase,
     symbol: &DefKind<'_>,
     include_declaration: bool,
 ) -> Vec<Reference> {
@@ -105,7 +105,7 @@ pub fn find_references(
 
 /// Find references to a symbol supplied by the specified class view.
 pub fn find_references_in<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: ClassViewKey<'db>,
     symbol: &DefKind<'db>,
     include_declaration: bool,
@@ -125,7 +125,7 @@ pub fn find_references_in<'db>(
 /// the last file is searched. The batches together are
 /// [`find_references_in`]'s answer, in its order.
 pub fn find_references_by_file_in<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     view: ClassViewKey<'db>,
     symbols: &[DefKind<'db>],
     include_declaration: bool,
@@ -149,7 +149,7 @@ pub(crate) type ResolvedReference<'db> = (Reference, DefKind<'db>);
 /// names so rename can use its declaration's spelling without resolving
 /// the source token a second time.
 pub(crate) fn find_references_with_members<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     symbols: &[DefKind<'db>],
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
@@ -168,7 +168,7 @@ pub(crate) fn find_references_with_members<'db>(
 /// Retain references in every compilation context for a source edit whose
 /// semantic actions must be collected before projecting to physical text.
 pub(crate) fn find_references_in_views<'db>(
-    db: &'db dyn Db,
+    db: &'db VlieDatabase,
     symbol: &DefKind<'db>,
 ) -> Vec<Reference> {
     let mut references = Vec::new();

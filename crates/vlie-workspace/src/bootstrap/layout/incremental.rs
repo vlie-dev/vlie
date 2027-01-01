@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use salsa::Setter;
-use vlie_salsa::{Db, FileId};
+use vlie_salsa::{FileId, VlieDatabase};
 use vlie_vfs::Vfs;
 
 use super::{Claimed, Placement, SourceLayout};
@@ -17,8 +17,8 @@ use super::{Claimed, Placement, SourceLayout};
 /// target versions, placement and default-build, classpath and source-path
 /// sets. A file that already has views, as one recreated after a deletion
 /// keeps, or that no scanned root holds, is left as it is.
-pub(crate) fn place_new_file<D: Db>(
-    db: &mut D,
+pub(crate) fn place_new_file(
+    db: &mut VlieDatabase,
     vfs: &mut Vfs,
     layout: &SourceLayout,
     file: FileId,
@@ -53,7 +53,7 @@ fn put<K: Ord + Copy, V>(map: &mut BTreeMap<K, V>, id: K, value: Option<V>) {
     }
 }
 
-fn record_compilations<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+fn record_compilations(db: &mut VlieDatabase, placed: &[(FileId, Claimed)]) {
     let Some(input) = db.file_compilations() else {
         return;
     };
@@ -71,7 +71,7 @@ fn record_compilations<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
     input.set_by_file(db).to(by_file);
 }
 
-fn record_modules<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+fn record_modules(db: &mut VlieDatabase, placed: &[(FileId, Claimed)]) {
     let Some(input) = db.module_assignments() else {
         return;
     };
@@ -89,7 +89,7 @@ fn record_modules<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
     input.set_by_file(db).to(by_file);
 }
 
-fn record_versions<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+fn record_versions(db: &mut VlieDatabase, placed: &[(FileId, Claimed)]) {
     let Some(input) = db.language_versions() else {
         return;
     };
@@ -107,7 +107,7 @@ fn record_versions<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
     input.set_overrides(db).to(overrides);
 }
 
-fn record_placements<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
+fn record_placements(db: &mut VlieDatabase, placed: &[(FileId, Claimed)]) {
     let Some(input) = db.module_placements() else {
         return;
     };
@@ -126,8 +126,8 @@ fn record_placements<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
 }
 
 /// Put `ids` in, or take them out of, each set the scan decides per file.
-fn record_set<D: Db>(
-    db: &mut D,
+fn record_set(
+    db: &mut VlieDatabase,
     placed: &[(FileId, Claimed)],
     ids: &[FileId],
     placement: &Placement,

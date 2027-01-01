@@ -134,10 +134,13 @@ pub struct WorkCount {
 pub fn delta(before: &[WorkCount], after: &[WorkCount]) -> Vec<WorkCount> {
     after
         .iter()
-        .map(|a| {
+        .enumerate()
+        .map(|(index, a)| {
+            // Snapshots of the same crates list the counters in one order.
             let base = before
-                .iter()
-                .find(|b| b.name == a.name)
+                .get(index)
+                .filter(|b| b.name == a.name)
+                .or_else(|| before.iter().find(|b| b.name == a.name))
                 .map_or(0, |b| b.value);
             WorkCount {
                 value: a.value.saturating_sub(base),
@@ -189,10 +192,9 @@ pub fn record_check(kind: DiagnosticKind) {
     CHECK_EXECUTIONS[kind as usize].fetch_add(1, Ordering::Relaxed);
 }
 
-/// Count `count` executions of the check that reports `kind` at once, for a
-/// stage that tallies a walk locally and adds the total when it ends.
+/// Count `count` executions of the check that reports `kind` at once.
 #[inline]
-pub fn record_checks(kind: DiagnosticKind, count: u64) {
+fn record_checks(kind: DiagnosticKind, count: u64) {
     if count > 0 {
         CHECK_EXECUTIONS[kind as usize].fetch_add(count, Ordering::Relaxed);
     }
@@ -214,16 +216,6 @@ pub fn record_stage(codes: &[DiagnosticKind], constructs: u64) {
 /// How many times the check that reports `kind` has run.
 pub fn check_executions(kind: DiagnosticKind) -> u64 {
     CHECK_EXECUTIONS[kind as usize].load(Ordering::Relaxed)
-}
-
-/// Every descriptor whose check has run, with its execution count, in
-/// descriptor order.
-pub fn check_counts() -> Vec<(DiagnosticKind, u64)> {
-    DiagnosticKind::ALL
-        .iter()
-        .map(|&kind| (kind, check_executions(kind)))
-        .filter(|&(_, count)| count > 0)
-        .collect()
 }
 
 #[cfg(test)]

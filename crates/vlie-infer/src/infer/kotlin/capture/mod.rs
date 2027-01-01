@@ -193,7 +193,6 @@ pub(super) fn contains_captured<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
                 work.push(*lower);
                 work.push(*upper);
             }
-            TypeKind::Alias { expansion, .. } => work.push(*expansion),
             _ => {}
         }
     }
@@ -317,11 +316,6 @@ enum Step<'db> {
     FinishFlexible {
         orig: Type<'db>,
         nullability: Nullability,
-    },
-    FinishAlias {
-        orig: Type<'db>,
-        expansion: Type<'db>,
-        dir: ApproxDirection,
     },
 }
 
@@ -617,21 +611,6 @@ fn approximate_type_with_targets<'db>(
                 } else {
                     let built = Type::new(db, TypeKind::Flexible { lower, upper }, nullability);
                     values.push((built, true));
-                }
-            }
-            Step::FinishAlias {
-                orig,
-                expansion,
-                dir,
-            } => {
-                if let Some((approx, touched)) = values.pop() {
-                    if !touched || approx == expansion {
-                        values.push((orig, false));
-                    } else {
-                        let approx =
-                            combine_nullability(db, view, orig.nullability(db), approx, dir);
-                        values.push((approx, true));
-                    }
                 }
             }
         }

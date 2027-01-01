@@ -1,5 +1,6 @@
 ## Source
-//! verdict: kotlinc 2.5.0 accept h=e37baeb4c4f092cd RETURN_VALUE_NOT_USED@39:22 RETURN_VALUE_NOT_USED@44:15 RETURN_VALUE_NOT_USED@54:17 RETURN_VALUE_NOT_USED@59:15
+//! enable: K20003
+//! verdict: kotlinc 2.5.0 accept h=e37baeb4c4f092cd RETURN_VALUE_NOT_USED@40:22 RETURN_VALUE_NOT_USED@45:15 RETURN_VALUE_NOT_USED@55:17 RETURN_VALUE_NOT_USED@60:15
 class W(val next: W?)
 
 fun returnOperand(x: W?): W? {
@@ -63,8 +64,8 @@ fun negatedDeadOperand(x: W?): W? {
 
 ## Diagnostics
   (count: 5)
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  6:5..6:16     "return null"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  11:5..11:16   "return null"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  15:35..15:46  "return null"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  25:35..25:38  "{ }"
-K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  50:5..50:16   "return null"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  7:5..7:16     "return null"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  12:5..12:16   "return null"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  16:35..16:46  "return null"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  26:35..26:38  "{ }"
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  51:5..51:16   "return null"

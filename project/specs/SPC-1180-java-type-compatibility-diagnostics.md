@@ -159,8 +159,8 @@ in theme `08` and 11 files in other themes target the rule.
 | `J08032` | `VariableRequired`                              | Error   | —                   | 2        | `vlie-analysis`               |
 | `J08033` | `TooManyArrayDimensions`                        | Error   | —                   | 2        | `vlie-analysis`               |
 | `J08034` | `MethodReferenceArityMismatch`                  | Error   | —                   | 7        | `vlie-infer`                  |
-| `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 7        | `vlie-analysis`               |
-| `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 5        | `vlie-analysis`               |
+| `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 13       | `vlie-analysis`               |
+| `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 8        | `vlie-analysis`               |
 
 - **Emitting stages**: `vlie-parser`
   (`parser/java/statements/02_statement_parsers.rs`,
@@ -169,7 +169,7 @@ in theme `08` and 11 files in other themes target the rule.
   `walk/kind_check.rs`, `walk/func.rs`, `walk/functional.rs`,
   `walk/overload.rs`, `walk/lint.rs`), and `vlie-analysis`
   (`semantic/java/checked.rs`, `semantic/java/generics.rs`,
-  `semantic/java/compatibility.rs`, `semantic/java/string_limits.rs`).
+  `semantic/java/compatibility.rs`, `hir/java/string_limits.rs`).
 
 ## Scope
 
@@ -930,18 +930,43 @@ candidate function type's parameter count, counting an unbound receiver
 - **Message**:
   `"This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource."`
 
-Emitted by `vlie-analysis` (`semantic/java/string_limits.rs`). Inspects
-the outermost folded constant string expressions a class writes to its
-constant pool (`Gen.checkStringConstant`, REQ-6806) and reports the
-first string of 65,535 or more UTF-16 code units per class, anonymous
-class, or enum constant body (JVMS 4.4.7). Checks constant `static`
-field values, then methods/constructors and instance initializers
-(ordered by source position), then `static` initializers. Carries
-`stage = Flow` because javac emits it during bytecode generation only
-when no earlier error exists. Only bodies with a potentially oversized
-string need a range scan. For equal starts, outer expressions sort
-first. A single pass tracks the farthest enclosing end and skips
-operands folded into a containing constant.
+Emitted by `vlie-analysis` (`hir/java/string_limits.rs`), a file check
+of the HIR tier, because whether an addition concatenates strings is an
+inferred type. Inspects the outermost folded constant string expressions
+a class writes to its constant pool (`Gen.checkStringConstant`,
+REQ-6806) and reports the first string of 65,535 or more UTF-16 code
+units per class, anonymous class, or enum constant body (JVMS 4.4.7),
+however long it is. Checks constant `static` field values, then
+methods/constructors and instance initializers (ordered by source
+position), then `static` initializers. Carries `stage = Flow` because
+javac emits it during bytecode generation only when no earlier error
+exists. The range of a constant in parentheses starts at the outermost
+one, where javac reports it.
+
+A string a class never loads isn't checked: an operand of a constant
+expression such as `==`, whose own value is loaded, and code that a
+constant keeps from running (`Lower`, `Gen`). The flow graph finds this
+code (`vlie_cfg::never_run_exprs`, SPC-0620) whatever operators the
+condition has: `!`, `&&` and `||` at any depth, with the constant on
+either side, `?:`, a loop's test, and what follows a statement that
+always leaves. A local class there still has a class file of its own and
+is checked. The body of a lambda there isn't, because only some versions
+of javac generate it.
+
+From Java 9 the constant operands of a concatenation that isn't
+constant, `+=` included, are part of its recipe
+(`StringConcat.IndyConstants`). A class loads none of them, so only
+`J08041` limits the recipe. Up to Java 8 each constant operand is loaded
+and checked on its own.
+
+The search goes from the outermost expression inward. It never enters a
+folded constant, and flattens a chain of additions once, so its time
+grows linearly with the body.
+
+A `switch` compares its selector with each string label itself
+(`Lower.visitStringSwitch`), so a label that is too long is reported at
+the `switch`. The labels of a pattern switch are arguments of a
+bootstrap method, which only `J08041` limits.
 
 ### J08041 ConstantStringEncodingTooLong
 
@@ -951,12 +976,13 @@ operands folded into a containing constant.
   `"A constant string starting '{0}' takes more than 65,535 bytes in the class file. Split it, or read it from a resource."`,
   where `{0}` is the string's first 20 characters.
 
-Emitted by `vlie-analysis` (`semantic/java/string_limits.rs`). Fires at
-the class header when a class has no `J08040` but holds a constant
-string whose modified UTF-8 encoding exceeds 65,535 bytes
-(`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). Fires for the
-first such class of a file, in the order javac generates them, a class
-after the classes inside it, and not after a `J08040` on an earlier one.
+Emitted by `vlie-analysis` (`hir/java/string_limits.rs`). Fires at the
+class header when a class has no `J08040` but holds a constant string or
+a concatenation's recipe whose modified UTF-8 encoding exceeds 65,535
+bytes (`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). For a
+recipe, `{0}` starts at its first constant operand. Fires for the first
+such class of a file, in the order javac generates them, a class after
+the classes inside it, and not after a `J08040` on an earlier one.
 Carries `stage = Flow`.
 
 ### Conditions
@@ -1293,7 +1319,16 @@ that target under both kinds when it covers both properties.
 | `J08040` | `nested-class-field-value`                                         | `fires`      | a nested class's instance field, reported for its own class file                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `J08040` | `at-the-limit`                                                     | `near-miss`  | near miss: a constant string of 65,534 characters                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `J08040` | `escaped-characters`                                               | `near-miss`  | near miss: 12,800 `A` escapes folded into one constant, 76,800 characters of source but 12,800 of value                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `J08040` | `beyond-a-megabyte`                                                | `fires`      | constants of 1,064,960 characters: returned, under casts and parentheses, in a `final` local, and with a number appended                                                                                                                                                                                                                                                                                                                                                                                        |
+| `J08040` | `in-parentheses`                                                   | `fires`      | a constant in one or two pairs of parentheses, returned, in a constant field, as an argument and as a branch of `?:`, each at the first parenthesis                                                                                                                                                                                                                                                                                                                                                             |
+| `J08040` | `long-operand-release-8`                                           | `fires`      | a long constant operand of `+=` at release 8, which loads each operand                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `J08040` | `generated-all-the-same`                                           | `fires`      | long strings in a local class behind a constant, after a disabled assertion, after a loop left by `break`, in a `finally` block, and in the branch a constant leaves                                                                                                                                                                                                                                                                                                                                            |
+| `J08040` | `never-loaded`                                                     | `near-miss`  | near miss: long operands of `==` and `!=`, and long strings that a constant keeps from running, through each operator, a loop, an early `return` and a lambda                                                                                                                                                                                                                                                                                                                                                   |
+| `J08040` | `switch-label`                                                     | `fires`      | a long label of a `switch` statement and of a rule with two labels, each at its `switch`                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J08041` | `three-byte-characters`                                            | `fires`      | a constant string of 40,960 characters of three bytes each                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `J08041` | `concatenation-recipe`                                             | `fires`      | two constants of 40,960 characters around a variable, 81,920 bytes in one recipe                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `J08041` | `long-operand`                                                     | `fires`      | a constant of 1,064,960 characters as the operand of `+=`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `J08041` | `pattern-switch-label`                                             | `fires`      | a long label of a `switch` with a `null` case, at the class                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J08041` | `at-the-limit`                                                     | `near-miss`  | near miss: a constant string of 20,480 characters of three bytes each                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J08010` | `inapplicable-parameter-types`                                     | `fires`      | `String` methods referenced for a function type taking an `Integer`, one of them overloaded                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `J08046` | `static-method-in-bound-lookup`                                    | `fires`      | `new References()::shared` for a static `shared`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

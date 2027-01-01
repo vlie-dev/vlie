@@ -1151,10 +1151,6 @@ repairs the parser, and every engine edit rebuilds it.
 The workspace test suite MUST fail when a committed generated source
 file differs from what its generator produces from the current grammar.
 
-Nothing compares the generated typed AST with a fresh run today, so a
-grammar edit committed without regeneration goes unnoticed until someone
-regenerates.
-
 ## REQ-9463
 
 - class: non-functional

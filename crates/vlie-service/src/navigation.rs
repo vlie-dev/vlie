@@ -20,7 +20,7 @@ use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 pub use vlie_analysis::navigation::*;
 
@@ -39,7 +39,7 @@ pub enum Destination {
 /// The definitions of the name at `offset` in `file`, empty when the
 /// offset is on no name or the name resolves to nothing declared in the
 /// workspace or a library.
-pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destination> {
+pub fn definition(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Vec<Destination> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
     }
@@ -125,7 +125,7 @@ pub(crate) fn destination_in<'db>(
 /// A local class is found at its name. The focus of an anonymous class names
 /// its supertype, so the complete declaration range also participates in
 /// identifying it.
-pub fn declaration_for_target<'db>(db: &'db dyn Db, nav: &NavTarget) -> Option<DefKind<'db>> {
+pub fn declaration_for_target<'db>(db: &'db VlieDatabase, nav: &NavTarget) -> Option<DefKind<'db>> {
     let file = db.lookup_file(nav.file)?;
     if let Some(symbol) = symbols_at(db, file, nav.focus_range.start())
         .into_iter()
@@ -181,7 +181,7 @@ pub(crate) fn declared_names<'db>(
     db: &'db dyn Db,
     file: SourceFile,
 ) -> FxHashMap<TextRange, DefKind<'db>> {
-    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let parse = vlie_parser::queries::diet_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let nodes = vlie_def::declaration_nodes(&root, file.language(db));
     let view = symbol_view(db, file);
