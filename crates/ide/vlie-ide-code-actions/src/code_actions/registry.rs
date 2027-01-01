@@ -7,7 +7,7 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_diagnostics::Diagnostic;
-use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_salsa::{AnalysisDraft, SourceFile, VlieDatabase};
 
 use super::{
     CodeActionKind, CodeAction, CodeActionData, CodeActionProvider, LanguageLevel, PROVIDERS, CodeActionContext,
@@ -56,7 +56,7 @@ impl CodeActionRegistry {
     /// Run the same validated diagnostic repair fixpoint with this registry.
     pub fn run_fixpoint(
         self,
-        db: &mut VlieDatabase,
+        db: &mut AnalysisDraft,
         targets: &[super::FixpointTarget],
         options: &super::FixpointOptions,
         analyze: impl FnMut(&VlieDatabase, vlie_core::FileId) -> super::AnalyzedDiagnostics,

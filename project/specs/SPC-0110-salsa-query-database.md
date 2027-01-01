@@ -342,6 +342,11 @@ released with the private state; it copies no workspace memo. Parallel query dri
 worker inside a scoped thread pool and join all workers before
 returning.
 
+Trial edits use the owning `AnalysisDraft` type, which rebuilds independent
+Salsa storage from workspace inputs. Draft analysis can change its inputs
+without cancelling editor snapshots. The draft's lifetime owns all trial
+memos and input changes, which disappear on return, panic or cancellation.
+
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/base/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
 `VfsChange::CreateLazy` register a fresh input or update the registered

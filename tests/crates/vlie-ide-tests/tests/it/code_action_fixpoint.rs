@@ -4,6 +4,7 @@
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_salsa::AnalysisDraft;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
 use vlie_ide_code_actions::code_actions::*;
@@ -101,8 +102,12 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
+    let snapshot = db.db().clone();
+    let revision = salsa::plumbing::current_revision(&snapshot);
+    let before = snapshot.lookup_file(file_id).unwrap().content(&snapshot).clone();
+    let mut draft = AnalysisDraft::from_workspace(db.db());
     let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
@@ -117,7 +122,7 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
 
     // Second run changes nothing (REQ-8882).
     let second = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
@@ -125,6 +130,9 @@ fn fixpoint_defers_overlapping_edits_and_converges() {
     assert_eq!(second.rounds, 0);
     assert_eq!(second.fixed_count, 0);
     assert!(second.changed_files.is_empty());
+    assert_eq!(snapshot.lookup_file(file_id).unwrap().content(&snapshot), &before);
+    assert_eq!(salsa::plumbing::current_revision(&snapshot), revision);
+    assert_eq!(db.db().lookup_file(file_id).unwrap().content(db.db()), &before);
 }
 
 /// Conflicting import-bearing ReplaceText fixes must admit both site edit and
@@ -208,8 +216,9 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
         format: FormatOptions::default(),
     }];
     // Cap at 1 round: only `a` is accepted, so `p.HelperB` MUST NOT be imported.
+    let mut draft = AnalysisDraft::from_workspace(db.db());
     let one_round = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions { max_rounds: 1 },
         analyze_full,
@@ -228,7 +237,7 @@ fn fixpoint_admits_import_bearing_replacement_as_atomic_unit() {
 
     // Next round applies `b` and adds `p.HelperB`.
     let round_2 = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
@@ -303,8 +312,9 @@ fn fixpoint_counts_only_resolved_diagnostics() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
+    let mut draft = AnalysisDraft::from_workspace(db.db());
     let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
@@ -365,8 +375,9 @@ fn fixpoint_drops_pass_that_introduces_an_error() {
         views: vec![file_id],
         format: FormatOptions::default(),
     }];
+    let mut draft = AnalysisDraft::from_workspace(db.db());
     let result = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions::default(),
         analyze_full,
@@ -375,10 +386,10 @@ fn fixpoint_drops_pass_that_introduces_an_error() {
     assert_eq!(result.fixed_count, 0);
     assert!(result.changed_files.is_empty());
     assert_eq!(
-        db.db()
+        draft.database()
             .lookup_file(file_id)
             .unwrap()
-            .content(db.db())
+            .content(draft.database())
             .as_ref(),
         original
     );
@@ -401,8 +412,9 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
     }];
 
     // max_rounds = 0 does nothing.
+    let mut draft = AnalysisDraft::from_workspace(db.db());
     let zero = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions { max_rounds: 0 },
         analyze_full,
@@ -412,7 +424,7 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
 
     // max_rounds = 1 stops after resolving only the first overlapping fix.
     let one = CodeActionRegistry::new(REGISTRY).run_fixpoint(
-        db.db_mut(),
+        &mut draft,
         &targets,
         &FixpointOptions { max_rounds: 1 },
         analyze_full,
@@ -423,4 +435,23 @@ fn fixpoint_respects_max_rounds_cap_and_zero_rounds() {
         one.changed_files[0].final_text.as_ref(),
         "class A {\n    void f() {\n        int x = 1\n            + b;\n    }\n}\n"
     );
+}
+
+/// Holding another handle to the workspace does not prevent drafting text,
+/// and a panic drops that text without changing or cancelling the owner.
+#[test]
+fn a_panicking_draft_leaves_the_workspace_revision_and_text_intact() {
+    let (db, file) = TestDb::single_java("class A {}");
+    let id = file.file_id(db.db());
+    let snapshot = db.db().clone();
+    let revision = salsa::plumbing::current_revision(&snapshot);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut draft = AnalysisDraft::from_workspace(db.db());
+        set_overlay(&mut draft, &[id], &std::sync::Arc::from("class B {}"));
+        assert_eq!(draft.lookup_file(id).unwrap().content(draft.database()).as_ref(), "class B {}");
+        panic!("discard the draft");
+    }));
+    assert!(result.is_err());
+    assert_eq!(snapshot.lookup_file(id).unwrap().content(&snapshot).as_ref(), "class A {}");
+    assert_eq!(salsa::plumbing::current_revision(&snapshot), revision);
 }

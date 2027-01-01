@@ -105,6 +105,7 @@ use vlie_diagnostics::SourceOrigin;
 mod cancellation;
 mod core_types;
 mod db;
+mod draft;
 pub use cancellation::CallCancellation;
 mod declaring;
 mod inputs;
@@ -134,6 +135,7 @@ pub use core_types::{
     Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep, SchemaLocation,
 };
 pub use db::VlieDatabase;
+pub use draft::AnalysisDraft;
 pub use declaring::{declaring_file, physical_views, same_declaring_file};
 pub use inputs::{
     ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation, CompilationId,

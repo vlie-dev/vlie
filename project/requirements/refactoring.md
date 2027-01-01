@@ -708,6 +708,8 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
 edited file with no error-level diagnostic it didn't have before.
+Speculative validation MUST take a typed draft with independent database
+inputs, released on every exit including panic and cancellation.
 
 ## REQ-9803
 

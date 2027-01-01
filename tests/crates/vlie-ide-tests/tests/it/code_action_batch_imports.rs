@@ -6,6 +6,7 @@
 
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_salsa::AnalysisDraft;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
 use vlie_ide_code_actions::code_actions::*;
@@ -43,8 +44,15 @@ fn batched(text: &str, language: Language, mut fixes: Vec<CodeActionData>) -> St
     };
     let (file, _) = db.add_file_at(name, text, language);
     db.seal_workspace();
+    let registry = if language == Language::Kotlin {
+        let defaults = CodeActionRegistry::default();
+        let remove = defaults.providers().iter().copied().find(|provider| provider.codes().contains(&DiagnosticKind::KUnusedImport)).expect("remove import provider");
+        CodeActionRegistry::new(Box::leak(Box::new([remove, &HelperProvider])))
+    } else {
+        CodeActionRegistry::default()
+    };
     let mut run = || {
-        let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
+        let tx = registry.compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
         fixes.reverse();
         apply(text, &tx.file_edits[0].edits)
     };
@@ -185,7 +193,7 @@ impl CodeActionProvider for HelperProvider {
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Java]
+        &[Language::Java, Language::Kotlin]
     }
 
     fn id(&self, _: &CodeActionData) -> SmolStr {
@@ -233,8 +241,9 @@ fn fixpoint_keeps_an_unused_import_that_a_replacement_needs() {
             views: vec![file],
             format: FormatOptions::default(),
         }];
+        let mut draft = AnalysisDraft::from_workspace(db.db());
         let result = registry.run_fixpoint(
-            db.db_mut(),
+            &mut draft,
             &targets,
             &FixpointOptions::default(),
             |db, file| {

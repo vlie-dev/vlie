@@ -7,9 +7,7 @@
 //! `vlie-workspace`.
 
 use std::collections::BTreeMap;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use vlie::cli::OutputFormat;
@@ -17,9 +15,10 @@ use vlie_core::FileId;
 use vlie_diagnostics::Severity;
 use vlie_ide_diagnostic_reports::reported_severity;
 use vlie_ide_code_actions::code_actions::{
-    AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay,
+    AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint,
 };
 use vlie_sync_dispatch::FormatConfigs;
+use vlie_salsa::AnalysisDraft;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteError, WriteOptions};
 
@@ -334,7 +333,6 @@ impl WorkspaceSession {
 
         let formats = FormatConfigs::new(config_path)?;
         let mut fix_targets: Vec<FixpointTarget> = Vec::new();
-        let mut originals: Vec<(Vec<FileId>, Arc<str>)> = Vec::new();
         for ((_, relative), views) in &by_logical {
             if !options.include.is_empty() && !include_set.is_match(relative) {
                 continue;
@@ -350,7 +348,6 @@ impl WorkspaceSession {
             };
             let abs = vfs.file_path(first_id);
             let format_opts = vlied_format::options_or_default(&formats, abs, sf0.language(db));
-            originals.push((views.clone(), sf0.content(db).clone()));
             fix_targets.push(FixpointTarget {
                 views: views.clone(),
                 format: format_opts,
@@ -363,14 +360,13 @@ impl WorkspaceSession {
                 .ok()
         });
 
-        // Wrap overlay mutation and collection in catch_unwind so cancellation
-        // or any unexpected panic restores every modified overlay in a retained
-        // WorkspaceSession before unwinding.
-        let run_result = catch_unwind(AssertUnwindSafe(|| {
-            analyze_beside_prefetch(prefetch, policy, || {
+        // A trial edit owns its Salsa storage. Neither a rejected candidate
+        // nor cancellation can mutate the retained workspace.
+        let mut draft = AnalysisDraft::from_workspace(db);
+        let (fix_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
                 let analysis_started = std::time::Instant::now();
                 let fixpoint = run_fixpoint(
-                    db,
+                    &mut draft,
                     &fix_targets,
                     &FixpointOptions::default(),
                     analyzed_fixpoint_view,
@@ -390,25 +386,16 @@ impl WorkspaceSession {
                     working_set,
                 };
                 let validated = if strict {
-                    crate::strict::validate_files(db, vfs, project_root, &analyzed)
+                    crate::strict::validate_files(draft.database(), vfs, project_root, &analyzed)
                 } else {
                     Ok(())
                 };
                 let collected = validated.and_then(|()| {
-                    collect_with_timings_sweeping(db, vfs, project_root, &analyzed, jobs, &waves)
+                    collect_with_timings_sweeping(draft.database_mut(), vfs, project_root, &analyzed, jobs, &waves)
                         .map_err(CheckError::from)
                 });
                 (fixpoint, collected, analysis_started.elapsed())
-            })
-        }));
-
-        let (fix_run, waited) = match run_result {
-            Ok(pair) => pair,
-            Err(payload) => {
-                restore_originals(db, &originals);
-                resume_unwind(payload);
-            }
-        };
+        });
 
         let (fixpoint, collected, analyzing) = fix_run;
 
@@ -416,15 +403,13 @@ impl WorkspaceSession {
             .as_ref()
             .is_some_and(|cancellation| cancellation.is_cancelled())
         {
-            restore_originals(db, &originals);
             return Err(vlie_analysis::DriverError::Cancelled.into());
         }
 
         let (diagnostics, file_timings) = match collected {
             Ok(result) => result,
             Err(err) => {
-                restore_originals(db, &originals);
-                return Err(err.into());
+                    return Err(err.into());
             }
         };
 
@@ -441,8 +426,6 @@ impl WorkspaceSession {
                     &fixed.final_text,
                 );
             }
-            // Restore retained session overlays since nothing was written to disk.
-            restore_originals(db, &originals);
         } else if !fixpoint.changed_files.is_empty() {
             let reader = vfs.disk_reader();
             let replacements = fixpoint
@@ -467,10 +450,16 @@ impl WorkspaceSession {
                 allow_dirty: options.allow_dirty,
                 trust_config_dir: None,
             };
-            if let Err(err) = crate::transaction::write_batch(project_root, &batch, &write_opts) {
-                restore_originals(db, &originals);
-                return Err(CheckFixError::Write(err));
-            }
+            crate::transaction::write_batch(project_root, &batch, &write_opts)
+                .map_err(CheckFixError::Write)?;
+            // Publish only the source text committed by the disk writer.
+            let changes: Vec<_> = fixpoint.changed_files.iter().flat_map(|fixed| {
+                vfs.ids_of(fixed.file).into_iter().map(|id| {
+                    vlie_salsa::VfsChange::modify(id, fixed.final_text.clone(), salsa::Durability::LOW)
+                })
+            }).collect();
+            vlie_salsa::apply_vfs_changes(db, &changes);
+
         }
 
         let analysis = selecting + analyzing;
@@ -556,14 +545,3 @@ pub fn analyzed_fixpoint_view(db: &vlie_salsa::VlieDatabase, file_id: FileId) ->
     }
 }
 
-fn restore_originals(db: &mut vlie_salsa::VlieDatabase, originals: &[(Vec<FileId>, Arc<str>)]) {
-    for (views, original_text) in originals {
-        let changed = views
-            .first()
-            .and_then(|&id| db.lookup_file(id))
-            .is_some_and(|sf| sf.content(db) != original_text);
-        if changed {
-            set_overlay(db, views, original_text);
-        }
-    }
-}

@@ -13,7 +13,7 @@ use salsa::{Database as _, Setter as _};
 use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId};
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_salsa::{AnalysisDraft, Db, SourceFile, VlieDatabase};
 
 use vlie_ide_edit::diagnostic_correspondence::{Change, Finding, introduced, resolved_count};
 use super::diagnostic::{Site, site_edits};
@@ -350,7 +350,7 @@ fn combine(
 /// - Leaves the accepted overlays in `db` so the caller can report remaining
 ///   diagnostics or preview/write the final file contents.
 pub fn run_fixpoint(
-    db: &mut VlieDatabase,
+    db: &mut AnalysisDraft,
     targets: &[FixpointTarget],
     options: &FixpointOptions,
     analyze: impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
@@ -397,7 +397,7 @@ enum Verdict {
 
 pub(super) fn run_fixpoint_with(
     registry: &[&dyn CodeActionProvider],
-    db: &mut VlieDatabase,
+    db: &mut AnalysisDraft,
     targets: &[FixpointTarget],
     options: &FixpointOptions,
     mut analyze: impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
@@ -577,7 +577,7 @@ fn collect_pass_candidates(
 /// sound before, so no accepted file silently inherits an error from a
 /// rollback.
 fn validate_candidates(
-    db: &mut VlieDatabase,
+    db: &mut AnalysisDraft,
     states: &mut [TargetState],
     candidates: &mut [PassCandidate],
     analyze: &mut impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
@@ -599,7 +599,7 @@ fn validate_candidates(
                     edits: &candidate.edits,
                 })
                 .collect();
-            let new_parse_errors = parse_error_findings(db, &state.views);
+            let new_parse_errors = parse_error_findings(db.database(), &state.views);
             let introduced_parse = !introduced(
                 &view_changes,
                 &state.snapshot.per_view_parse_errors,
@@ -664,13 +664,16 @@ fn refresh_other_active_targets(
 }
 
 /// Update every compilation view of a logical file in `db` to `text`.
-pub fn set_overlay(db: &mut VlieDatabase, views: &[FileId], text: &Arc<str>) {
+pub fn set_overlay(draft: &mut AnalysisDraft, views: &[FileId], text: &Arc<str>) {
+    let db = draft.database_mut();
     let hash = ContentHash::of(text);
     for &view_id in views {
         if let Some(sf) = db.lookup_file(view_id) {
             sf.set_text(db)
                 .to(vlie_salsa::SourceText::Loaded(Arc::clone(text)));
             sf.set_content_hash(db).to(hash);
+            sf.set_reparse_base(db).to(None);
+            sf.set_shared(db).to(None);
         }
     }
 }

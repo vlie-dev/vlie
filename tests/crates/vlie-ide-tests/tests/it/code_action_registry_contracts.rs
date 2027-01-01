@@ -18,7 +18,7 @@ fn builtin(name: &str) -> &'static dyn CodeActionProvider {
 
 fn import_candidates(db: &VlieDatabase, file: SourceFile, name: &str) -> Vec<SmolStr> {
     let kind = if file.language(db).is_kotlin() { DiagnosticKind::KUnresolvedTypeRef } else { DiagnosticKind::UnresolvedTypeRef };
-    let diagnostic = Diagnostic::with_args(kind, TextRange::default(), [SmolStr::new(name)]);
+    let diagnostic = Diagnostic::with_args(kind, TextRange::at(TextSize::from(0), TextSize::from(1)), [SmolStr::new(name)]);
     builtin("AddImport").offer(&mut CodeActionContext::new(db, file), &diagnostic).into_iter().filter_map(|(_, data)| match data {
         CodeActionData::AddImport { fqn } | CodeActionData::QualifyName { fqn, .. } => Some(fqn),
         _ => None,
