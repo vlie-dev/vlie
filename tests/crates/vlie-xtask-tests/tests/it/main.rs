@@ -10,6 +10,7 @@ mod check_python;
 mod policy_api;
 mod server_notices;
 mod contribution_api;
+mod coverage_plan_api;
 #[cfg(unix)]
 mod coverage_commands;
 mod editor_workflows;

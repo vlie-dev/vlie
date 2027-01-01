@@ -1075,7 +1075,7 @@ states how coverage is reported.
 - revised: 2027-01-01
 - verification: behavioural
 - tests: [crates/tools/vlie-xtask/src/ci/coverage/combine.rs,
-  crates/tools/vlie-xtask/src/ci/coverage/plan.rs,
+  tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
   crates/tools/vlie-xtask/src/ci/coverage/render.rs,
   crates/tools/vlie-xtask/src/ci/coverage/reuse.rs,
   crates/tools/vlie-xtask/src/ci/coverage/source.rs,
