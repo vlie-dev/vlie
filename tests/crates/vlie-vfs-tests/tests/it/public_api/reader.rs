@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::path::{Path, PathBuf};
-use vlie_vfs::{DiskRead, DiskReader, ExclusionSet, SourceEncoding, Vfs, read_bytes};
+use vlie_vfs::{DiskRead, SourceEncoding, Vfs, read_bytes};
 
 #[test]
 fn review_edit_reader_rejects_non_regular_paths() {
@@ -13,7 +13,7 @@ fn review_edit_reader_rejects_non_regular_paths() {
 
 #[test]
 fn review_reader_clones_keep_their_own_registered_roots() {
-    let mut reader = DiskReader::new(1024, ExclusionSet::new());
+    let mut reader = Vfs::new().with_max_file_size(1024).disk_reader();
     reader.set_source_encodings([(
         PathBuf::from("/w/src"),
         SourceEncoding::javac(Some("US-ASCII")),
@@ -38,7 +38,7 @@ fn review_reader_clones_keep_their_own_registered_roots() {
 /// trusted root or generated source can lie under it.
 #[test]
 fn exclusions_hold_except_under_trusted_roots() {
-    let mut reader = DiskReader::new(1024, ExclusionSet::new());
+    let mut reader = Vfs::new().with_max_file_size(1024).disk_reader();
     assert!(!reader.admits_path(Path::new("/w/.git/Hidden.java")));
     assert!(!reader.admits_path(Path::new("/w/target/gen/A.java")));
     assert!(reader.prunes(Path::new("/w/.git")));
@@ -60,7 +60,7 @@ fn exclusions_hold_except_under_trusted_roots() {
 /// directories that lead to it, and drops what validation would drop.
 #[test]
 fn a_watcher_passes_on_what_validation_admits() {
-    let mut reader = DiskReader::new(1024, ExclusionSet::new());
+    let mut reader = Vfs::new().with_max_file_size(1024).disk_reader();
     reader.set_trusted_roots([PathBuf::from("/w/target/gen")]);
     assert!(reader.concerns(Path::new("/w/target/gen/G.java")));
     assert!(reader.concerns(Path::new("/w/target/gen/pkg")));
@@ -90,7 +90,7 @@ fn a_kotlin_file_decodes_as_utf8_under_a_root_with_a_javac_encoding() {
     let bytes = b"// \xc3\xa9\n";
     std::fs::write(&java, bytes).unwrap();
     std::fs::write(&kotlin, bytes).unwrap();
-    let mut reader = DiskReader::new(1024, ExclusionSet::new());
+    let mut reader = Vfs::new().with_max_file_size(1024).disk_reader();
     reader.set_source_encodings([(root, SourceEncoding::javac(Some("ISO-8859-1")))]);
 
     let text = |path: &Path| match reader.read(path).unwrap() {
@@ -108,7 +108,7 @@ fn a_read_refuses_what_is_no_regular_file_within_the_limit() {
     let tmp = tempfile::tempdir().unwrap();
     let big = tmp.path().join("Big.java");
     std::fs::write(&big, "class Big {}").unwrap();
-    let reader = DiskReader::new(4, ExclusionSet::new());
+    let reader = Vfs::new().with_max_file_size(4).disk_reader();
     assert_eq!(reader.read(&big).unwrap(), DiskRead::TooLarge);
     assert!(!reader.fits(&big));
     assert!(reader.fits(&tmp.path().join("Missing.java")));

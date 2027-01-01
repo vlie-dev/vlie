@@ -6,7 +6,7 @@ use std::sync::Arc;
 use vlie_core::{KotlinVersion, TargetPlatform};
 use vlie_salsa::{
     Db, KotlincOptions, can_read_internal, java_nullability_settings_of, kotlin_api_version,
-    sam_with_receiver_annotations_of, target_platform_of,
+    target_platform_of,
 };
 
 #[test]
