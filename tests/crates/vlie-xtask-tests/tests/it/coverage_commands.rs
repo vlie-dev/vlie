@@ -121,13 +121,13 @@ fn workspace(root: &Path) -> Result<()> {
         ("crates/new/tests/it/main.rs", "#[test]\nfn one() {}\n#[test]\nfn two() {}\n"),
         (
             ".config/test-jobs.toml",
-            "[[group]]\nname = 'Product contracts'\npackages = ['new']\n[[gold]]\nname = 'Lexical'\ndiagnostics = [1]\n",
+            "[[group]]\nname = 'Product contracts'\npackages = ['new', 'vlie-testsuite']\n[[gold]]\nname = 'Lexical'\ndiagnostics = [1]\n",
         ),
         (
             "crates/vlie-testsuite/Cargo.toml",
             &format!("[package]\nname = \"vlie-testsuite\"\n{tools}\n[dependencies]\nnew = \"1\"\n"),
         ),
-        ("crates/vlie-testsuite/src/lib.rs", "fn harness() {}\n"),
+        ("crates/vlie-testsuite/src/lib.rs", "fn harness() {}\n#[test]\nfn helper_contract() {}\n"),
         ("tests/diagnostics/java/01-a/A.java", ""),
         ("tests/layers/cst/kotlin/A.kt", ""),
         ("tests/pipeline/java/01-a/A.java", ""),
@@ -142,15 +142,17 @@ fn workspace(root: &Path) -> Result<()> {
 fn fake_cargo(root: &Path, fake: &Path) -> Result<()> {
     fs::create_dir(fake.join("bin"))?;
     write_executable(fake.join("bin/cargo"), CARGO)?;
-    let junit = r#"<testsuites name="n" tests="3" time="0.5">
+    let junit = r#"<testsuites name="n" tests="4" time="0.6">
       <testsuite name="new"><testcase name="t" time="0.1"/></testsuite>
       <testsuite name="new::it"><testcase name="one" time="0.2"/><testcase name="two" time="0.2"/></testsuite>
+      <testsuite name="vlie-testsuite"><testcase name="helper_contract" time="0.1"/></testsuite>
     </testsuites>"#;
     write(fake, "new.junit", junit)?;
     let matched = json!({"filter-match": {"status": "matches"}});
     let listing = json!({"rust-suites": {
         "new": {"package-name": "new", "testcases": {"t": matched.clone()}},
-        "new::it": {"package-name": "new", "testcases": {"one": matched.clone(), "two": matched}},
+        "new::it": {"package-name": "new", "testcases": {"one": matched.clone(), "two": matched.clone()}},
+        "vlie-testsuite": {"package-name": "vlie-testsuite", "testcases": {"helper_contract": matched}},
     }});
     write(fake, "listing.json", &listing.to_string())?;
     let mut artifacts = String::new();
@@ -168,6 +170,7 @@ fn fake_cargo(root: &Path, fake: &Path) -> Result<()> {
         ("crates/new/src/lib.rs", 1),
         ("crates/new/src/tests.rs", 1),
         ("src/lib.rs", 1),
+        ("crates/vlie-testsuite/src/lib.rs", 1),
     ];
     export(root, fake, "new", &new)?;
     export(root, fake, "vlie", &[("src/lib.rs", 0)])?;
@@ -240,7 +243,8 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     assert_eq!(lines("/unit/crates/new/total/lines")?, covered(1));
     assert_eq!(lines("/unit/crates/vlie/total/lines")?, covered(1));
     assert_eq!(lines("/unit/crates/new/tests")?, json!(3));
-    assert!(report.pointer("/unit/test_crates/vlie-testsuite").is_none());
+    assert_eq!(lines("/unit/test_crates/vlie-testsuite/tests")?, json!(1));
+    assert_eq!(lines("/unit/test_crates/vlie-testsuite/total/lines")?, covered(1));
     assert_eq!(lines("/integration_tests")?, json!({"new": 2}));
     assert_eq!(lines("/gold/crates/new/total/lines")?, covered(1));
     assert_eq!(lines("/gold/crates/vlie/total/lines")?, covered(0));

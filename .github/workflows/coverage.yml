@@ -507,7 +507,7 @@ jobs:
           if-no-files-found: error
 
   coverage-result:
-    name: ${{ needs.report.outputs.check || 'Coverage: not comparable' }}
+    name: "${{ needs.report.outputs.check || 'Coverage: not comparable' }}"
     needs: report
     if: ${{ always() && !cancelled() && !inputs.measure-only }}
     runs-on: ubuntu-24.04
@@ -515,5 +515,5 @@ jobs:
     steps:
       - name: Show the coverage comparison
         env:
-          RESULT: ${{ needs.report.outputs.check || 'Coverage: not comparable' }}
+          RESULT: "${{ needs.report.outputs.check || 'Coverage: not comparable' }}"
         run: echo "$RESULT" >> "$GITHUB_STEP_SUMMARY"
