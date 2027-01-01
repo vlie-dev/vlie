@@ -162,7 +162,7 @@ fn is_release_workflow(path: &str) -> bool {
     path == ".github/workflows/release.yml" || path.starts_with(".github/workflows/release-")
 }
 
-/// Whether the tests of `vlie-xtask` read `path`: they hold the workflows, the
+/// Whether the development tool tests read `path`: they hold the workflows, the
 /// tool pins, the scripts, and the installers to their rules.
 fn is_tooling(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -208,14 +208,14 @@ fn test_readers(path: &str) -> &'static [&'static str] {
         | "editors/zed/languages/kotlin/tasks.json"
         | "grammars/tree-sitter/pins.toml"
         | "guide/src/SUMMARY.md"
-        | "guide/src/supported-platforms.md" => &["vlie-xtask"],
+        | "guide/src/supported-platforms.md" => &["vlie-xtask", "vlie-xtask-guide"],
         // The guide has one page for each client, and names it.
-        _ if path.starts_with("guide/src/editors/") => &["vlie-xtask"],
+        _ if path.starts_with("guide/src/editors/") => &["vlie-xtask", "vlie-xtask-guide"],
         _ if path.starts_with("editors/")
             && path.ends_with("/README.md")
             && path.matches('/').count() == 2 =>
         {
-            &["vlie-xtask"]
+            &["vlie-xtask", "vlie-xtask-guide"]
         }
         _ => &[],
     }
@@ -521,8 +521,10 @@ impl ChangeScope {
                     }
                 }
             }
-            if is_tooling(path) && graph.all_packages.contains("vlie-xtask") {
-                changed_crates.insert("vlie-xtask".to_owned());
+            if is_tooling(path) {
+                changed_crates.extend(graph.all_packages.iter().filter(|name| {
+                    name.as_str() == "vlie-xtask" || name.starts_with("vlie-xtask-")
+                }).cloned());
             }
             for krate in test_readers(path) {
                 if graph.all_packages.contains(*krate) {
@@ -556,6 +558,7 @@ impl ChangeScope {
                     | "vlie-class-file"
                     | "vlie-metadata-kotlin"
                     | "vlie-library-index"
+                    | "vlie-workspace-type-index"
                     | "vlie-constant-evaluation"
                     | "vlie-statement-flow"
                     | "vlie-extension-wasm"
@@ -576,6 +579,7 @@ impl ChangeScope {
             } else if matches!(
                 name,
                 "vlie-parse-queries"
+                    | "vlie-lexing"
                     | "vlie-parser-java"
                     | "vlie-parser-kotlin"
                     | "vlie-ast-java"

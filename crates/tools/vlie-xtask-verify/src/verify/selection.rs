@@ -74,7 +74,7 @@ const MODULE_THEMES: &[(&str, &[&str])] = &[
 /// Whether `krate` is an analysis crate whose source paths `MODULE_THEMES`
 /// maps to diagnostic themes.
 fn is_analysis_crate(krate: &str) -> bool {
-    matches!(krate, "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index" | "vlie-statement-flow" | "vlie-constant-evaluation" | "vlie-type-model" | "vlie-extension-declarations")
+    matches!(krate, "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index" | "vlie-statement-flow" | "vlie-constant-evaluation" | "vlie-type-model" | "vlie-workspace-type-index" | "vlie-extension-declarations")
         || krate.starts_with("vlie-analysis")
         || krate.starts_with("vlie-cfg-")
         || krate.starts_with("vlie-declaration") || krate.starts_with("vlie-item-")

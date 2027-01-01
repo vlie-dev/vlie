@@ -21,7 +21,7 @@ use regex::Regex;
 /// The crates whose tests check the repository itself. A name without a `/`,
 /// such as `install.sh`, means the file of the repository only in these:
 /// elsewhere, `README.md` is a file of the project a test writes.
-const REPOSITORY_CHECKS: [&str; 2] = ["vlie-testsuite", "vlie-xtask"];
+const REPOSITORY_CHECKS: [&str; 3] = ["vlie-testsuite", "vlie-xtask", "vlie-xtask-tests"];
 
 /// A string literal without spaces or escapes.
 static LITERAL: LazyLock<Regex> =
