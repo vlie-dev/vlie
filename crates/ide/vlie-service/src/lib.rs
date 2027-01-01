@@ -14,7 +14,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Schema completion and definition use the typed generated property and its source anchor. | pure data structure or algorithm | REQ-8491 | `crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs::dataframe_schema_column_completion_and_navigation` |
+//! | Schema completion and definition use the typed generated property and its source anchor. | pure data structure or algorithm | REQ-8491 | `tests/crates/vlie-service-tests/tests/it/dataframe.rs::dataframe_schema_column_completion_and_navigation` |
 //! | Cursor recovery within a method agrees with a full placeholder parse. | a pure data structure or algorithm | REQ-8758 | `crates/ide/vlie-ide-completion/src/completion/cursor.rs::marker_splice_matches_whole_cursor_parse` |
 //! | Folding preserves exact block, import and comment bounds in Java and Kotlin. | a pure data structure or algorithm | REQ-8802 | `crates/ide/vlie-ide-core/src/structure/folding.rs::folding_covers_bodies_imports_and_comments` |
 //! | Java and Kotlin position targets round-trip CR, CRLF and Unicode scalar coordinates. | a pure data structure or algorithm | REQ-0724 | `tests/crates/vlie-service-tests/tests/it/target.rs::position_targets_follow_cr_and_unicode_boundaries` |
@@ -263,12 +263,7 @@ pub use workspace_symbols::{
 };
 
 #[cfg(test)]
-#[path = "../../../../tests/crates/vlie-service-tests/tests/it/library_jar.rs"]
-mod library_jar;
-#[cfg(test)]
 mod multiplatform_tests;
-#[cfg(test)]
-mod test_jar;
 #[cfg(test)]
 mod tests {
     use parking_lot::Mutex;

@@ -390,7 +390,7 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             &class_name,
             &candidates,
             &made.selection,
-            vlie_infer_ctx::state::CallArguments {
+            &vlie_infer_ctx::state::CallArguments {
                 exprs: args,
                 types: arg_tys,
             },
@@ -426,7 +426,7 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             &class_name,
             &candidates,
             &selection,
-            vlie_infer_ctx::state::CallArguments {
+            &vlie_infer_ctx::state::CallArguments {
                 exprs: args,
                 types: arg_tys,
             },

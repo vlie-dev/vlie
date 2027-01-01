@@ -15,11 +15,11 @@ fn a_library_method_hover_shows_source_names_or_else_types() {
     for (source, expected) in [
         (None, "put(String, int)"),
         (
-            Some(crate::test_jar::BOX_SOURCE),
+            Some(vlie_service_tests::test_jar::BOX_SOURCE),
             "put(String key, int count)",
         ),
     ] {
-        let (db, file, _dir) = crate::test_jar::nameless_box(text, source);
+        let (db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, source);
         let offset = TextSize::from(text.find("put").unwrap() as u32 + 1);
         let markdown = hover(db.db(), file, offset).unwrap().markdown;
         assert!(markdown.contains(expected), "{markdown}");
@@ -31,7 +31,8 @@ fn a_library_method_hover_shows_source_names_or_else_types() {
 #[test]
 fn kotlin_library_hover_and_signature_help_show_platform_types() {
     let text = "import p.Box\nfun f(box: Box) { box.put(\"a\", 1) }";
-    let (db, file, _dir) = crate::test_jar::nameless_box_in(text, None, Language::Kotlin);
+    let (db, file, _dir) =
+        vlie_service_tests::test_jar::nameless_box_in(text, None, Language::Kotlin);
     let start = text.find("put(").unwrap() as u32;
     let hovered = hover(db.db(), file, TextSize::from(start + 1)).unwrap();
     let expected = "fun put(String!, Int): Unit";
@@ -610,7 +611,7 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
             .count()
     };
     {
-        let symbol = crate::symbol_at(db.db(), file, at(text, "count()", 0)).unwrap();
+        let symbol = vlie_ide_core::symbol_at(db.db(), file, at(text, "count()", 0)).unwrap();
         *logs.lock() = Some(Vec::new());
         let first = source_documentation(db.db(), &symbol).unwrap();
         assert_eq!(&*first, "Counts.");
@@ -627,7 +628,7 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
     // An edit to the comment runs the query once and shows the new text.
     let edited_text = text.replace("Counts.", "Counts the items.");
     db.set_file_text(file, &edited_text);
-    let symbol = crate::symbol_at(db.db(), file, at(&edited_text, "count()", 0)).unwrap();
+    let symbol = vlie_ide_core::symbol_at(db.db(), file, at(&edited_text, "count()", 0)).unwrap();
     *logs.lock() = Some(Vec::new());
     let edited = source_documentation(db.db(), &symbol).unwrap();
     assert_eq!(&*edited, "Counts the items.");
@@ -648,7 +649,7 @@ fn a_library_constructor_shows_no_return_type() {
     let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(vec![entry]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);
-    let Some(symbol) = crate::symbol_at(db.db(), file, at(text, "StringBuilder", 0)) else {
+    let Some(symbol) = vlie_ide_core::symbol_at(db.db(), file, at(text, "StringBuilder", 0)) else {
         return;
     };
     let view = crate::navigation::symbol_view(db.db(), file);

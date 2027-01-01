@@ -118,7 +118,7 @@ impl<'db> ReceiverSelectionOps<'db> for vlie_infer_ctx::state::ReceiverSelection
             call.method_name,
             candidates,
             &selection,
-            vlie_infer_ctx::state::CallArguments {
+            &vlie_infer_ctx::state::CallArguments {
                 exprs: call.args,
                 types: call.arg_tys,
             },
@@ -217,13 +217,13 @@ pub fn diagnose_call_application<'db>(
     method_name: &str,
     candidates: &[ResolvedName<'db>],
     selection: &CallSelection<'db>,
-    arguments: vlie_infer_ctx::state::CallArguments<'_, 'db, InferTy<'db>>,
+    arguments: &vlie_infer_ctx::state::CallArguments<'_, 'db, InferTy<'db>>,
     created: Option<Type<'db>>,
 ) -> CallDiagnosis<'db> {
     let vlie_infer_ctx::state::CallArguments {
         exprs: args,
         types: arg_tys,
-    } = arguments;
+    } = *arguments;
     if !vlie_infer_ctx::utils::is_java(ctx) {
         return CallDiagnosis::applies(None);
     }
@@ -405,7 +405,7 @@ pub fn diagnose_call_application<'db>(
                     sig,
                     class_type,
                     phase,
-                    vlie_infer_ctx::state::CallArguments {
+                    &vlie_infer_ctx::state::CallArguments {
                         exprs: args,
                         types: &judged,
                     },
@@ -804,13 +804,13 @@ pub fn record_diamond_invocation<'db>(
     sig: &Candidate<'db>,
     created: Type<'db>,
     phase: Phase,
-    arguments: vlie_infer_ctx::state::CallArguments<'_, 'db, Type<'db>>,
+    arguments: &vlie_infer_ctx::state::CallArguments<'_, 'db, Type<'db>>,
     witnesses: &[Type<'db>],
 ) {
     let vlie_infer_ctx::state::CallArguments {
         exprs: args,
         types: arg_types,
-    } = arguments;
+    } = *arguments;
     let open_type = vlie_infer_resolve::call::with_own_type_params(ctx, created);
     let Some(open) = Candidate::of(ctx, &sig.name, Site::Receiver(Receiver::written(open_type)))
     else {

@@ -39,6 +39,8 @@ salsa = "0.28"
 smol_str = { workspace = true }
 
 [dev-dependencies]
+vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
+parking_lot = { workspace = true }
 vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

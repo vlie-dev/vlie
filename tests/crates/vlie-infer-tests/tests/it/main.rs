@@ -23,5 +23,6 @@ mod kotlin_extensions;
 mod kotlin_imports;
 mod kotlin_multifile_overload;
 mod kotlin_operators;
+mod kotlin_solver_forks;
 mod kotlin_unit_callback;
 mod refinements;

@@ -117,7 +117,3 @@ pub(crate) mod refactor {
     pub use vlie_ide_change_sig::helpers as extract;
     pub use vlie_ide_edit::types;
 }
-
-#[cfg(test)]
-#[path = "../../../../tests/crates/vlie-service-tests/tests/it/library_jar.rs"]
-mod library_jar;

@@ -23,7 +23,7 @@ use vlie_infer_resolve::extension::top_level_property_type;
 pub fn callable_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
-    arguments: vlie_infer_ctx::state::CallArguments<'_, 'db, InferTy<'db>>,
+    arguments: &vlie_infer_ctx::state::CallArguments<'_, 'db, InferTy<'db>>,
     explicit_type_args: &[Type<'db>],
     receiver: Option<Type<'db>>,
     member: MemberId<'db>,
@@ -32,7 +32,7 @@ pub fn callable_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let vlie_infer_ctx::state::CallArguments {
         exprs: args,
         types: arg_tys,
-    } = arguments;
+    } = *arguments;
     match kind {
         ExtensionKind::Function => {
             let fn_name = match member.owner.origin(ctx.db) {
@@ -170,7 +170,7 @@ pub fn callables_applicable_to_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             callable_applicable::<Walk>(
                 &ctx,
                 call,
-                vlie_infer_ctx::state::CallArguments {
+                &vlie_infer_ctx::state::CallArguments {
                     exprs: args,
                     types: &arg_tys,
                 },

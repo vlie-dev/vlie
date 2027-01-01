@@ -143,17 +143,17 @@ fn navigation_across_library_copies() {
     db.seal_workspace();
     install_pair(&mut db, [aid, bid], &entries, &[]);
     let db = db.db();
-    let symbol = crate::symbol_at(db, a, at(java, "hit")).unwrap();
+    let symbol = vlie_ide_core::symbol_at(db, a, at(java, "hit")).unwrap();
     let expected = [(aid, at(java, "hit")), (bid, at(kotlin, "hit"))];
     assert_eq!(
-        crate::find_references(db, &symbol, false)
+        vlie_ide_core::find_references(db, &symbol, false)
             .iter()
             .map(|r| (r.file, r.range.start()))
             .collect::<Vec<_>>(),
         expected
     );
-    let owner = crate::symbol_at(db, a, at(java, "Lib")).unwrap();
-    let type_references = crate::find_references(db, &owner, false);
+    let owner = vlie_ide_core::symbol_at(db, a, at(java, "Lib")).unwrap();
+    let type_references = vlie_ide_core::find_references(db, &owner, false);
     assert!(type_references.iter().any(|r| r.file == aid));
     assert!(type_references.iter().any(|r| r.file == bid));
     let id = crate::symbol::SymbolId::of(db, &symbol).unwrap();
@@ -163,7 +163,7 @@ fn navigation_across_library_copies() {
         Some(id.clone())
     );
     assert_eq!(
-        crate::usages::usage_counts_for(db, |_| true)
+        vlie_ide_core::usages::usage_counts_for(db, |_| true)
             .overall
             .get(&id.index_key()),
         Some(&2)
@@ -180,7 +180,7 @@ fn navigation_across_library_copies() {
         ["first", "second"]
     );
     let view = crate::navigation::symbol_view(db, b);
-    let other = crate::symbol_at(db, b, at(kotlin, "hit")).unwrap();
+    let other = vlie_ide_core::symbol_at(db, b, at(kotlin, "hit")).unwrap();
     assert!(other != symbol);
     let other_id = crate::symbol::SymbolId::of_in(db, view, &other).unwrap();
     assert_eq!(id.key, "p/Lib#hit:(I)I");
@@ -199,13 +199,13 @@ fn navigation_across_library_copies() {
         2
     );
     assert_eq!(
-        crate::hierarchy::incoming_calls_in(db, view, &other)
+        crate::hierarchy_calls::incoming_calls_in(db, view, &other)
             .iter()
             .map(|call| call.item.name.as_str())
             .collect::<Vec<_>>(),
         ["first", "second"]
     );
-    let extra = crate::symbol_at(db, b, at(kotlin, "extra")).unwrap();
+    let extra = vlie_ide_core::symbol_at(db, b, at(kotlin, "extra")).unwrap();
     assert_eq!(
         crate::references::find_references_in(db, view, &extra, false)
             .iter()
@@ -213,7 +213,7 @@ fn navigation_across_library_copies() {
             .collect::<Vec<_>>(),
         [(bid, at(kotlin, "extra"))]
     );
-    let only = crate::symbol_at(db, b, at(kotlin, "only")).unwrap();
+    let only = vlie_ide_core::symbol_at(db, b, at(kotlin, "only")).unwrap();
     assert_eq!(
         crate::references::find_references_in(db, view, &only, false)
             .iter()
@@ -221,7 +221,7 @@ fn navigation_across_library_copies() {
             .collect::<Vec<_>>(),
         [(bid, at(kotlin, "only"))]
     );
-    let unrelated = crate::symbol_at(db, a, at(java, "only")).unwrap();
+    let unrelated = vlie_ide_core::symbol_at(db, a, at(java, "only")).unwrap();
     assert_eq!(
         crate::references::find_references_in(
             db,
@@ -252,14 +252,14 @@ fn assert_copy_lenses<'db>(
     other: DefKind<'db>,
 ) {
     let view = crate::navigation::symbol_view(db, b);
-    let item = crate::hierarchy::callable_item_in(db, view, &other).unwrap();
+    let item = crate::navigation_ext::callable_item_in(db, view, &other).unwrap();
     let crate::Destination::Library(location) = item.target else {
         panic!("library target");
     };
     assert_eq!(location.symbol.as_ref(), Some(&other_id));
     assert_eq!(&location.document.text[location.focus_range], "hit");
     let long_at = at(kotlin, "hit(2L)");
-    let long = crate::symbol_at(db, b, long_at).unwrap();
+    let long = vlie_ide_core::symbol_at(db, b, long_at).unwrap();
     let long_id = crate::symbol::SymbolId::of_in(db, view, &long).unwrap();
     assert_eq!(long_id.key, "p/Lib#hit:(J)I");
     assert_eq!(
@@ -331,7 +331,8 @@ fn kotlin_copies(root: &Path) -> [JarEntry; 2] {
 
 fn check_uses(db: &VlieDatabase, files: [(SourceFile, &str, &str); 2], expected: usize) {
     for (file, text, name) in files {
-        let symbol = crate::symbol_at(db, file, at(text, name)).expect("resolved library member");
+        let symbol =
+            vlie_ide_core::symbol_at(db, file, at(text, name)).expect("resolved library member");
         let view = crate::navigation::symbol_view(db, file);
         let id = crate::symbol::SymbolId::of_in(db, view, &symbol).unwrap();
         assert!(id.resolve(db) == Some(symbol), "{id:?}");
@@ -343,7 +344,7 @@ fn check_uses(db: &VlieDatabase, files: [(SourceFile, &str, &str); 2], expected:
             "{id:?}"
         );
         assert_eq!(
-            crate::hierarchy::incoming_calls_in(db, view, &symbol).len(),
+            crate::hierarchy_calls::incoming_calls_in(db, view, &symbol).len(),
             expected,
             "{id:?}"
         );
@@ -392,7 +393,7 @@ fn kotlin_library_members_across_copies() {
     let db = db.db();
     let mut ids = Vec::new();
     for (jar, file, text) in [(0, a, a_text), (1, b, b_text)] {
-        let property = crate::symbol_at(db, file, at(text, "size")).unwrap();
+        let property = vlie_ide_core::symbol_at(db, file, at(text, "size")).unwrap();
         assert!(
             matches!(property, DefKind::Property(_)),
             "expected metadata property"
@@ -403,7 +404,7 @@ fn kotlin_library_members_across_copies() {
         let document = library_document(db, jar, "p.Box").unwrap();
         let lenses = crate::lenses::library_code_lenses(db, &document);
         for name in ["nextBytes(", "nextBytes(byteArrayOf"] {
-            let overload = crate::symbol_at(db, file, at(text, name)).unwrap();
+            let overload = vlie_ide_core::symbol_at(db, file, at(text, name)).unwrap();
             let view = crate::navigation::symbol_view(db, file);
             let overload_id = crate::symbol::SymbolId::of_in(db, view, &overload).unwrap();
             let lens = lenses
@@ -504,6 +505,6 @@ fn mapped_builtins_across_stdlib_copies() {
     );
     check_uses(db.db(), [(a, a_text, "plus(1)"), (b, b_text, "plus(2)")], 2);
     let db = db.db();
-    let symbol = crate::symbol_at(db, j, at(java, "add")).unwrap();
-    assert_eq!(crate::find_references(db, &symbol, false).len(), 3);
+    let symbol = vlie_ide_core::symbol_at(db, j, at(java, "add")).unwrap();
+    assert_eq!(vlie_ide_core::find_references(db, &symbol, false).len(), 3);
 }

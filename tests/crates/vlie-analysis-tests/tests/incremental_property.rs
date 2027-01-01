@@ -10,10 +10,15 @@
 //! because a change to a type's superclass can leave the diagnostics
 //! unchanged while a stale memo still names the old superclass.
 
+#[path = "incremental_property/generics.rs"]
 mod generics;
+#[path = "incremental_property/observe.rs"]
 mod observe;
+#[path = "incremental_property/render.rs"]
 mod render;
+#[path = "incremental_property/single_file.rs"]
 mod single_file;
+#[path = "incremental_property/workspace.rs"]
 mod workspace;
 
 use vlie_test_support as _;

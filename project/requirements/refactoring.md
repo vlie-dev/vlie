@@ -477,8 +477,7 @@ region it changes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/dataframe.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 When the symbol at the cursor is a JDK or library symbol with no source

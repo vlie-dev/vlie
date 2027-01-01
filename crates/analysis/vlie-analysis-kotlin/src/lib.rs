@@ -49,8 +49,8 @@ pub(crate) fn all_diagnostics(
     out.retain(|d| {
         !vlie_analysis_nav::suppression::silenced_at(
             &suppressions,
-            d.range.start(),
             d.kind,
+            d.range.start(),
             d.kind.default_severity(),
         )
     });

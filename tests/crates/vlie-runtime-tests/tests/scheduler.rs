@@ -9,7 +9,7 @@ use vlie_test_support as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
-use vlie_common::scheduler::{Lane, Scheduler};
+use vlie_runtime::scheduler::{Lane, Scheduler};
 
 /// Run one interactive task on every analysis worker so any preceding task on
 /// every worker thread has completed through the end of its closure.
@@ -37,7 +37,7 @@ async fn drain_workers(scheduler: &Scheduler) {
 #[tokio::test]
 async fn interactive_work_does_not_purge_allocator() {
     static PURGES: AtomicUsize = AtomicUsize::new(0);
-    vlie_common::memory::set_purge(|| {
+    vlie_runtime::memory::set_purge(|| {
         PURGES.fetch_add(1, Ordering::SeqCst);
     });
 

@@ -40,11 +40,11 @@ fn check(db: &TestDb, file: vlie_salsa::SourceFile, text: &str, name: &str, expe
 #[test]
 fn library_hover_and_signature_share_attached_javadoc() {
     let text = "import p.Box; class U { void f(Box box) { box.put(\"k\", 1); } }";
-    let source = crate::test_jar::BOX_SOURCE.replace(
+    let source = vlie_service_tests::test_jar::BOX_SOURCE.replace(
         "public abstract void put",
         "/** Stores the key. */ public abstract void put",
     );
-    let (db, file, _dir) = crate::test_jar::nameless_box(text, Some(&source));
+    let (db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, Some(&source));
     check(&db, file, text, "put", "Stores the key.");
     let at = TextSize::from((text.find("put").unwrap() + 1) as u32);
     let destinations = crate::definition(db.db(), file, at);
@@ -60,7 +60,7 @@ fn library_hover_and_signature_share_attached_javadoc() {
 #[test]
 fn equal_arity_overloads_get_their_own_docs() {
     let text = "import p.Box; class U { void f(Box box) { box.take(\"k\", null); } }";
-    let source = crate::test_jar::BOX_SOURCE
+    let source = vlie_service_tests::test_jar::BOX_SOURCE
         .replace(
             "public abstract void take(java",
             "/** Supplier overload. */ public abstract void take(java",
@@ -69,7 +69,7 @@ fn equal_arity_overloads_get_their_own_docs() {
             "public abstract void take(String",
             "/** String overload. */ public abstract void take(String",
         );
-    let (db, file, _dir) = crate::test_jar::nameless_box(text, Some(&source));
+    let (db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, Some(&source));
     let document = super::super::library_document(db.db(), 0, "p.Box").unwrap();
     let at = document.text.find("take(String").unwrap() + 1;
     let hover = super::super::library_hover(db.db(), &document, TextSize::from(at as u32)).unwrap();
@@ -104,9 +104,9 @@ fn jdk_src_zip_documents_a_platform_method() {
     archive(
         &jar,
         "H/java.base/p/Box.sig",
-        &crate::test_jar::nameless_box_class("Platform.java"),
+        &vlie_service_tests::test_jar::nameless_box_class("Platform.java"),
     );
-    let source = crate::test_jar::BOX_SOURCE.replace(
+    let source = vlie_service_tests::test_jar::BOX_SOURCE.replace(
         "public abstract void put",
         "/** Platform docs. */ public abstract void put",
     );
@@ -137,9 +137,9 @@ fn a_jdk_8_src_zip_documents_a_platform_method() {
     archive(
         &jar,
         "p/Box.class",
-        &crate::test_jar::nameless_box_class("Platform.java"),
+        &vlie_service_tests::test_jar::nameless_box_class("Platform.java"),
     );
-    let source = crate::test_jar::BOX_SOURCE.replace(
+    let source = vlie_service_tests::test_jar::BOX_SOURCE.replace(
         "public abstract void put",
         "/** Platform docs. */ public abstract void put",
     );

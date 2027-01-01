@@ -34,3 +34,6 @@ salsa = "0.28"
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-stubs = { path = "../../frontend/vlie-stubs" }
+parking_lot = { workspace = true }
+tempfile = "3"
+vlie-fixtures = { path = "../../tools/vlie-fixtures" }

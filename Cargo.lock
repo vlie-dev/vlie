@@ -4677,6 +4677,7 @@ dependencies = [
  "vlie-def",
  "vlie-diagnostics",
  "vlie-fixtures",
+ "vlie-gold",
  "vlie-hir",
  "vlie-infer",
  "vlie-parser",
@@ -5367,7 +5368,6 @@ dependencies = [
 name = "vlie-fixtures"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "rustc-hash 2.1.4",
  "serde",
  "serde_json",
  "smol_str",
@@ -5585,6 +5585,7 @@ dependencies = [
  "vlie-diagnostics",
  "vlie-fixtures",
  "vlie-formatter",
+ "vlie-gold",
  "vlie-hir",
  "vlie-ide-core",
  "vlie-ide-edit",
@@ -5604,6 +5605,7 @@ dependencies = [
 name = "vlie-ide-completion"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
@@ -5626,6 +5628,7 @@ dependencies = [
  "vlie-resolve",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-service-tests",
  "vlie-stubs",
  "vlie-syntax-kind",
  "vlie-test-support",
@@ -5738,6 +5741,7 @@ dependencies = [
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-types",
+ "zip",
 ]
 
 [[package]]
@@ -5767,13 +5771,12 @@ dependencies = [
  "vlie-infer",
  "vlie-parser",
  "vlie-resolve",
- "vlie-runtime",
  "vlie-salsa",
+ "vlie-service-tests",
  "vlie-stubs",
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-types",
- "zip",
 ]
 
 [[package]]
@@ -5801,11 +5804,11 @@ dependencies = [
  "vlie-parser",
  "vlie-resolve",
  "vlie-salsa",
+ "vlie-service-tests",
  "vlie-stubs",
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-types",
- "zip",
 ]
 
 [[package]]
@@ -5833,6 +5836,7 @@ dependencies = [
  "vlie-core",
  "vlie-def",
  "vlie-diagnostics",
+ "vlie-ext-abi",
  "vlie-ext-starlark",
  "vlie-fixtures",
  "vlie-hir",
@@ -5842,6 +5846,7 @@ dependencies = [
  "vlie-resolve",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-service-tests",
  "vlie-store",
  "vlie-stubs",
  "vlie-syntax-kind",
@@ -7146,7 +7151,6 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str",
- "tempfile",
  "thiserror",
  "tracing",
  "vlie-analysis",
@@ -7171,7 +7175,6 @@ dependencies = [
  "vlie-infer",
  "vlie-parser",
  "vlie-resolve",
- "vlie-runtime",
  "vlie-salsa",
  "vlie-store",
  "vlie-stubs",
@@ -7179,7 +7182,6 @@ dependencies = [
  "vlie-test-support",
  "vlie-types",
  "xxhash-rust",
- "zip",
 ]
 
 [[package]]
@@ -7493,7 +7495,6 @@ dependencies = [
 name = "vlie-syntax-kind"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "smol_str",
  "vlie-test-support",
 ]
 
@@ -7640,14 +7641,17 @@ dependencies = [
 name = "vlie-ty-hierarchy"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
  "smallvec",
  "smol_str",
+ "tempfile",
  "vlie-core",
  "vlie-def",
  "vlie-diagnostics",
+ "vlie-fixtures",
  "vlie-hir",
  "vlie-resolve",
  "vlie-runtime",
@@ -7964,6 +7968,7 @@ dependencies = [
  "vlie-types",
  "vlie-vfs",
  "vlie-workspace",
+ "vlie-workspace-ext",
  "walkdir",
  "zip",
 ]

@@ -3,6 +3,9 @@
 
 //! Gradle generation integration tests.
 
+#[cfg(unix)]
+use std::path::PathBuf;
+
 use super::*;
 use vlie_fixtures::testing::lacks;
 

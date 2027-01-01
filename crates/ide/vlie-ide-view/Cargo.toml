@@ -47,6 +47,8 @@ vlie-salsa = { path = "../../base/vlie-salsa" }
 zip = { workspace = true }
 
 [dev-dependencies]
+vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
+vlie-ext-abi = { path = "../../ext/vlie-ext-abi" }
 vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

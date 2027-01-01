@@ -30,10 +30,3 @@ pub(crate) mod moniker {
 
 /// Internal hierarchy bridge.
 pub(crate) mod hierarchy {}
-
-#[cfg(test)]
-#[path = "../../../../tests/crates/vlie-service-tests/tests/it/library_jar.rs"]
-mod library_jar;
-#[cfg(test)]
-#[path = "../../vlie-service/src/test_jar.rs"]
-mod test_jar;

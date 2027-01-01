@@ -356,5 +356,54 @@ fn try_resolve_forks<'db>(
     }
 }
 
-#[cfg(test)]
-mod tests;
+/// Exercises the private fork search and partitioner with a language policy.
+#[cfg(feature = "test-utils")]
+pub mod test_utils {
+    use super::*;
+
+    /// The trial budget used by each connected fork component.
+    pub const MAX_FORK_ATTEMPTS: usize = super::MAX_FORK_ATTEMPTS;
+
+    /// Assert the pending component genuinely exhausts the search budget.
+    ///
+    /// # Panics
+    ///
+    /// Panics if there is not exactly one component, or if the search
+    /// finishes without exhausting its budget.
+    pub fn assert_budget_exhaustion<'db>(
+        sess: &mut InferenceSession<'db>,
+        db: &'db dyn Db,
+        policy: &dyn InferencePolicy<'db>,
+        message: &str,
+    ) {
+        sess.incorporate(db, policy);
+        let pending = std::mem::take(&mut sess.fork_points);
+        let components = partition_independent_forks(sess, db, pending);
+        assert_eq!(components.len(), 1);
+        let mut budget = MAX_FORK_ATTEMPTS;
+        let outcome = try_resolve_forks(sess, db, policy, &components[0], &mut budget);
+        assert!(
+            matches!(outcome, ForkOutcome::BudgetExhausted),
+            "{message}, got {outcome:?}"
+        );
+        assert_eq!(budget, 0);
+    }
+
+    /// Assert pending forks are grouped into a single connected component.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pending fork count differs from `expected_pending`
+    /// or if the partition has anything other than one component.
+    pub fn assert_single_component<'db>(
+        sess: &mut InferenceSession<'db>,
+        db: &'db dyn Db,
+        expected_pending: usize,
+        message: &str,
+    ) {
+        let pending = std::mem::take(&mut sess.fork_points);
+        assert_eq!(pending.len(), expected_pending);
+        let components = partition_independent_forks(sess, db, pending);
+        assert_eq!(components.len(), 1, "{message}");
+    }
+}

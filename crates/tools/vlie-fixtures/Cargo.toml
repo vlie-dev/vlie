@@ -12,7 +12,6 @@ description = "Fixture splitting, verdict hashing, reference pins, and compiler 
 workspace = true
 
 [dependencies]
-rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["unbounded_depth"] }
 smol_str = { workspace = true }

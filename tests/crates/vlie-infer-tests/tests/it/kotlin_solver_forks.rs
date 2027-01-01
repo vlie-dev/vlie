@@ -5,10 +5,12 @@ use vlie_def::ClassViewKey;
 use vlie_salsa::TestDb;
 use vlie_types::{InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
-use super::super::bounds::{Bound, BoundSource};
-use super::super::kotlin::KotlinPolicy;
-use super::super::{CompletionMode, Constraint, InferenceSession, KotlinCompletionMode, Rel};
-use super::{ForkOutcome, MAX_FORK_ATTEMPTS, partition_independent_forks, try_resolve_forks};
+use vlie_infer_solver::bounds::{Bound, BoundSource};
+use vlie_infer_solver::forks::test_utils::{
+    MAX_FORK_ATTEMPTS, assert_budget_exhaustion, assert_single_component,
+};
+use vlie_infer_solver::{CompletionMode, Constraint, InferenceSession, KotlinCompletionMode, Rel};
+use vlie_infer_solver_kt::KotlinPolicy;
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -667,17 +669,12 @@ fn fork_point_satisfiable_over_budget_does_not_falsely_contradict_in_full_or_par
 
     // Direct outcome check proves the search genuinely exhausted the budget.
     let (mut direct, _) = build();
-    direct.incorporate(db, &KotlinPolicy);
-    let pending = std::mem::take(&mut direct.fork_points);
-    let components = partition_independent_forks(&direct, db, pending);
-    assert_eq!(components.len(), 1);
-    let mut budget = MAX_FORK_ATTEMPTS;
-    let outcome = try_resolve_forks(&mut direct, db, &KotlinPolicy, &components[0], &mut budget);
-    assert!(
-        matches!(outcome, ForkOutcome::BudgetExhausted),
-        "257 shared forks must exhaust MAX_FORK_ATTEMPTS, got {outcome:?}"
+    assert_budget_exhaustion(
+        &mut direct,
+        db,
+        &KotlinPolicy,
+        "257 shared forks must exhaust MAX_FORK_ATTEMPTS",
     );
-    assert_eq!(budget, 0);
 
     // Full mode: must not falsely report inconsistent/unsettled and still
     // resolves `F = Beta` from its non-fork constraint.
@@ -816,17 +813,12 @@ fn fork_point_genuinely_exhausted_search_does_not_fabricate_attribution() {
     };
 
     let mut direct = build();
-    direct.incorporate(db, &KotlinPolicy);
-    let pending = std::mem::take(&mut direct.fork_points);
-    let components = partition_independent_forks(&direct, db, pending);
-    assert_eq!(components.len(), 1);
-    let mut budget = MAX_FORK_ATTEMPTS;
-    let outcome = try_resolve_forks(&mut direct, db, &KotlinPolicy, &components[0], &mut budget);
-    assert!(
-        matches!(outcome, ForkOutcome::BudgetExhausted),
-        "entangled 2^8-leaf component must genuinely exhaust budget, got {outcome:?}"
+    assert_budget_exhaustion(
+        &mut direct,
+        db,
+        &KotlinPolicy,
+        "entangled 2^8-leaf component must genuinely exhaust budget",
     );
-    assert_eq!(budget, 0);
 
     for mode in [
         CompletionMode::Kotlin(KotlinCompletionMode::Full),
@@ -1008,12 +1000,10 @@ fn partition_independent_forks_links_forks_sharing_var_behind_fixed_instantiatio
 
     // Fix `v := List<w>`: Fork 1 now transitively shares open `w` with Fork 2.
     sess.fix(db, &KotlinPolicy, v, list_of(tw));
-    let pending = std::mem::take(&mut sess.fork_points);
-    assert_eq!(pending.len(), 2);
-    let components = partition_independent_forks(&sess, db, pending);
-    assert_eq!(
-        components.len(),
-        1,
-        "forks sharing open var `w` behind fixed `v := List<w>` must be grouped together"
+    assert_single_component(
+        &mut sess,
+        db,
+        2,
+        "forks sharing open var `w` behind fixed `v := List<w>` must be grouped together",
     );
 }

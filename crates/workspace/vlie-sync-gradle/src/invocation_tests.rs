@@ -3,6 +3,9 @@
 
 //! Gradle invocation tests.
 
+#[cfg(unix)]
+use std::path::PathBuf;
+
 use super::test_support::{empty_project_config, fake_gradle_build, module};
 use super::*;
 use vlie_fixtures::testing::lacks;

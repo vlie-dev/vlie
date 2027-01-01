@@ -849,9 +849,10 @@ of that plugin's members and reports `J33058` at the class's name
 `Counterpart::VlieOnly` (the one processor-extension failure warning in
 compilation theme `33` without a `javac` counterpart). The fixture
 `ExtensionFailed_lombok_tick_budget.java` reports it from the bundled
-Lombok plugin passing its tick budget on a class javac accepts; unit
-tests in `vlie-analysis` pin the tick and heap budget messages and the
-attribution of unsupported outputs, and tests in `vlie-ext-starlark` and
+Lombok plugin passing its tick budget on a class javac accepts. Tests in
+`tests/crates/vlie-analysis-tests/tests/it/extensions.rs` pin the tick
+and heap budget messages and the attribution of unsupported outputs.
+Tests in `vlie-ext-starlark` and
 `tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs` cover the
 failure causes. A WebAssembly pack that exhausts fuel, exceeds its
 linear memory cap or traps gives the same warning, with the pack and

@@ -40,6 +40,7 @@ smol_str = { workspace = true }
 thiserror = "2"
 
 [dev-dependencies]
+vlie-gold = { path = "../../../tests/crates/vlie-gold" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

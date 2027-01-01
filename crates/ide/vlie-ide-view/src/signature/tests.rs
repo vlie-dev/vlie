@@ -12,7 +12,7 @@ fn at(text: &str, needle: &str) -> TextSize {
 /// The labels of the signature help at `needle`'s end in `text`, over the
 /// nameless jar, beside a source archive when `source` is given.
 fn nameless_labels(text: &str, needle: &str, source: Option<&str>) -> Vec<String> {
-    let (db, file, _dir) = crate::test_jar::nameless_box(text, source);
+    let (db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, source);
     let help = signature_help(db.db(), file, at(text, needle)).unwrap();
     let mut labels: Vec<String> = help.signatures.into_iter().map(|s| s.label).collect();
     labels.sort();
@@ -34,7 +34,7 @@ fn a_library_signature_shows_source_names_or_else_types() {
         nameless_labels(constructor, "new Box(", None),
         ["Box(String, int)"]
     );
-    let source = Some(crate::test_jar::BOX_SOURCE);
+    let source = Some(vlie_service_tests::test_jar::BOX_SOURCE);
     assert_eq!(
         nameless_labels(method, "box.put(", source),
         ["void put(String key, int count)"]

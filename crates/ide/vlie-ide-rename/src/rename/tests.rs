@@ -99,12 +99,12 @@ fn kotlin_internal_module_names_in_definition_references_and_rename() {
         ),
     ] {
         let source = at(kt, name, 0);
-        let symbol = crate::symbol_at(db, kt_file, source).unwrap();
-        let refs = crate::find_references(db, &symbol, false);
+        let symbol = vlie_ide_core::symbol_at(db, kt_file, source).unwrap();
+        let refs = vlie_ide_core::find_references(db, &symbol, false);
         for call in calls {
             let offset = at(java, call, 0);
-            let targets = crate::definition(db, java_file, offset);
-            assert!(targets.iter().any(|target| matches!(target, crate::Destination::Workspace(t) if t.file == kt_id && t.focus_range.start() == source)), "{call}: {targets:?}");
+            let targets = vlie_ide_view::definition(db, java_file, offset);
+            assert!(targets.iter().any(|target| matches!(target, vlie_ide_core::Destination::Workspace(t) if t.file == kt_id && t.focus_range.start() == source)), "{call}: {targets:?}");
             assert!(
                 refs.iter()
                     .any(|r| r.file == java_id
@@ -1554,7 +1554,11 @@ fn java_field_rename_follows_qualified_static_accessor_bodies() {
 #[test]
 fn invalid_name_rejected_before_accessor_override_check() {
     let dir = tempfile::tempdir().unwrap();
-    let jar = crate::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
+    let jar = vlie_service_tests::library_jar::library_jar(
+        dir.path(),
+        "lib/Base",
+        &[("getCount", "()I")],
+    );
     let java = "import lib.Base;\n\
                 class Sub extends Base {\n\
                   int count;\n\
@@ -1771,7 +1775,11 @@ fn a_kotlin_function_takes_the_name_equals_for_other_parameters() {
 #[test]
 fn a_member_takes_no_name_it_would_override_a_library_method_by() {
     let dir = tempfile::tempdir().unwrap();
-    let jar = crate::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
+    let jar = vlie_service_tests::library_jar::library_jar(
+        dir.path(),
+        "lib/Base",
+        &[("getCount", "()I")],
+    );
     let java = "class J extends lib.Base { public int size() { return 0; } }";
     let kotlin = "class K : lib.Base() { val size = 1 }";
     for (text, language, taken, free) in [

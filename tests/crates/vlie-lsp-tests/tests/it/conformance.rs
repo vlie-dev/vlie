@@ -8,11 +8,6 @@
 //! it. It is extracted from the metaModel the LSP specification publishes,
 //! as its `source` field names.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::collections::BTreeSet;
 use std::task::Poll;
 

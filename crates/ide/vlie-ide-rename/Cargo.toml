@@ -39,9 +39,9 @@ smol_str = { workspace = true }
 thiserror = "2"
 
 [dev-dependencies]
+vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
 vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 tempfile = "3"
-zip = { workspace = true }

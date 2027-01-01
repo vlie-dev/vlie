@@ -3,11 +3,6 @@
 
 //! A whole session through every layer, over an in-memory pipe.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};

@@ -41,5 +41,6 @@ vlie-test-support = { path = "../vlie-test-support" }
 vlie-types = { path = "../../../crates/frontend/vlie-types" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-ext = { path = "../../../crates/workspace/vlie-workspace-ext" }
 walkdir = "2"
 zip = { workspace = true }

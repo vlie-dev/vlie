@@ -306,7 +306,7 @@ impl Session {
         let path = self.path(name);
         std::fs::write(&path, text).unwrap();
         self.on_loop(|state| {
-            vlie_lsp_runtime::disk_sync::sync_paths(state, [(path, ChangeKind::Modified)])
+            vlie_lsp_runtime::disk_sync::sync_paths(state, [(path, ChangeKind::Modified)]);
         })
         .await;
         assert_eq!(&*self.look(name).await.text, text);

@@ -284,7 +284,7 @@ fn assert_gradle_writes_model(mut gradle: Command) {
     .unwrap();
 
     let script = bundled_gradle_init_script().unwrap();
-    vlie_sync_core::configure_test_gradle_command(&mut gradle, &root);
+    configure_test_gradle_command(&mut gradle, &root);
     let output = gradle
         .current_dir(&root)
         .args(["--offline", "--init-script"])
@@ -513,7 +513,7 @@ gradle.projectsEvaluated {
     );
     std::fs::write(script.path(), source).unwrap();
     let mut command = Command::new(gradle.unwrap());
-    vlie_sync_core::configure_test_gradle_command(&mut command, &root);
+    configure_test_gradle_command(&mut command, &root);
     let output = command
         .current_dir(root)
         .args(["--offline", "--init-script"])

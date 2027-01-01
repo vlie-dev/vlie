@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use vlie_fixtures::testing::lacks;
 
 use vlie_sync_core::capture::{CaptureKit, CapturedModel, load_captured};
-use vlie_sync_core::jdk::installed;
 use vlie_sync_core::options::SyncOptions;
+use vlie_test_support::installed_jdk;
 
 /// `gradle` and the three JDKs these tests compile with: the one the sync
 /// runs on, one past the change of javac's diagnostic handler in JDK 26, and
@@ -20,7 +20,8 @@ fn jdks() -> Option<(PathBuf, PathBuf, PathBuf)> {
         return None;
     }
     let own = std::env::var_os("JAVA_HOME").map(PathBuf::from);
-    let (new, old) = (installed(27), installed(11));
+    let new = installed_jdk(27, vlie_runtime::jdk_feature_version);
+    let old = installed_jdk(11, vlie_runtime::jdk_feature_version);
     if lacks("a JDK (JAVA_HOME)", own.is_some())
         || lacks("JDK 27 (VLIE_TEST_JDK_27)", new.is_some())
         || lacks("JDK 11 (VLIE_TEST_JDK_11)", old.is_some())

@@ -310,7 +310,7 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     let mut zip11 = zip::ZipWriter::new(std::fs::File::create(&jar11).unwrap());
     zip11.start_file("p/Early.class", options).unwrap();
     zip11
-        .write_all(&crate::library_jar::abstract_class(
+        .write_all(&vlie_service_tests::library_jar::abstract_class(
             "p/Early",
             "Early.java",
             &[],
@@ -321,7 +321,7 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     let mut zip17 = zip::ZipWriter::new(std::fs::File::create(&jar17).unwrap());
     zip17.start_file("p/Late.class", options).unwrap();
     zip17
-        .write_all(&crate::library_jar::abstract_class(
+        .write_all(&vlie_service_tests::library_jar::abstract_class(
             "p/Late",
             "Late.java",
             &[],

@@ -12,7 +12,7 @@ use vlie_salsa::JarEntry;
 /// the public abstract `methods`, each a name and a descriptor, and with no
 /// `MethodParameters` and no debug information but the `SourceFile` attribute
 /// that names `source_file`.
-pub(crate) fn abstract_class(name: &str, source_file: &str, methods: &[(&str, &str)]) -> Vec<u8> {
+pub fn abstract_class(name: &str, source_file: &str, methods: &[(&str, &str)]) -> Vec<u8> {
     let utf8 = |s: &str| {
         let mut e = vec![1];
         e.extend((s.len() as u16).to_be_bytes());
@@ -52,8 +52,12 @@ pub(crate) fn abstract_class(name: &str, source_file: &str, methods: &[(&str, &s
 }
 
 /// A jar in `dir` that holds the class [`abstract_class`] makes, from the
-/// source file its simple name gives, under its own content's digest, which the process-wide archive indexes are keyed by.
-pub(crate) fn library_jar(dir: &Path, name: &str, methods: &[(&str, &str)]) -> JarEntry {
+/// source file its simple name gives, under its own content's digest,
+/// which the process-wide archive indexes are keyed by.
+///
+/// # Panics
+/// If the fixture archive cannot be created, written, or hashed.
+pub fn library_jar(dir: &Path, name: &str, methods: &[(&str, &str)]) -> JarEntry {
     let path = dir.join("library.jar");
     let simple = name.rsplit_once('/').map_or(name, |(_, simple)| simple);
     let options = zip::write::SimpleFileOptions::default();

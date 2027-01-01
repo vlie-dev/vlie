@@ -3,6 +3,8 @@
 
 //! Gradle test support.
 
+use std::path::PathBuf;
+
 use super::*;
 use vlie_sync_core::config::DependencyConfig;
 use vlie_sync_core::config::ModuleConfig;

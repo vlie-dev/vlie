@@ -4,14 +4,16 @@
 //! Which file of a source archive a class's document shows, that a search
 //! names the same one, and that a cancelled request stops looking for it.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vlie_salsa::{JarEntry, TestDb};
 
 use super::tests::{archive_db, class_file, jar_of};
 use super::*;
-use crate::library_jar::abstract_class;
-use crate::{SearchScope, text_search::text_search};
+use crate::text_search::text_search;
+use vlie_ide_core::SearchScope;
+use vlie_service_tests::library_jar::abstract_class;
 
 /// A database whose classpath is `entries`.
 fn classpath_db(entries: Vec<JarEntry>) -> TestDb {
@@ -317,7 +319,7 @@ fn a_cancelled_text_search_in_library_sources_stops() {
 /// and the first of several in other directories.
 #[test]
 fn documentation_is_that_of_the_document() {
-    let class = crate::test_jar::nameless_box_class("Boxes.java");
+    let class = vlie_service_tests::test_jar::nameless_box_class("Boxes.java");
     let source = |doc: &str| {
         format!(
             "package p;\n/** {doc} */\npublic abstract class Box {{\n  \

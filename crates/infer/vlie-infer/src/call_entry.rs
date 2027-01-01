@@ -1899,7 +1899,7 @@ fn infer_call_at<'db>(
             method_name,
             &candidates,
             selection,
-            vlie_infer_ctx::state::CallArguments {
+            &vlie_infer_ctx::state::CallArguments {
                 exprs: args,
                 types: arg_tys,
             },
@@ -2135,7 +2135,7 @@ fn infer_call_at<'db>(
     let result = infer_call_result::<crate::drive::WorklistWalk>(
         ctx,
         call,
-        vlie_infer_kt_conventions::call::ResultReceiver {
+        &vlie_infer_kt_conventions::call::ResultReceiver {
             expr: receiver,
             inferred: &receiver_ty,
             resolved: receiver_type,

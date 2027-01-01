@@ -91,7 +91,8 @@ fn an_import_never_takes_over_the_package_of_a_qualified_name() {
     let (case, [list, java]) = two_types("class List {}");
     let db = case.db.db();
     let ty = |range| {
-        crate::expression_types::expression_type(db, case.file, range).expect("an expression type")
+        vlie_ide_core::expression_types::expression_type(db, case.file, range)
+            .expect("an expression type")
     };
     let text = |node: crate::refactor::types::TypeSyntax| node.syntax().text().to_string();
 
@@ -282,7 +283,7 @@ fn assert_resolves_back(others: &[&str], main: &str) {
         TextSize::of("probe"),
     );
     let db2 = edited.db.db();
-    let found = crate::expression_types::expression_type(db2, edited.file, range)
+    let found = vlie_ide_core::expression_types::expression_type(db2, edited.file, range)
         .expect("the probe's type");
     assert_eq!(shape(db2, found), shape(db, case.ty()), "{text}");
 }
@@ -346,7 +347,7 @@ fn written_kotlin_types_resolve_back_to_the_same_classes() {
             TextSize::of("probe"),
         );
         let db2 = edited.db.db();
-        let found = crate::expression_types::expression_type(db2, edited.file, range)
+        let found = vlie_ide_core::expression_types::expression_type(db2, edited.file, range)
             .expect("the probe's type");
         assert_eq!(shape(db2, found), shape(db, case.ty()), "{text}");
     }

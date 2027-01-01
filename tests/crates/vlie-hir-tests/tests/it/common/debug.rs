@@ -3,11 +3,6 @@
 
 //! HIR body/scope formatting for snapshot comparison.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::fmt::{Debug, Write};
 
 use vlie_hir::{Body, BodySourceMap, Expr, Pat, Stmt};

@@ -474,7 +474,7 @@ pub struct ResultReceiver<'a, 'db> {
 pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
-    receiver: ResultReceiver<'_, 'db>,
+    receiver: &ResultReceiver<'_, 'db>,
     best: &ResolvedName<'db>,
     selected_candidate: Option<vlie_infer_ctx::state::Candidate<'db>>,
     applicability: vlie_infer_ctx::state::Applicability,
@@ -490,7 +490,7 @@ pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         expr: receiver,
         inferred: receiver_ty,
         resolved: receiver_type,
-    } = receiver;
+    } = *receiver;
     let receiver_ty = receiver_ty.clone();
     let best = best.clone();
     let arg_tys = arg_tys.to_vec();

@@ -1495,7 +1495,7 @@ from that source.
   crates/frontend/vlie-def-ext/src/extensions/tests.rs,
   crates/infer/vlie-ty-members/src/schema_properties.rs,
   tests/crates/vlie-infer-tests/tests/it/dataframe_refinement.rs,
-  crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/dataframe.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
   crates/ext/vlie-ext-starlark/src/tests.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
@@ -1590,7 +1590,7 @@ extension called on the wrong receiver type.
 - verification: behavioural
 - tests: [tests/layers/types/kotlin/ContravariantDirectionTypes.kt,
   tests/layers/types/kotlin/NestedPartialCallTypes.kt,
-  crates/infer/vlie-infer-solver/src/forks.rs,
+  tests/crates/vlie-infer-tests/tests/it/kotlin_solver_forks.rs,
   crates/infer/vlie-infer-solver-kt/src/literal.rs,
   tests/crates/vlie-infer-tests/tests/it/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/06-resolution/ScopeTowerAndImplicitReceiversProbeIsClean.kt,
@@ -1949,7 +1949,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
-  crates/infer/vlie-infer-solver/src/forks.rs]
+  tests/crates/vlie-infer-tests/tests/it/kotlin_solver_forks.rs]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.

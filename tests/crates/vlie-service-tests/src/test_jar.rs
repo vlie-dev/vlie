@@ -17,15 +17,18 @@ const BOX_METHODS: [(&str, &str); 4] = [
     ("<init>", "(Ljava/lang/String;I)V"),
 ];
 
-/// The class file of `p/Box` with [`BOX_METHODS`], whose `SourceFile`
-/// attribute names `source_file`.
-pub(crate) fn nameless_box_class(source_file: &str) -> Vec<u8> {
+/// The class file of `p/Box` with the nameless constructor and methods,
+/// whose `SourceFile` attribute names `source_file`.
+pub fn nameless_box_class(source_file: &str) -> Vec<u8> {
     crate::library_jar::abstract_class("p/Box", source_file, &BOX_METHODS)
 }
 
 /// A jar in `dir` holding the package-private class `binary`, such as
 /// `p/Hidden`, with no members.
-pub(crate) fn package_private_class(dir: &std::path::Path, binary: &str) -> std::path::PathBuf {
+///
+/// # Panics
+/// If the fixture archive cannot be created or written.
+pub fn package_private_class(dir: &std::path::Path, binary: &str) -> std::path::PathBuf {
     let utf8 = |s: &str| {
         let mut e = vec![1];
         e.extend((s.len() as u16).to_be_bytes());
@@ -47,41 +50,48 @@ pub(crate) fn package_private_class(dir: &std::path::Path, binary: &str) -> std:
     // fields, methods or attributes.
     class.extend([0, 0x20, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
     let jar = dir.join("hidden.jar");
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+    let mut zip =
+        zip::ZipWriter::new(std::fs::File::create(&jar).expect("create hidden class jar"));
     zip.start_file(
         format!("{binary}.class"),
         zip::write::SimpleFileOptions::default(),
     )
-    .unwrap();
-    zip.write_all(&class).unwrap();
-    zip.finish().unwrap();
+    .expect("start hidden class entry");
+    zip.write_all(&class).expect("write hidden class");
+    zip.finish().expect("finish hidden class jar");
     jar
 }
 
 /// A database holding a Java file `text`, with the nameless jar on its
 /// classpath beside a `-sources.jar` holding `source` when one is given. The
 /// directory holds the jars and must outlive the database's use of them.
-pub(crate) fn nameless_box(
-    text: &str,
-    source: Option<&str>,
-) -> (TestDb, SourceFile, tempfile::TempDir) {
+///
+/// # Panics
+/// If the fixture archives cannot be created or written.
+pub fn nameless_box(text: &str, source: Option<&str>) -> (TestDb, SourceFile, tempfile::TempDir) {
     nameless_box_in(text, source, vlie_core::Language::Java)
 }
 
-pub(crate) fn nameless_box_in(
+/// A database with the nameless library and a source file of `language`.
+///
+/// # Panics
+/// If the fixture archives cannot be created or written.
+pub fn nameless_box_in(
     text: &str,
     source: Option<&str>,
     language: vlie_core::Language,
 ) -> (TestDb, SourceFile, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create nameless library directory");
     let jar = crate::library_jar::library_jar(dir.path(), "p/Box", &BOX_METHODS);
     if let Some(source) = source {
         let sources = dir.path().join("library-sources.jar");
         let options = zip::write::SimpleFileOptions::default();
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(sources).unwrap());
-        zip.start_file("p/Box.java", options).unwrap();
-        zip.write_all(source.as_bytes()).unwrap();
-        zip.finish().unwrap();
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(sources).expect("create source jar"));
+        zip.start_file("p/Box.java", options)
+            .expect("start Box source entry");
+        zip.write_all(source.as_bytes()).expect("write Box source");
+        zip.finish().expect("finish source jar");
     }
     let mut db = TestDb::new();
     let file = db.add_file_lang(text, language).0;
@@ -93,7 +103,7 @@ pub(crate) fn nameless_box_in(
 
 /// The source of `p.Box` that names every parameter of the nameless jar's
 /// class, each `take` overload by its own types.
-pub(crate) const BOX_SOURCE: &str = "package p;\n\
+pub const BOX_SOURCE: &str = "package p;\n\
      public abstract class Box {\n\
          public Box(String label, int size) {}\n\
          public abstract void put(String key, int count);\n\

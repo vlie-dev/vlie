@@ -19,7 +19,7 @@ use vlie_salsa::{
 };
 use vlie_service::usages::{UsageIndex, file_usages};
 
-use crate::library_jar::library_jar;
+use vlie_service_tests::library_jar::library_jar;
 
 /// A workspace's files, as paths and texts.
 type Texts<'a> = &'a [(&'a str, &'a str)];

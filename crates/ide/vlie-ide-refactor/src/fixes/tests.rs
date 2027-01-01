@@ -839,12 +839,14 @@ fn import_fixes_keep_their_edits_under_non_default_options() {
     let kotlin_file = db.add_kotlin(kotlin).0;
     db.seal_workspace();
     for options in [two_spaces(), tabs()] {
-        let tx = crate::import_transaction(db.db(), java_file, "b.Single", &options).unwrap();
+        let tx =
+            vlie_ide_edit::import_transaction(db.db(), java_file, "b.Single", &options).unwrap();
         assert_eq!(
             crate::transaction::apply(java, &tx.file_edits[0].edits),
             "import a.Unused;\nimport b.Single;\nclass A { Single s; }"
         );
-        let tx = crate::import_transaction(db.db(), kotlin_file, "k.Pick", &options).unwrap();
+        let tx =
+            vlie_ide_edit::import_transaction(db.db(), kotlin_file, "k.Pick", &options).unwrap();
         assert_eq!(
             crate::transaction::apply(kotlin, &tx.file_edits[0].edits),
             "import a.Unused\nimport k.Pick\n\nclass B(val p: Pick)"

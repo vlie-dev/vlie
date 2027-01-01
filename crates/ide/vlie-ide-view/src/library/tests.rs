@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::{Path, PathBuf};
+
 use super::*;
 use vlie_stubs::TypeRef;
 
@@ -202,7 +204,7 @@ fn a_library_hierarchy_item_names_its_symbol_again() {
     let Some((db, file)) = ct_sym_db(text) else {
         return;
     };
-    let a = crate::type_at(db.db(), file, rowan::TextSize::from(6)).unwrap();
+    let a = vlie_ide_core::type_at(db.db(), file, rowan::TextSize::from(6)).unwrap();
     let supers = crate::hierarchy::supertypes(db.db(), a);
     let item = crate::type_item(db.db(), supers[0]).unwrap();
     assert_eq!(item.name, "AbstractList");
@@ -1294,18 +1296,21 @@ fn a_rendered_stub_quotes_a_type_parameter_where_it_is_used() {
 #[test]
 fn a_source_file_that_declares_another_class_is_passed_over() {
     let dir = tempfile::tempdir().unwrap();
-    let class = crate::test_jar::nameless_box_class("Boxes.java");
+    let class = vlie_service_tests::test_jar::nameless_box_class("Boxes.java");
     let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
     jar_of(
         dir.path().join("box-sources.jar"),
         &[
             ("p/Box.java", b"package p; class Other {}"),
-            ("p/Boxes.java", crate::test_jar::BOX_SOURCE.as_bytes()),
+            (
+                "p/Boxes.java",
+                vlie_service_tests::test_jar::BOX_SOURCE.as_bytes(),
+            ),
         ],
     );
     let db = archive_db(entry);
     let document = library_document(db.db(), 0, "p.Box").unwrap();
-    assert_eq!(&*document.text, crate::test_jar::BOX_SOURCE);
+    assert_eq!(&*document.text, vlie_service_tests::test_jar::BOX_SOURCE);
     let owner = type_in_archive(db.db(), 0, "p", &["Box".into()]).unwrap();
     let view = vlie_def::ClassViewKey::POOL;
     assert!(library_location_in(db.db(), view, &DefKind::Type(owner)).is_some());
@@ -1316,7 +1321,7 @@ fn a_source_file_that_declares_another_class_is_passed_over() {
 #[test]
 fn a_source_file_in_another_encoding_is_read() {
     let dir = tempfile::tempdir().unwrap();
-    let class = crate::test_jar::nameless_box_class("Box.java");
+    let class = vlie_service_tests::test_jar::nameless_box_class("Box.java");
     let entry = jar_of(dir.path().join("box.jar"), &[("p/Box.class", &class)]);
     let mut source = b"package p;\n/** Caf\xe9 box. */\n".to_vec();
     source.extend_from_slice(b"public abstract class Box {}\n");
@@ -1395,7 +1400,8 @@ fn a_memo_flush_evicts_source_parameter_names() {
     let logs = Arc::new(parking_lot::Mutex::new(None));
     let dir = tempfile::tempdir().unwrap();
     let boxes = ["p/Box", "p/Case"].map(|name| {
-        let class = crate::library_jar::abstract_class(name, "Any.java", &[("put", "(I)V")]);
+        let class =
+            vlie_service_tests::library_jar::abstract_class(name, "Any.java", &[("put", "(I)V")]);
         (format!("{name}.class"), class)
     });
     let entries: Vec<(&str, &[u8])> = boxes

@@ -867,7 +867,7 @@ mod tests {
     #[test]
     fn the_plugin_captures_on_either_side_of_jdk_26() {
         let own = std::env::var_os("JAVA_HOME").map(PathBuf::from);
-        let new = jdk::installed(27);
+        let new = vlie_test_support::installed_jdk(27, vlie_runtime::jdk_feature_version);
         if vlie_fixtures::testing::lacks("a JDK (JAVA_HOME)", own.is_some())
             || vlie_fixtures::testing::lacks("JDK 27 (VLIE_TEST_JDK_27)", new.is_some())
         {

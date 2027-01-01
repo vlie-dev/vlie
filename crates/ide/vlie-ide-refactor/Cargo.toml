@@ -44,6 +44,7 @@ smol_str = { workspace = true }
 thiserror = "2"
 
 [dev-dependencies]
+zip = { workspace = true }
 vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

@@ -15,6 +15,8 @@ use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
+#[cfg(test)]
+use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 mod batch;

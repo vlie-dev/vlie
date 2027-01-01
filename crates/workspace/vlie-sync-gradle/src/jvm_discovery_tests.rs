@@ -3,6 +3,9 @@
 
 //! Gradle jvm discovery tests.
 
+#[cfg(unix)]
+use std::path::PathBuf;
+
 use super::*;
 
 pub(super) const JAVA: &str = if cfg!(windows) { "java.exe" } else { "java" };
@@ -70,7 +73,7 @@ fn discover_java_installations_finds_an_sdkman_jdk() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "sync::gradle::jvm_discovery_tests::discover_java_installations_finds_an_sdkman_jdk",
+            "jvm_discovery_tests::discover_java_installations_finds_an_sdkman_jdk",
             "--nocapture",
         ])
         .env(CHILD_HOME, home)
@@ -81,7 +84,7 @@ fn discover_java_installations_finds_an_sdkman_jdk() {
         .output()
         .unwrap();
     assert!(
-        output.status.success(),
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed;"),
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

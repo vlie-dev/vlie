@@ -390,7 +390,7 @@ fn a_gradle_sync_keeps_the_working_set() {
 }
 
 /// REQ-8698: a Gradle sync run on its own discards the earlier model under
-/// `--resync` as [`sync`](vlie_sync_core::sync) does, so one whose Gradle
+/// `--resync` as the full sync driver does, so one whose Gradle
 /// writes no model leaves none; a plain sync that fails the same way leaves
 /// the model it found.
 #[cfg(unix)]
@@ -445,26 +445,39 @@ fn a_gradle_resync_replaces_the_model_and_keeps_the_working_set() {
 #[cfg(unix)]
 #[test]
 fn a_rejected_model_is_not_recovered_by_the_next_sync() {
+    // The backend writes a valid raw model, but the model returned for
+    // publication breaks a rule. Exercise the driver's actual failure path.
+    struct RejectPublication;
+    impl vlie_sync_core::SyncBackend for RejectPublication {
+        fn extract(
+            &self,
+            root: &Path,
+            options: &SyncOptions,
+            _build_system: vlie_project_model::BuildSystem,
+            scope: ExtractionScope,
+            _input_hashes: &std::collections::BTreeMap<String, String>,
+        ) -> Result<Extracted, SyncError> {
+            let mut extracted = extract_on(root, options, &no_jvms(), scope)?;
+            assert!(root.join(".vlie/sync-output.json").exists());
+            extracted.config.version = 0;
+            Ok(extracted)
+        }
+    }
     let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
     let options = SyncOptions::new(root.clone())
+        .capture_mode(vlie_sync_core::CaptureMode::Disabled)
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    let mut flight = vlie_sync_core::InFlight::starting();
-    vlie_sync_core::build_model(
+    let result = vlie_sync_core::sync_locked(
         &root,
         &options,
-        vlie_project_model::BuildSystem::Gradle,
-        None,
-        None,
-        &mut flight,
-    )
-    .unwrap();
-    assert!(root.join(".vlie/sync-output.json").exists());
-
+        Some(vlie_project_model::BuildSystem::Gradle),
+        &RejectPublication,
+    );
     let rejected = vlie_sync_core::refinement::validate_version(0).unwrap_err();
-    let _ = flight.record_failure(rejected.into());
+    assert!(matches!(result, Err(SyncError::InvalidModel(violation)) if violation == rejected));
 
     assert!(!root.join(".vlie/sync-output.json").exists());
-    sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    crate::sync_gradle_full(&root, &options).unwrap();
     assert_eq!(model_runs(&root), 2);
 }
 
@@ -659,6 +672,7 @@ fn a_failed_buildsrc_preserves_the_outer_model_and_records_failure() {
 
 /// Malformed generator attribution cannot be recovered as though no
 /// generator had failed.
+#[cfg(unix)]
 #[test]
 fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
     let (_tmp, root) = build(&writes(&model(&["app/src/main/kotlin"])));
@@ -678,20 +692,35 @@ fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
 /// removed before starting the run.
 #[test]
 fn a_new_run_is_not_recorded_until_stale_output_is_removed() {
-    let (_tmp, root) = build(&writes(&model(&[])));
+    struct CountingBackend(std::cell::Cell<usize>);
+    impl vlie_sync_core::SyncBackend for CountingBackend {
+        fn extract(
+            &self,
+            _root: &Path,
+            _options: &SyncOptions,
+            _build_system: vlie_project_model::BuildSystem,
+            _scope: ExtractionScope,
+            _input_hashes: &std::collections::BTreeMap<String, String>,
+        ) -> Result<Extracted, SyncError> {
+            self.0.set(self.0.get() + 1);
+            Err(SyncError::NoBuild)
+        }
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join(".vlie/sync-output.json")).unwrap();
     let options = SyncOptions::new(root.clone())
+        .capture_mode(vlie_sync_core::CaptureMode::Disabled)
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    let mut flight = vlie_sync_core::InFlight::starting();
-    let result = vlie_sync_core::build_model(
+    let backend = CountingBackend(std::cell::Cell::new(0));
+    let result = vlie_sync_core::sync_locked(
         &root,
         &options,
-        vlie_project_model::BuildSystem::Gradle,
-        None,
-        None,
-        &mut flight,
+        Some(vlie_project_model::BuildSystem::Gradle),
+        &backend,
     );
     assert!(matches!(result, Err(SyncError::IoError(_))));
     assert!(vlie_sync_core::run::load_run(&root).is_none());
-    assert_eq!(model_runs(&root), 0);
+    assert_eq!(backend.0.get(), 0);
 }

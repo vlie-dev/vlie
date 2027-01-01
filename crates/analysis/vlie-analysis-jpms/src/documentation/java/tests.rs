@@ -1,13 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
 use vlie_core::Language;
-use vlie_diagnostics::DiagnosticKind;
 use vlie_hir::CstPtr;
-use vlie_salsa::{ClasspathCompleteness, SourceFile, TestDb};
+use vlie_salsa::{SourceFile, TestDb};
 
 use super::{JavaDocTarget, doc_reference_targets};
 

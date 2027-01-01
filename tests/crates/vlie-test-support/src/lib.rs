@@ -40,6 +40,25 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use config_home::TEST_CONFIG_HOME_ENV;
 
+/// The home of an installed JDK of version `feature`, for a test: the one
+/// `VLIE_TEST_JDK_<feature>` names, else one beside `JAVA_HOME`.
+pub fn installed_jdk(
+    feature: u32,
+    feature_version: impl Fn(&Path) -> Option<u32>,
+) -> Option<PathBuf> {
+    let named = std::env::var_os(format!("VLIE_TEST_JDK_{feature}")).map(PathBuf::from);
+    let beside = std::env::var_os("JAVA_HOME")
+        .and_then(|home| std::fs::read_dir(Path::new(&home).parent()?).ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()));
+    named
+        .into_iter()
+        .chain(beside)
+        .find(|home| feature_version(home) == Some(feature))
+        .and_then(|home| home.canonicalize().ok())
+}
+
 /// The variable that names a prepared, read-only Gradle store, whose derived
 /// caches seed each test's own `GRADLE_USER_HOME`.
 const STORE_VAR: &str = "VLIE_TEST_GRADLE_STORE";

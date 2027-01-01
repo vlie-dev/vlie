@@ -24,10 +24,3 @@ use vlie_ide_view::{render, signature, workspace_symbols};
 pub(crate) mod navigation {
     pub use vlie_ide_core::navigation::*;
 }
-
-#[cfg(test)]
-#[path = "../../../../tests/crates/vlie-service-tests/tests/it/library_jar.rs"]
-mod library_jar;
-#[cfg(test)]
-#[path = "../../vlie-service/src/test_jar.rs"]
-mod test_jar;

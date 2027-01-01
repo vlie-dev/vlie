@@ -3,6 +3,8 @@
 
 //! Gradle java classpath tests.
 
+use std::path::PathBuf;
+
 use super::*;
 use vlie_fixtures::testing::lacks;
 use vlie_sync_core::config::ClasspathItem;

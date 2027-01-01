@@ -848,7 +848,7 @@ impl<'db> Selected<'db> {
                 vlie_infer_kt_conventions::call::infer_call_result::<Walk>(
                     ctx,
                     call,
-                    vlie_infer_kt_conventions::call::ResultReceiver {
+                    &vlie_infer_kt_conventions::call::ResultReceiver {
                         expr: None,
                         inferred: &Some(InferTy::Resolved(receiver)),
                         resolved: Some(receiver),

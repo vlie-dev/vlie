@@ -100,15 +100,18 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
     assert!(!target.exists());
 
     // Extension and fingerprint readers share the same boundary.
-    assert_eq!(vlie_workspace::read_source_file(&source).unwrap(), "old");
+    assert_eq!(
+        vlie_workspace_ext::read_source_file(&source).unwrap(),
+        "old"
+    );
     assert!(
-        vlie_workspace::read_source_file(&root)
+        vlie_workspace_ext::read_source_file(&root)
             .unwrap_err()
             .contains("isn't a regular file")
     );
     let external = outside.join("outside.star");
     fs::write(&external, "secret").unwrap();
-    assert!(vlie_workspace::read_source_file(&external).is_err());
+    assert!(vlie_workspace_ext::read_source_file(&external).is_err());
     assert!(vlie_runtime::hash_authorized_classpath_entry_cached(&external).is_err());
     assert_eq!(
         vlie_runtime::hash_authorized_classpath_entry_cached(&source).unwrap(),
@@ -116,7 +119,7 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
     );
     let link = root.join("linked");
     link_dir(outside_temp.path(), &workspace.path().join("linked")).unwrap();
-    assert!(vlie_workspace::read_source_file(&link.join("outside.star")).is_err());
+    assert!(vlie_workspace_ext::read_source_file(&link.join("outside.star")).is_err());
     fs::write(
         outside.join("lombok.config"),
         "lombok.addLombokGeneratedAnnotation = true",
@@ -127,8 +130,10 @@ fn confined_writer_refuses_preflight_substitution_and_recovers() {
         format!("import {}", external.display()),
     )
     .unwrap();
-    let config =
-        vlie_workspace::read_extension_config(&root, &vlie_workspace::ConfigNames::bundled());
+    let config = vlie_workspace_ext::read_extension_config(
+        &root,
+        &vlie_workspace_ext::ConfigNames::bundled(),
+    );
     assert_eq!(config.files.len(), 1);
     assert!(config.imported.is_empty());
     let mut db = vlie_salsa::VlieDatabase::new();

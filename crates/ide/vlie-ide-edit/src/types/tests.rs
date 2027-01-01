@@ -66,7 +66,7 @@ impl Case {
             TextSize::try_from(start).expect("offset"),
             TextSize::try_from(end).expect("offset"),
         );
-        crate::expression_types::expression_type(self.db.db(), self.file, range)
+        vlie_ide_core::expression_types::expression_type(self.db.db(), self.file, range)
             .expect("an expression type")
     }
 

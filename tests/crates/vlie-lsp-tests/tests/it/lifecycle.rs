@@ -5,11 +5,6 @@
 //! superseded by a reload, per-folder syncs, files changed on disk and
 //! read-only library documents.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 mod document_sync;
 mod extension_trust;
 mod watched_files;

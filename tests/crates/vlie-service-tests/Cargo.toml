@@ -10,9 +10,18 @@ description = "Integration tests for vlie-service"
 
 [package.metadata.vlie]
 test-tools = ["jdk"]
+# The library contains shared fixture tools, outside product coverage.
+test-crate = true
 
 [lints]
 workspace = true
+
+[dependencies]
+tempfile = "3"
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+zip = { workspace = true }
 
 [dev-dependencies]
 fst = { version = "0.4.7", features = ["levenshtein"] }
@@ -29,12 +38,10 @@ salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 smol_str = { workspace = true }
-tempfile = "3"
 thiserror = "2"
 tracing = { workspace = true }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis", features = ["reference-test-probes"] }
 vlie-cfg = { path = "../../../crates/analysis/vlie-cfg" }
-vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-def = { path = "../../../crates/frontend/vlie-def" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-ext-abi = { path = "../../../crates/ext/vlie-ext-abi" }
@@ -54,8 +61,6 @@ vlie-ide-view = { path = "../../../crates/ide/vlie-ide-view" }
 vlie-infer = { path = "../../../crates/infer/vlie-infer" }
 vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
 vlie-resolve = { path = "../../../crates/frontend/vlie-resolve" }
-vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
-vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-service = { path = "../../../crates/ide/vlie-service" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
@@ -63,4 +68,3 @@ vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-types = { path = "../../../crates/frontend/vlie-types" }
 xxhash-rust = { workspace = true }
-zip = { workspace = true }

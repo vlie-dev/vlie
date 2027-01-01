@@ -199,7 +199,7 @@ including compound generic vararg element types.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/infer/vlie-infer-solver/src/forks.rs,
+- tests: [tests/crates/vlie-infer-tests/tests/it/kotlin_solver_forks.rs,
   crates/infer/vlie-infer-solver-kt/src/tests.rs,
   crates/infer/vlie-infer-solver-kt/src/readiness.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
@@ -266,7 +266,7 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   crates/infer/vlie-infer-solver-kt/src/capture/tests.rs,
   crates/infer/vlie-infer-solver-kt/src/tests.rs,
   crates/infer/vlie-infer-solver-kt/src/bounds_check.rs,
-  crates/infer/vlie-infer-solver/src/forks.rs]
+  tests/crates/vlie-infer-tests/tests/it/kotlin_solver_forks.rs]
 
 When a solved Kotlin type argument is not a subtype of its type
 parameter's concrete resolved declared bound, the type inference MUST

@@ -8,12 +8,12 @@
 use vlie_test_support as _;
 
 mod change_signature_refusal;
+mod dataframe;
 mod editor_legend;
 mod inlay_hints;
 mod invisible_reference;
 mod kotlin_declaration_hints;
 mod kotlin_property_types;
-mod library_jar;
 mod mapped_member_completion;
 mod overload_navigation;
 mod semantic_token_modifiers;
@@ -22,5 +22,4 @@ mod signature_help;
 mod splice;
 mod sweep;
 mod target;
-mod test_jar;
 mod usage_freshness;

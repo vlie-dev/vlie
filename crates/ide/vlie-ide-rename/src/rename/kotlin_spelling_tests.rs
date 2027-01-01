@@ -63,8 +63,8 @@ fn a_parameter_renames_its_labels_in_every_caller() {
     assert_eq!(renamed(&db, &files, 1, "old", "new"), expected);
 
     let offset = at(lib, "old", 0);
-    let symbol = crate::symbol_at(db.db(), files[0], offset).unwrap();
-    let labels: Vec<TextSize> = crate::find_references(db.db(), &symbol, false)
+    let symbol = vlie_ide_core::symbol_at(db.db(), files[0], offset).unwrap();
+    let labels: Vec<TextSize> = vlie_ide_core::find_references(db.db(), &symbol, false)
         .into_iter()
         .filter(|r| r.file == files[1].file_id(db.db()))
         .map(|r| r.range.start())
@@ -301,8 +301,8 @@ fn a_java_annotation_element_and_a_label_navigate() {
     db.seal_workspace();
     let out = renamed(&db, &[java_file, user_file], 0, "old", "size");
     assert_eq!(out[1], user.replace("old", "size"));
-    let parameter = crate::symbol_at(db.db(), user_file, at(user, "value", 0));
-    let label = crate::symbol_at(db.db(), user_file, at(user, "value = 2", 0));
+    let parameter = vlie_ide_core::symbol_at(db.db(), user_file, at(user, "value", 0));
+    let label = vlie_ide_core::symbol_at(db.db(), user_file, at(user, "value = 2", 0));
     assert!(parameter.is_some() && parameter == label);
 }
 
@@ -348,8 +348,8 @@ fn a_private_constructor_property_renames_its_labels_in_other_files() {
     let expected = [lib.replace("old", "new"), user.replace("old", "new")];
     assert_eq!(renamed(&db, &files, 0, "old", "new"), expected);
     assert_eq!(renamed(&db, &files, 1, "old =", "new"), expected);
-    let symbol = crate::symbol_at(db.db(), files[0], at(lib, "old", 0)).unwrap();
-    let found: Vec<TextSize> = crate::find_references(db.db(), &symbol, false)
+    let symbol = vlie_ide_core::symbol_at(db.db(), files[0], at(lib, "old", 0)).unwrap();
+    let found: Vec<TextSize> = vlie_ide_core::find_references(db.db(), &symbol, false)
         .into_iter()
         .map(|r| r.range.start())
         .collect();

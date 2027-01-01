@@ -1033,7 +1033,7 @@ mod tests {
     /// given.
     fn nameless_box_completion(source: Option<&str>) -> Completions {
         let text = "import p.Box;\nclass User { void f(Box box) { box. } }";
-        let (mut db, file, _dir) = crate::test_jar::nameless_box(text, source);
+        let (mut db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, source);
         let _ = &mut db;
         completion(db.db(), file, end_of(text, "box."))
     }
@@ -1075,7 +1075,7 @@ mod tests {
     /// parameters its class file leaves out, each overload by its own types.
     #[test]
     fn a_library_method_takes_its_parameter_names_from_the_source_archive() {
-        let found = nameless_box_completion(Some(crate::test_jar::BOX_SOURCE));
+        let found = nameless_box_completion(Some(vlie_service_tests::test_jar::BOX_SOURCE));
         assert_eq!(snippet_of(&found, "put"), ["put(${1:key}, ${2:count})$0"]);
         let mut take = snippet_of(&found, "take");
         take.sort_unstable();
@@ -1497,7 +1497,7 @@ mod tests {
         let found = completion(db.db(), file, end_of(user, "Hel"));
         let helper = found.items.iter().find(|i| i.label == "Helper").unwrap();
         assert_eq!(helper.import.as_deref(), Some("p.util.Helper"));
-        let fix = crate::import_transaction(
+        let fix = vlie_ide_edit::import_transaction(
             db.db(),
             file,
             "p.util.Helper",
@@ -1559,7 +1559,7 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
-        let fix = crate::import_transaction(
+        let fix = vlie_ide_edit::import_transaction(
             db.db(),
             file,
             "b.Second",

@@ -105,7 +105,7 @@ fn kotlin_package_and_facade_targets_agree() {
 
 #[test]
 fn binary_library_targets_round_trip() {
-    let (db, _, _dir) = super::test_jar::nameless_box("class User {}", None);
+    let (db, _, _dir) = vlie_service_tests::test_jar::nameless_box("class User {}", None);
     let db = db.db();
     let Err(TargetError::Ambiguous(candidates)) = resolve_target(db, "p.Box#take") else {
         panic!("expected library overloads");
@@ -385,7 +385,7 @@ fn local_class_targets_round_trip_at_the_name() {
 #[test]
 fn default_package_target_has_no_leading_slash_form() {
     let dir = tempfile::tempdir().unwrap();
-    let jar = super::library_jar::library_jar(dir.path(), "Solo", &[("run", "()V")]);
+    let jar = vlie_service_tests::library_jar::library_jar(dir.path(), "Solo", &[("run", "()V")]);
     let mut db = TestDb::new();
     db.add_java("class User {}");
     db.seal_workspace();

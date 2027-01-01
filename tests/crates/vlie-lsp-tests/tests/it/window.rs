@@ -5,11 +5,6 @@
 //! session: showing a document, showing a message, cancelling a sync's
 //! progress and offering a folder its first sync (SPC-0264).
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};

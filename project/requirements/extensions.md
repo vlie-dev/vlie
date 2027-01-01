@@ -1466,7 +1466,7 @@ to their respective languages.
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   crates/ext/vlie-ext-starlark/src/tests.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
-  crates/analysis/vlie-analysis-java-meta/src/extensions.rs]
+  tests/crates/vlie-analysis-tests/tests/it/extensions.rs]
 
 When a plugin fails on a class—by a runtime error or trap, by exceeding
 its execution step/fuel or memory budget, or by returning an invalid
@@ -1485,8 +1485,7 @@ same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/dataframe.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
 
@@ -2209,7 +2208,7 @@ extension cannot starve the analysis of other files.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-java-meta/src/extensions.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
   tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
   crates/workspace/vlie-workspace-ext/src/extensions.rs,
   crates/ext/vlie-ext-starlark/src/tests.rs,
