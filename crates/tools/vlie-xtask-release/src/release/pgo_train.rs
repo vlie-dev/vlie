@@ -15,7 +15,9 @@
 //! A crash, a scenario that gets no answer, or a missing project fails the run,
 //! because a profile of less work would optimize for something else.
 
-mod scenarios;
+
+/// Request and workload execution for training sessions.
+pub mod scenarios;
 pub mod sources;
 
 use std::collections::BTreeSet;

@@ -21,7 +21,7 @@ const REQUEST_FAILED: i64 = -32803;
 
 /// Sends a request that trains the engine. It fails on an error reply, which
 /// trains nothing, except the refusal of a target that can't be renamed.
-pub(super) fn ask(server: &mut JsonRpcServer, method: &str, params: &Value) -> Result<()> {
+pub fn ask(server: &mut JsonRpcServer, method: &str, params: &Value) -> Result<()> {
     let reply = server.request(method, params)?;
     let refused = matches!(method, "textDocument/prepareRename" | "textDocument/rename")
         && reply["error"]["code"].as_i64() == Some(REQUEST_FAILED);

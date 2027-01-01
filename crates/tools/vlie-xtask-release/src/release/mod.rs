@@ -156,7 +156,7 @@ pub fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
 }
 
 /// Resolve `path` to an absolute canonical path without Windows `\\?\` prefix.
-pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
+pub fn canonical_path(path: &Path) -> Result<PathBuf> {
     let canonical =
         std::fs::canonicalize(path).with_context(|| format!("resolving {}", path.display()))?;
     #[cfg(windows)]
