@@ -36,3 +36,23 @@ fn class_of_unwraps_flexible_types() {
     );
     assert_eq!(class_of(db_ref, flexible), Some(target));
 }
+
+#[test]
+fn closure_visits_supertypes_breadth_first_and_handles_cycles() {
+    let (mut fixture, _) = vlie_salsa::TestDb::single_java(
+        "package p; interface A extends B, C {} interface B extends D {} \
+         interface C extends E, A {} interface D extends E {} interface E extends A {}",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let [a, b, c, d, e] = ["A", "B", "C", "D", "E"].map(|name| {
+        vlie_declaration_index::resolve_type_id(db, "p", name).expect("type in graph")
+    });
+    // Diamond + cycle: A -> [B, C], B -> [D], C -> [E, A], D -> [E], E -> [A].
+    let got = vlie_analysis_symbols::reference_types::all_supertypes(
+        db,
+        vlie_declaration_index::ClassViewKey::POOL,
+        a,
+    );
+    assert_eq!(got, vec![b, c, d, e, a]);
+}

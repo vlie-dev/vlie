@@ -378,3 +378,172 @@ fn source_path_package_info_is_excluded() {
     assert_eq!(owning_module_info_file(db.db(), sub_rel), Some(sub_mod));
     assert_eq!(owning_module_info_file(db.db(), use_file), None);
 }
+
+mod archive_views {
+    use std::sync::Arc;
+    use vlie_declaration_visibility::{ClassViewKey, archives_in, class_view};
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn class_views_select_the_multi_release_entry_per_compilation() {
+        use std::collections::BTreeMap;
+
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, JarEntry};
+
+        let mut fixture = TestDb::new();
+        let db = fixture.db();
+        let path = std::path::PathBuf::from("socket.jar");
+        let jars = [8, 17].map(|r| JarEntry::at_release(path.clone(), [0; 16], r));
+        let classpath = vlie_salsa::ClasspathInput::new(db, Arc::from(jars));
+        let ids = ["test", "main"].map(|name| CompilationId {
+            module: "m".into(),
+            name: name.into(),
+        });
+        let table = ids
+            .iter()
+            .map(|id| {
+                (
+                    id.clone(),
+                    Compilation {
+                        archives: Some(Arc::from([path.clone()])),
+                        depends_on: Vec::new(),
+                        platform: None,
+                        patches: Arc::default(),
+                        ..Compilation::default()
+                    },
+                )
+            })
+            .collect();
+        let compilations = FileCompilations::builder(BTreeMap::new(), table)
+            .jar_releases(BTreeMap::from([(ids[0].clone(), 8), (ids[1].clone(), 17)]))
+            .new(db);
+        fixture.db_mut().set_file_compilations(compilations);
+        fixture.db_mut().set_classpath(classpath);
+        let db = fixture.db();
+        let views = ids.each_ref().map(|id| {
+            class_view(db, ClassViewKey::of_compilation(db, id.clone())).unwrap()
+        });
+        for (index, id) in ids.iter().enumerate() {
+            let key = ClassViewKey::of_compilation(db, id.clone());
+            assert_eq!(archives_in(db, key), [index as u32]);
+            assert!(!views[index].hides(index as u32));
+            assert!(views[index].hides((1 - index) as u32));
+        }
+        use salsa::Setter as _;
+        compilations
+            .set_jar_releases(fixture.db_mut())
+            .to(BTreeMap::from([(ids[0].clone(), 17), (ids[1].clone(), 17)]));
+        let db = fixture.db();
+        for id in &ids {
+            let key = ClassViewKey::of_compilation(db, id.clone());
+            assert_eq!(class_view(db, key).unwrap(), views[1]);
+            assert_eq!(archives_in(db, key), [1]);
+        }
+    }
+
+    #[test]
+    fn equal_classpaths_share_storage_and_keep_patch_precedence() {
+        use std::collections::BTreeMap;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, JarEntry};
+
+        let mut fixture = TestDb::new();
+        let db = fixture.db();
+        let jars = ["a.jar", "b.jar", "patch.jar", "second-patch.jar"]
+            .map(|p| JarEntry::new(p.into(), [0; 16]));
+        let classpath = vlie_salsa::ClasspathInput::new(db, Arc::from(jars));
+        let id = |module: &str| CompilationId {
+            module: module.into(),
+            name: "main".into(),
+        };
+        let plain = Compilation {
+            archives: Some(Arc::from(["b.jar".into(), "a.jar".into()])),
+            depends_on: Vec::new(),
+            patches: Default::default(),
+            platform: None,
+            ..Compilation::default()
+        };
+        let patched = Compilation {
+            patches: Arc::from(["patch.jar", "second-patch.jar", "patch.jar"].map(|path| {
+                vlie_salsa::PatchArchive {
+                    module: "java.base".into(),
+                    path: path.into(),
+                }
+            })),
+            ..plain.clone()
+        };
+        let input = FileCompilations::new(
+            db,
+            BTreeMap::new(),
+            BTreeMap::from([
+                (id("one"), plain.clone()),
+                (id("two"), plain),
+                (id("three"), patched),
+            ]),
+        );
+        fixture.db_mut().set_file_compilations(input);
+        fixture.db_mut().set_classpath(classpath);
+        let db = fixture.db();
+        let key = |module| ClassViewKey::of_compilation(db, id(module));
+        let view = |module| class_view(db, key(module)).unwrap();
+        assert!(Arc::ptr_eq(&view("one"), &view("two")));
+        assert!(view("one").hides(2));
+        assert!(!view("three").hides(2));
+        assert_eq!(archives_in(db, key("three")), [2, 3, 1, 0]);
+        assert_eq!(archives_in(db, key("one")), [1, 0]);
+    }
+}
+
+mod source_path {
+    use std::collections::{BTreeMap, BTreeSet};
+    use smol_str::SmolStr;
+    use vlie_core::Language;
+    use vlie_declaration_visibility::compilation_id_distance;
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, SourcePaths, TestDb};
+
+    fn first(entries: &[&str], path: &str) -> Option<usize> {
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_file_at(path, "class C {}", Language::Java);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let compilation = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let sources = SourcePaths::new(
+            db,
+            BTreeMap::from([(
+                compilation.module.clone(),
+                entries.iter().map(SmolStr::new).collect(),
+            )]),
+            None,
+            BTreeSet::from([file]),
+        );
+        let compilations = FileCompilations::new(
+            db,
+            BTreeMap::new(),
+            BTreeMap::from([(compilation.clone(), Compilation::default())]),
+        );
+        fixture.db_mut().set_source_paths(sources);
+        compilation_id_distance(fixture.db(), compilations, &compilation, file)
+            .map(|rank| usize::try_from(rank - u32::MAX / 2).unwrap())
+    }
+
+    #[test]
+    fn a_file_ranks_by_the_first_entry_whose_directory_holds_it() {
+        assert_eq!(first(&["a", "b"], "b/p/C.java"), Some(1));
+        assert_eq!(first(&["b", "b/p"], "b/p/C.java"), Some(0));
+        assert_eq!(first(&["src"], "src2/p/C.java"), None);
+        assert_eq!(first(&[""], "p/C.java"), Some(0));
+        assert_eq!(first(&[], "p/C.java"), None);
+    }
+
+    #[test]
+    fn entry_of_handles_trailing_slash() {
+        assert_eq!(first(&["src/"], "src/p/C.java"), Some(0));
+        assert_eq!(first(&["src/"], "src2/p/C.java"), None);
+        assert_eq!(first(&["/"], "/p/C.java"), Some(0));
+        assert_eq!(first(&["/"], "p/C.java"), None);
+        assert_eq!(first(&["a/", "b/"], "b/p/C.java"), Some(1));
+        assert_eq!(first(&["/w/src///"], "/w/src/A.java"), Some(0));
+    }
+}

@@ -126,31 +126,3 @@ pub fn reads_from_source(db: &dyn Db, from: FileId, declaring: FileId) -> bool {
     compilation_distance(db, &reader, declaring)
         .is_some_and(|distance| (OWN_ENTRY..THROUGH_OUTPUT).contains(&distance))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_ranks_by_the_first_entry_whose_directory_holds_it() {
-        let entries = |list: &[&str]| -> Vec<SmolStr> { list.iter().map(SmolStr::new).collect() };
-        let first = |list: &[&str], path: &str| entry_of(&entries(list), path);
-        assert_eq!(first(&["a", "b"], "b/p/C.java"), Some(1));
-        assert_eq!(first(&["b", "b/p"], "b/p/C.java"), Some(0));
-        assert_eq!(first(&["src"], "src2/p/C.java"), None);
-        assert_eq!(first(&[""], "p/C.java"), Some(0));
-        assert_eq!(first(&[], "p/C.java"), None);
-    }
-
-    #[test]
-    fn entry_of_handles_trailing_slash() {
-        let entries = |list: &[&str]| -> Vec<SmolStr> { list.iter().map(SmolStr::new).collect() };
-        let first = |list: &[&str], path: &str| entry_of(&entries(list), path);
-        assert_eq!(first(&["src/"], "src/p/C.java"), Some(0));
-        assert_eq!(first(&["src/"], "src2/p/C.java"), None);
-        assert_eq!(first(&["/"], "/p/C.java"), Some(0));
-        assert_eq!(first(&["/"], "p/C.java"), None);
-        assert_eq!(first(&["a/", "b/"], "b/p/C.java"), Some(1));
-        assert_eq!(first(&["/w/src///"], "/w/src/A.java"), Some(0));
-    }
-}

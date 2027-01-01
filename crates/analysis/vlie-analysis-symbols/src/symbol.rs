@@ -179,39 +179,3 @@ fn property_slot<'a>(stub: &'a ClassStub, member: &MemberStub) -> Option<(usize,
     let found = candidates.next()?;
     candidates.next().is_none().then_some(found)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn property_of_resolves_relocated_property_accessors_and_field() {
-        let jar_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
-            "../../../tests/crates/vlie-binary-library-tests/tests/fixtures/relocated-annotations.jar",
-        );
-        let file = std::fs::File::open(&jar_path).expect("fixture jar");
-        let mut reader = vlie_binary_archives::JarReader::from_reader(file).expect("jar reader");
-        let bytes = reader
-            .read_class_bytes("shaded/ann/AnnotatedHolder.class")
-            .expect("AnnotatedHolder class");
-        let stub = vlie_class_file::parse_class_from_bytes(&bytes).expect("parse class stub");
-
-        for part_name in ["getProp", "setProp", "prop"] {
-            let part = stub
-                .members
-                .iter()
-                .find(|m| {
-                    m.name == part_name
-                        && matches!(m.kotlin_info, Some(KotlinMemberInfo::PropertyPart { .. }))
-                })
-                .unwrap_or_else(|| panic!("expected PropertyPart {part_name}"));
-            let owner = property_of(&stub, part)
-                .unwrap_or_else(|| panic!("property_of must resolve relocated {part_name}"));
-            assert_eq!(owner.name.as_str(), "prop");
-            let (index, declaration) = property_slot(&stub, part).expect("unique property");
-            assert!(std::ptr::eq(declaration, owner));
-            assert!(std::ptr::eq(&stub.members[index], owner));
-        }
-    }
-}
