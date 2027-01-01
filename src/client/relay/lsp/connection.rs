@@ -13,7 +13,7 @@ use vlie_ipc::jsonrpc::FrameDecoder;
 use vlie_ipc::{Message, Sender, StreamKind};
 
 use super::super::Chunk;
-use super::super::mirror::frame;
+use vlie::editor_replay::frame;
 use super::{REPLAY_TIMEOUT, RETRY_LIMIT, RETRY_WINDOW};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

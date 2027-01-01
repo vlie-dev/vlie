@@ -22,6 +22,7 @@ mod cli_public;
 mod daemon;
 mod daemon_e2e;
 mod daemon_public;
+mod editor_replay;
 mod doctor_cli;
 mod engine;
 mod engine_fixture;

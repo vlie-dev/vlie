@@ -68,7 +68,13 @@ enum ApplyFailureKind {
 impl OpenBuffer {
     /// Capture the connection's versioned buffer and its client at the
     /// workspace revision that supplied the text.
-    pub fn capture(owner: u64, path: PathBuf, buffer: &Buffer, session: String, client: Client) -> Self {
+    pub fn capture(
+        owner: u64,
+        path: PathBuf,
+        buffer: &Buffer,
+        session: String,
+        client: Client,
+    ) -> Self {
         Self {
             path,
             text: buffer.text.clone(),

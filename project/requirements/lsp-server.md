@@ -71,6 +71,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/priority_tests.rs,
   tests/crates/vlie-lsp-scheduling-tests/tests/it/budget.rs,
   crates/app/vlie-lsp-session/src/window/build_sync.rs,
+  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/concurrency_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
   crates/app/vlie-lsp-session/src/executor/jobs.rs,
@@ -157,6 +158,7 @@ cleared on cross-file writes and memory reclamation.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/jobs.rs,
   crates/app/vlie-lsp-session/src/staleness.rs,
+  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   crates/app/vlie-lsp-session/src/window/build_sync.rs,
   crates/app/vlie-lsp/src/commands.rs]
 
@@ -630,7 +632,8 @@ LSP 3.18 sections:
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/transport.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs,
-  src/client/relay/mirror.rs, src/client/relay/lsp/tests.rs,
+  tests/crates/vlie-tests/tests/it/editor_replay.rs,
+  src/client/relay/lsp/tests.rs,
   crates/app/vlied-transport/src/path_stream.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
@@ -1001,7 +1004,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
-  crates/app/vlie-lsp-session/src/window/build_sync_tracking.rs,
+  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   crates/app/vlie-lsp-session/src/window/build_sync.rs,
   crates/app/vlie-lsp-session/src/sync.rs]
 
@@ -2167,7 +2170,7 @@ keystroke, so an edit's cost has to stay with the documents it affects.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Document symbol, folding range, selection range, document link, linked
@@ -2185,10 +2188,9 @@ default I chose.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Once the server is at full semantic availability, definition, type
@@ -2207,8 +2209,7 @@ that goal on its own.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/tests.rs,
+- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
   tests/crates/vlie-runtime-tests/tests/scheduler.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
@@ -2336,7 +2337,7 @@ time it runs.
 - verification: evaluation
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/tools/vlie-bench-interactive/src/lsp.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Within one second of `initialized`, the LSP server MUST answer the

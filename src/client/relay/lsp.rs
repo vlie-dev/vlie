@@ -15,7 +15,7 @@ use vlie::daemon::{self, CALL_ID, Call, Method, Outcome};
 use vlie_ipc::jsonrpc::{Envelope, Frame, FrameDecoder, INTERNAL_ERROR, Rejection, encode};
 use vlie_ipc::{Channel, Message, StreamKind};
 
-use super::mirror::{ActiveIds, Mirror, frame, with_id};
+use vlie::editor_replay::{ActiveIds, Mirror, frame, with_id};
 use super::{
     Chunk, End, Forwarding, INPUT_END, INTERRUPT_PATIENCE, daemon_log_hint, end_of, interrupts,
     lost_output, read_input_notifying, until, write_output,
@@ -194,7 +194,7 @@ impl Bridge {
                     return end_of(Outcome::Refused(reason), context.forwarding);
                 }
                 CallEnd::Outcome(outcome)
-                    if !self.failures.replaying() || self.mirror.closing || self.eof =>
+                    if !self.failures.replaying() || self.mirror.closing() || self.eof =>
                 {
                     return end_of(outcome, context.forwarding);
                 }
@@ -208,7 +208,7 @@ impl Bridge {
             if self.reject_pending(context.output).await.is_err() {
                 return End::Failed("vlie: editor output closed".into());
             }
-            if self.mirror.closing || self.eof || !self.mirror.initialize_answered {
+            if self.mirror.closing() || self.eof || !self.mirror.initialize_answered() {
                 return End::Failed(format!(
                     "vlie: the language server connection ended: {reason}{}",
                     daemon_log_hint()
@@ -479,7 +479,7 @@ impl Bridge {
                                 return Ok(CallEnd::Draining);
                             }
                             // A session that ends as the editor asked can leave output unfinished.
-                            if !self.mirror.closing
+                            if !self.mirror.closing()
                                 && !self.eof
                                 && let Err(error) = connection.frames.finish()
                             {
@@ -564,7 +564,7 @@ impl Bridge {
             self.input = Some(read_input_notifying(Some(context.signals.closed.clone())));
         }
         if connection.phase == Phase::Starting
-            && let Some(initialize) = &self.mirror.initialize
+            && let Some(initialize) = self.mirror.initialize()
         {
             let mut initialize = initialize.clone();
             self.log("vlie: reconnecting the language server to the daemon");
@@ -631,7 +631,7 @@ impl Bridge {
             for message in self.mirror.replay() {
                 connection.queue(&message);
             }
-            if self.mirror.initialized.is_some() {
+            if self.mirror.initialized() {
                 connection.queue(
                     &json!({"jsonrpc":"2.0","id":REPLAY_ID,"method":"vlie/metrics","params":null}),
                 );
@@ -788,7 +788,7 @@ impl Bridge {
                 self.configuration = None;
             }
             if method == "initialize"
-                && self.mirror.initialize.is_none()
+                && self.mirror.initialize().is_none()
                 && let Some(pid) = value["params"]["processId"]
                     .as_i64()
                     .and_then(|pid| i32::try_from(pid).ok())

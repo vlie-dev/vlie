@@ -8,6 +8,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use vlie_lsp_build_state::observations::{Observation, Outcome, read_observation};
 use vlie_sync_dispatch::BuildInput;
 
 use crate::router::Router;
@@ -16,7 +17,6 @@ use crate::workspace::SyncMode;
 
 use super::{SyncAccepted, log_error, log_warning, prompt_sync};
 
-use vlie_lsp_build_state::observations::{Observation, Outcome, read_observation};
 /// Select candidate build paths after configuration and model dispatch.
 /// The disk worker checks whether discovery can actually reach the path.
 pub fn candidate(state: &ServerState, path: &Path) -> bool {
@@ -60,7 +60,9 @@ fn check_paths(state: &mut ServerState, check: u64, paths: Vec<PathBuf>, roots: 
     let work = move || {
         paths
             .into_iter()
-            .filter_map(|reported| read_observation(&memberships, |root| trust.is_trusted(root), policy, reported))
+            .filter_map(|reported| {
+                read_observation(&memberships, |root| trust.is_trusted(root), policy, reported)
+            })
             .collect::<Vec<_>>()
     };
     let job = crate::executor::on_disk(state, roots, work, move |state, observations| {

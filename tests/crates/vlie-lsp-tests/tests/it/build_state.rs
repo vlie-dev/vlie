@@ -405,3 +405,37 @@ fn stale_model_anchors_use_physical_paths() {
     assert_eq!(folder.anchors, [vlie_vfs::Vfs::canonical_path(&model)]);
 }
 
+
+/// REQ-1132: the files a sync conventionally reads and the model it
+/// writes are told apart from sources.
+#[test]
+fn conventional_inputs_are_told_apart_from_sources() {
+    for input in [
+        "/w/pom.xml",
+        "/w/app/build.gradle",
+        "/w/gradle/conventions.gradle",
+        "/w/gradle/libs.versions.toml",
+        "/w/gradle.properties",
+        "/w/.mvn/maven.config",
+        "/w/buildSrc/src/main/java/Plugin.java",
+        "/w/.vlie/project.json",
+    ] {
+        assert!(
+            vlie_lsp_watch::is_conventional_input(Path::new(input)),
+            "{input}"
+        );
+    }
+    for pattern in BuildInputs::name_patterns() {
+        let input = format!("/w/app/{}", pattern.replace('*', "x"));
+        assert!(
+            vlie_lsp_watch::is_conventional_input(Path::new(&input)),
+            "{input}"
+        );
+    }
+    for other in ["/w/src/App.java", "/w/src/App.kts", "/w/project.json"] {
+        assert!(
+            !vlie_lsp_watch::is_conventional_input(Path::new(other)),
+            "{other}"
+        );
+    }
+}

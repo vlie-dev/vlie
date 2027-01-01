@@ -12,9 +12,8 @@ revised: 2026-12-28
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp/tests.rs,
+- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Find references on a private symbol within a single file MUST answer in
@@ -37,9 +36,8 @@ Type inference for a typical function MUST complete in under 1 ms.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/format.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Formatting a 1000-line file MUST complete in under 100 ms.
@@ -225,7 +223,7 @@ scheduling, not its cost.
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-harness/src/compare.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/comparison_api.rs,
-  crates/tools/vlie-bench-harness/src/record.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/record_api.rs,
   tests/crates/vlie-xtask-tests/tests/it/report_api.rs]
 
@@ -276,7 +274,7 @@ on 2026-11-07 is a rise no change can be blamed for.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/lsp_client/framing.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
 A server-comparison latency sample MUST start when the request's first
@@ -601,7 +599,7 @@ slow one a user meets.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-interactive/src/lsp/tests.rs,
+- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   tests/crates/vlie-bench-interactive-tests/tests/public_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/stats_api.rs]
 
@@ -636,7 +634,7 @@ distribution and is pooled instead.
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/record.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/requests/mod.rs,
-  crates/tools/vlie-bench-harness/src/facts/mod.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_parse_api.rs]
 
 A server comparison MUST choose every request position from the
@@ -879,7 +877,7 @@ time measures a server no editor talks to.
 - verification: behavioural
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/stress/soak.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 A server comparison MUST run a session of at least 5,000 edits and
@@ -932,9 +930,9 @@ several times a day.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/milestones.rs,
-  crates/tools/vlie-bench-harness/src/sampler.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 A server comparison MUST sample the resident memory of each server's
@@ -951,7 +949,7 @@ at exit misses the import entirely.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/sampler.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs,
   crates/tools/vlie-bench-servers/src/servers/session.rs]
 
@@ -967,7 +965,7 @@ the rest of the machine for the rest of the day.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/sampler.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/sampler_api.rs]
 
 A server comparison MUST report the user and system CPU time of each
@@ -1002,7 +1000,7 @@ other two.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/mod.rs,
-  crates/tools/vlie-bench-harness/src/install.rs]
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs]
 
 When a server comparison runs and a compared server isn't installed at
 the version its description pins, the comparison MUST install that
@@ -1018,7 +1016,7 @@ versions give a figure nobody can reproduce.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/install.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A server comparison MUST verify every server or JDK it installs against
@@ -1035,7 +1033,7 @@ server at all.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/install.rs]
+- tests: [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs]
 
 A server comparison MUST count the time it spends installing a server or
 a JDK toward no reported figure.
@@ -1050,7 +1048,7 @@ includes a download would make the first server measured look slowest.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/mod.rs,
-  crates/tools/vlie-bench-harness/src/install.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_api.rs]
 
 A server comparison MUST run JVM-hosted servers on a JDK of the version
@@ -1081,7 +1079,7 @@ in it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-bench-harness/src/lsp_client/process.rs,
+- tests: [tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_client_api.rs]
 
@@ -1271,7 +1269,7 @@ those dynamically registered features as not offered.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [tests/crates/vlie-bench-harness-tests/tests/judge_api.rs,
-  crates/tools/vlie-bench-harness/src/facts/check/tests.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_checks_api.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
 
@@ -1293,7 +1291,7 @@ server that never offers the expected name to record a false pass.
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/edits.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_edits_api.rs,
-  crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs]
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs]
 
 A server comparison MUST expect a diagnostic error after a method
 signature edit only on call lines where `javac` reports an error for
@@ -1336,7 +1334,7 @@ rather than its own disk watcher behaves correctly by waiting for them.
   the correctness pass
 - tests:
   [crates/tools/vlie-bench-servers/src/servers/scenarios/requests/refactoring.rs,
-  crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/facts_rename_api.rs]
 
 A server comparison MUST require rename edits to match complete Java
@@ -1442,7 +1440,7 @@ ranking behavior.
   the correctness pass
 - tests:
   [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
-  crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs]
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs]
 
 A server comparison MUST request linked editing ranges
 (`textDocument/linkedEditingRange`) at Java statement labels and the
@@ -1622,7 +1620,7 @@ be answered with an operation counter rather than a wall-clock timer.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/stress/soak.rs,
   crates/app/vlie-lsp-session/src/idle/tests.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Over an editing session of 5,000 edits to open documents, the language

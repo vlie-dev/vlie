@@ -9,7 +9,6 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use async_lsp::ErrorCode;
 use vlie_lsp_build_state::staleness::{Folder, check};
@@ -30,6 +29,7 @@ pub fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
         return;
     }
     let generation = state.workspace.staleness.start(&roots);
+    tracing::trace!(checks = state.workspace.staleness.started(), "model freshness checks");
     #[cfg(test)]
     let running = state.workspace.staleness_running.clone();
     let checking = roots.clone();
@@ -120,6 +120,7 @@ fn install_checked(state: &mut ServerState, generation: u64, folders: Vec<(PathB
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
+    use std::sync::Arc;
 
     use gen_lsp_types::{
         LspNotificationMethod, LspRequestMethod, MessageDirection, Notification, Request,
@@ -333,37 +334,4 @@ mod tests {
             .expect("the server holds checks")
     }
 
-    /// REQ-1132: the files a sync conventionally reads and the model it
-    /// writes are told apart from sources.
-    #[test]
-    fn conventional_inputs_are_told_apart_from_sources() {
-        for input in [
-            "/w/pom.xml",
-            "/w/app/build.gradle",
-            "/w/gradle/conventions.gradle",
-            "/w/gradle/libs.versions.toml",
-            "/w/gradle.properties",
-            "/w/.mvn/maven.config",
-            "/w/buildSrc/src/main/java/Plugin.java",
-            "/w/.vlie/project.json",
-        ] {
-            assert!(
-                vlie_lsp_watch::is_conventional_input(Path::new(input)),
-                "{input}"
-            );
-        }
-        for pattern in BuildInputs::name_patterns() {
-            let input = format!("/w/app/{}", pattern.replace('*', "x"));
-            assert!(
-                vlie_lsp_watch::is_conventional_input(Path::new(&input)),
-                "{input}"
-            );
-        }
-        for other in ["/w/src/App.java", "/w/src/App.kts", "/w/project.json"] {
-            assert!(
-                !vlie_lsp_watch::is_conventional_input(Path::new(other)),
-                "{other}"
-            );
-        }
-    }
 }

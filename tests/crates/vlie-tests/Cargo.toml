@@ -37,7 +37,7 @@ tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signa
 toml = "1"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
-vlie = { path = "../../.." }
+vlie = { path = "../../..", features = ["test-utils"] }
 vlie-agent-setup = { path = "../../../crates/app/vlie-agent-setup" }
 vlie-config = { path = "../../../crates/base/vlie-config" }
 vlie-core = { path = "../../../crates/base/vlie-core" }

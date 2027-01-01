@@ -3,6 +3,13 @@
 
 //! LSP editor document identity and resolution, connection-owned buffers,
 //! and versioned workspace edits.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Non-increasing document versions preserve the accepted text and revision. | incremental recomputation | REQ-8798 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::stale_document_changes_do_not_replace_newer_text` |
+//! | Reload preserves another connection's editor-owned overlay. | concurrency or cancellation | REQ-1085 | `tests/crates/vlie-lsp-tests/tests/it/session_replay.rs::resync_after_indexing_preserves_another_connections_overlay` |
 
 pub mod document;
 pub mod overlays;

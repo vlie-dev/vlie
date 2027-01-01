@@ -12,18 +12,26 @@ use rustc_hash::FxHashMap;
 use vlie_lsp_protocol::position::Encoding;
 use vlie_core::ContentHash;
 
+/// Text and revision of one connection-owned buffer.
 pub struct Buffer {
+    /// The text supplied by the editor.
     pub text: Arc<str>,
+    /// Hash of the editor text.
     pub hash: ContentHash,
+    /// Workspace edit sequence when this buffer changed.
     pub changed: u64,
+    /// Versioned protocol coordinates.
     pub document: Document,
 }
 
 /// Protocol coordinates of one connection's buffer.
 #[derive(Clone)]
 pub struct Document {
+    /// URI in the owning editor.
     pub uri: Uri,
+    /// Version reported by the editor.
     pub version: i32,
+    /// Negotiated position encoding.
     pub encoding: Encoding,
 }
 
@@ -37,10 +45,12 @@ pub struct Overlays {
 }
 
 impl Overlays {
+    /// Current edit sequence across the workspace.
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
 
+    /// Store the latest text and protocol coordinates from a connection.
     pub fn set(&mut self, owner: u64, path: PathBuf, text: Arc<str>, document: Document) {
         self.sequence += 1;
         let hash = ContentHash::of(&text);
@@ -55,10 +65,12 @@ impl Overlays {
         );
     }
 
+    /// Text of a file in this connection, if open.
     pub fn owned(&self, owner: u64, path: &Path) -> Option<Arc<str>> {
         Some(self.files.get(path)?.get(&owner)?.text.clone())
     }
 
+    /// Select the latest changed unsaved buffer, if any connection owns it.
     pub fn selected(&self, path: &Path, disk: ContentHash) -> Option<Arc<str>> {
         self.files
             .get(path)?
@@ -67,6 +79,7 @@ impl Overlays {
             .map(|buffer| buffer.text.clone())
     }
 
+    /// Drop a connection's buffer when its document closes.
     pub fn remove(&mut self, owner: u64, path: &Path) {
         if let Some(buffers) = self.files.get_mut(path) {
             if buffers.remove(&owner).is_some() {
@@ -78,6 +91,7 @@ impl Overlays {
         }
     }
 
+    /// Whether there are no open buffers in the workspace.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
@@ -101,6 +115,7 @@ impl Overlays {
             .collect()
     }
 
+    /// All held buffers and their owning connections.
     pub fn documents(&self) -> impl Iterator<Item = (u64, &Path, &Buffer)> {
         self.files.iter().flat_map(|(path, buffers)| {
             buffers

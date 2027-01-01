@@ -202,7 +202,7 @@ engine hosted by `vlied`.
 - revised: 2026-12-24
 - verification: evaluation
 - tests: [crates/tools/vlie-bench/src/bench/memory.rs,
-  crates/tools/vlie-bench-harness/src/lsp_client/process.rs,
+  tests/crates/vlie-bench-harness-tests/tests/private_contracts_api.rs,
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
@@ -233,8 +233,7 @@ Vlie SHOULD start cold in under one second.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/report.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Warm interactive responses SHOULD complete in under 50 ms.

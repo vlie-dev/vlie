@@ -3,7 +3,9 @@
 
 //! Protocol state and reconnect behavior at the bridge boundary.
 
-use super::super::mirror::notification;
+fn notification(method: &str, params: Value) -> Value {
+    json!({"jsonrpc": "2.0", "method": method, "params": params})
+}
 use super::connection::Waiting;
 use super::*;
 
@@ -269,7 +271,7 @@ async fn queued_outcome_survives_closed_daemon_input() {
     drop(input);
     bridge.input = Some(receive);
     bridge.started = true;
-    bridge.mirror.closing = true;
+    bridge.mirror.record(&notification("exit", Value::Null));
     let (output, _read) = mpsc::channel(4);
     let surroundings = Surroundings::new(&output);
     let mut context = surroundings.context();
@@ -465,7 +467,7 @@ fn an_undecodable_message_is_not_mirrored() {
     };
     let mut bridge = Bridge::default();
     sent_by_editor(&mut bridge, &[&undecodable("initialize")]);
-    assert_eq!(bridge.mirror.initialize, None);
+    assert_eq!(bridge.mirror.initialize().cloned(), None);
     bridge.mirror.cancel_pending();
 
     let valid = [
@@ -479,14 +481,14 @@ fn an_undecodable_message_is_not_mirrored() {
     .map(|message| message.to_string());
     sent_by_editor(&mut bridge, &valid.each_ref().map(String::as_str));
     bridge.mirror.cancel_pending();
-    let (initialize, replay) = (bridge.mirror.initialize.clone(), bridge.mirror.replay());
+    let (initialize, replay) = (bridge.mirror.initialize().cloned(), bridge.mirror.replay());
     assert_eq!(replay.len(), 3);
     let version = bridge.configuration_version;
     for method in MIRRORED {
         let message = undecodable(method);
         let connection = sent_by_editor(&mut bridge, &[&message]);
         assert_eq!(connection.outgoing, [encode(message.as_bytes())]);
-        assert_eq!(bridge.mirror.initialize, initialize, "{method}");
+        assert_eq!(bridge.mirror.initialize().cloned(), initialize, "{method}");
         assert_eq!(bridge.mirror.replay(), replay, "{method}");
         assert_eq!(bridge.configuration_version, version, "{method}");
         let awaited = bridge.mirror.cancel_pending();
@@ -532,8 +534,8 @@ fn a_refused_initialize_request_is_not_replayed() {
     sent_by_editor(&mut bridge, &[&request(2).to_string()]);
     let result = json!({"jsonrpc":"2.0","id":2,"result":{"capabilities":{}}});
     from_server(&mut bridge, &result, &mut connection).unwrap();
-    assert!(bridge.mirror.initialize_answered);
-    assert_eq!(bridge.mirror.initialize, Some(request(2)));
+    assert!(bridge.mirror.initialize_answered());
+    assert_eq!(bridge.mirror.initialize().cloned(), Some(request(2)));
     assert!(bridge.mirror.replay().is_empty());
 }
 
@@ -684,7 +686,9 @@ async fn a_server_that_ends_inside_a_message_is_lost() {
         let (output, _unread) = mpsc::channel(1);
         let surroundings = Surroundings::new(&output);
         let mut bridge = Bridge::default();
-        bridge.mirror.closing = closing;
+        if closing {
+            bridge.mirror.record(&notification("exit", Value::Null));
+        }
         let end = bridge
             .converse(client, Method::Lsp, &mut surroundings.context())
             .await;

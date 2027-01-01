@@ -74,17 +74,17 @@
 //! | A completed daemon answer counts even when the connection closes behind it | concurrency or cancellation | REQ-0722 | `client::relay::tests::an_answer_counts_when_the_connection_closed_behind_it` |
 //! | A closed daemon connection is treated as unstarted only before progress arrives | concurrency or cancellation | REQ-0761 | `client::relay::tests::a_closed_connection_is_unstarted_only_before_progress` |
 //! | Relay end classification handles started loss, pre-start interrupt, refusals, and broken pipes | an error path that no source file can reach | REQ-0762 | `client::relay::tests::unstarted_outcome_and_lost_output_classify_every_branch` |
-//! | Mirrored LSP edits use the negotiated position encoding and latest document version | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::edits_use_negotiated_code_units_and_latest_version` |
-//! | Only outstanding LSP requests are rejected with `-32801` after daemon loss | concurrency or cancellation | REQ-0767 | `client::relay::mirror::tests::only_outstanding_requests_are_rejected_after_loss` |
-//! | LSP bridge replay keeps workspace folder order, latest configuration, and open documents | concurrency or cancellation | REQ-0767 | `client::relay::mirror::tests::replay_keeps_folder_order_latest_configuration_and_open_documents` |
-//! | Workspace folder replay preserves order and indexes removed and added folder membership | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::replay_folder_removals_use_one_lookup_per_initial_folder` |
-//! | Daemon replay preserves the last accepted document version and text | incremental recomputation | REQ-0761 | `client::relay::mirror::tests::replay_ignores_stale_changes_and_accepts_reopened_documents` |
-//! | LSP bridge frames survive arbitrary transport chunk boundaries | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::frames_survive_arbitrary_chunk_boundaries` |
-//! | LSP bridge framing rejects oversized headers and declared bodies and handles split maximum-sized headers | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::malformed_frames_are_rejected` |
-//! | LSP trace level, null-range full edits, and refresh capabilities are mirrored | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::trace_null_range_and_refresh_capabilities_are_mirrored` |
-//! | Deeply nested LSP payloads forward intact while rewriting only the top-level ID | pure data structure or algorithm | REQ-0767 | `client::relay::mirror::tests::nested_payload_is_forwarded_and_only_the_id_is_rewritten` |
-//! | LSP bridge frame parser never panics on arbitrary bytes and reconstructs frames across any split | generated-input property | REQ-0767 | `client::relay::mirror::tests::frames_never_panic_on_arbitrary_bytes_and_reconstruct_across_any_split` |
-//! | LSP bridge `apply_changes` matches plain string edits in UTF-8, UTF-16, and UTF-32 encodings | generated-input property | REQ-0767 | `client::relay::mirror::tests::apply_changes_matches_plain_string_edit_in_every_encoding` |
+//! | Mirrored LSP edits use the negotiated position encoding and latest document version | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::edits_use_negotiated_code_units_and_latest_version` |
+//! | Only outstanding LSP requests are rejected with `-32801` after daemon loss | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::only_outstanding_requests_are_rejected_after_loss` |
+//! | LSP bridge replay keeps workspace folder order, latest configuration, and open documents | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::replay_keeps_folder_order_latest_configuration_and_open_documents` |
+//! | Workspace folder replay preserves order and indexes removed and added folder membership | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::replay_folder_removals_use_one_lookup_per_initial_folder` |
+//! | Daemon replay preserves the last accepted document version and text | incremental recomputation | REQ-0761 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::replay_ignores_stale_changes_and_accepts_reopened_documents` |
+//! | LSP bridge frames survive arbitrary transport chunk boundaries | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::frames_survive_arbitrary_chunk_boundaries` |
+//! | LSP bridge framing rejects oversized headers and declared bodies and handles split maximum-sized headers | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::malformed_frames_are_rejected` |
+//! | LSP trace level, null-range full edits, and refresh capabilities are mirrored | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::trace_null_range_and_refresh_capabilities_are_mirrored` |
+//! | Deeply nested LSP payloads forward intact while rewriting only the top-level ID | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::nested_payload_is_forwarded_and_only_the_id_is_rewritten` |
+//! | LSP bridge frame parser never panics on arbitrary bytes and reconstructs frames across any split | generated-input property | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::frames_never_panic_on_arbitrary_bytes_and_reconstruct_across_any_split` |
+//! | LSP bridge `apply_changes` matches plain string edits in UTF-8, UTF-16, and UTF-32 encodings | generated-input property | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::apply_changes_matches_plain_string_edit_in_every_encoding` |
 //! | Three failed LSP reconnect attempts end the bridge | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::three_failed_reconnects_end_the_bridge` |
 //! | Failed LSP reconnect attempts age out of the rolling one-minute window | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::failed_reconnects_age_out_of_the_rolling_minute` |
 //! | Lost LSP connections retire server registrations and active progress tokens | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::a_lost_connection_retires_its_registrations_and_progress` |
@@ -93,7 +93,7 @@
 //! | In-flight editor requests receive one `-32801` rejection when the daemon drops | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::in_flight_request_is_answered_to_the_editor_on_loss` |
 //! | Queued daemon outcomes survive a closed daemon input stream during LSP shutdown | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::queued_outcome_survives_closed_daemon_input` |
 //! | Daemon loss after request transmission rejects the pending request deterministically | concurrency or cancellation | REQ-0767 | `client::relay::lsp::tests::daemon_loss_rejects_a_transmitted_request` |
-//! | A change past the range of an LSP `uinteger` is not mirrored | an error path that no source file can reach | REQ-9810 | `client::relay::mirror::tests::a_change_past_the_range_of_a_uinteger_is_not_mirrored` |
+//! | A change past the range of an LSP `uinteger` is not mirrored | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::a_change_past_the_range_of_a_uinteger_is_not_mirrored` |
 //! | An invalid message of the editor is answered and not passed on | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::an_invalid_message_of_the_editor_is_answered_and_not_passed_on` |
 //! | An invalid message of the server ends the request it answers | an error path that no source file can reach | REQ-9810 | `client::relay::lsp::tests::an_invalid_message_of_the_server_ends_the_request_it_answers` |
 //! | Each of two requests with one ID is answered after daemon loss | concurrency or cancellation | REQ-9812 | `client::relay::lsp::tests::a_repeated_request_id_leaves_the_other_request_pending` |
@@ -129,6 +129,7 @@ use vlie_test_support as _;
 
 pub mod cli;
 pub mod daemon;
+pub mod editor_replay;
 pub mod handoff;
 pub mod logging;
 /// Background release worker launch.

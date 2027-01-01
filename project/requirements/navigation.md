@@ -288,7 +288,7 @@ otherwise crowd it out of a capped result list.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
@@ -455,8 +455,7 @@ of the values the user expects to inspect.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/report.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Hover MUST respond within 100 ms.
@@ -468,7 +467,7 @@ Hover MUST respond within 100 ms.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 Signature help MUST respond within 50 ms, because it fires on every
@@ -558,8 +557,7 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-interactive/src/lsp/tokens.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+- tests: [tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cold full-semantic token request for a 1,000-line file MUST complete
@@ -572,8 +570,7 @@ within 30 ms at p95.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/tokens.rs,
-  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
+  tests/crates/vlie-bench-interactive-tests/tests/session_api.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cached semantic-token delta request MUST complete within 5 ms at p95.

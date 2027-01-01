@@ -33,6 +33,7 @@ vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", featur
 [dev-dependencies]
 vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }
 vlie-lsp-build-state = { path = "../../../crates/app/vlie-lsp-build-state" }
+vlie-lsp-watch = { path = "../../../crates/app/vlie-lsp-watch" }
 vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion" }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
 vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }

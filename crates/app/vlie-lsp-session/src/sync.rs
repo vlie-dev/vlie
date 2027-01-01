@@ -11,7 +11,6 @@
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gen_lsp_types::{
     LspNotificationMethod, MessageActionItem, MessageDirection, MessageType, Notification,
@@ -89,7 +88,9 @@ pub fn log_refusal(state: &ServerState, root: &Path) {
 /// any other asks the user. Each folder is offered once a session, so "Not
 /// now" holds when the folder is removed and added again.
 pub fn offer_first_syncs(state: &mut ServerState) {
-    for root in state.syncs.take_first_syncs(&state.roots) {
+    let offers = state.syncs.take_first_syncs(&state.roots);
+    tracing::trace!(offered = state.syncs.first_offer_count(), "first sync offers");
+    for root in offers {
         if state.settings.sync == SyncMode::Automatic && state.is_folder_trusted(&root) {
             let _ = state.client.emit(SyncAccepted(root));
         } else {
@@ -555,10 +556,14 @@ mod tests {
                 .contains("has not been synced")
         );
 
+        assert_eq!(state.syncs.first_offer_count(), 1);
+
         // Re-adding the same folder through a symlink alias must not re-offer.
         state.roots = vec![alias.clone()];
         state.syncs.queue_first_syncs([alias]);
         offer_first_syncs(&mut state);
+
+        assert_eq!(state.syncs.first_offer_count(), 1);
 
         window::log_info(&state.client, "offer-sentinel");
         let sentinel = wire

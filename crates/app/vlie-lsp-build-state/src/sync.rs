@@ -113,6 +113,11 @@ impl Syncs {
             Ended::Unchanged
         }
     }
+    /// Number of canonical folders already offered their initial sync.
+    pub fn first_offer_count(&self) -> usize {
+        self.offered.len()
+    }
+
     /// Take the queued first-sync offers still valid for the open folders.
     pub fn take_first_syncs(&mut self, roots: &[PathBuf]) -> Vec<PathBuf> {
         std::mem::take(&mut self.unsynced)

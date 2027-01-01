@@ -323,6 +323,7 @@ later or a `JAVA_HOME` setting.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/staleness.rs,
+  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   crates/app/vlie-lsp-session/src/watch.rs,
   tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
@@ -723,6 +724,7 @@ reported `J11002` that javac doesn't.
   crates/workspace/vlie-sync-core/src/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   crates/app/vlie-lsp-session/src/sync.rs,
+  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 

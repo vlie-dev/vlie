@@ -19,7 +19,6 @@ use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use super::Forwarding;
 
 mod lsp;
-mod mirror;
 pub(super) use lsp::relay as relay_lsp;
 
 /// How many chunks wait for a slow standard output. A full queue stops the
