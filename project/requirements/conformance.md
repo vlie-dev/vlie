@@ -379,8 +379,8 @@ enters the repository.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-corpus/src/check_corpus/check/tests.rs]
+- tests: [crates/tools/vlie-project-corpus/src/check_corpus/baseline.rs,
+  crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs]
 
 When a `check-corpus` run reports an error whose file, line and code its
 project's baseline doesn't record, the run MUST fail.
@@ -395,8 +395,8 @@ same code went away. The owner set the false-positive tolerance to 0 on
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/check_corpus/download.rs,
-  crates/tools/vlie-corpus/src/check_corpus/projects/mod.rs]
+- tests: [crates/tools/vlie-project-corpus/src/check_corpus/download.rs,
+  crates/tools/vlie-project-corpus/src/check_corpus/projects/mod.rs]
 
 Every `check-corpus` project MUST be fetched at a recorded upstream
 commit.
@@ -559,7 +559,9 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaObjectMonitorReceiverInvalid.kt,
   crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypedContextParameterBindings.kt,
@@ -800,8 +802,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_hidden-callable-source-extrema.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_iterable-extrema-nullability.kt,
   tests/crates/vlie-inference-tests/tests/it/refinements.rs,
-  crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/kotlin_settings_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_settings.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_generation_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
   tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
@@ -947,7 +949,7 @@ rules of its own release, as javac 27 applies them for that release.
   tests/diagnostics/kotlin/06-resolution/SparkOverloadedBinaryReceivers.kt,
   tests/diagnostics/kotlin/06-resolution/SparkTypedCallbacks.kt,
   tests/crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
   crates/workspace/vlie-workspace/src/kmp_metadata.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/java/06-resolution/UnresolvedField_kotlin_enum_entries.java,
@@ -1056,6 +1058,7 @@ rules of its own release, as javac 27 applies them for that release.
 - verification: behavioural
 - tests:
   [crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/diagnostics/kotlin/12-nullability/MiskReceiverSam.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-annotations-of-one-type.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-declaration-annotations-first.kt,
@@ -1548,7 +1551,7 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/syntax/vlie-ast-java/src/lib.rs,
-  crates/frontend/vlie-declaration-index/src/module_imports.rs,
+  crates/frontend/vlie-declaration-visibility/src/module_imports.rs,
   crates/frontend/vlie-name-resolution/src/import_map.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
@@ -1678,7 +1681,7 @@ non-sealed, and a local class that extends a sealed class.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
   crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/model_tests.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
@@ -1694,7 +1697,7 @@ non-sealed, and a local class that extends a sealed class.
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/pom_tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/graph.rs,
-  crates/workspace/vlie-sync-core/src/nested/ownership_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs]
 
 `vlie sync` MUST give each module the project's default build compiles
 the same source roots and compile classpath that build uses for it,
@@ -1715,10 +1718,11 @@ show it.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   crates/workspace/vlie-sync-core/src/nested.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   crates/app/vlied-engine/src/watch/session.rs]
 
@@ -1948,7 +1952,8 @@ entry hides a method its version 17 entry adds.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/config.rs]
+- tests: [crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs]
 
 Project sync MUST record a module's `--release` level apart from its
 `-source` level, taking the release only from a setting javac reads as
@@ -2031,6 +2036,7 @@ static field initializer and a static nested class, so
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs,
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java,
@@ -2122,6 +2128,7 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs]
 
 When a module rule needs a fact Vlie doesn't have, a file with no
@@ -2140,6 +2147,7 @@ path lacks a known module membership.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java,
@@ -2430,10 +2438,13 @@ of its own.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
-  crates/workspace/vlie-sync-core/src/nested/ownership_tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   crates/workspace/vlie-project-model/src/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/tools/vlie-oracle/src/oracle/project.rs]
 
 A file under a source root that the build's Java compiler skips, by
@@ -2487,7 +2498,9 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
   crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
   crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
-  crates/workspace/vlie-project-model/src/model.rs]
+  crates/workspace/vlie-project-model/src/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs]
 
 The model `vlie sync` writes MUST give each compilation the home of the
 Java Development Kit (JDK) whose javac the build compiles it with, where
@@ -2514,7 +2527,9 @@ inner, reports setup lines.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/workspace/vlie-project-model/src/model.rs,
-  crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
@@ -2546,10 +2561,12 @@ reported 1,345 setup lines across the three projects.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/resolve.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
-  crates/workspace/vlie-project-model/src/model.rs]
+  crates/workspace/vlie-project-model/src/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs]
 
 When a compilation's model names a class directory of a compiler whose
 sources Vlie doesn't analyze, any compiler but javac, kotlinc, and kapt,
@@ -2568,10 +2585,12 @@ although the build compiles it.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/workspace/vlie-project-model/src/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/kmp_export_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,

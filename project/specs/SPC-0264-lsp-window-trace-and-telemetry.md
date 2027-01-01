@@ -30,7 +30,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                                |
-| Owning modules | `crates/app/vlie-lsp-session/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied/src/logging.rs` (`init`) |
+| Owning modules | `crates/app/vlie-lsp-session/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied-logging/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -120,7 +120,7 @@ progress from a lost daemon connection before replaying the editor state
   stderr and preserves the explicit CLI warning and status reports. A
   finite workspace turn on the editor main loop enters the command's
   context for its duration.
-- **Stderr log (`crates/app/vlied/src/logging.rs::init`, `REQ-9955`)**:
+- **Stderr log (`crates/app/vlied-logging/src/logging.rs::init`, `REQ-9955`)**:
   The engine installs one subscriber before dispatch. For LSP and daemon
   modes it attaches `ClientLog`; the subscriber writes plain, non-ANSI
   text with timestamps and targets to stderr by default.

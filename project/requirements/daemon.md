@@ -80,7 +80,8 @@ resolve every candidate file from scratch.
   src/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon_public.rs, src/client/relay/lsp.rs, src/client/relay/mirror.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
-  crates/app/vlied/src/daemon.rs, crates/app/vlied/src/daemon/listen.rs,
+  crates/app/vlied/src/daemon.rs, crates/app/vlied-transport/src/listen.rs,
+  tests/crates/vlied-tests/tests/it/transport_listen.rs,
   crates/app/vlied/src/invocation.rs,
   tests/crates/vlied-tests/tests/it/main.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
@@ -150,8 +151,8 @@ have been loaded.
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   src/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon_public.rs, crates/app/vlied/src/daemon/log.rs,
-  crates/app/vlied/src/logging.rs]
+  tests/crates/vlie-tests/tests/it/daemon_public.rs, crates/app/vlied-logging/src/log.rs,
+  crates/app/vlied-logging/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`. Status MUST
@@ -190,6 +191,7 @@ requests.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   crates/app/vlied-engine/src/workspace_session.rs,
   crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
@@ -220,6 +222,7 @@ unsaved overlay is open.
   crates/app/vlied/src/daemon/editors.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   crates/app/vlied-engine/src/worker_client.rs,
+  tests/crates/vlied-tests/tests/it/worker_client_engine.rs,
   crates/app/vlied/src/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
@@ -411,7 +414,7 @@ millisecond budgets are established.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon/trace.rs,
-  crates/app/vlied/src/daemon/trace.rs, src/daemon.rs,
+  crates/app/vlied-logging/src/trace.rs, src/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon_public.rs]
 
 Each request handled by the `vlied` daemon MUST carry one correlation

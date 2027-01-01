@@ -42,6 +42,7 @@ produces an `InferenceResult` side table.
 - revised: 2026-12-23
 - verification: static
 - tests: [crates/frontend/vlie-name-resolution/src/constant.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
 The body walk MUST NOT track expression-nesting depth on the native
@@ -439,6 +440,7 @@ normally.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/frontend/vlie-hir-queries/src/contracts.rs,
+  tests/crates/vlie-hir-tests/tests/it/query_api/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
   tests/diagnostics/kotlin/17-smart-casts/ContractIntersectionProperty.kt,
   tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
@@ -1147,6 +1149,7 @@ compiler's code nor its structure.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   tests/diagnostics/kotlin/10-type-inference/KandyOrdinaryReceiversScales.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedGenericVarargCommonSupertype.kt,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -2450,6 +2453,7 @@ class-level return type.
 - verification: evaluation
 - tests: [crates/frontend/vlie-hir-model/src/scope_index.rs,
   crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 

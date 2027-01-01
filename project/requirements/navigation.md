@@ -108,7 +108,7 @@ not by name.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-symbols/src/navigation/qualified.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/navigation_qualified.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -124,6 +124,7 @@ exists, even when the file is edited.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [crates/analysis/vlie-analysis-references/src/references/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/reference_index.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
 
 Go to definition MUST answer the declaration for every name in Java
@@ -143,7 +144,7 @@ returning `null` for them reads as a declaration that does not exist.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/ide/vlie-ide-view/src/hover/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/view_hover.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-service-tests/tests/core/references_tests.rs]
 
@@ -193,6 +194,7 @@ its getter name, and its setter name.
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
   tests/crates/vlie-service-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
   crates/ide/vlie-ide-view/src/library/copy_tests.rs]
 
@@ -247,7 +249,7 @@ under 200 ms.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/ide/vlie-ide-view/src/hover/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/view_hover.rs]
 
 Hover on a local variable or parameter MUST show the declared or
 inferred binding type, except at a Kotlin use where a smart cast narrows
@@ -281,7 +283,7 @@ otherwise crowd it out of a capped result list.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+- tests: [crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
@@ -298,7 +300,8 @@ including on large codebases.
 When completion fails, it MUST return an empty list without crashing the
 server.
 
-- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs]
 
 ## REQ-1347
 
@@ -307,6 +310,7 @@ server.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs,
   crates/ide/vlie-ide-completion/src/completion/library_types_tests.rs]
 
 Completion MUST return at most 100 candidates, chosen by score from at
@@ -331,8 +335,9 @@ Accepting a completion MUST NOT invalidate any Salsa query.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-completion/src/completion/types_tests.rs,
-  crates/ide/vlie-ide-completion/src/completion.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/completion_types.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs]
 
 When accepting a candidate would import a simple name that an existing
 import already binds to a different FQN, completion MUST insert the
@@ -344,8 +349,8 @@ fully qualified name at the call site instead of adding an import.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-edit/src/imports/comment_tests.rs,
-  crates/ide/vlie-ide-edit/src/imports/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/edit_import_comments.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_imports.rs]
 
 In a Kotlin file, an import added by completion MUST be inserted into
 the import block in alphabetical order, respecting the formatter's
@@ -358,7 +363,7 @@ grouping rules.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  crates/ide/vlie-ide-completion/src/completion/callables.rs]
+  tests/crates/vlie-service-tests/tests/it/completion_callables.rs]
 
 After a Kotlin `?.` safe-call operator, completion MUST check extension
 applicability against the receiver's non-null type. After an ordinary
@@ -372,7 +377,8 @@ receiver accepts null.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
-  crates/ide/vlie-ide-completion/src/completion/types_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_types.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 Inside an import directive, completion MUST offer only types and
@@ -385,6 +391,7 @@ packages.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 Completion MUST restrict members to those visible from the current
@@ -414,7 +421,8 @@ for other documents or other request methods for the same document.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs]
 
 Completion context detection MUST take the syntax after the cursor into
 account, such as a `)` that closes a parameter list.
@@ -427,7 +435,7 @@ account, such as a `)` that closes a parameter list.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/ide/vlie-ide-view/src/inline_values.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/view_inline_values.rs]
 
 Inline values MUST cover the bindings visible on the line where the
 stopped location ends, including those declared on that line.
@@ -442,9 +450,9 @@ of the values the user expects to inspect.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-servers/src/lsp.rs,
-  crates/tools/vlie-bench-servers/src/lsp/report.rs,
-  crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/report.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Hover MUST respond within 100 ms.
@@ -456,7 +464,7 @@ Hover MUST respond within 100 ms.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Signature help MUST respond within 50 ms, because it fires on every
@@ -468,9 +476,9 @@ keystroke inside an argument list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/hover/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/view_hover.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/signature/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/view_signature.rs,
   tests/crates/vlie-service-tests/tests/it/signature_help.rs]
 
 When a Java symbol is hovered from a Kotlin file, hover MUST render it
@@ -482,7 +490,7 @@ in Kotlin style with platform-type nullability shown as `T!`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/hover/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/view_hover.rs]
 
 The hover range MUST cover the hovered name token only, not the whole
 qualified expression.
@@ -493,9 +501,9 @@ qualified expression.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/signature/arguments.rs,
-  crates/ide/vlie-ide-view/src/signature/call_tests.rs,
-  crates/ide/vlie-ide-view/src/signature/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/view_signature_arguments.rs,
+  tests/crates/vlie-service-tests/tests/it/view_signature_calls.rs,
+  tests/crates/vlie-service-tests/tests/it/view_signature.rs]
 
 Signature help MUST return accessible overloads of the callee, including
 inherited methods and applicable Kotlin extensions, with
@@ -507,8 +515,8 @@ inherited methods and applicable Kotlin extensions, with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/signature/arguments.rs,
-  crates/ide/vlie-ide-view/src/signature/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/view_signature_arguments.rs,
+  tests/crates/vlie-service-tests/tests/it/view_signature.rs]
 
 Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 
@@ -519,6 +527,7 @@ Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 A comment-only edit MUST NOT invalidate the `ItemTree`.
@@ -529,9 +538,9 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/hover/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/view_hover.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/signature/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/view_signature.rs,
   tests/crates/vlie-service-tests/tests/it/signature_help.rs]
 
 Hover MUST render a signature in the language of the file being hovered,
@@ -543,8 +552,8 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-servers/src/lsp/tokens.rs,
-  crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+- tests: [crates/tools/vlie-bench-interactive/src/lsp/tokens.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cold full-semantic token request for a 1,000-line file MUST complete
@@ -557,8 +566,8 @@ within 30 ms at p95.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  crates/tools/vlie-bench-servers/src/lsp/tokens.rs,
-  crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/tokens.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 A cached semantic-token delta request MUST complete within 5 ms at p95.
@@ -675,7 +684,7 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/frontend/vlie-item-tree/src/module_units.rs,
+- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs,
   crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
@@ -694,8 +703,9 @@ rebuilt, leaving library symbol indexes untouched.
   tests/crates/vlie-service-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs,
   tests/crates/vlie-service-tests/tests/core/references_tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_member_identity.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs,
   crates/ide/vlie-ide-view/src/library/copy_tests.rs]
 
@@ -767,8 +777,8 @@ file for it.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-edit/src/imports/tests.rs,
-  crates/ide/vlie-ide-edit/src/imports/comment_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/edit_imports.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 In a Java file, an import added by completion or a code action MUST be

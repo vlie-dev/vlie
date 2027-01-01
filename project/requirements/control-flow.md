@@ -13,6 +13,7 @@ revised: 2026-12-30
 - revised: 2026-12-30
 - verification: static
 - tests: [crates/analysis/vlie-cfg-queries/src/flow_body.rs,
+  tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
@@ -386,6 +387,7 @@ Inference MAY construct and read its own control-flow graph.
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   crates/frontend/vlie-hir-queries/src/flow/tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -400,6 +402,7 @@ graph with a single entry and a single exit.
 - verification: behavioural
 - tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   crates/frontend/vlie-hir-queries/src/flow/tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_elvis_null_only.kt,

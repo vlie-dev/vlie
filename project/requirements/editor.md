@@ -89,7 +89,7 @@ without replacing the IDE's own analysis.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-release/src/editor_test/neovim.rs,
+- tests: [crates/tools/vlie-xtask-editor-checks/src/editor_test/neovim.rs,
   editors/neovim/test/spec/unit.lua,
   editors/neovim/test/spec/client.lua,
   editors/neovim/test/spec/trust.lua,
@@ -110,7 +110,7 @@ subcommands for sync, restart, trust, log and info, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-release/src/editor_test/emacs.rs,
+- tests: [crates/tools/vlie-xtask-editor-checks/src/editor_test/emacs.rs,
   editors/emacs/test/vlie-input-test.el]
 
 Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
@@ -123,7 +123,7 @@ and restarting the server.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-release/src/editor_test/helix.rs]
+- tests: [crates/tools/vlie-xtask-editor-checks/src/editor_test/helix.rs]
 
 A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
 for Java files, with diagnostics, completion, definition, hover, and
@@ -188,7 +188,7 @@ Vlie completions below the IDE's own.
 - tests: [crates/tools/vlie-xtask-verify/src/check_zed.rs,
   editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  crates/tools/vlie-xtask-release/src/editor_test/neovim.rs]
+  crates/tools/vlie-xtask-editor-checks/src/editor_test/neovim.rs]
 
 Each editor plugin MUST carry the exact SemVer version of the `vlie`
 server release it ships, so plugin `0.4.2` installs and targets server
@@ -402,7 +402,7 @@ text in another is the result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-edit/src/on_type.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/edit_on_type.rs]
 
 When the user types a newline inside a `/** */` comment,
 `textDocument/onTypeFormatting` MUST start the new line with the

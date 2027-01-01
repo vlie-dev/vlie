@@ -76,7 +76,7 @@ semantic analysis MUST report K07002 SuperNotAvailable.
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_any-member-arity.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_abstract-candidates.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuper_abstract-base-concrete-interface.kt,
-  crates/analysis/vlie-analysis-kotlin/src/semantic/receivers.rs]
+  tests/crates/vlie-analysis-tests/tests/it/kotlin_receiver_diagnostics.rs]
 
 When two or more direct supertypes of a class are candidates for an
 unqualified Kotlin super member access, the semantic analysis MUST
@@ -93,6 +93,7 @@ has an implementation, the supertypes that declare the member.
 - verification: behavioural
 - tests:
   [crates/analysis/vlie-analysis-kotlin/src/hir/outer_receivers.rs,
+  tests/crates/vlie-analysis-tests/tests/it/kotlin_outer_receiver_diagnostics.rs,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_available-binding.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_binary-inherited-member.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/InaccessibleOuterClassReceiver_constructor-parameter-scope.kt,

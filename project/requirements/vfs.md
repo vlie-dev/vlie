@@ -18,6 +18,7 @@ revised: 2026-12-31
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   crates/app/vlie-lsp-session/src/disk_sync/rescan.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -60,6 +61,7 @@ one file, MUST map to one `FileId`.
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   crates/workspace/vlie-vfs/src/channel.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/channel.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
 
 The change pipeline MUST apply editor overlay events immediately,
@@ -73,9 +75,11 @@ without debouncing.
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/workspace.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
-  crates/workspace/vlie-vfs/src/exclusion.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
   crates/workspace/vlie-vfs/src/reader.rs,
-  crates/workspace/vlie-vfs/src/vfs.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   crates/workspace/vlie-workspace/src/bootstrap/walk.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
@@ -92,8 +96,9 @@ MUST match complete path components.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/exclusion.rs,
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
 
 The VFS MUST NOT intern a file excluded by `.gitignore`, `.vlieignore`,
@@ -106,6 +111,7 @@ or a configured exclusion glob.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/workspace/vlie-vfs/src/encoding.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/encoding.rs,
   tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_1_maps_every_byte.java,
   tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_3_unmapped_byte.java,
   tests/diagnostics/java/00-lexical/IllegalCharForEncoding_shift_jis_invalid_lead_trail.java,
@@ -142,6 +148,7 @@ the lexer.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs]
@@ -157,6 +164,7 @@ application of a staged batch MUST use its staged reads.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-vfs/src/scanner.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/scanner.rs,
   crates/workspace/vlie-vfs/src/watcher.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
@@ -219,7 +227,7 @@ written entry.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/frontend/vlie-binary-archives/src/automatic_module.rs,
-  crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs]
+  tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
 
 A warm start with a full cache SHOULD complete in under 500 ms for
 10,000 files on CI hardware, and in under 200 ms with 10% of the files
@@ -232,7 +240,7 @@ invalidated.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/frontend/vlie-binary-archives/src/automatic_module.rs,
-  crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs]
+  tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
 
 When warm-start latency regresses by more than 10% against the baseline,
 CI MUST fail.
@@ -245,13 +253,14 @@ CI MUST fail.
 - verification: behavioural
 - tests: [tests/crates/vlie-core-tests/tests/snapshot_namespace.rs,
   crates/workspace/vlie-vfs/src/vfs/identity.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/canonical_path.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   crates/workspace/vlie-workspace-git/src/attach/fast.rs,
   crates/workspace/vlie-workspace-git/src/attach/prepare.rs,
   crates/workspace/vlie-workspace-git/src/attach/snapshot.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/apply/tests.rs,
-  crates/workspace/vlie-workspace/src/placement/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/placement.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/snapshot_identity.rs]
 
 The VFS MUST give each file a stable `FileId` identity.
@@ -262,8 +271,9 @@ The VFS MUST give each file a stable `FileId` identity.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/vfs.rs,
-  crates/workspace/vlie-vfs/src/reader.rs]
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
+  crates/workspace/vlie-vfs/src/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]
 
 Each source root MUST carry its own encoding and line-ending setting.
 
@@ -286,7 +296,9 @@ The VFS change pipeline MUST NOT block an editor-originated change.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-vfs/src/debouncer.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/debouncer.rs,
   crates/workspace/vlie-vfs/src/channel.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/channel.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
 
@@ -306,6 +318,7 @@ checkout cause no redundant work.
   crates/app/vlie-lsp-session/src/disk_sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
@@ -359,7 +372,7 @@ After a file edit, updated diagnostics SHOULD reach the editor within
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/frontend/vlie-binary-archives/src/automatic_module.rs,
-  crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs]
+  tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs]
 
 A warm restart MUST hit the cache instead of reparsing every file.
 
@@ -400,6 +413,7 @@ without the daemon, including while it waits for standard input.
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/watch/session.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -418,7 +432,9 @@ deleted ones.
 - elaborates: [REQ-8254]
 - tests: [crates/app/vlie-lsp-session/src/workspace.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   crates/workspace/vlie-vfs/src/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
 
 Whenever the VFS reads a Java source file from disk, for the workspace
@@ -443,8 +459,11 @@ given, and nothing else.
 - elaborates: [REQ-1091]
 - tests: [tests/crates/vlie-core-tests/tests/undecodable.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
-  crates/workspace/vlie-vfs/src/reader.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
+  crates/workspace/vlie-vfs/src/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]
 
 The VFS MUST record, for a file it decodes from disk, the encoding's
 name and each byte sequence the encoding can't map, by the byte offset
@@ -462,7 +481,8 @@ finds them.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-8254]
-- tests: [crates/workspace/vlie-vfs/src/reader.rs]
+- tests: [crates/workspace/vlie-vfs/src/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]
 
 The VFS MUST decode a Kotlin source file as UTF-8, whatever javac
 `-encoding` its build module passes.

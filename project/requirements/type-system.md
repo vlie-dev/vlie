@@ -749,7 +749,7 @@ chains.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-inference-tests/tests/restored/subtype_checker.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/constraints_tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_reduction.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,

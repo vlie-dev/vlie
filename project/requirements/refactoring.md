@@ -214,7 +214,8 @@ the sole safeguard.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/fix_cli.rs,
-  crates/ide/vlie-ide-edit/src/transaction.rs]
+  crates/ide/vlie-ide-edit/src/transaction.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_transactions.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library,
 decompiled, or generated file, regardless of which operation produced
@@ -230,7 +231,8 @@ and changes to generated source files are overwritten on the next build.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
-  crates/ide/vlie-ide-edit/src/transaction.rs]
+  crates/ide/vlie-ide-edit/src/transaction.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_transactions.rs]
 
 Vlie MUST refuse any file created by a Starlark script if the created
 file fails any validation check required of an edited file, including
@@ -399,6 +401,7 @@ validating them, validation MUST reject the whole transaction with
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-edit/src/transaction.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_transactions.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 When applying a transaction's edits would leave a file with syntax
@@ -424,22 +427,25 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-quick-fixes/src/fixes/options_tests.rs,
-  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/default_values.rs,
-  crates/ide/vlie-ide-edit/src/transaction/placeholder.rs,
-  crates/ide/vlie-ide-edit/src/types/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fix_options.rs,
+  tests/crates/vlie-service-tests/tests/it/parameter_edits/default_values.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_placeholders.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_types.rs,
   crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs,
   crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/constants.rs,
   crates/ide/vlie-ide-extract-local/src/refactor/extract/tests/movement.rs,
-  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/refusals.rs,
+  tests/crates/vlie-service-tests/tests/it/parameter_edits/refusals.rs,
   crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
+  tests/crates/vlie-service-tests/tests/it/parameter_edits/defaults.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/callers.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/defaults.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/thrown.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/types.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/refactor_options.rs,
   tests/crates/vlie-tests/tests/it/refactor_cli.rs]
 
@@ -461,11 +467,11 @@ A refactoring MUST produce the same edits given the same semantic state.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-edit/src/imports/comment_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-service-tests/tests/it/splice.rs,
   crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs,
-  crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/layout.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/callers.rs,
+  tests/crates/vlie-service-tests/tests/it/parameter_edits/layout.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs]
 
 A code transformation MUST preserve comments and formatting outside the
@@ -478,7 +484,8 @@ region it changes.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-service-tests/tests/it/dataframe.rs,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs]
+  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs]
 
 When the symbol at the cursor is a JDK or library symbol with no source
 to edit, rename MUST fail with `NotRenamable`.
@@ -489,9 +496,10 @@ to edit, rename MUST fail with `NotRenamable`.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-rename/src/rename/java_name_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/rename_java_names.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/kotlin_spelling_tests.rs]
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_kotlin_spelling.rs]
 
 When the new name is not a legal identifier in the declaration's
 language, rename MUST fail with `InvalidName`. A Kotlin declaration may
@@ -504,8 +512,9 @@ take any name Kotlin can write in backticks.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs]
+  [tests/crates/vlie-service-tests/tests/it/rename_member_identity.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs]
 
 When the new name already exists in a scope that contains a reference,
 rename MUST fail with `Conflict` naming the colliding declaration.
@@ -516,7 +525,8 @@ rename MUST fail with `Conflict` naming the colliding declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs]
+- tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs]
 
 Rename MUST refuse a symbol named `main` or `toString`, because such
 names commonly override library contracts.
@@ -527,11 +537,12 @@ names commonly override library contracts.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-rename/src/rename/java_name_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/rename_java_names.rs,
   tests/crates/vlie-service-tests/tests/it/sweep.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/kotlin_spelling_tests.rs]
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_member_identity.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_kotlin_spelling.rs]
 
 Rename MUST replace the declaration name and every reference that find
 references reports for the symbol. Textual replacements MUST preserve
@@ -544,7 +555,8 @@ references in the declaring callable’s documentation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs]
+- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs]
 
 When one action provider fails or panics, the engine MUST still return
 the other providers' actions without crashing.
@@ -603,6 +615,7 @@ MUST skip providers whose category does not match.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When several public types match an unresolved simple name,
@@ -618,7 +631,8 @@ includes lowercase names from both source files and the classpath.
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  crates/ide/vlie-ide-edit/src/imports/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_imports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
 
@@ -660,6 +674,7 @@ missing `@Override`, MUST carry that edit as a fix.
 - tests: [crates/app/vlied-output/src/output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
   crates/app/vlied-engine/src/waves/tests.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
@@ -675,15 +690,16 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/callers.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/imports.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/names.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/overloads.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/own_calls.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/callers.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/defaults.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/imports.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/names.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/overloads.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/own_calls.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/types.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/thrown.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
@@ -696,7 +712,8 @@ edited file with no error-level diagnostic it didn't have before.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  crates/ide/vlie-ide-change-signature/src/signature/tests/defaults.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-service-tests/tests/it/change_signature_public/defaults.rs,
   tests/crates/vlie-service-tests/tests/core/add_override_tests.rs]
 
 A CodeAction, of kind `quickfix` or any other, whose result uses a
@@ -814,6 +831,7 @@ compile errors they must resolve before the code can build.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
   tests/crates/vlie-service-tests/tests/core/spelling_tests.rs]
 
 Rename MUST edit each use of a symbol in the other language to the name

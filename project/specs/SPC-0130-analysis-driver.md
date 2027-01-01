@@ -522,7 +522,7 @@ The driver supports cancellation of in-flight batches in two modes
   on a real corpus project at `--jobs 1` twice (determinism control,
   `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores), alongside
   `cargo xtask check-corpus --verify-determinism`
-  (`crates/tools/vlie-corpus/src/check_corpus/check.rs`). It compares
+  (`crates/tools/vlie-project-corpus/src/check_corpus/check.rs`). It compares
   both the exit status and the diagnostics on stdout, and fails when a
   run exits with a status other than `0` or `1`, because such a run
   analyzed nothing.

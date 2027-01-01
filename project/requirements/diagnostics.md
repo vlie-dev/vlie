@@ -233,7 +233,8 @@ names, `"all"`, or other foreign-tool names.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/workspace/vlie-project-model/src/config/lint.rs,
-  crates/workspace/vlie-workspace/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs]
@@ -248,6 +249,7 @@ NOT report a diagnostic the baseline records as pre-existing.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
   tests/crates/vlie-testsuite/tests/counts.rs]
@@ -284,8 +286,10 @@ reports `dc.invalid.uses` and `dc.service.not.found` at one position.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
-  crates/syntax/vlie-parse-queries/src/analysis.rs,
-  crates/syntax/vlie-parse-queries/src/queries.rs]
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/analysis.rs,
+  crates/syntax/vlie-parse-queries/src/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]
 
 Vlie MUST report every diagnostic its stages find for a file, with no
 limit on their number, other than the parser's own per-file cap of 100
@@ -500,6 +504,7 @@ diagnostic it corresponds to or that it has none.
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
@@ -837,7 +842,7 @@ flicker.
 - revised: 2026-12-24
 - verification: judgement
 - verifier: person
-- tests: [crates/analysis/vlie-analysis-compilation/src/configuration.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs,
   crates/app/vlie-lsp-session/src/delivery/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
@@ -977,7 +982,7 @@ trigger predicate, with any compiler key only in a trailing
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/analysis/vlie-analysis-kotlin/src/semantic/mod.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/kotlin_semantic_registry.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 Each diagnostic MUST be emitted in exactly one way: as a by-product of
@@ -1028,7 +1033,7 @@ metadata recorded, not only that analysis continues.
 - revised: 2026-12-27
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  crates/analysis/vlie-analysis/src/semantic.rs]
+  tests/crates/vlie-analysis-tests/tests/it/analysis_semantic_registry.rs]
 
 The semantic validator MUST NOT recompute the `file_import_map` and
 `infer_body` results it consumes.
@@ -1040,7 +1045,7 @@ The semantic validator MUST NOT recompute the `file_import_map` and
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/workspace/vlie-workspace/src/config.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 A user MUST be able to disable, or change the severity of, all
 configurable diagnostics belonging to a single theme through
@@ -1195,6 +1200,7 @@ error.
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/50-unused-code,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When a Kotlin named import resolves, and nothing in the file resolves to

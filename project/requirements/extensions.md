@@ -252,6 +252,7 @@ introduced by the edit.
   tests/crates/vlie-script-tests/tests/it/cancellation.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
   crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/base/vlie-salsa/src/cancellation.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlie-tests/tests/it/script_surfaces.rs,
@@ -2071,7 +2072,7 @@ restart.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/config/starlark.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/model_api/starlark.rs,
   crates/workspace/vlie-workspace-extensions/src/rules.rs]
 
 The engine MUST discover Starlark rules from the directories listed in

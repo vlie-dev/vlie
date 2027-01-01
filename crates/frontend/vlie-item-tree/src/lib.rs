@@ -8,10 +8,10 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A probed store batch resolves sources in the storage that encodes it. | incremental recomputation | REQ-9897 | `crates/frontend/vlie-item-tree/src/persist/tests.rs::a_batch_resolves_files_after_storage_rebuild` |
-//! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `crates/frontend/vlie-item-tree/src/jvm_names.rs::module_names_follow_kotlinc_normalization` |
-//! | Moving a file between modules backdates unaffected module consumers. | incremental recomputation | REQ-8601 | `crates/frontend/vlie-item-tree/src/module_units.rs::moving_a_file_backdates_the_unaffected_module_partition` |
-//! | Worktree and configuration churn retires idle checkout stores while attached persisted readers stay live until detached. | concurrency or cancellation | REQ-6223 | `crates/frontend/vlie-item-tree/src/persist/tests.rs::worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_live` |
+//! | A probed store batch resolves sources in the storage that encodes it. | incremental recomputation | REQ-9897 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs::a_batch_resolves_files_after_storage_rebuild` |
+//! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/jvm_names.rs::module_names_follow_kotlinc_normalization` |
+//! | Moving a file between modules backdates unaffected module consumers. | incremental recomputation | REQ-8601 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs::moving_a_file_backdates_the_unaffected_module_partition` |
+//! | Worktree and configuration churn retires idle checkout stores while attached persisted readers stay live until detached. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs::worktree_and_config_churn_retires_idle_stores_while_persisted_readers_stay_live` |
 
 #[cfg(test)]
 use vlie_test_support as _;

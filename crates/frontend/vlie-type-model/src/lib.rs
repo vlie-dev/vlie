@@ -19,7 +19,7 @@
 //! | `InferTy` does not implement `salsa::SalsaValue` and cannot enter Salsa outputs. | pure data structure or algorithm | REQ-2007 | `tests/crates/vlie-type-tests/tests/infer_ty_model.rs::infer_ty_does_not_implement_salsa_value` |
 //! | Making a group of captures takes work proportional to its parameters and the names in their bounds. | pure data structure or algorithm | REQ-9889 | `kind::capture::tests::a_capture_groups_work_grows_with_its_bounds` |
 //! | The bounds of a cycle of captures are rewritten once. | pure data structure or algorithm | REQ-9889 | `kind::capture::tests::the_bounds_of_a_cycle_are_rewritten_once` |
-//! | A component of a dependency graph comes after the ones it leads to. | pure data structure or algorithm | — | `graph::tests::a_component_comes_after_the_ones_it_leads_to` |
+//! | A component of a dependency graph comes after the ones it leads to. | pure data structure or algorithm | — | `tests/crates/vlie-type-tests/tests/it/type_graph.rs::a_component_comes_after_the_ones_it_leads_to` |
 //! | A part a type holds many times is walked once. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-type-tests/tests/type_kind_model.rs::a_part_a_type_holds_many_times_is_walked_once` |
 //! | A walk over a deeply nested type doesn't recurse. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-type-tests/tests/type_kind_model.rs::a_deeply_nested_type_is_walked_without_recursion` |
 //! | A chain of constants that double each other's length stays bounded. | pure data structure or algorithm | REQ-6806 | `tests/crates/vlie-type-tests/tests/constant_string.rs::a_long_string_keeps_its_length_and_no_text` |

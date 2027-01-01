@@ -55,7 +55,7 @@ name and MUST NOT collide.
 - verification: behavioural
 - tests:
   [crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration/package.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_script_top_level_property.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_recovery_after_redeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_expect_actual_pair.kt,

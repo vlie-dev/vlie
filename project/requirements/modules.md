@@ -23,7 +23,8 @@ Building the module graph MUST NOT resolve symbols; it reads only each
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs]
+- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 The readability relation MUST hold from every module to itself and from
 every module to `java.base`.
@@ -34,7 +35,8 @@ every module to `java.base`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs]
+- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 The readability query MUST terminate on a `requires` graph that contains
 a cycle.
@@ -63,7 +65,8 @@ exist.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs]
+- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 A file interned at workspace bootstrap and a file created later through
 the change pipeline MUST attribute to the same module when they have the
@@ -89,8 +92,8 @@ also invalidate the affected graph facts.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/descriptor_tests.rs,
-  crates/frontend/vlie-declaration-index/src/module_imports.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs,
+  crates/frontend/vlie-declaration-visibility/src/module_imports.rs,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_type_of_test_descriptor_export.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_test_source_of_module_negative.java,
   tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_exported_by_a_test_descriptor.java,

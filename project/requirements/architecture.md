@@ -231,9 +231,9 @@ Vlie SHOULD start cold in under one second.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-servers/src/lsp.rs,
-  crates/tools/vlie-bench-servers/src/lsp/report.rs,
-  crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+- tests: [crates/tools/vlie-bench-interactive/src/lsp.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/report.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Warm interactive responses SHOULD complete in under 50 ms.
@@ -364,8 +364,9 @@ duplicate import resolution or cyclic optional features.
   crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs,
   crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   crates/app/vlied/src/daemon/host.rs,
-  crates/app/vlied/src/daemon/listen.rs,
+  crates/app/vlied-transport/src/listen.rs,
   crates/app/vlied/src/daemon/reclaim.rs,
   crates/app/vlie-lsp-session/src/host_link.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
@@ -381,21 +382,24 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs,
   crates/base/vlie-ipc/src/wire.rs,
   crates/workspace/vlie-project-model/src/path_map.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/path_map.rs,
   tests/crates/vlie-project-tests/tests/confined_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/path_map.rs,
   tests/crates/vlie-store-tests/tests/confined_store.rs,
   crates/workspace/vlie-project-model/src/model_file.rs,
   tests/crates/vlie-project-tests/tests/confined_configuration.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
-  crates/workspace/vlie-workspace/src/config.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
   crates/workspace/vlie-workspace/src/freshness.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
-  crates/app/vlied/src/daemon/path_stream.rs,
+  crates/app/vlied-transport/src/path_stream.rs,
   crates/app/vlied-output/src/output/path_translation.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests.rs,
   crates/app/vlied-engine/src/workspace_session/script/tests/sharing.rs,
   crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
@@ -416,7 +420,7 @@ work without creating additional analysis threads.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/resolve.rs]
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs]
 
 `vlie sync` MUST resolve dependency coordinates to JAR paths and content
 hashes from `~/.gradle/caches` and `~/.m2/repository`.
@@ -428,12 +432,12 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/tools/vlie-bench/src/bench/edit/tests.rs,
-  crates/workspace/vlie-sync-core/src/resolve.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
   crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/kmp_export_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_generation_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
@@ -441,6 +445,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   crates/app/vlied-engine/src/load/tests.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,

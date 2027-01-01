@@ -13,8 +13,10 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
@@ -53,13 +55,14 @@ module, the check MUST NOT report a diagnostic.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/workspace/vlie-project-model/src/completeness.rs,
-  crates/workspace/vlie-sync-core/src/nested/ownership_tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/model_api/completeness.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/completeness_tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/generator_tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/generator.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -109,7 +112,9 @@ The classpath-incomplete suppression MUST apply identically to
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [crates/workspace/vlie-workspace/src/bootstrap/dedup/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   crates/workspace/vlie-workspace/src/lib.rs]
 
 The workspace bootstrap MUST retain each of two byte-identical source
@@ -179,6 +184,7 @@ class into an error.
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/base_overlay.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-store-tests/tests/it/references.rs,
@@ -192,9 +198,11 @@ class into an error.
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   crates/base/vlie-core/src/path.rs,
   crates/workspace/vlie-project-model/src/cache_identity.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/cache_identity.rs,
   tests/crates/vlie-project-tests/tests/it/template.rs,
   crates/workspace/vlie-vfs/src/watcher.rs,
   crates/workspace/vlie-workspace-git/src/attach.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/interner.rs,
   crates/workspace/vlie-workspace/src/interner.rs,
   crates/workspace/vlie-workspace-git/src/ref_overlay/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,

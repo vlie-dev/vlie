@@ -62,6 +62,7 @@ every `Schedule`.
 - revised: 2026-12-23
 - verification: static
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   crates/app/vlie-lsp-session/src/delivery/push.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs]
@@ -78,6 +79,7 @@ and cancellation.
 - revised: 2026-12-19
 - verification: static
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs]
 
 The analysis driver MUST let its caller choose the order in which units
@@ -102,7 +104,8 @@ setting, serial or parallel.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-name-resolution/src/constant.rs]
+- tests: [crates/frontend/vlie-name-resolution/src/constant.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/java_constant_evaluation.rs]
 
 A semantic phase MUST NOT panic or abort analysis on any input,
 including partially broken code.
@@ -246,7 +249,8 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/analysis/vlie-analysis-hir-java/src/tests.rs]
+- tests: [crates/analysis/vlie-analysis-hir-java/src/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/java_hir_registry.rs]
 
 An analysis MUST NOT mutate a model it reads.
 
@@ -413,6 +417,7 @@ on the same input.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/app/vlie-lsp-session/src/executor/resuming.rs]
 
 The analysis driver MUST support cancellation of an in-flight batch from
@@ -460,7 +465,8 @@ A parallel analysis API MUST NOT require its database type to be `Sync`.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
-  crates/analysis/vlie-analysis/src/driver/pool.rs]
+  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs]
 
 When any unit in a batch is cancelled, the analysis driver MUST abandon
 the whole batch and return a cancellation error to its caller.
@@ -553,6 +559,7 @@ supertypes on the next query., high)
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis-compilation/src/class_files.rs,
+  tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When the effective configuration disables every diagnostic kind an
@@ -565,8 +572,8 @@ analysis produces, that analysis MUST NOT run.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/discovery/generated_tests.rs,
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 Generated source files under a build output directory, such as
@@ -598,6 +605,7 @@ regardless of configuration.
   crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs]
 
@@ -613,6 +621,7 @@ MUST be controlled by a setting that is off by default.
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   crates/frontend/vlie-hir-model/src/scope_index.rs,
   crates/frontend/vlie-name-resolution/src/resolve/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/scope_resolution.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs]
 
 The total cost of name lookups inside one function body MUST NOT grow
@@ -661,8 +670,9 @@ available.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-completion/src/completion/types_tests.rs,
-  crates/ide/vlie-ide-completion/src/completion.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/completion_types.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs,
+  tests/crates/vlie-service-tests/tests/it/completion_public.rs]
 
 When a completion item for a type that is not imported is committed,
 completion MUST insert the import.
@@ -702,7 +712,7 @@ the changed file.
 - tests: [tests/crates/vlie-parser-tests/tests/it/java_make.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs,
   tests/crates/vlie-service-tests/tests/it/splice.rs,
-  crates/ide/vlie-ide-edit/src/types/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/edit_types.rs,
   crates/ide/vlie-ide-extract-local/src/refactor/extract/tests.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
@@ -903,8 +913,8 @@ wherever the language specification requires them.
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/tools/vlie-bench-servers/src/lsp/tokens.rs,
-  crates/tools/vlie-bench-servers/src/lsp/gate/tests.rs,
+- tests: [crates/tools/vlie-bench-interactive/src/lsp/tokens.rs,
+  crates/tools/vlie-bench-interactive/src/lsp/gate/tests.rs,
   .github/workflows/lsp-budgets.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
@@ -1089,8 +1099,9 @@ existing name by fuzzy match.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/import_tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/quick_fix_imports.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -1169,6 +1180,7 @@ check narrows regardless of unrelated assignments in the loop.
 - tests:
   [crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
   crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
   tests/crates/vlie-inference-tests/tests/it/declared_bounds.rs,
@@ -1478,7 +1490,7 @@ with the component's name, no parameters, and the component's type, so
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/library/docs/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/view_library_signature_docs.rs,
   crates/ide/vlie-ide-view/src/library/tests.rs]
 
 When hovering a JDK or library symbol whose sources JAR (or the JDK
@@ -1635,9 +1647,10 @@ extension called on the wrong receiver type.
   tests/diagnostics/kotlin/11-call-application/OverloadSpecificitySeedFlatMapAndUdfProbeIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/OverrideDefaultsStdlibExtremaAndLowPriorityOverloadIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/PlusAssignNullListPlusDatasetConsumerAndMapDelegateIsClean.kt,
-  crates/infer/vlie-inference-constraints-kotlin/src/glb_tests.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_upper_glb.rs,
   crates/infer/vlie-inference-constraints-kotlin/src/direction.rs,
-  crates/infer/vlie-inference-constraints-kotlin/src/completion.rs]
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_direction.rs,
+  tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_completion.rs]
 
 When the constraint solver cannot fix a type variable of a Kotlin
 generic call, the analyzer MUST report an inference error whose code
@@ -1793,6 +1806,7 @@ the error type.
 - tests: [tests/crates/vlie-testsuite/tests/body_scaling.rs,
   tests/crates/vlie-parser-tests/tests/it/type_param_owners.rs,
   crates/analysis/vlie-cfg-model/src/bitset.rs,
+  tests/crates/vlie-cfg-tests/tests/it/bitset.rs,
   crates/syntax/vlie-parser-java/src/lookahead.rs,
   crates/frontend/vlie-hir-model/src/scope_index.rs]
 
@@ -1814,8 +1828,10 @@ large generated parser file does not dominate a project's analysis time.
   tests/crates/vlie-name-resolution-tests/tests/it/patched_classes.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   crates/frontend/vlie-hir-queries/src/flow/tests.rs,
+  tests/crates/vlie-hir-tests/tests/it/query_api/flow.rs,
   crates/analysis/vlie-cfg-queries/src/flow_body.rs,
-  crates/analysis/vlie-analysis-modules/src/module_graph/descriptor_tests.rs]
+  tests/crates/vlie-cfg-tests/tests/it/flow_body_queries.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
 Salsa input, re-queries, and compares the result with a fresh database.
@@ -1845,7 +1861,7 @@ minimum and run-to-run spread for each probe.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
   crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/discovery.rs,
   crates/analysis/vlie-analysis/src/lib.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs]
 
@@ -1859,6 +1875,7 @@ report identical diagnostics.
 - revised: 2026-12-19
 - verification: static
 - tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
   crates/frontend/vlie-library-index/src/queries.rs]
 
@@ -1912,7 +1929,7 @@ comments or literals unhighlighted.
 - tests: [crates/analysis/vlie-analysis/src/driver/unit.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlied/src/logging.rs]
+  crates/app/vlied-logging/src/logging.rs]
 
 When the analysis of one unit panics, the driver MUST report an
 internal-error diagnostic for the unit that panicked and keep every
@@ -1931,7 +1948,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   [tests/crates/vlie-analysis-tests/tests/deep_analysis_default_stack.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/exports_leaks/type_syntax.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
   crates/syntax/vlie-syntax/src/parser/tree_sink.rs,
   tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
@@ -1964,17 +1981,18 @@ A stack overflow kills the process, so no error handler can contain it.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/changes.rs,
+- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
   crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,
-  crates/workspace/vlie-sync-core/src/nested/ownership_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/crates/vlie-tests/tests/it/multiplatform.rs,
   crates/workspace/vlie-workspace/src/kmp_metadata.rs,
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlie-tests/tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a

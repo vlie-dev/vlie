@@ -239,7 +239,7 @@ reflects disk text rather than silently diverging.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/target/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/target.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
@@ -258,7 +258,7 @@ declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/target/tests.rs,
+- tests: [tests/crates/vlie-service-tests/tests/it/target.rs,
   crates/app/vlied-engine/src/navigation.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
@@ -279,7 +279,7 @@ declaration it was printed for.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/ide/vlie-ide-view/src/target/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/target.rs]
 
 Callers MUST be able to address a declaration without a line number
 using its qualified name, its simple name where unique, or its file path
@@ -295,7 +295,7 @@ the file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/target/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/target.rs]
 
 A Kotlin top-level function or property MUST be addressable both through
 its Kotlin package path and through the JVM file facade class visible to
@@ -776,6 +776,7 @@ decide whether to apply them without re-reading the target source files.
 - verifier: person
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   crates/ide/vlie-service/src/diagnostics.rs,
+  crates/app/vlied-engine/src/diagnostics/tests.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -921,7 +922,7 @@ the floor is serialized or written.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/check_corpus/check/tests.rs,
+- tests: [crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
@@ -1028,6 +1029,7 @@ tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace/src/baseline.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/baseline.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mapped.rs]
 
@@ -1105,7 +1107,7 @@ exit codes of file-based mode.
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
-  crates/app/vlied/src/daemon/call/streams.rs,
+  tests/crates/vlied-tests/tests/it/transport_streams.rs,
   crates/app/vlied-engine/src/load/tests.rs,
   tests/crates/vlied-tests/tests/it/load_engine.rs,
   crates/app/vlied/src/main.rs, tests/crates/vlied-tests/tests/it/output_streams.rs,
@@ -1204,6 +1206,7 @@ changes under `--check` and `--diff`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/workspace_session/tests.rs,
+  tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   crates/app/vlie-agent-setup/src/patch/tests.rs,
   crates/app/vlie-agent-setup/src/record.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
@@ -1320,7 +1323,9 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   crates/app/vlied-engine/src/overlay/staged.rs,
   crates/app/vlie-lsp-session/src/watch.rs,
   crates/app/vlie-lsp-session/src/workspace.rs,
@@ -1436,8 +1441,8 @@ text by default, including in `--watch` mode.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/check_corpus/baseline.rs,
-  crates/tools/vlie-corpus/src/check_corpus/check/tests.rs]
+- tests: [crates/tools/vlie-project-corpus/src/check_corpus/baseline.rs,
+  crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs]
 
 `cargo xtask check-corpus` MUST compare `vlie check` output on real
 projects against a committed baseline, fail on a crash or a new unknown
@@ -1450,7 +1455,7 @@ baseline path MUST be relative to the workspace root.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-corpus/src/check_corpus/download.rs,
+- tests: [crates/tools/vlie-project-corpus/src/check_corpus/download.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs]
 
 The check-corpus harness MUST download its real-world projects from
@@ -1464,9 +1469,11 @@ GitHub into cache directories under the workspace root.
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/workspace/vlie-project-model/src/format/editorconfig/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,
@@ -1485,7 +1492,7 @@ apply to whole-document formatting.
 - tests: [tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/app/vlied/src/logging.rs]
+  crates/app/vlied-logging/src/logging.rs]
 
 The `vlie` binary MUST initialize a logging subscriber filtered by
 `VLIE_LOG` or `RUST_LOG` before running any subcommand, raising the
@@ -1503,6 +1510,7 @@ level with `--verbose`.
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs]
 
 Tracing spans carrying file, function, and query fields SHOULD cover
@@ -1532,14 +1540,14 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  crates/app/vlied/src/logging.rs,
+  crates/app/vlied-logging/src/logging.rs,
   crates/app/vlie-lsp-protocol/src/logging.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
-  crates/app/vlied/src/daemon/trace.rs]
+  crates/app/vlied-logging/src/trace.rs]
 
 Logging SHOULD offer a human-readable default and a JSON format
 (`--log-format json`), with timing events for expensive queries, with
@@ -1566,6 +1574,7 @@ context MUST NOT change the output or performance of the other formats.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fix_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
@@ -1583,6 +1592,7 @@ diagnostics whose codes have no fix.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/quick_fix_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
@@ -1712,7 +1722,7 @@ so the descriptor is the file the user edits to fix them.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/doctor_cli.rs,
   crates/app/vlied-output/src/doctor.rs,
-  crates/workspace/vlie-sync-core/src/inspection.rs]
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/inspection.rs]
 
 The CLI MUST provide a read-only workspace report covering the analysis
 and sync JDKs, Kotlin standard library, build launcher readiness, trust,
@@ -1733,6 +1743,7 @@ builds or filesystem writes.
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-tests/tests/it/windows_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
   editors/vscode/test/activation.test.ts,

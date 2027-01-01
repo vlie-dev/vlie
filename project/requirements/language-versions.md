@@ -89,7 +89,7 @@ old.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs,
@@ -182,7 +182,9 @@ version.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/frontend/vlie-name-resolution/src/constant/kotlin/tests.rs,
+  tests/crates/vlie-name-resolution-tests/tests/it/kotlin_constant_evaluation.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
   tests/crates/vlie-core-tests/tests/versions.rs,
   tests/crates/vlie-core-tests/tests/version.rs,

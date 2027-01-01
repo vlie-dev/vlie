@@ -183,6 +183,7 @@ a build's own output tree resolve.
   crates/frontend/vlie-binary-archives/src/jimage.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   crates/workspace/vlie-workspace/src/freshness.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content
@@ -365,6 +366,7 @@ value.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/frontend/vlie-library-index/src/prefetch.rs,
   crates/frontend/vlie-library-index/src/queries.rs]
 
@@ -446,7 +448,7 @@ it, because most dependencies are never touched in a given session.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-core/src/resolve.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   crates/base/vlie-core/src/file_id/mod.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's
@@ -519,8 +521,10 @@ that depends on the same archive.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   crates/analysis/vlie-analysis/src/driver/longest_first.rs,
   crates/analysis/vlie-analysis/src/driver/pool.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_shared_workers.rs,
   crates/base/vlie-runtime/src/scheduler.rs,
   tests/crates/vlie-runtime-tests/tests/it/scheduler.rs]
 

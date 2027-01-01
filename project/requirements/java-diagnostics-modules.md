@@ -31,7 +31,7 @@ the semantic analysis MUST report J25001 ModuleNotFound.
 - tests: [tests/diagnostics/java/25-modules/CyclicRequires.java,
   tests/diagnostics/java/25-modules/CyclicRequires_002.java,
   tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
-  crates/analysis/vlie-analysis-modules/src/module_graph/descriptor_tests.rs]
+  tests/crates/vlie-analysis-tests/tests/it/module_descriptors.rs]
 
 When a `requires` directive names a module whose own `requires`,
 followed through every module's main descriptors, or its test
@@ -907,7 +907,8 @@ location holds.
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
-  crates/analysis/vlie-analysis-modules/src/module_graph/placement_tests.rs]
+  crates/analysis/vlie-analysis-modules/src/module_graph/placement_tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_placement.rs]
 
 When a compilation that no module source path places is given a source
 path and compiles a named module, because it compiles a

@@ -25,7 +25,7 @@ the facts it needs, never from a dedicated lint pass or query.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
-  crates/workspace/vlie-workspace/src/config.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 Diagnostic configuration MUST resolve a code's severity from the
 `[[lint.overrides]]` entries that match the file, then from
@@ -55,6 +55,7 @@ diagnostic already detects.
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   crates/workspace/vlie-project-model/src/config/rules.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 `[lint.rules]` entries MUST accept either a level string (`"error"`,
@@ -192,7 +193,9 @@ every declaration's comment whatever its access.
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   crates/workspace/vlie-project-model/src/config/lint.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   crates/workspace/vlie-project-model/src/config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-salsa-tests/tests/it/lint_scope.rs,
   crates/ide/vlie-service/src/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,
@@ -248,7 +251,7 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - verifier: person
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs,
-  crates/analysis/vlie-analysis-suppression/src/suppression/comments.rs,
+  tests/crates/vlie-analysis-tests/tests/it/source_comment_suppressions.rs,
   crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,
   tests/diagnostics/java/50-unused-code/LineMarkers.java,
   tests/diagnostics/kotlin/50-unused-code/LineMarkers.kt]

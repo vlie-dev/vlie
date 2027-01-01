@@ -37,7 +37,7 @@ mutate database inputs; request handlers read from snapshots.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace/src/bootstrap/apply/tests.rs,
+- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply.rs,
   tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
 
 The system MUST NOT create a second `SourceFile` input for a `FileId`
@@ -81,6 +81,7 @@ lowering, formatting, or cursor lookup.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
+  tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 A change of availability level MUST NOT invalidate any memoized query
@@ -136,9 +137,10 @@ workspace.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/syntax/vlie-parse-queries/src/parser/reparse/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
   crates/syntax/vlie-parse-queries/src/queries.rs,
-  crates/syntax/vlie-parse-queries/src/queries/token_cache_tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
+  tests/crates/vlie-parser-tests/tests/it/query_api/token_cache.rs,
   tests/crates/vlie-analysis-tests/tests/incremental_property.rs,
   tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
   tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java]
@@ -165,7 +167,8 @@ a `// SAFETY:` comment naming the specific blocker that makes the
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs]
+- tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 
 The Salsa query graph MUST NOT be serialized to disk.
 
@@ -265,6 +268,7 @@ type with the same name to bypass `PartialEq` backdating review.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/invalidation.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
   crates/frontend/vlie-item-tree/src/queries.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs]
 
@@ -378,6 +382,7 @@ rather than `Snapshot<T>`.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The item tree and type index SHOULD persist across sessions, so the
@@ -392,6 +397,7 @@ once per session.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-source-index/src/subtype_edges.rs,
   tests/crates/vlie-workspace-tests/tests/it/lazy_text.rs,
   tests/crates/vlied-tests/tests/it/worktrees.rs]
@@ -406,6 +412,7 @@ persisted index.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-service-tests/tests/it/usage_freshness.rs,
   tests/crates/vlie-service-tests/tests/scale.rs,
@@ -426,6 +433,7 @@ changed supertype.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/frontend/vlie-item-tree/src/persist/workspace.rs,
+  tests/crates/vlie-declaration-tests/tests/it/item_tree_api/workspace_store.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/doctor_cli.rs,

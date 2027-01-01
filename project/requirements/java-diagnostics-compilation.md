@@ -84,7 +84,8 @@ read.
   tests/diagnostics/java/33-compilation/WarningsWithWerror_no_warning_negative.java,
   tests/diagnostics/java/33-compilation/WarningsWithWerror_error_in_another_file_negative.java,
   crates/app/vlied-engine/src/watch/session.rs,
-  crates/analysis/vlie-analysis-compilation/src/class_files.rs]
+  crates/analysis/vlie-analysis-compilation/src/class_files.rs,
+  tests/crates/vlie-analysis-tests/tests/it/compiled_class_diagnostics.rs]
 
 When a compilation's javac arguments pass `-Werror` and the
 compilation's files report at least one warning that mirrors a javac
@@ -330,6 +331,7 @@ find.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
+  tests/crates/vlie-analysis-tests/tests/it/compilation_diagnostics.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java]
@@ -350,6 +352,7 @@ checks alone.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
+  tests/crates/vlie-analysis-tests/tests/it/compilation_diagnostics.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/33-compilation/OptionRemovedSource.java,
   tests/diagnostics/java/33-compilation/OptionRemovedSource_legacy.java,
@@ -571,7 +574,7 @@ answer to any name, so then nothing is reported.
 - verification: behavioural
 - elaborates: [REQ-1481]
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/workspace/vlie-sync-core/src/jdk_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/jdk.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/jdk_sync_tests.rs]
 
 When `vlie sync` runs a build's compile with capture on (REQ-6951), it
@@ -597,7 +600,8 @@ processor on the stack.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/analysis/vlie-analysis-compilation/src/external.rs]
+- tests: [crates/analysis/vlie-analysis-compilation/src/external.rs,
+  tests/crates/vlie-analysis-tests/tests/it/external_diagnostics.rs]
 
 A captured diagnostic with a position MUST be reported only while its
 file's text hashes to the hash the sync recorded for it, through a query
@@ -733,6 +737,7 @@ set and no processor is available.
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests: [crates/analysis/vlie-analysis-compilation/src/compilation.rs,
+  tests/crates/vlie-analysis-tests/tests/it/compilation_diagnostics.rs,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_latest_negative.java,
   tests/diagnostics/java/33-compilation/ProcessorIncompatibleSourceVersion_overridden_negative.java]
@@ -1291,6 +1296,7 @@ one more `When` constant gets J33057.
 - tests:
   [tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,
   tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_rejected_source_path.java,

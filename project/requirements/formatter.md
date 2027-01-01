@@ -57,7 +57,7 @@ verbatim.
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
-  crates/ide/vlie-ide-edit/src/formatting.rs]
+  tests/crates/vlie-service-tests/tests/it/edit_formatting.rs]
 
 Range formatting MUST NOT return edits outside the requested syntactic
 container unless expanding the range keeps a comment attached.
@@ -128,7 +128,7 @@ separator moves before a trailing comment.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/range.rs,
-  crates/ide/vlie-ide-edit/src/formatting.rs]
+  tests/crates/vlie-service-tests/tests/it/edit_formatting.rs]
 
 When asked to format a range, the formatter MUST expand the range to the
 enclosing statement boundaries and return edits only for the expanded
@@ -155,6 +155,7 @@ MUST print the group in break mode.
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/workspace/vlie-project-model/src/format/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs]
 
 The formatter MUST read an indent style (tabs or spaces), an indent
