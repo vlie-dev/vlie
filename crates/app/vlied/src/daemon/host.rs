@@ -25,7 +25,7 @@ use vlied::{SharingContext, WorkspaceSession};
 use super::root_watch::{Registration, RootWatcher};
 
 use super::call::outcome_status;
-use super::trace::RequestTrace;
+use vlied_logging::trace::RequestTrace;
 
 /// The most bytes of unsaved buffers one reply carries: below the transport's
 /// frame limit of 8 MiB, with room for the lengths around each.

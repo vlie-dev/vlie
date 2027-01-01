@@ -10,13 +10,13 @@ mod command;
 mod daemon;
 mod fix_cli;
 mod invocation;
-mod logging;
 mod query_cli;
 mod rename_cli;
 mod script_cli;
 mod timings;
 
 use vlied::mcp;
+use vlied_logging::logging;
 use vlied_output::{doctor, list_groups, project_cli, streams};
 
 use std::ffi::OsString;
@@ -98,7 +98,7 @@ fn main() {
             log_format,
             listen,
         }) => std::process::exit(be_daemon(true, verbose, log_format, listen.as_ref())),
-        Ok(Invocation::LogRelay(path)) => std::process::exit(daemon::relay(&path)),
+        Ok(Invocation::LogRelay(path)) => std::process::exit(vlied_logging::log::relay(&path)),
         Ok(Invocation::Oneshot(args, handoff)) => (args, handoff),
         Err(code) => std::process::exit(code),
     };

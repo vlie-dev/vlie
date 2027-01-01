@@ -11,7 +11,6 @@ mod editors;
 mod host;
 mod launch;
 mod listen;
-mod log;
 mod mcp;
 mod path_stream;
 mod paths;
@@ -21,67 +20,23 @@ mod reclaim;
 mod root_watch;
 mod script;
 mod session;
-pub(crate) mod trace;
 mod worker;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use vlie::cli::{BenchScenario, Cli, Commands};
 use vlie_ipc::Endpoint;
-use vlie_lsp::logging::{DAEMON_TARGET, RECORD_TARGET};
+use vlie_lsp::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
 use self::host::DaemonHost;
 pub(crate) use self::launch::{SERVE_ARG, launch};
-pub(crate) use self::log::{RELAY_ARG, RotatingLog, relay};
+use vlied_logging::log::RotatingLog;
+use vlied_logging::record_stop;
+use vlied_logging::trace::RequestTraceGuard;
 
-/// The name a record gives the call that runs `cli`, and the workspace it
-/// names, as the caller wrote it.
-pub(crate) fn request_of(cli: &Cli) -> (&'static str, PathBuf) {
-    let here = || PathBuf::from(".");
-    match &cli.command {
-        Some(Commands::Check(check)) => ("check", check.project.clone()),
-        Some(Commands::Bench {
-            scenario: BenchScenario::Query { project_dir, .. },
-        }) => ("bench query", project_dir.clone()),
-        Some(Commands::Sync { project_dir, .. }) => ("sync", project_dir.clone()),
-        Some(Commands::Run { workspace, .. }) => ("run", workspace.root.clone()),
-        Some(Commands::Eval { workspace, .. }) => ("eval", workspace.root.clone()),
-        Some(Commands::Def(query)) => ("def", query.workspace.root.clone()),
-        Some(Commands::TypeDef(query)) => ("type-def", query.workspace.root.clone()),
-        Some(Commands::Impls(query)) => ("impls", query.workspace.root.clone()),
-        Some(Commands::Refs(query)) => ("refs", query.workspace.root.clone()),
-        Some(Commands::Hierarchy { query, .. }) => ("hierarchy", query.workspace.root.clone()),
-        Some(Commands::Symbols(query)) => ("symbols", query.workspace.root.clone()),
-        Some(Commands::Outline(query)) => ("outline", query.workspace.root.clone()),
-        Some(Commands::Hover(query)) => ("hover", query.workspace.root.clone()),
-        Some(Commands::TypeAt(query)) => ("type-at", query.workspace.root.clone()),
-        Some(Commands::Trust { grant, revoke }) => (
-            "trust",
-            grant.clone().or(revoke.clone()).unwrap_or_else(here),
-        ),
-        Some(Commands::Fmt { paths, .. }) => ("fmt", paths.first().cloned().unwrap_or_else(here)),
-        Some(Commands::Fix { project_dir, .. }) => ("fix", project_dir.clone()),
-        Some(Commands::Lsp { .. }) => ("lsp", here()),
-        Some(Commands::Mcp { root }) => ("mcp", root.clone()),
-        _ => ("command", here()),
-    }
-}
-
-/// Records the daemon's stop whatever the filter says, with the workspaces it
-/// held. A daemon stops only once no request is in flight.
-pub(crate) fn record_stop(reason: &str, workspaces: &str) {
-    tracing::info!(
-        target: RECORD_TARGET,
-        workspace = %workspaces,
-        request = "none",
-        "stopped, as {reason}"
-    );
-}
 pub(crate) use self::listen::{Listen, RootPolicy};
 use self::listen::{Listeners, Origin, PendingHandshake};
 pub(crate) use self::paths::translate_cli;
@@ -451,7 +406,7 @@ enum Served {
 
 async fn answer(incoming: PendingHandshake, origin: Origin, host: Arc<DaemonHost>) -> Served {
     let _connected = host.connected();
-    let trace_guard = trace::RequestTraceGuard::start();
+    let trace_guard = RequestTraceGuard::start();
     let request_trace = trace_guard.handle();
     request_trace.begin_phase("handshake", None, None);
     match incoming.handshake().await {
@@ -565,41 +520,4 @@ mod tests {
         assert_eq!(why, "received SIGTERM");
     }
 
-    /// A record names the workspace the command was pointed at.
-    #[test]
-    fn a_request_names_the_workspace_of_its_command() {
-        use clap::Parser as _;
-
-        for (args, request, workspace) in [
-            (&["check", "--project", "a"][..], "check", "a"),
-            (&["sync", "--project-dir", "a"], "sync", "a"),
-            (&["run", "--root", "a", "x"], "run", "a"),
-            (&["eval", "--root", "a", "1"], "eval", "a"),
-            (&["def", "--root", "a", "A"], "def", "a"),
-            (&["type-def", "--root", "a", "A"], "type-def", "a"),
-            (&["impls", "--root", "a", "A"], "impls", "a"),
-            (&["refs", "--root", "a", "A"], "refs", "a"),
-            (
-                &["hierarchy", "--root", "a", "A", "--type"],
-                "hierarchy",
-                "a",
-            ),
-            (&["symbols", "--root", "a", "A"], "symbols", "a"),
-            (&["outline", "--root", "a", "A.java"], "outline", "a"),
-            (&["hover", "--root", "a", "A"], "hover", "a"),
-            (&["type-at", "--root", "a", "A"], "type-at", "a"),
-            (&["trust", "--grant", "a"], "trust", "a"),
-            (&["trust", "--revoke", "a"], "trust", "a"),
-            (&["fmt", "a"], "fmt", "a"),
-            (&["lsp"], "lsp", "."),
-            (&["mcp", "--root", "a"], "mcp", "a"),
-        ] {
-            let cli = Cli::try_parse_from(["vlie"].iter().chain(args)).expect("parses");
-            assert_eq!(
-                request_of(&cli),
-                (request, PathBuf::from(workspace)),
-                "{args:?}"
-            );
-        }
-    }
 }

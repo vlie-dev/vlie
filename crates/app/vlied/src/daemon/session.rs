@@ -16,7 +16,7 @@ use vlie_lsp::logging::Scope;
 
 use super::call::{Body, Running, outcome_status};
 use super::pipes;
-use super::trace::RequestTrace;
+use vlied_logging::trace::RequestTrace;
 
 /// A running in-process call.
 pub(super) struct Session {
@@ -157,7 +157,7 @@ fn run(
     let mut stderr = vlie_lsp::logging::Stderr;
     // The environment is the client's own too, so its mistakes are for it to
     // hear of.
-    crate::logging::stack_warning();
+    vlied_logging::stack_warning();
     if let Some(notice) = log_notice {
         drop(writeln!(stderr, "{notice}"));
     }

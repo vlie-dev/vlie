@@ -20,7 +20,7 @@ use super::call::{Body, Running};
 use super::host::{CanonicalRoot, DaemonHost};
 use super::pipes;
 use super::session::{Session, Stop};
-use super::trace::RequestTrace;
+use vlied_logging::trace::RequestTrace;
 
 /// Start a command on its retained workspace when its launch permits sharing.
 pub(super) fn start(
@@ -33,7 +33,7 @@ pub(super) fn start(
     let Ok(cli) = Cli::try_parse_from(&args) else {
         return Ok(None);
     };
-    let (request, _) = super::request_of(&cli);
+    let (request, _) = vlied_logging::request_of(&cli);
     let (project_dir, may_sync) = match cli.command {
         Some(Commands::Check(check))
             if !check.watch
@@ -144,7 +144,7 @@ pub(super) fn start(
                 if let Some(notice) = notice {
                     crate::streams::report(format_args!("{notice}"));
                 }
-                crate::logging::stack_warning();
+                vlied_logging::stack_warning();
                 let invocation = match vlie::cli::parse(&args, crate::terminal_state(&handoff)) {
                     Ok(invocation) => invocation,
                     Err(code) => return Outcome::Exited(code),

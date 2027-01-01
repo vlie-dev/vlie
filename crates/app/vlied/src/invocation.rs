@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
-use crate::daemon::{Listen, RELAY_ARG, RootPolicy, SERVE_ARG};
+use crate::daemon::{Listen, RootPolicy, SERVE_ARG};
+use vlied_logging::log::RELAY_ARG;
 use crate::streams::{emit, report};
 
 /// The engine's own line when it is started without a command to run.

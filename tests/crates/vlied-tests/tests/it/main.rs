@@ -18,6 +18,7 @@ mod fmt_engine;
 mod gitlab_output;
 mod init_output;
 mod load_engine;
+mod logging_contract;
 mod output_formats;
 mod output_limit;
 mod output_streams;

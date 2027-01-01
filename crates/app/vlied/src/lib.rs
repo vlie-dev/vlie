@@ -48,9 +48,9 @@
 //! | Organizing omitted formatter copies indexes language and content hash once and confirms text equality. | a pure data structure or algorithm | REQ-7029, REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::omitted_formatter_copies_check_only_matching_content` |
 //! | Organizing imports leaves Java and Kotlin files with parse findings untouched. | configuration, project-model or command-line parsing | REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::organizing_imports_leaves_malformed_source_untouched` |
 //! | Import organization leaves a file with a partial report untouched. | an error path that no source file can reach | REQ-9931 | `crates/app/vlied-engine/src/fmt/organize.rs::formatter_leaves_file_untouched_on_a_partial_report` |
-//! | Inactive trace recording keeps max level OFF and records allowlisted spans when toggled on. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
-//! | In-flight requests clamp cleanly across recordings and emit unfinished spans on stop. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop` |
-//! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::stopping_and_finishing_a_request_share_one_recording_boundary` |
+//! | Inactive trace recording keeps max level OFF and records allowlisted spans when toggled on. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
+//! | In-flight requests clamp cleanly across recordings and emit unfinished spans on stop. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop` |
+//! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::stopping_and_finishing_a_request_share_one_recording_boundary` |
 //! | Agent output indexes shared source and recovery once per call. | a pure data structure or algorithm | REQ-3230, REQ-8879 | `crates/app/vlied-output/src/agent/tests.rs::agent_indexes_shared_source_and_recovery_once` |
 //! | Agent context respects the language of shared source text. | a pure data structure or algorithm | REQ-3230 | `tests/crates/vlied-tests/tests/it/agent_output.rs::agent_context_distinguishes_the_language_of_shared_text` |
 //! | An out-of-source diagnostic has null agent context. | an error path that no source file can reach | REQ-3230 | `tests/crates/vlied-tests/tests/it/agent_output.rs::agent_context_is_null_for_a_range_outside_its_source` |
@@ -86,7 +86,7 @@
 //! | Output that spells a Windows daemon root in any of its forms names the client's root. | a pure data structure or algorithm | REQ-6222 | `crates/app/vlied-output/src/output/path_translation/tests.rs::translates_each_spelling_of_a_windows_root` |
 //! | A POSIX client gets no backslash of a Windows daemon's path as part of a name. | a pure data structure or algorithm | REQ-6222 | `crates/app/vlied-output/src/output/path_translation/tests.rs::a_posix_client_gets_its_own_separators` |
 //! | A mapped drive or filesystem root is joined to its paths with one separator. | a pure data structure or algorithm | REQ-6222 | `crates/app/vlied-output/src/output/path_translation/tests.rs::a_whole_drive_is_joined_with_one_separator` |
-//! | A daemon log that can't be renamed starts over with its newest record. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::a_log_that_cannot_rotate_starts_over` |
+//! | A daemon log that can't be renamed starts over with its newest record. | an error path that no source file can reach | REQ-0764 | `crates/app/vlied-logging/src/log.rs::a_log_that_cannot_rotate_starts_over` |
 //! | Partial session reports are not cached and retry on the next call. | an error path that no source file can reach | REQ-1228 | `crates/app/vlied-engine/src/session.rs::partial_report_is_not_cached_and_retries_on_next_call` |
 //! | A daemon starts automatically, and concurrent clients share one process. | concurrency or cancellation | REQ-0761 | `../../tests/it/daemon.rs::clients_that_start_together_share_one_daemon_with_later_ones` |
 //! | A daemon killed before its endpoint is removed is replaced. | concurrency or cancellation | REQ-0771 | `../../tests/it/daemon.rs::a_killed_daemon_is_replaced` |
@@ -96,7 +96,7 @@
 //! | Different daemon builds and store formats coexist through an upgrade. | concurrency or cancellation | REQ-0772 | `../../tests/it/daemon/upgrade.rs::daemon_upgrade_coexistence` |
 //! | An idle daemon exits after memory pressure regardless of its idle timeout. | concurrency or cancellation | REQ-0765 | `daemon::tests::a_warned_daemon_with_no_client_exits` |
 //! | A termination signal is recorded as the reason for retirement. | concurrency or cancellation | — | `daemon::tests::a_termination_signal_records_its_reason` |
-//! | Request records name the workspace selected by each command. | configuration, project-model or command-line parsing | REQ-0764 | `daemon::tests::a_request_names_the_workspace_of_its_command` |
+//! | Request records name the workspace selected by each command. | configuration, project-model or command-line parsing | REQ-0764 | `tests/crates/vlied-tests/tests/it/logging_contract.rs::a_request_names_the_workspace_of_its_command` |
 //! | A warm workspace reflects disk changes. | incremental recomputation | REQ-0766 | `../../tests/it/daemon.rs::workspace_checks_stay_warm_and_see_disk_edits` |
 //! | A panic discards only the affected workspace. | an error path that no source file can reach | REQ-0760 | `daemon::host::tests::a_panicked_workspace_is_rebuilt_and_others_stay_warm` |
 //! | Only compatible launch environments share a daemon process. | configuration, project-model or command-line parsing | REQ-0768 | `daemon::host::tests::only_a_call_like_this_process_is_served` |
@@ -121,18 +121,18 @@
 //! | A macOS pressure event sets the warning. | concurrency or cancellation | REQ-0765 | `daemon::pressure::macos::tests::a_pressure_event_sets_the_warning` |
 //! | Other platforms do not watch memory pressure. | configuration, project-model or command-line parsing | REQ-0765 | `daemon::pressure::tests::no_pressure_is_watched` |
 //! | A busy daemon finishes the call before retiring under pressure. | concurrency or cancellation | REQ-0765 | `../../tests/it/daemon/memory.rs::a_busy_daemon_finishes_its_call_before_it_exits` |
-//! | The log rotates before a record exceeds the limit and retains three generations. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::the_log_rotates_at_its_limit_and_keeps_three_files` |
-//! | An oversized log record is truncated and an exact-size record fits. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::no_record_takes_a_file_past_the_limit` |
-//! | Log truncation borrows the original prefix, and the marker and prefix fit every generated limit. | property over generated input | REQ-0764 | `daemon::log::tests::truncation_borrows_the_record_prefix_and_respects_the_limit` |
-//! | Log creation, writer-lock and reopen errors reach callers and the relay. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::log_creation_lock_and_reopen_failures_are_reported` |
-//! | Relayed stderr is subject to log rotation. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::relayed_output_rotates` |
-//! | Concurrent log writers share rotation and do not tear records. | concurrency or cancellation | REQ-0764 | `daemon::log::tests::concurrent_writers_share_the_rotation` |
+//! | The log rotates before a record exceeds the limit and retains three generations. | a pure data structure or algorithm | REQ-0764 | `crates/app/vlied-logging/src/log.rs::the_log_rotates_at_its_limit_and_keeps_three_files` |
+//! | An oversized log record is truncated and an exact-size record fits. | a pure data structure or algorithm | REQ-0764 | `crates/app/vlied-logging/src/log.rs::no_record_takes_a_file_past_the_limit` |
+//! | Log truncation borrows the original prefix, and the marker and prefix fit every generated limit. | property over generated input | REQ-0764 | `crates/app/vlied-logging/src/log.rs::truncation_borrows_the_record_prefix_and_respects_the_limit` |
+//! | Log creation, writer-lock and reopen errors reach callers and the relay. | an error path that no source file can reach | REQ-0764 | `crates/app/vlied-logging/src/log.rs::log_creation_lock_and_reopen_failures_are_reported` |
+//! | Relayed stderr is subject to log rotation. | a pure data structure or algorithm | REQ-0764 | `crates/app/vlied-logging/src/log.rs::relayed_output_rotates` |
+//! | Concurrent log writers share rotation and do not tear records. | concurrency or cancellation | REQ-0764 | `crates/app/vlied-logging/src/log.rs::concurrent_writers_share_the_rotation` |
 //! | The log relay outlives startup and ends with the daemon. | concurrency or cancellation | REQ-0764 | `../../tests/it/daemon/log.rs::the_log_relay_runs_as_long_as_the_daemon` |
-//! | JSON log records retain the event fields and span context. | a pure data structure or algorithm | REQ-0764 | `logging::tests::json_records_carry_span_context` |
-//! | Disabled log events follow the process log level. | configuration, project-model or command-line parsing | REQ-0764 | `logging::tests::disabled_events_respect_process_log_level` |
-//! | Analysis failures are logged once even with phases or filtering off. | an error path that no source file can reach | REQ-0764 | `logging::tests::check_logs_panics_with_and_without_phases` |
-//! | Mandatory daemon records survive filtering and exclude panic messages. | an error path that no source file can reach | REQ-0764 | `logging::tests::records_pass_every_filter_without_a_panic_message` |
-//! | An inaccessible worker log is reported. | an error path that no source file can reach | REQ-0764 | `logging::tests::a_worker_without_the_daemon_log_reports_it` |
+//! | JSON log records retain the event fields and span context. | a pure data structure or algorithm | REQ-0764 | `crates/app/vlied-logging/src/logging.rs::json_records_carry_span_context` |
+//! | Disabled log events follow the process log level. | configuration, project-model or command-line parsing | REQ-0764 | `crates/app/vlied-logging/src/logging.rs::disabled_events_respect_process_log_level` |
+//! | Analysis failures are logged once even with phases or filtering off. | an error path that no source file can reach | REQ-0764 | `crates/app/vlied-logging/src/logging.rs::check_logs_panics_with_and_without_phases` |
+//! | Mandatory daemon records survive filtering and exclude panic messages. | an error path that no source file can reach | REQ-0764 | `crates/app/vlied-logging/src/logging.rs::records_pass_every_filter_without_a_panic_message` |
+//! | An inaccessible worker log is reported. | an error path that no source file can reach | REQ-0764 | `crates/app/vlied-logging/src/logging.rs::a_worker_without_the_daemon_log_reports_it` |
 //! | An interrupted queued or active check releases its execution slot. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_running_and_queued_daemon_checks` |
 //! | An interrupted queued or active script releases its execution slot. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_running_and_queued_daemon_scripts` |
 //! | MCP provenance uses a path-indexed lookup for each diagnostic and sorted unique records, with explicit overlays taking precedence. | property over generated input | REQ-0767 | `mcp::tests::diagnostic_provenance_looks_up_each_file_once` |
@@ -156,7 +156,7 @@
 //! | A worker receives the same interrupt as a standalone command. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_a_call_as_it_ends_a_run_without_the_daemon` |
 //! | Fragmented LSP frames translate and round trip URI values and keys. | a pure data structure or algorithm | REQ-6222 | `daemon::path_stream::tests::translates_fragmented_messages_and_edit_keys` |
 //! | A fragmented CLI output stream preserves multiline edit text. | a pure data structure or algorithm | REQ-6222 | `daemon::path_stream::tests::display_stream_keeps_multiline_edits_together` |
-//! | Child trace spans are clamped to their parent when truncated. | a pure data structure or algorithm | REQ-0775 | `daemon::trace::tests::a_child_span_never_ends_after_its_parent_once_truncated` |
+//! | Child trace spans are clamped to their parent when truncated. | a pure data structure or algorithm | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::a_child_span_never_ends_after_its_parent_once_truncated` |
 //! | Anonymous pipes preserve arbitrary bytes in both directions and deliver EOF. | concurrency or cancellation | REQ-0760 | `daemon::pipes::tests::pipes_transfer_binary_data_and_end_at_eof` |
 //! | Nested stdout scopes restore the outer redirection on drop. | a pure data structure or algorithm | REQ-0760 | `tests/crates/vlied-tests/tests/it/output_streams.rs::nested_stdout_scopes_restore_the_original_writer` |
 //! | A failed stdout write returns exit code 2. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/output_streams.rs::a_closed_stdout_pipe_returns_the_failed_run_code` |
@@ -171,7 +171,7 @@
 //! | Linux PSI reads only bounded, complete regular-file samples, and a FIFO override cannot block opening. | error path that no source file can reach | REQ-0765 | `daemon::pressure::linux::tests::pressure_file_samples_are_bounded_and_complete` |
 //! | Serial file analysis subtracts stub decode and saturates at zero. | a pure data structure or algorithm | REQ-3910 | `tests/crates/vlied-tests/tests/it/check_engine.rs::file_analysis_serial_subtracts_decode_and_saturates` |
 //! | Pooled file analysis and throughput use wall time even when decode effort exceeds it. | a pure data structure or algorithm | REQ-3910 | `tests/crates/vlied-tests/tests/it/check_engine.rs::file_analysis_parallel_preserves_wall_time` |
-//! | The log relay retries interrupted reads, preserves the preceding output and propagates other failures. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::relay_retries_interrupted_reads_and_reports_other_read_errors` |
+//! | The log relay retries interrupted reads, preserves the preceding output and propagates other failures. | an error path that no source file can reach | REQ-0764 | `crates/app/vlied-logging/src/log.rs::relay_retries_interrupted_reads_and_reports_other_read_errors` |
 //! | The engine accepts only the documented invocation forms. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::only_the_invocation_forms_run` |
 //! | A mismatched client build executes no command. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::a_client_of_another_build_runs_nothing` |
 //! | A mismatched client build starts no daemon. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::a_client_of_another_build_starts_no_daemon` |
@@ -218,7 +218,7 @@
 //! | Standalone runs have no daemon editor buffers or provenance. | a pure data structure or algorithm | REQ-0767 | `crates/app/vlied-engine/src/worker_client.rs::standalone_workers_have_no_daemon_buffers` |
 //! | Foreground settings parse in either order and reject duplicate and incomplete options. | configuration, project-model or command-line parsing | REQ-0761 | `invocation::tests::foreground_options_are_order_independent_and_reject_duplicates` |
 //! | Timing output propagates write and flush failures to the reporting boundary. | an error path that no source file can reach | — | `timings::tests::timing_writer_reports_write_and_flush_failures` |
-//! | A full trace queue cannot discard the final loss-count marker. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::trace_finish_delivers_the_loss_marker_after_a_full_queue` |
+//! | A full trace queue cannot discard the final loss-count marker. | concurrency or cancellation | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::trace_finish_delivers_the_loss_marker_after_a_full_queue` |
 //! | LSP headers at the size limit accept every delimiter split and oversized headers fail. | property over generated input | REQ-6222 | `daemon::path_stream::tests::maximum_lsp_header_accepts_every_delimiter_split` |
 //! | Text rendering of JSON findings converts the full unsigned position range without overflow. | a pure data structure or algorithm | REQ-8867 | `tests/crates/vlied-tests/tests/it/output_formats.rs::text_of_json_handles_the_full_unsigned_position_range` |
 //! | Concurrent calls write only to their own thread-local stdout. | concurrency or cancellation | REQ-0760 | `tests/crates/vlied-tests/tests/it/output_streams.rs::concurrent_stdout_scopes_keep_their_own_writers` |
@@ -250,7 +250,7 @@
 //! | Timing summaries rank file costs and report concentration, and zero-time summaries skip ranking entirely. | a pure data structure or algorithm | — | `timings::tests::timing_summary_orders_files_and_handles_zero_wall_time` |
 //! | Phase timing reports include the forcing pass when enabled. | a pure data structure or algorithm | REQ-3912 | `../../tests/it/smoke.rs::check_reports_the_forcing_pass_under_vlie_phases` |
 //! | Allocation reporting is opt-in and its empty or populated counts are finite. | configuration, project-model or command-line parsing | — | `allocator::tests::allocation_statistics_are_opt_in_and_finite` |
-//! | Trace startup refuses a relative path, unwritable target and overlapping recording. | an error path that no source file can reach | REQ-0775 | `daemon::trace::tests::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
+//! | Trace startup refuses a relative path, unwritable target and overlapping recording. | an error path that no source file can reach | REQ-0775 | `crates/app/vlied-logging/src/trace.rs::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
 //! | Live trace requests correlate across clients, workers and concurrent cancellation. | concurrency or cancellation | REQ-0775 | `../../tests/it/daemon/trace.rs::concurrent_requests_correlate_across_client_daemon_and_trace` |
 //! | Trace recording accepts existing LSP sessions and correlates their analysis stages. | concurrency or cancellation | REQ-0775 | `../../tests/it/daemon/trace.rs::in_process_lsp_session_traces_workspace_and_stage_spans` |
 //! | Trace control handles lifecycle and argument edge cases. | configuration, project-model or command-line parsing | REQ-0775 | `../../tests/it/daemon/trace.rs::daemon_trace_lifecycle_and_edge_cases` |

@@ -31,7 +31,7 @@ use super::call::{Body, Running, outcome_status};
 use super::host::{CanonicalRoot, DaemonHost};
 use super::pipes;
 use super::session::{McpStop, Session, Stop, interrupted};
-use super::trace::RequestTrace;
+use vlied_logging::trace::RequestTrace;
 use crate::mcp::{Answer, Failure, ScriptHost, text_source, warn};
 
 /// How often a call that waits for its workspace looks for a cancellation.
@@ -91,7 +91,7 @@ pub(super) fn start(
             if let Some(notice) = notice {
                 crate::streams::report(format_args!("{notice}"));
             }
-            crate::logging::stack_warning();
+            vlied_logging::stack_warning();
             let outcome = serve(
                 &agent,
                 &root,

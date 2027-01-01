@@ -14,10 +14,10 @@ use std::process::{Command, Stdio};
 
 use vlie::daemon::{CHUNK, LOG_KEPT, lock_log, log_generation};
 
-use crate::streams::report;
+use vlied_output::streams::report;
 
 /// The argument that makes an engine process the relay of standard error.
-pub(crate) const RELAY_ARG: &str = "--log-relay";
+pub const RELAY_ARG: &str = "--log-relay";
 
 /// The size no log file grows past.
 const LIMIT: u64 = 10 * 1024 * 1024;
@@ -27,7 +27,7 @@ const CUT: &[u8] = b"~\n";
 
 /// Opens the log at `path` to add to it, creating it and its directory for
 /// this user alone.
-pub(crate) fn open(path: &Path) -> io::Result<File> {
+fn open(path: &Path) -> io::Result<File> {
     if let Some(directory) = path.parent() {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
@@ -44,14 +44,17 @@ pub(crate) fn open(path: &Path) -> io::Result<File> {
 
 /// A log that is rotated before a record would take it past its limit. Each
 /// write is one record, and finds the file another process may have rotated.
-pub(crate) struct RotatingLog {
+pub struct RotatingLog {
     path: PathBuf,
     limit: u64,
 }
 
 impl RotatingLog {
-    /// Fails when the log can't be opened.
-    pub(crate) fn open(path: &Path) -> io::Result<Self> {
+    /// Opens the rotating log at `path`.
+    ///
+    /// # Errors
+    /// If the log cannot be opened.
+    pub fn open(path: &Path) -> io::Result<Self> {
         Self::with_limit(path, LIMIT)
     }
 
@@ -130,7 +133,7 @@ fn copy(mut input: impl Read, log: &mut RotatingLog) -> io::Result<()> {
 
 /// Be the relay: adds standard input to the log at `path`, and returns the
 /// exit code once the daemon that writes it has ended.
-pub(crate) fn relay(path: &Path) -> i32 {
+pub fn relay(path: &Path) -> i32 {
     // Away from the terminal of the client that started it. It fails only for
     // a process that already leads its group, which a spawned one doesn't.
     #[cfg(unix)]
@@ -150,7 +153,10 @@ pub(crate) fn relay(path: &Path) -> i32 {
 /// starter's child, so it isn't among the processes of the daemon's calls.
 /// Without one it is the log file itself, outside the limit, and the log says
 /// so.
-pub(super) fn stderr(path: &Path) -> io::Result<Stdio> {
+///
+/// # Errors
+/// If the log cannot be opened or written.
+pub fn stderr(path: &Path) -> io::Result<Stdio> {
     let mut log = RotatingLog::open(path)?;
     match spawn_relay(path) {
         Ok(output) => Ok(output.into()),

@@ -23,7 +23,7 @@ use super::listen::Origin;
 use super::path_stream::{Direction, DisplayStream, LspStream};
 use super::pipes::{Input, Output};
 use super::session::Session;
-use super::trace::RequestTrace;
+use vlied_logging::trace::RequestTrace;
 use super::worker::Worker;
 
 mod streams;
@@ -317,7 +317,7 @@ async fn answer_control(
         Ok(Control::Trace { output }) => {
             trace.exclude_from_trace();
             let output = PathBuf::from(output);
-            match super::trace::TraceGuard::start(&output) {
+            match vlied_logging::trace::TraceGuard::start(&output) {
                 Ok(guard) => {
                     if sender
                         .send(&Message::Progress {

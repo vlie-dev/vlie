@@ -38,7 +38,6 @@ thiserror = "2"
 tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1"
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true, features = ["json"] }
 # The command line `vlie` and `vlied` share.
 vlie = { path = "../../.." }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
@@ -69,6 +68,7 @@ vlie-workspace = { path = "../../workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
 vlied-engine = { path = "../vlied-engine" }
 vlied-output = { path = "../vlied-output" }
+vlied-logging = { path = "../vlied-logging" }
 xxhash-rust = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

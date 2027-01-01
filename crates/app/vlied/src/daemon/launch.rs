@@ -113,7 +113,7 @@ fn spawn(endpoint: &Endpoint, listen: Option<&Listen>) -> io::Result<Child> {
         .current_dir(endpoint.run_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(super::log::stderr(&vlie::daemon::log_path(endpoint))?);
+        .stderr(vlied_logging::log::stderr(&vlie::daemon::log_path(endpoint))?);
     // On Unix the process leaves the session itself, once it runs.
     #[cfg(windows)]
     {

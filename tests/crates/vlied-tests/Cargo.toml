@@ -67,6 +67,7 @@ vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
 vlied = { path = "../../../crates/app/vlied" }
 vlied-engine = { path = "../../../crates/app/vlied-engine" }
 vlied-output = { path = "../../../crates/app/vlied-output" }
+vlied-logging = { path = "../../../crates/app/vlied-logging" }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }
 

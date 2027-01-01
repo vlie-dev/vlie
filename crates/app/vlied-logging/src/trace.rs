@@ -34,10 +34,10 @@ use tracing::{Metadata, Subscriber, span};
 use tracing_subscriber::layer::{Context, Filter, Layer};
 use tracing_subscriber::registry::LookupSpan;
 use vlie::daemon::RequestId;
-use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_lsp_protocol::logging::DAEMON_TARGET;
 
 /// Live snapshot of an in-process LSP session's workspace roots.
-pub(super) type TrackedLspRoots = Arc<Mutex<Vec<PathBuf>>>;
+pub type TrackedLspRoots = Arc<Mutex<Vec<PathBuf>>>;
 
 /// Maximum queued trace events before new events are dropped and counted.
 /// Keeps memory bounded if disk I/O falls behind a busy daemon.
@@ -349,16 +349,16 @@ impl LiveRequestState {
 /// Handle for one daemon connection's lifecycle trace, bound to a dedicated
 /// synthetic track (`tid`) so concurrent requests never overlap.
 #[derive(Clone)]
-pub(crate) struct RequestTrace(Arc<LiveRequest>);
+pub struct RequestTrace(Arc<LiveRequest>);
 
 /// Guard that removes the request from `LIVE_REQUESTS` when the connection ends.
-pub(crate) struct RequestTraceGuard {
+pub struct RequestTraceGuard {
     trace: RequestTrace,
 }
 
 impl RequestTraceGuard {
     /// Registers a new live daemon request and returns its owning guard.
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         let track_tid = NEXT_TID.fetch_add(1, Ordering::Relaxed);
         let request = Arc::new(LiveRequest {
             track_tid,
@@ -372,7 +372,7 @@ impl RequestTraceGuard {
     }
 
     /// Borrows the clonable handle for child threads and phases.
-    pub(crate) fn handle(&self) -> RequestTrace {
+    pub fn handle(&self) -> RequestTrace {
         self.trace.clone()
     }
 }
@@ -386,18 +386,18 @@ impl Drop for RequestTraceGuard {
 
 impl RequestTrace {
     /// Excludes this connection from emitted traces (used for `Control::Trace`).
-    pub(crate) fn exclude_from_trace(&self) {
+    pub fn exclude_from_trace(&self) {
         self.0.state.lock().excluded = true;
     }
 
     /// Records the IPC method name.
-    pub(crate) fn set_method(&self, method: &str) {
+    pub fn set_method(&self, method: &str) {
         self.0.state.lock().method = Some(method.to_owned());
     }
 
     /// Records the request correlation ID and client PID, emitting any buffered
     /// handshake now that `request_id` is known.
-    pub(crate) fn set_request(&self, request_id: &RequestId, client_pid: u32) {
+    pub fn set_request(&self, request_id: &RequestId, client_pid: u32) {
         let mut state = self.0.state.lock();
         state.request_id = Some(request_id.as_str().to_owned());
         state.client = Some(client_pid);
@@ -409,33 +409,33 @@ impl RequestTrace {
     }
 
     /// Records the session kind (`check`, `script`, `lsp`, `mcp`, `worker`, `control`).
-    pub(crate) fn set_session_kind(&self, kind: &'static str) {
+    pub fn set_session_kind(&self, kind: &'static str) {
         self.0.state.lock().session_kind = Some(kind);
     }
 
     /// Records a pre-canonicalized workspace path.
-    pub(crate) fn set_workspace(&self, workspace: String) {
+    pub fn set_workspace(&self, workspace: String) {
         self.0.state.lock().workspace = Some(workspace);
     }
 
     /// Stores an uncanonicalized workspace path resolved lazily only when
     /// recording is active.
-    pub(crate) fn set_workspace_raw(&self, path: PathBuf) {
+    pub fn set_workspace_raw(&self, path: PathBuf) {
         self.0.state.lock().workspace_raw = Some(path);
     }
 
     /// Associates an in-process LSP session's live root snapshot.
-    pub(crate) fn set_lsp_roots(&self, roots: TrackedLspRoots) {
+    pub fn set_lsp_roots(&self, roots: TrackedLspRoots) {
         self.0.state.lock().lsp_roots = Some(roots);
     }
 
     /// Records the worker process ID.
-    pub(crate) fn set_worker_pid(&self, pid: u32) {
+    pub fn set_worker_pid(&self, pid: u32) {
         self.0.state.lock().worker_pid = Some(pid);
     }
 
     /// Starts a child phase (`handshake`, `slot_wait`, `work`, `write_reply`).
-    pub(crate) fn begin_phase(
+    pub fn begin_phase(
         &self,
         name: &'static str,
         session_kind: Option<&'static str>,
@@ -451,7 +451,7 @@ impl RequestTrace {
 
     /// Ends the current child phase and emits it if recording is active.
     /// `handshake` is buffered until `request_id` is known or the request ends.
-    pub(crate) fn end_phase(&self, status: &'static str) {
+    pub fn end_phase(&self, status: &'static str) {
         let end = Instant::now();
         let mut state = self.0.state.lock();
         let Some(phase) = state.active_phase.take() else {
@@ -485,7 +485,7 @@ impl RequestTrace {
     }
 
     /// Finishes the request and emits its `daemon_request` span if recording.
-    pub(crate) fn finish(&self, status: &'static str, exit_code: Option<i32>, signal: Option<i32>) {
+    pub fn finish(&self, status: &'static str, exit_code: Option<i32>, signal: Option<i32>) {
         self.finish_if_open(status, exit_code, signal);
     }
 
@@ -614,7 +614,7 @@ where
         let mut visitor = FieldVisitor::default();
         attrs.record(&mut visitor);
         if !visitor.args.contains_key("request_id")
-            && let Some(request_id) = vlie_lsp::logging::Scope::current_request_id()
+            && let Some(request_id) = vlie_lsp_protocol::logging::Scope::current_request_id()
                 .map(|id| id.to_string())
                 .or_else(|| inherited_request_id(&span))
         {
@@ -777,13 +777,16 @@ impl Visit for FieldVisitor {
 /// Active trace recording session. Stopping or dropping it disables recording,
 /// emits still-open live requests cut at the stop timestamp, rebuilds
 /// `tracing`'s callsite cache, and flushes the Chrome trace JSON file.
-pub(crate) struct TraceGuard {
+pub struct TraceGuard {
     finished: bool,
 }
 
 impl TraceGuard {
     /// Starts recording Chrome trace JSON to `output`.
-    pub(crate) fn start(output: &Path) -> io::Result<Self> {
+    ///
+    /// # Errors
+    /// If the path is relative, a recording is active, or setup fails.
+    pub fn start(output: &Path) -> io::Result<Self> {
         if !output.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -821,7 +824,10 @@ impl TraceGuard {
 
     /// Stops recording, emits any still-open requests cut at stop time, flushes
     /// the output file, and returns any writer I/O error.
-    pub(crate) fn finish(mut self) -> io::Result<()> {
+    ///
+    /// # Errors
+    /// If the writer cannot finish the trace.
+    pub fn finish(mut self) -> io::Result<()> {
         self.finished = true;
         stop_recording()
     }
@@ -1068,7 +1074,7 @@ mod tests {
             req.end_phase("ok");
             req.begin_phase("work", Some("check"), None);
             {
-                let scope = vlie_lsp::logging::Scope::for_command_with_request_id(
+                let scope = vlie_lsp_protocol::logging::Scope::for_command_with_request_id(
                     io::sink(),
                     "check",
                     PathBuf::from("/tmp/ws"),

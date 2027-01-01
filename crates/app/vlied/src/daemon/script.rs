@@ -20,7 +20,7 @@ use super::call::{Body, Running, outcome_status};
 use super::host::{CanonicalRoot, DaemonHost};
 use super::pipes;
 use super::session::{Session, Stop, interrupted};
-use super::trace::RequestTrace;
+use vlied_logging::trace::RequestTrace;
 use crate::script_cli;
 
 /// Start a script that can run with the daemon's launch environment.
@@ -33,7 +33,7 @@ pub(super) fn start(
     let Ok(cli) = Cli::try_parse_from(args) else {
         return Ok(None);
     };
-    let (request, _) = super::request_of(&cli);
+    let (request, _) = vlied_logging::request_of(&cli);
     let (source, arguments, target, evaluation, mut transform) = match cli.command {
         Some(Commands::Run {
             script,
@@ -125,7 +125,7 @@ pub(super) fn start(
                     if let Some(notice) = notice {
                         crate::streams::report(format_args!("{notice}"));
                     }
-                    crate::logging::stack_warning();
+                    vlied_logging::stack_warning();
                     tracing::info!(target: "vlied", "running command");
                     let script = match source {
                         Source::Run(name) => script_cli::prepare_run(&name, &root, &directory),
