@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Inference problem solving, constraint assembly, refinements join/facts, and match flow.
+//! Context-sensitive type projections, functional targets, invocation,
+//! operand, iteration, and property type attribution.
 
 #[cfg(test)]
 use vlie_test_support as _;

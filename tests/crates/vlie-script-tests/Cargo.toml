@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-script"
+description = "Starlark script host, plugin and rule evaluation, argument schema, and sandbox contract tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

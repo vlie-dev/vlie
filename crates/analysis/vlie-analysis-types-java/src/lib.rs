@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java type-use, conversion and overload semantic checks.
+//! Java type-use, conversion, overload, and related type diagnostics.
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Extract-local refactoring and expression-selection analysis"
+description = "Extract Local refactoring and expression selection."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

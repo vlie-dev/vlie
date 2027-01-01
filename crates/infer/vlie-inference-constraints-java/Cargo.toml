@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java JLS §18 constraint reduction, scheduling, and resolution"
+description = "Java constraint solving policy and JLS applicability reductions."
 
 [lints]
 workspace = true

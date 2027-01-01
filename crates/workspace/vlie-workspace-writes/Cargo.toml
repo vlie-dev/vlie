@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Atomic workspace write transactions and recovery"
+description = "Atomic workspace write transactions, recovery, and dirty-path checks."
 
 [lints]
 workspace = true

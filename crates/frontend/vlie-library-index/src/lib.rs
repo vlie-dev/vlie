@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa library declaration, symbol, and reference indexes and persistent caches.
+//! Tracked library indexes, archive lookup, cache lifecycle, and
+//! prefetch.
 //!
 //! # Testing
 //!

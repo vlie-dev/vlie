@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "The host that runs Starlark scripts over the IDE services of the Vlie platform"
+description = "Starlark script host over IDE queries and workspace operations, with stability declarations, run budgets, and semantic transaction gates."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-workspace-extensions"
+description = "Public workspace extension, rule, script, and composite host discovery tests."
 
 [lints]
 workspace = true

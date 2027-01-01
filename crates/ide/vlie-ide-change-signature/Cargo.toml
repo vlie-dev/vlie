@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Full Java and Kotlin Change Signature refactoring across override families and call sites for the Vlie platform"
+description = "Full Change Signature transactions across families and call sites."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

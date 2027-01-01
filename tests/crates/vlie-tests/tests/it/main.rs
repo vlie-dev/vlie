@@ -1,5 +1,5 @@
-//! The `vlie` binary's integration tests, built as one test binary so a
-//! change relinks one executable instead of one per file.
+//! Public client CLI, daemon relay, integration, and workspace command
+//! tests.
 //!
 //! `vlie` runs the `vlied` beside it in the target directory, so both packages
 //! should be built together: `cargo test -p vlie -p vlied`, or the whole

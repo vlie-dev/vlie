@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Process scheduler, async context, cancellation handles, confined
+//! filesystem, telemetry counters, and OsPathProbe.
+//!
 //! Process runtime primitives: bounded analysis scheduler, async context and
 //! cancellation, confined atomic filesystem publication, disk-backed archive
 //! hashing, OS memory and telemetry counters, and stack-size policy.

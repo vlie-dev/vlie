@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa tracked parse queries and public syntax facade for the Vlie platform"
+description = "Tracked full/diet parse and incremental reparse queries."
 
 [lints]
 workspace = true

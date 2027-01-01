@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Semantic analysis context and check driver"
+description = "Semantic check context, cached declaration facts, and traversal."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

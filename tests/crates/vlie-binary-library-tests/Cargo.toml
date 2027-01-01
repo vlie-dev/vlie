@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for binary declarations, class files, metadata, archives, and library indexes"
+description = "Public binary declarations, class-file decoding, Kotlin metadata, archive, and library index tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

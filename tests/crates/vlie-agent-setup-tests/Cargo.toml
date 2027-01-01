@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Tests of agent configuration patching, adapters, commands, and skill installation"
+description = "Tests of agent configuration patching, adapters, commands, and skill installation."
 
 [lints]
 workspace = true

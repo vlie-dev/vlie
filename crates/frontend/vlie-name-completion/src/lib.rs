@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Visible-name enumeration for editor completion.
+//! Visible-name enumeration, candidate names, and completion query
+//! capacity.
 
 #[cfg(test)]
 use vlie_test_support as _;

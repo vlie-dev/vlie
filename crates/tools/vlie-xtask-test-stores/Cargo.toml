@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Offline Maven and Gradle stores and editor fixture preparation"
+description = "Offline Maven and Gradle stores and editor fixture preparation."
 
 [lints]
 workspace = true

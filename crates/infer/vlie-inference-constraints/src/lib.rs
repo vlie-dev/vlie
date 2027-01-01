@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Constraint-based inference engine (JLS §18 / Kotlin K2), shared by both
-//! languages.
+//! Shared constraint solving sessions, bounds, forks, substitution, and
+//! constraint reduction.
 //!
 //! Specified by
 //! `project/specs/SPC-0570-constraint-inference-engine.md`. The

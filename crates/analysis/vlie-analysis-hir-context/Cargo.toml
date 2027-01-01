@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "HIR contexts, check traits, and file and body diagnostic dispatch for the Vlie platform"
+description = "Shared typed-model check context, visitor traits, multiplexed HIR walker, and diagnostic dispatch."
 
 [lints]
 workspace = true

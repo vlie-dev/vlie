@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared test fixtures for the engine and its public-interface suite.
+//! Daemon engine, editor-attached sessions, transport, logging,
+//! formatting, and public command tests.
 
 pub mod editor;
 

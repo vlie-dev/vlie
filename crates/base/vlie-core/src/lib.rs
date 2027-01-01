@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Pure foundational types, FileId, ContentHash, Language, language
+//! versions, JLS character tables, and ProcessRunner.
+//!
 //! Foundational pure types shared across Vlie crates: file identities,
 //! logical paths, Java/Kotlin language versions and feature tables, Java
 //! identifier character classes, nullability models, KMP metadata, and the

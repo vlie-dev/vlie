@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "User configuration shared by the client and daemon"
+description = "Per-user configuration directory, daemon schema, defaults, and shared build argument validation (SPC-0770)."
 
 [lints]
 workspace = true

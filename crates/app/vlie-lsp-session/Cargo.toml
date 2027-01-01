@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "LSP server runtime state, session actor, executor, watch, and delivery engine for Vlie"
+description = "LSP session actor, workspace lifecycle, request execution, and diagnostic delivery."
 
 [lints]
 workspace = true

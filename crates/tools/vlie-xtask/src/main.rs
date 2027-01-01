@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Cargo xtask command dispatcher for development automation without
+//! linking analysis crates.
+//!
 //! Development automation tasks for Vlie, the one entry point for every
 //! development job (ADR-0408).
 //!

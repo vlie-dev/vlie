@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Build input discovery, content snapshots and project model freshness.
+//! Build input discovery, content snapshots, and model freshness
+//! checks.
 
 #[cfg(test)]
 use vlie_test_support as _;

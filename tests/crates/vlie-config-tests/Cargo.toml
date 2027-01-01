@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public configuration loading and validation tests"
+description = "Public configuration loading and validation tests."
 
 [lints]
 workspace = true

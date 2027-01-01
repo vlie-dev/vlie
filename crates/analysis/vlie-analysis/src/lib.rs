@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! File-level diagnostic aggregation for the Vlie platform.
+//! File and workspace analysis orchestration, diagnostic aggregation,
+//! and the parallel driver with its cost ledger port.
 //!
 //! [`all_diagnostics`] combines the independently memoized diagnostic stages
 //! for one file. [`compute_file_diagnostics`] limits composition to the stages

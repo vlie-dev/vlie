@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Theme-organized gold test suite for the Vlie platform — full-pipeline diagnostics and structure"
+description = "Diagnostics and layer gold suites, counting checks, and workspace governance tests."
 publish.workspace = true
 
 [package.metadata.vlie]

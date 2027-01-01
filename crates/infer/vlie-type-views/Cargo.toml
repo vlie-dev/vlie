@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java and Kotlin type projections, structural identities, and owner substitution"
+description = "Java and Kotlin type projections and platform type reads."
 
 [lints]
 workspace = true

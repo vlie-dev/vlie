@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Call resolution for editor signature help, argument mapping, and overload presentation"
+description = "Signature help, overload presentation, argument mapping, and active parameter selection."
 
 [lints]
 workspace = true

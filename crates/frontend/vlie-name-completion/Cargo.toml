@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Visible-name completion candidates for the Vlie platform"
+description = "Visible-name enumeration, candidate names, and completion query capacity."
 
 [lints]
 workspace = true

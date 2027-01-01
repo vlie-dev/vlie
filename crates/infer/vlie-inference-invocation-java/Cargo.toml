@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java overload selection, applicability diagnostics, diamond inference, and processor facts"
+description = "Java overload selection, applicability diagnostics, diamond inference, and processor facts."
 
 [lints]
 workspace = true

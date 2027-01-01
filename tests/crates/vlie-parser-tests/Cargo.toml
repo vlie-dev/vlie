@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-parse-queries"
+description = "Lexer, syntax, Java and Kotlin parser, AST, incremental parse, and syntax-check tests."
 
 [lints]
 workspace = true

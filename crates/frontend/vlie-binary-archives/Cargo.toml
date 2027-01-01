@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Binary archives, JDK detection, and module descriptors for the Vlie platform"
+description = "Binary archive, JDK image, KLIB, and module descriptor readers."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

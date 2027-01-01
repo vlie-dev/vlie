@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Post-walk diagnostic passes: checked exceptions, lints, deprecation, switch labels, DSL scopes, final fields, and guards"
+description = "Post-walk diagnostic passes: checked exceptions, lints, deprecation, switch labels, DSL scopes, final fields, and guards."
 
 [lints]
 workspace = true

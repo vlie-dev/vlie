@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! HIR analysis — the tier that reads the **typed** model.
+//! Shared typed-model check context, visitor traits, multiplexed HIR
+//! walker, and diagnostic dispatch.
 //!
 //! Where syntax analysis runs structural rules on
 //! the raw CST and [semantic analysis](vlie_analysis_semantic_context::semantic) needs the declaration

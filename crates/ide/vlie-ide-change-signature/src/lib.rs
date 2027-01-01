@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Full Change Signature refactoring across override families and call sites
-//! for Java and Kotlin.
+//! Full Change Signature transactions across families and call sites.
 
 #[cfg(test)]
 use vlie_test_support as _;

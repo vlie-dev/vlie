@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Local latency, memory, and server comparison CLI and CI budget gates
+//! (SPC-0830).
+//!
 //! Local benchmarks, the reference workspace memory gate, and the nightly LSP gate.
 //! Run them through `cargo xtask bench`, which forwards its arguments here
 //! (ADR-0408).

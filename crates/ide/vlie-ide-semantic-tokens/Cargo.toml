@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Semantic token classification, ranges and legend for Java and Kotlin documents"
+description = "Semantic token classification, ranges, and protocol-neutral token legend."
 
 [lints]
 workspace = true

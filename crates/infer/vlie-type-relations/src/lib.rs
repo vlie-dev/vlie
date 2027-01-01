@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Subtyping, LUB/GLB, castability, type tests, and override return-type
-//! substitutability.
+//! Subtype, cast, member, and SAM relations.
 
 #[cfg(test)]
 use vlie_test_support as _;

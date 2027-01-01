@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin warnings and read-only collection checks for Java type annotations"
+description = "Kotlin diagnostic checks for Java type annotations, nullability, and read-only collection mutability."
 
 [lints]
 workspace = true

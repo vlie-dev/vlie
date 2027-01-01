@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Local coding-agent configuration, patching, hooks, and packaged
+//! skills.
+//!
 //! Agent setup support for configuring AI coding agents (`REQ-6225`).
 
 //!

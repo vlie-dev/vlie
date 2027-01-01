@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Declaration provider, queries, canonicalization, and source nullability for the Vlie platform"
+description = "Declaration providers, tracked scoped queries, canonicalization, and Java source nullability."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

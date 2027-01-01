@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin callable-reference matching, name and member attribution, invocation candidate selection, and pattern and argument attribution"
+description = "Kotlin callable-reference matching, name and member attribution, invocation candidate selection, and pattern and argument attribution."
 
 [lints]
 workspace = true

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java and Kotlin source lexing and incremental token storage.
+//! Java and Kotlin lexers, incremental token snapshots, lexer faults,
+//! and source-text edits.
 
 #[cfg(test)]
 use vlie_test_support as _;

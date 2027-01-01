@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Build input discovery, content hashes and freshness checks for the Vlie platform"
+description = "Build input discovery, content snapshots, and model freshness checks."
 
 [lints]
 workspace = true

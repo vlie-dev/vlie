@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Built-in Java syntax analysis checks (EJ2xxx).
+//! Salsa-free Java CST syntax and version-gate validation checks.
 //!
 //! Diagnostic codes are defined in [`vlie_diagnostics::DiagnosticKind`].
 

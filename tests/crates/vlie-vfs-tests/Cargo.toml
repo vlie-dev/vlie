@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-vfs"
+description = "Public virtual filesystem, editor overlays, change pipeline, and watcher tests."
 
 [lints]
 workspace = true

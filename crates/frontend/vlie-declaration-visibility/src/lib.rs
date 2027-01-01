@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Compilation scope, source-path visibility, archive selection, and Java module descriptors.
+//! Compilation and module visibility, source path ranking, archive
+//! views, and JPMS export scope.
 
 #[cfg(test)]
 use vlie_test_support as _;

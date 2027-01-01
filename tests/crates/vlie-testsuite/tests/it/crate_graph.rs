@@ -83,7 +83,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-bench-harness", 10),
     ("vlie-oracle", 10),
     ("vlie-parse-queries", 10),
-    ("vlie-project-corpus", 10),
+    ("vlie-real-project-corpus", 10),
     // Layer 11.
     ("vlie-bench-interactive", 11),
     ("vlie-bench-servers", 11),
@@ -107,8 +107,8 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-hir-queries", 18),
     // Layer 19.
     ("vlie-constant-evaluation", 19),
-    ("vlie-corpus", 19),
     ("vlie-inference-interface", 19),
+    ("vlie-source-conformance-corpus", 19),
     ("vlie-statement-flow", 19),
     ("vlie-type-display", 19),
     // Layer 20.
@@ -124,7 +124,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-type-relations", 23),
     // Layer 24.
     ("vlie-inference-constraints", 24),
-    ("vlie-inference-refinements", 24),
+    ("vlie-inference-flow-facts", 24),
     ("vlie-type-overrides", 24),
     // Layer 25.
     ("vlie-inference-constraints-java", 25),
@@ -146,7 +146,7 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 32.
     ("vlie-inference-candidate-mapping-kotlin", 32),
     // Layer 33.
-    ("vlie-inference-refinement-kotlin", 33),
+    ("vlie-inference-flow-attribution-kotlin", 33),
     // Layer 34.
     ("vlie-inference-lowering-facts", 34),
     ("vlie-inference-references-kotlin", 34),
@@ -166,12 +166,17 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 41.
     ("vlie-analysis-semantic-context", 41),
     ("vlie-analysis-suppression", 41),
+    ("vlie-ide-invalidation", 41),
     // Layer 42.
+    ("vlie-analysis-declarations-kotlin", 42),
+    ("vlie-analysis-hir-context", 42),
     ("vlie-analysis-modules", 42),
     // Layer 43.
     ("vlie-analysis-compilation", 43),
     ("vlie-analysis-declarations-java", 43),
     ("vlie-analysis-documentation", 43),
+    ("vlie-analysis-hir-kotlin", 43),
+    ("vlie-analysis-inheritance-kotlin", 43),
     // Layer 44.
     ("vlie-analysis-annotations-java", 44),
     ("vlie-analysis-documentation-java", 44),
@@ -180,16 +185,18 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 45.
     ("vlie-analysis-hir-java", 45),
     ("vlie-analysis-types-java", 45),
-    // Layer 46.
-    ("vlie-analysis-kotlin", 46),
     // Layer 47.
     ("vlie-analysis", 47),
     // Layer 48.
-    ("vlie-ide-core", 48),
+    ("vlie-ide-diagnostic-reports", 48),
+    ("vlie-ide-symbol-queries", 48),
     // Layer 49.
+    ("vlie-ide-declaration-rendering", 49),
     ("vlie-ide-symbol-search", 49),
     // Layer 50.
-    ("vlie-ide-view", 50),
+    ("vlie-ide-decorations", 50),
+    ("vlie-ide-navigation-targets", 50),
+    ("vlie-ide-semantic-tokens", 50),
     // Layer 51.
     ("vlie-ide-edit", 51),
     ("vlie-ide-signature", 51),
@@ -197,6 +204,7 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 52.
     ("vlie-ide-completion", 52),
     ("vlie-ide-rename", 52),
+    ("vlie-ide-workspace-indexes", 52),
     // Layer 53.
     ("vlie-ide-parameter-edits", 53),
     // Layer 54.
@@ -204,8 +212,6 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-ide-extract-local", 54),
     // Layer 55.
     ("vlie-ide-quick-fixes", 55),
-    // Layer 56.
-    ("vlie-service", 56),
     // Layer 57.
     ("vlie-lsp-protocol", 57),
     ("vlie-script", 57),
@@ -241,6 +247,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-extension-wasm-tests", 61),
     ("vlie-formatter-tests", 61),
     ("vlie-hir-tests", 61),
+    ("vlie-ide-tests", 61),
     ("vlie-ide-text-search-tests", 61),
     ("vlie-inference-tests", 61),
     ("vlie-ipc-tests", 61),
@@ -256,7 +263,6 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-runtime-tests", 61),
     ("vlie-salsa-tests", 61),
     ("vlie-script-tests", 61),
-    ("vlie-service-tests", 61),
     ("vlie-store-tests", 61),
     ("vlie-sync-inputs-tests", 61),
     ("vlie-syntax-kind-tests", 61),
@@ -729,9 +735,12 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-analysis", 44),
     ("vlie-analysis-compilation", 14),
     ("vlie-analysis-declarations-java", 2),
-    ("vlie-analysis-hir-java", 18),
+    ("vlie-analysis-declarations-kotlin", 4),
+    ("vlie-analysis-hir-context", 5),
+    ("vlie-analysis-hir-java", 13),
+    ("vlie-analysis-hir-kotlin", 4),
     ("vlie-analysis-inheritance-java", 1),
-    ("vlie-analysis-kotlin", 11),
+    ("vlie-analysis-inheritance-kotlin", 3),
     ("vlie-analysis-modules", 9),
     ("vlie-analysis-references", 1),
     ("vlie-analysis-suppression", 4),
@@ -747,7 +756,6 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-cfg-queries", 5),
     ("vlie-class-file", 23),
     ("vlie-core", 9),
-    ("vlie-corpus", 108),
     ("vlie-declaration-index", 21),
     ("vlie-declaration-visibility", 6),
     ("vlie-declarations-kotlin", 28),
@@ -764,19 +772,23 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-hir-queries", 7),
     ("vlie-ide-change-signature", 35),
     ("vlie-ide-completion", 34),
-    ("vlie-ide-core", 15),
+    ("vlie-ide-declaration-rendering", 53),
+    ("vlie-ide-decorations", 1),
+    ("vlie-ide-diagnostic-reports", 1),
     ("vlie-ide-edit", 6),
     ("vlie-ide-extract-local", 1),
+    ("vlie-ide-invalidation", 9),
+    ("vlie-ide-navigation-targets", 1),
     ("vlie-ide-parameter-edits", 1),
     ("vlie-ide-quick-fixes", 47),
     ("vlie-ide-rename", 5),
+    ("vlie-ide-symbol-queries", 5),
     ("vlie-ide-symbol-search", 19),
-    ("vlie-ide-view", 54),
     ("vlie-inference-bodies", 8),
     ("vlie-inference-constraints", 9),
     ("vlie-inference-constraints-kotlin", 10),
     ("vlie-inference-context", 3),
-    ("vlie-inference-refinements", 3),
+    ("vlie-inference-flow-facts", 3),
     ("vlie-ipc", 18),
     ("vlie-item-tree", 13),
     ("vlie-lexing", 13),
@@ -792,13 +804,13 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-parse-queries", 1),
     ("vlie-parser-java", 4),
     ("vlie-parser-kotlin", 5),
-    ("vlie-project-corpus", 126),
     ("vlie-project-model", 33),
+    ("vlie-real-project-corpus", 126),
     ("vlie-release-check", 1),
     ("vlie-runtime", 26),
     ("vlie-salsa", 4),
     ("vlie-script", 15),
-    ("vlie-service", 1),
+    ("vlie-source-conformance-corpus", 108),
     ("vlie-source-index", 22),
     ("vlie-store", 34),
     ("vlie-sync-bazel", 29),

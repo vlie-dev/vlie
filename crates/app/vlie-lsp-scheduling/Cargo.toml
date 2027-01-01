@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "LSP analysis scheduling, cancellation, snapshot ownership, and revision policy"
+description = "LSP admission priority, cancellation, snapshot leases, and scheduling policy."
 
 [lints]
 workspace = true

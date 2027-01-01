@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Library source and stub rendering, declaration signatures,
-//! documentation, hover and owned type presentation.
+//! Source and binary declaration rendering, attached library documents
+//! and documentation, hover, library-aware destinations, and owned API
+//! type presentation.
 
 #[cfg(test)]
 use vlie_test_support as _;

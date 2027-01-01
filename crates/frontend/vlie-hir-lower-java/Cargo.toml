@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java CST-to-HIR lowering, field-initialization lowering, and syntax site recording for the Vlie platform"
+description = "Java CST-to-HIR lowering, field initialization, detached expression lowering, and syntax site recording."
 
 [lints]
 workspace = true

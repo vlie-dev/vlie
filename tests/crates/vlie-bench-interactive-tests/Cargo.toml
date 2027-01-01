@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public contract tests for vlie-bench-interactive"
+description = "Public interactive LSP budget and sampling contract tests."
 
 [lints]
 workspace = true

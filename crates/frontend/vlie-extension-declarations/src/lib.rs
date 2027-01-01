@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Extension ABI declaration adapter, API model projection, and Kotlin
-//! serialization declaration synthesis for the Vlie platform.
+//! Runtime-neutral ExtensionHost declaration adapter, API model, and
+//! Kotlin serialization synthesis.
 //!
 //! # Testing
 //!

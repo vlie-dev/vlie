@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Public interactive LSP budget and sampling contract tests.
+
 use clap::Parser;
 use serde_json::{Value, json};
 use vlie_bench_interactive::lsp::{

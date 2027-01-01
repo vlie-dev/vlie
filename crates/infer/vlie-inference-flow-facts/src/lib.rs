@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Persistent control-flow narrowing facts, aliases, graph, loop edges, and joins.
+//! Persistent control-flow facts, narrowing, aliases, graph edges, and
+//! joins.
 
 #[cfg(test)]
 use vlie_test_support as _;

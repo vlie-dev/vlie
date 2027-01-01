@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Built-in quick-fix and code-action registration, resolution and fixpoints.
+//! Built-in quick-fix and code-action registry, resolution, and
+//! fixpoints.
 
 #[cfg(test)]
 use vlie_test_support as _;

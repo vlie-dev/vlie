@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unified type representation for Java and Kotlin.
+//! Interned type representation, nullability, and mapped Java/Kotlin
+//! type conversions.
 //!
 //! All resolved types are Salsa-interned [`Type`] values for O(1) equality.
 //! [`InferTy`] is the separate, transient representation used only while a

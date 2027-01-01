@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Shared workspace index registry and memo policies used by CLI and LSP"
+description = "Shared persisted content and usage index roster and IDE memo capacity policy."
 
 [lints]
 workspace = true

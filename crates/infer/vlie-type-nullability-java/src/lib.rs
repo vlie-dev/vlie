@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Mode-aware Java nullability/mutability type enhancement and warning-mode
-//! mismatch checks for Kotlin callers (`K12013`–`K12017`).
+//! Java declaration nullability enhancement.
 //!
 //! Kotlin reads Java nullability annotations (JSpecify, JSR-305, Jakarta,
 //! Android, Eclipse, Checker Framework, FindBugs, JetBrains, RxJava, Vert.x,

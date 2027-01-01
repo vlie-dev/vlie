@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Zero-dependency shared test helpers, isolated settings, executable
+//! fixtures, and Gradle store seeding.
+//!
 //! What the tests of several crates share: a configuration root of its own
 //! for each test process, writing a program that a test then runs, and seeding
 //! a Gradle user home of a test's own.

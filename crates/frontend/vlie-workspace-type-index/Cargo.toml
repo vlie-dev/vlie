@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Raw workspace type identities, Kotlin source facades, and top-level declarations"
+description = "Raw workspace type lookup, Kotlin file facades, and source callable tables."
 
 [lints]
 workspace = true

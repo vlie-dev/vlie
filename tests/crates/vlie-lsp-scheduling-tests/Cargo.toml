@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "LSP scheduling, budgeting, snapshot and cancellation contract tests"
+description = "LSP scheduling, budgeting, snapshot, and cancellation contract tests."
 
 [lints]
 workspace = true

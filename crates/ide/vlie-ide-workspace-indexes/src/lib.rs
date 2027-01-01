@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The shared workspace index registry and memo policies used by CLI and LSP.
+//! Shared persisted content and usage index roster and IDE memo
+//! capacity policy.
 
 /// Every per-file index the workspace store holds (ADR-0452), which `vlie
 /// check` and the language server both load on start and write back, so a

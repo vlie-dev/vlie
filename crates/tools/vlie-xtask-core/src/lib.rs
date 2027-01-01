@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared workspace discovery, GitHub API, Actions annotations, reporting,
-//! worktree seeding, slot budgeting, and build-directory sweeping for Vlie's
-//! development automation tasks.
+//! Shared workspace discovery, GitHub actions, reporting, worktree
+//! seeding, slot budgeting, and build-directory sweeping.
 
 #[cfg(test)]
 use vlie_test_support as _;

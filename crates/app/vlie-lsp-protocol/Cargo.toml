@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "LSP 3.18 protocol types, transport, middleware, and stateless converters for Vlie"
+description = "LSP 3.18 protocol types, transport, middleware, URI/encoding codecs, and stateless converters (SPC-0260)."
 
 [lints]
 workspace = true

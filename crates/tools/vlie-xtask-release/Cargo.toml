@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Release packaging and PGO tasks for Vlie xtask"
+description = "Release packaging and PGO orchestration."
 
 [package.metadata.vlie]
 test-binaries = ["xtask-test-stub"]

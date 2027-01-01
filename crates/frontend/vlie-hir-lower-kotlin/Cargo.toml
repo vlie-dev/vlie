@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin CST-to-HIR lowering, class initialization parts, detached lowering, and syntax site recording for the Vlie platform"
+description = "Kotlin CST-to-HIR lowering, class initialization parts, detached lowering, and syntax site recording."
 
 [lints]
 workspace = true

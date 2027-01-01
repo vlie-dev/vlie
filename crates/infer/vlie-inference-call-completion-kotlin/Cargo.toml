@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin operators, assignments, delegates, loops, callable references, and postponed calls"
+description = "Kotlin call applicability, postponed argument completion, overload selection, invoke and delegate dispatch, and Java generic invocation interoperation."
 
 [lints]
 workspace = true

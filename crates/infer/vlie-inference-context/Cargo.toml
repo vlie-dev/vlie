@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Per-body inference context, worklist steps, ExprWalk trait, PCLA store, and refinements core"
+description = "Per-body inference state, type and resolution tables, worklist, walker interface, and postponed lambda constraint store."
 
 [lints]
 workspace = true

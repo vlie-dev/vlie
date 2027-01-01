@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Semantic symbol identities, navigation, references, usages, monikers,
-//! implementation and hierarchy queries, and editor document structure.
+//! Symbol identity, references, usage indexes, monikers, implementation
+//! and hierarchy queries, source structure, and navigation primitives.
 
 #[cfg(test)]
 use vlie_test_support as _;

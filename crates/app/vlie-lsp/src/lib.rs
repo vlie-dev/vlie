@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! LSP 3.18 request handlers, router, capability filter, and server
+//! entry point.
+//!
 //! Vlie's Language Server Protocol 3.18 server (SPC-0260).
 //!
 //! Requests pass eight middleware layers before the router, in this order:

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Engine logging, daemon log rotation, and lifecycle trace recording.
+//! Daemon and command logging, bounded relay, and request tracing.
 
 #[cfg(test)]
 use vlie_test_support as _;

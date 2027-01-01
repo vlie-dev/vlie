@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Per-user configuration directory, daemon schema, defaults, and
+//! shared build argument validation (SPC-0770).
+//!
 //! The user's own configuration, `config.toml` in
 //! [`user_config_dir`]: how Vlie runs on this machine, for every
 //! project. It also supplies analysis defaults when no project configuration

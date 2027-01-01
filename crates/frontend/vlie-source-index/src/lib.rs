@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Source identifier filters, subtype edges, and source-path diagnostics.
+//! Source word filters, declaration tokens, subtype edges, and
+//! source-path diagnostics.
 //!
 //! # Testing
 //!

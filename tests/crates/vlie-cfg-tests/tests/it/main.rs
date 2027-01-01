@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The control-flow and dataflow integration tests, built as one test binary so
-//! a change relinks one executable instead of one per file.
+//! Control-flow graph model, query, and flow diagnostic contract tests.
 
 use vlie_test_support as _;
 

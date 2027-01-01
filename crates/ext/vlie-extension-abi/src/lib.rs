@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Versioned extension data model, ExtensionHost, ActiveExtensions, and
+//! wit/vlie-ext.wit contract (SPC-0330, SPC-0333).
+//!
 //! The versioned data model of Vlie's extensions (ADR-0686, SPC-0330).
 //!
 //! A plugin reads one class as [`ClassDecl`] and returns a

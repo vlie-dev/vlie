@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin call candidate construction, receiver and argument mapping, callable applicability, and candidate diagnostics.
+//! Kotlin callable and property candidate mapping, receiver and
+//! argument binding, overload preparation, and candidate facts.
 
 #[cfg(test)]
 use vlie_test_support as _;

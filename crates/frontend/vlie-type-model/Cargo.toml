@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Unified type representation for Java and Kotlin — Type, TypeKind, Nullability, TypeArg, InferTy"
+description = "Interned type representation, nullability, and mapped Java/Kotlin type conversions."
 
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Sandboxed Starlark runtime for the processor plugins of the Vlie platform"
+description = "Sandboxed StarlarkHost runtime with deterministic tick and heap budgets (SPC-0330)."
 
 [lints]
 workspace = true

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Shared LSP client, javac facts oracle, server installer, and
+//! benchmark recording harness.
+//!
 //! Reusable benchmark harness: javac fact derivation, stdio LSP client,
 //! language-server descriptions and installation, process sampling, answer
 //! judging, result recording, and regression comparison.

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Shared diagnostic severity, compilation-view merging, report caching and invalidation"
+description = "Diagnostic report merging, severity floors, compilation selection, and report caching."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

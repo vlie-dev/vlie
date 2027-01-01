@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Maven build-system sync backend for the Vlie platform"
+description = "Maven build-system sync backend, effective POM parser, and reactor resolution."
 
 [package.metadata.vlie]
 test-tools = ["jdk", "jdk-11", "maven"]

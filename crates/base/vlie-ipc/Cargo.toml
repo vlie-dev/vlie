@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Per-user local daemon transport and wire protocol"
+description = "Per-user local daemon endpoints, wire protocol (SPC-0755), and JSON-RPC framing (SPC-0260)."
 
 [lints]
 workspace = true

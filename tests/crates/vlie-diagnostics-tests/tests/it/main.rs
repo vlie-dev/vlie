@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Diagnostic descriptors, severity policies, categories, globs, and baselines.
+//! Public diagnostic model, configuration, and compiler key tests.
 
 use vlie_test_support as _;
 

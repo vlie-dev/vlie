@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin metadata decoding for the Vlie platform"
+description = "Kotlin metadata decoding, reconciliation, built-in declarations, module mappings, and name decoding."
 
 [lints]
 workspace = true

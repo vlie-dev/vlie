@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Type-reference resolution, parameterized supertypes, declared bounds, known
-//! subtypes, and body class signatures.
+//! Type-reference resolution, parameterized supertypes, declared
+//! bounds, known_subtypes, and body class signatures.
 
 #[cfg(test)]
 use vlie_test_support as _;

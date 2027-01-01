@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Stream-based Model Context Protocol adapter for Vlie"
+description = "Stream-based Model Context Protocol adapter behind EvalHost with no direct analysis dependency (SPC-0750)."
 
 [lints]
 workspace = true

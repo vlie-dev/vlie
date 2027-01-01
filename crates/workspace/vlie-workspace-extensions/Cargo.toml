@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Workspace extension host, rule file discovery, and script discovery for the Vlie platform"
+description = "Composite Starlark/WebAssembly extension host wiring, rule file discovery, and script discovery."
 
 [lints]
 workspace = true

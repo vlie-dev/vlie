@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "The persistent LMDB store for Vlie's workspace and library indexes"
+description = "Workspace and shared library LMDB environments (heed) with versioned rkyv tables and PersistedReader (SPC-0175)."
 
 [lints]
 workspace = true

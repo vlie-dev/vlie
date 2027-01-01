@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Parameter removal, parameter reordering, and Kotlin default-parameter
-//! insertion refactorings for Vlie.
+//! Parameter removal, reordering, and default parameter edits.
 
 #[cfg(test)]
 use vlie_test_support as _;

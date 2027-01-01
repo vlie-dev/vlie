@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Editing primitives: transactions (SPC-0350), formatting, on-type
+//! indentation, imports, member stubs, overrides, and fix-provider
+//! contracts.
+//!
 //! IDE editing primitives: validated refactoring transactions, formatting,
 //! on-type formatting, import editing, member-stub generation, override
 //! annotation insertion, type syntax writing, and code-action contracts.

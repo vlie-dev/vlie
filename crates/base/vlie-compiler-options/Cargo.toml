@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Pure javac and kotlinc option parsers with injectable path probing"
+description = "Pure javac and kotlinc option parsers with injectable PathProbe checks."
 
 [lints]
 workspace = true

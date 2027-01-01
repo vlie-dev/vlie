@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Pure project configuration, convention detection, model schema, and trust store for the Vlie platform"
+description = ".vlie/project.json schema, .vlie.toml configuration loading, workspace trust, and convention detection (SPC-0160)."
 
 [lints]
 workspace = true

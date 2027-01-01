@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa-free syntax infrastructure for the Vlie language server platform.
+//! Salsa-free event parser core, line index, binary-search positioning,
+//! and syntax-check framework.
 //!
 //! Provides line indexing, positioning helpers, CST structural verification,
 //! the shared parser core

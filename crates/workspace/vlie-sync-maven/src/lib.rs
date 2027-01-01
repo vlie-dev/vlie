@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Maven sync: invoke Maven goals to extract the project model.
+//! Maven build-system sync backend, effective POM parser, and reactor
+//! resolution.
 
 #[cfg(test)]
 use vlie_test_support as _;

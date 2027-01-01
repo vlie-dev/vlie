@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java CST-to-HIR lowering, field initialization lowering, detached
-//! expression lowering, and syntax site recording for the Vlie platform.
+//! Java CST-to-HIR lowering, field initialization, detached expression
+//! lowering, and syntax site recording.
 
 #[cfg(test)]
 use vlie_test_support as _;

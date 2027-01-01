@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Shared workspace, GitHub, reporting, and build-directory helpers for Vlie xtask"
+description = "Shared workspace discovery, GitHub actions, reporting, worktree seeding, slot budgeting, and build-directory sweeping."
 
 [lints]
 workspace = true

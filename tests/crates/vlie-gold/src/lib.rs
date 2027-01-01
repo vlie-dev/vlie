@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Gold test infrastructure for Vlie.
+//! Shared gold rendering, fixture headers, strict type record
+//! comparison, and reference compiler environment.
 //!
 //! [`GoldWriter`] loads a fixture into a test database and renders its gold.
 //! A diagnostics gold holds only the source and the diagnostics (REQ-9406):

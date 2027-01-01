@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Navigation, symbol identity, spelling, suppression, callables, and scope helpers for the Vlie analysis pipeline"
+description = "Symbol identity, navigation, spelling, scope, and reference type helpers."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

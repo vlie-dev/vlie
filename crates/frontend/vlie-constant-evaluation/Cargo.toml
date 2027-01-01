@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Value-level Java and Kotlin constant evaluation for the Vlie platform"
+description = "Pure Java and Kotlin constant value evaluation and intrinsics."
 
 [lints]
 workspace = true

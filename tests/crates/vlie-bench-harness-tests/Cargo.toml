@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-bench-harness"
+description = "Public benchmark harness facts, answer judging, protocol client, process lifecycle, and comparison contract tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin receiver tower, property and Java-property lookup, class refs, and implicit it.
+//! Overload applicability, receiver compatibility, functional
+//! signatures, candidate constraint assembly, and selection.
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared build-sync runtime, classpath resolution, capture kit, and nested
-//! build merging for the Vlie platform.
+//! Shared build-sync runtime, classpath resolution, capture kit, and
+//! nested build merging.
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Gradle sync: invoke Gradle with an init script to extract the project model.
+//! Gradle build-system sync backend and bundled init script.
 
 #[cfg(test)]
 use vlie_test_support as _;

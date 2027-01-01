@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free document-IR formatter and language-agnostic Wadler-Lindig printer for Java and Kotlin"
+description = "Salsa-free FormatElement IR, Wadler-Lindig printer, Java/Kotlin CST frontends, and canonical import layout (SPC-0340)."
 
 [lints]
 workspace = true

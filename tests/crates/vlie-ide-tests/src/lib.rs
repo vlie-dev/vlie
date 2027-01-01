@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Library archive fixtures shared across IDE unit and integration tests.
+//! Shared public IDE queries, rendering, decorations, reports, indexes,
+//! editing and refactoring tests and fixtures.
 
 //! # Testing
 //!

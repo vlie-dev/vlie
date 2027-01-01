@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin CST-to-HIR lowering, class initialization parts, detached lowering,
-//! and syntax site recording for the Vlie platform.
+//! Kotlin CST-to-HIR lowering, class initialization parts, detached
+//! lowering, and syntax site recording.
 
 #[cfg(test)]
 use vlie_test_support as _;

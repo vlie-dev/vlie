@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Symbol rename and file-move refactorings for the Vlie platform"
+description = "Symbol rename, file-move refactorings, and signature compatibility checks."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

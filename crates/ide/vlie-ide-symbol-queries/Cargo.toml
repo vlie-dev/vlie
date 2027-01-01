@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Semantic symbol identities, navigation, references, usages, monikers, implementation and hierarchy queries, and editor document structure"
+description = "Symbol identity, references, usage indexes, monikers, implementation and hierarchy queries, source structure, and navigation primitives."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The host that runs a Starlark script over the IDE services.
+//! Starlark script host over IDE queries and workspace operations, with
+//! stability declarations, run budgets, and semantic transaction gates.
 //!
 //! A script is an extension kind, or a single file or inline text. The host
 //! evaluates it once per call, on one snapshot, one thread and one evaluator

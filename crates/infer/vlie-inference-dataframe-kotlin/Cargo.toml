@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin DataFrame compiler plugin result refinement and generated schema property lookup"
+description = "Kotlin DataFrame compiler plugin schema inference and generated column property lookup."
 
 [lints]
 workspace = true

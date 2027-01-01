@@ -343,7 +343,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Headless semantic platform for the JVM ecosystem — zero JVM at runtime"
+description = "Thin client, shared CLI argument parser, daemon relay, logging, terminal helpers, and build identity."
 default-run = "vlie"
 
 [[bin]]

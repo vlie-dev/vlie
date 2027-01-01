@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Code completion, override stub insertion, and inline suggestions for Vlie.
+//! Code completion, override insertion, and inline suggestions
+//! (SPC-0300).
 
 #[cfg(test)]
 use vlie_test_support as _;

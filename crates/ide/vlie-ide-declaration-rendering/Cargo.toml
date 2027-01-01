@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Library source and stub rendering, declaration signatures, documentation, hover and owned type presentation"
+description = "Source and binary declaration rendering, attached library documents and documentation, hover, library-aware destinations, and owned API type presentation."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java type-use, conversion and overload semantic checks"
+description = "Java type-use, conversion, overload, and related type diagnostics."
 
 [lints]
 workspace = true

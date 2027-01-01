@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Override tables, abstract member closures, super-member lookup, Kotlin
-//! interface delegation.
+//! Override tables, abstract inherited member closures, super-member
+//! lookup, and Kotlin interface delegation.
 
 #[cfg(test)]
 use vlie_test_support as _;

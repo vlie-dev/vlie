@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin constructor, inheritance, override, and super-call checks for the Vlie platform"
+description = "Kotlin construction, inheritance cycles, expansive inheritance, overrides, and class-kind diagnostics."
 
 [lints]
 workspace = true

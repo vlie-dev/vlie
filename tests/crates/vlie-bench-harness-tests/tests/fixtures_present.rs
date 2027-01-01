@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verifies committed test fixtures for `vlie-bench-harness-tests` are present.
+//! Public benchmark harness facts, answer judging, protocol client,
+//! process lifecycle, and comparison contract tests.
 
 use vlie_test_support as _;
 

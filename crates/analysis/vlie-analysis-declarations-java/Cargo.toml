@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java declaration, inheritance, generics, class-kind, construction, and serial semantic checks for the Vlie platform"
+description = "Java declaration, class-kind, construction, generic, checked-exception, and serialization diagnostics."
 
 [lints]
 workspace = true

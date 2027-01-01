@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Process scheduler, async context, cancellation, confined filesystem, telemetry, and OS probes"
+description = "Process scheduler, async context, cancellation handles, confined filesystem, telemetry counters, and OsPathProbe."
 
 [lints]
 workspace = true

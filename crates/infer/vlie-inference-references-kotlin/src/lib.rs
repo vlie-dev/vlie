@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin callable-reference matching, name and member attribution, invocation candidate selection, and pattern and argument attribution.
+//! Kotlin callable-reference matching, name and member attribution,
+//! invocation candidate selection, and pattern and argument
+//! attribution.
 
 #[cfg(test)]
 use vlie_test_support as _;

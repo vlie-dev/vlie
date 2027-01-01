@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Tests of the `xtask` executable.
+//! Development automation, public verification planner, workflow, and
+//! release contract tests.
 
 use vlie_test_support as _;
 

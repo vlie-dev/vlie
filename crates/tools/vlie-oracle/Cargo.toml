@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Compares vlie check with javac and kotlinc on the same files"
+description = "javac and kotlinc conformance oracle (oracle) and recorded fixture verdict runner (verdict)."
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]

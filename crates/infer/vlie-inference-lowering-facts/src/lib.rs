@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Opt-in per-body lowering facts extraction and compiler-independent semantic
-//! type records.
+//! Opt-in per-body lowering facts extraction and compiler-independent
+//! semantic type records.
 
 #[cfg(test)]
 use vlie_test_support as _;

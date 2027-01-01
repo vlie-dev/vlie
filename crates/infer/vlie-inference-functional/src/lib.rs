@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java functional interfaces, lambda attribution, method references, and conversions.
+//! Functional target and callable-value applicability, receiver and
+//! property type inference, Java poly expressions, and switch case
+//! checks.
 
 #[cfg(test)]
 use vlie_test_support as _;

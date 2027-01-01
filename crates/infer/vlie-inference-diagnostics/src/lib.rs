@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Post-walk semantic checks that inspect the completed types and resolutions
-//! of a walked function body.
+//! Post-walk diagnostic passes: checked exceptions, lints, deprecation,
+//! switch labels, DSL scopes, final fields, and guards.
 
 #[cfg(test)]
 use vlie_test_support as _;

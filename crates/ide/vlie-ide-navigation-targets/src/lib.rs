@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Declaration target strings and navigation destinations, definition,
-//! call hierarchy and documentation-link resolution.
+//! Cross-document definition, declaration and hierarchy targets, call
+//! hierarchy, document links, and target parsing.
 
 #[cfg(test)]
 use vlie_test_support as _;

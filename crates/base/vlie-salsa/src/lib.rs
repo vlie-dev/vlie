@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa database for the Vlie platform.
+//! VlieDatabase, Db trait, Salsa inputs, interned IDs,
+//! AvailabilityLevel, and TestDb behind test-utils.
 //!
 //! Provides the central database, Db trait, and all salsa inputs/interned types.
 //!

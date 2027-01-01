@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free Javadoc and KDoc structured documentation comment parser"
+description = "Salsa-free structured Javadoc and KDoc documentation comment parser."
 
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "LSP file-watch coverage planning, path filtering, and client patterns"
+description = "LSP file watch coverage, path matching, and registration input planning."
 
 [lints]
 workspace = true

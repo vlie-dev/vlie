@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin metadata decoding, reconciliation, and built-in declarations.
+//! Kotlin metadata decoding, reconciliation, built-in declarations,
+//! module mappings, and name decoding.
 //!
 //! # Testing
 //!

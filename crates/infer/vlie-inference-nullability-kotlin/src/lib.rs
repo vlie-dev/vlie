@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Warning-mode diagnostic emitters (`K12013`–`K12017`) and read-only
-//! collection mutability helpers for Kotlin callers of Java declarations.
+//! Kotlin diagnostic checks for Java type annotations, nullability, and
+//! read-only collection mutability.
 
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;

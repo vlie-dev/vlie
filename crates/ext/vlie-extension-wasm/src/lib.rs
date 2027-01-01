@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Runs admitted WebAssembly components in isolated, deterministic stores.
+//! Deterministic Wasmtime component host with reviewed WIT imports and
+//! cancellation trampoline (SPC-0333).
 //!
 //! # Testing
 //!

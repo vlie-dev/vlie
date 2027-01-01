@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "IDE text editing primitives — transactions, formatting, on-type formatting, imports, member stubs, override insertion, type syntax writing, and code-action provider contracts for the Vlie platform"
+description = "Editing primitives: transactions (SPC-0350), formatting, on-type indentation, imports, member stubs, overrides, and fix-provider contracts."
 
 [lints]
 workspace = true

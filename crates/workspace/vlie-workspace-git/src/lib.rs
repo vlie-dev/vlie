@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Git worktree delta (`gix-index`), Git change scopes, read-only Git ref
-//! overlays, and sibling worktree delta attach for the Vlie platform.
+//! Git worktree delta, Git source scopes, read-only ref overlays, and
+//! sibling worktree attach (gix-index).
 
 #[cfg(test)]
 use vlie_test_support as _;

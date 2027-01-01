@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Salsa-free FormatElement IR, Wadler-Lindig printer, Java/Kotlin CST
+//! frontends, and canonical import layout (SPC-0340).
+//!
 //! Salsa-free document-IR formatter and language-agnostic Wadler-Lindig
 //! printer for Java and Kotlin (`SPC-0340`).
 //!

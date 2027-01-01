@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Bazel build-system sync backend, aspect runner, and aquery parser.
+//!
 //! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java,
 //! Kotlin, and Android JVM target compilation metadata into
 //! `.vlie/project.json` (REQ-9519, REQ-9520, REQ-9521, REQ-9522).

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "User-scoped release notices with injectable HTTP transport and clock ports"
+description = "User-scoped release notice worker with injectable ReleaseTransport and Clock ports (SPC-0884)."
 
 [lints]
 workspace = true

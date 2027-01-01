@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unified diagnostic model, descriptor registry, severity rules, path globs,
-//! and baseline matching for the Vlie platform.
+//! Diagnostic model, diagnostics! descriptor registry, severity rules,
+//! globs, compiler key map, and baselines.
 //!
 //! # Testing
 //!

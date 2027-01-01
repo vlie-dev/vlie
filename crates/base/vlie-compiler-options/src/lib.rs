@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Pure javac and kotlinc option parsers with injectable PathProbe
+//! checks.
+//!
 //! Pure `javac` and `kotlinc` compiler option parsers with an injectable
 //! [`PathProbe`] port so compiler-option resolution requires no direct
 //! filesystem access in unit tests.

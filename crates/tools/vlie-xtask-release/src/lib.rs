@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Release packaging and profile-guided optimization for Vlie.
+//! Release packaging and PGO orchestration.
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Constraint solver core: bounds, forks, substitution, constraint reduction,"
+description = "Shared constraint solving sessions, bounds, forks, substitution, and constraint reduction."
 
 [lints]
 workspace = true

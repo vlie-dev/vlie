@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free parser core, line indexing, positioning, and syntax-check framework"
+description = "Salsa-free event parser core, line index, binary-search positioning, and syntax-check framework."
 
 [lints]
 workspace = true

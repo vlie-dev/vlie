@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java documentation checks"
+description = "Java documentation and reference diagnostics."
 
 [lints]
 workspace = true

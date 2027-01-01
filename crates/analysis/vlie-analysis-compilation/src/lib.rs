@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Compilation and compiled-class diagnostics.
+//! Compilation configuration, class-file availability, annotation
+//! processing, and extension failures.
 
 #[cfg(test)]
 use vlie_test_support as _;

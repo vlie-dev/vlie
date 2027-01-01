@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! User configuration and build argument validation.
+//! Public configuration loading and validation tests.
 
 use vlie_test_support as _;
 

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Signature help, overload presentation, argument mapping, and active
+//! parameter selection.
+//!
 //! Signature help (SPC-0310): the overloads of the call around the cursor
 //! and the parameter the cursor is at.
 

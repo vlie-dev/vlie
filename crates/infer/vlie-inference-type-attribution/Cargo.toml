@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Inference problem solving, constraint assembly, refinements join/facts, and match flow"
+description = "Context-sensitive type projections, functional targets, invocation, operand, iteration, and property type attribution."
 
 [lints]
 workspace = true

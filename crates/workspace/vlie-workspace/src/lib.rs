@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Bridges `vlie-project-model`/`vlie-sync-core` (project/build-tool models)
-//! and `vlie-vfs` (file content, watching, change pipeline) into the Salsa
-//! workspace (`vlie-salsa`).
+//! Workspace bootstrap, layout placement, VFS-to-Salsa application, and
+//! source loading.
 //!
 //! Two entry points cover the whole lifecycle:
 //! - [`bootstrap_workspace`] — one-time initial population, run at `vlie check`/`vlie fmt`

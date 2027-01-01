@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Symbol rename and file-move refactorings for Vlie.
+//! Symbol rename, file-move refactorings, and signature compatibility
+//! checks.
 
 #[cfg(test)]
 use vlie_test_support as _;

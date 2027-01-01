@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Owned binary declaration model for the Vlie platform"
+description = "Owned JVM and Kotlin binary declaration records and type models."
 
 [lints]
 workspace = true

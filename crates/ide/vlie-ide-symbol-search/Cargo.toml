@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Workspace declaration FSTs, symbol match ranking, and library symbol search"
+description = "Per-file declaration indexes, per-module FSTs, symbol match ranking, and library symbol search."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

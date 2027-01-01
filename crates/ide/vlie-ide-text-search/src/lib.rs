@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Workspace text trigrams, regex filtering, and attached source search.
+//! Trigram indexes, regular expression filtering, and attached library
+//! source search.
 //!
 //! # Testing
 //!

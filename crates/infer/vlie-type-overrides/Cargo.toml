@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Override tables, abstract member closures, super-member lookup, Kotlin delegation"
+description = "Override tables, abstract inherited member closures, super-member lookup, and Kotlin interface delegation."
 
 [lints]
 workspace = true

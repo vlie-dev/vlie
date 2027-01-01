@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free typed Java AST wrappers and constructors"
+description = "Salsa-free generated typed Java AST wrappers and builders."
 
 [lints]
 workspace = true

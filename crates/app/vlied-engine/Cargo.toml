@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Core analysis, workspace session, check, fix, format, refactor, script, and watch engine for vlied"
+description = "Core engine workspace sessions, check, fix, refactor, script, watch loop, and LMDB CostLedger adapter."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

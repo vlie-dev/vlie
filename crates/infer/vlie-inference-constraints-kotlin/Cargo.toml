@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin constraint solver policy: completion modes, direction, literals, readiness, capture approximation, and bounds checks"
+description = "Kotlin constraint solving policy, readiness, completion modes, capture approximation, and bounds checks."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

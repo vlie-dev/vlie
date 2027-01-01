@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Public Git source scope, worktree attachment, and read-only revision
+//! overlay tests.
+
 use vlie_test_support as _;
 
 mod delta;

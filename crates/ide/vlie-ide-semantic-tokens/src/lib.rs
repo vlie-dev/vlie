@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Semantic token classification, ranges, and protocol-neutral token
+//! legend.
+//!
 //! Semantic tokens (SPC-0320): what each name and literal of a file is.
 //!
 //! The lexical pass classifies keywords, literals, comments, annotations,

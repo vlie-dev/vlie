@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Daemon and engine command logging, bounded log relay, and request tracing"
+description = "Daemon and command logging, bounded relay, and request tracing."
 
 [lints]
 workspace = true

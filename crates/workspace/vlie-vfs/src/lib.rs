@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Virtual file system layer for the Vlie platform.
+//! Canonical file interning, editor overlays, encoding decode,
+//! TextLoader / DiskReader, native watcher, and ChangePipeline
+//! (SPC-0140).
 //!
 //! Provides a unified abstraction over file contents (disk, editor buffers, generated sources)
 //! with snapshot-consistent views, content hashing, and a dual-channel change pipeline.

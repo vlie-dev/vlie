@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Project model facade and build-system sync dispatcher for the Vlie platform"
+description = "Build-system sync dispatch and project access."
 
 # The remaining dispatcher tests run Gradle and Maven with the current JDK.
 [package.metadata.vlie]

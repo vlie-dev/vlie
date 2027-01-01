@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Daemon formatting and import organization for workspace documents.
+//!
 //! `vlie fmt` implementation (`SPC-0340`, `SPC-0750`, `REQ-3203`, `REQ-8202`,
 //! `REQ-8216`, `REQ-8723`, `REQ-8851`, `REQ-8854`, `REQ-8861`).
 //!

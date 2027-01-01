@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free Java and Kotlin lexers, source edits, and incremental token cache"
+description = "Java and Kotlin lexers, incremental token snapshots, lexer faults, and source-text edits."
 
 [lints]
 workspace = true

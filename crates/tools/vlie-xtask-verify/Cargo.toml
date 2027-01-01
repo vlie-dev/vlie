@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Code generation and repository verification tasks for Vlie xtask"
+description = "Code generation (codegen) and repository verification (verify, lints, contribution, editor protocol) tasks."
 
 # Code generation tests run the pinned rustfmt before comparing output.
 [package.metadata.vlie]

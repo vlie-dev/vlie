@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Pure project configuration, convention detection, `.vlie/project.json`
-//! model schema, trust store, and cache identity for the Vlie platform.
+//! .vlie/project.json schema, .vlie.toml configuration loading,
+//! workspace trust, and convention detection (SPC-0160).
 //!
 //! This crate carries no build-tool runners and no XML parser; build sync
 //! runtimes live in `vlie-sync-core` and `vlie-sync-{maven,gradle,bazel}`.

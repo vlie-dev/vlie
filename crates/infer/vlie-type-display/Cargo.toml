@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Human-readable Java and Kotlin type display and structured type text"
+description = "Human-readable type rendering and structured type text."
 
 [lints]
 workspace = true

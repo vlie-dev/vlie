@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Fixture splitting, verdict hashing, reference pins, and compiler testdata utilities"
+description = "Fixture splitting, verdict hashing, reference compiler pins, and testdata utilities shared by conformance tools."
 
 [lints]
 workspace = true

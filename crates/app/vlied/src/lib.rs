@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Engine binary, background daemon server, admin RPC handlers, and
+//! vlie bench workspace (SPC-0755).
+//!
 //! The Vlie engine (`SPC-0750`): what the `vlied` binary runs for the `vlie`
 //! client, and the check and watch sessions the benchmarks drive.
 //!

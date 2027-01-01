@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public release policy and HTTP transport tests"
+description = "Public release policy and HTTP transport tests."
 
 [lints]
 workspace = true

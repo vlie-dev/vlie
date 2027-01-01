@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java source and bytecode nullability annotation enhancement, including inherited method signatures"
+description = "Java declaration nullability enhancement."
 
 [lints]
 workspace = true

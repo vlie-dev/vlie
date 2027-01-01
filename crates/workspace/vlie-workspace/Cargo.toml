@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Core workspace bootstrap, layout, placement, and changes for the Vlie platform"
+description = "Workspace bootstrap, layout placement, VFS-to-Salsa application, and source loading."
 
 # What the tests start: CI installs it in this crate's job only.
 [package.metadata.vlie]

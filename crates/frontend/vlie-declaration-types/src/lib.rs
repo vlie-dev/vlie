@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Owned source and bytecode declaration records and pure type projections.
+//! Owned declaration type and member records, contracts, and pure type
+//! projections.
 
 pub mod bytecode_mapping;
 pub mod contracts;

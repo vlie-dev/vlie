@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Salsa-free structured Javadoc and KDoc documentation comment parser.
+//!
 //! Java documentation comments, read as javac's documentation comment
 //! parser reads them, for the checks javac makes under `-Xdoclint`
 //! (SPC-1828).

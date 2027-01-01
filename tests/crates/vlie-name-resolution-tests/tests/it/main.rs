@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Name resolution, completion, constants, source indexing, and
+//! statement flow contract tests.
+//!
 //! The name resolution integration tests, built as one test binary so a change
 //! relinks one executable instead of one per file. `scope_lookup` stays its own
 //! binary, because it reads process-wide work counters.

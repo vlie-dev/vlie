@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Workspace and shared library LMDB environments (heed) with versioned
+//! rkyv tables and PersistedReader (SPC-0175).
+//!
 //! The persistent store: one LMDB environment holding Vlie's indexes and
 //! caches across restarts (ADR-0434).
 //!

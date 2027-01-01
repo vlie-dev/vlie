@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public text search and trigram selection tests"
+description = "Public workspace text search, attached source search, and trigram candidate selection tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

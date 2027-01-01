@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java structural statement reachability for the Vlie platform"
+description = "Java statement normal-completion graph traversal."
 
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Cold-path inference provider registration and shared inference work counters"
+description = "Cold-path body-inference provider registration and shared inference work accounting."
 
 [lints]
 workspace = true

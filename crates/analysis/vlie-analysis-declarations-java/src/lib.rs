@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java declaration-level semantic checks: generics, redeclaration, context,
-//! inheritance, class kinds, construction, checked exceptions, and
-//! serialization.
+//! Java declaration, class-kind, construction, generic,
+//! checked-exception, and serialization diagnostics.
 
 #[cfg(test)]
 use vlie_test_support as _;

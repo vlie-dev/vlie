@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Control-flow statement/pattern/branch inference, refinements conditions, and class facts.
+//! Expression and statement attribution for operators, assignments,
+//! calls, delegates, parameters, and literals.
 
 #[cfg(test)]
 use vlie_test_support as _;

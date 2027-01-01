@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Editor decorations: inlay hints, inline debug values, code lenses, and color values and presentations"
+description = "Inlay hints, inline values, code lenses, and document colors."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "What the tests of several Vlie crates share"
+description = "Zero-dependency shared test helpers, isolated settings, executable fixtures, and Gradle store seeding."
 
 # Tools for tests, which the coverage of the product doesn't count.
 [package.metadata.vlie]

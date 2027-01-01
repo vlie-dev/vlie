@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Project model, build input tracking, and Gradle, Maven, Bazel and
+//! sync dispatch contract tests.
+//!
 //! `vlie-sync-dispatch`'s integration tests, built as one test binary so a change
 //! relinks one executable instead of one per file. `confined_discovery` stays
 //! its own binary, because it confines its whole process to one directory.

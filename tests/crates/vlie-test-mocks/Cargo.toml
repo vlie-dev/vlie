@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Shared in-memory test substitutes and contract tests for Vlie's outside-system ports"
+description = "Shared in-memory test substitutes and contract tests for Vlie outside-system ports."
 
 # Tools for tests, which the coverage of the product doesn't count.
 [package.metadata.vlie]

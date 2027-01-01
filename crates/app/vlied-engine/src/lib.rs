@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Core engine workspace sessions, check, fix, refactor, script, watch
+//! loop, and LMDB CostLedger adapter.
+//!
 //! Core Vlie engine operations: workspace sessions, editor sessions, overlays,
 //! batch and watch checks, quick fixes, formatting, refactoring, navigation,
 //! Starlark scripts, and atomic transactions.

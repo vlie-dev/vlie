@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! User-scoped release notice worker with injectable ReleaseTransport
+//! and Clock ports (SPC-0884).
+//!
 //! User-scoped release notices with explicit [`ReleaseTransport`] and [`Clock`]
 //! ports so release-check policy can be unit tested without live HTTP or wall
 //! clock access.

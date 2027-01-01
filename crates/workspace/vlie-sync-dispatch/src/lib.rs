@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Project model facade and build-system sync dispatcher for the Vlie platform.
+//! Build-system sync dispatch and project access.
 //!
 //! Pure configuration, convention detection, `.vlie/project.json` schema, and
 //! trust live in [`vlie_project_model`]. Shared sync runtime lives in

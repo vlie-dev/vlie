@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-workspace-git"
+description = "Public Git source scope, worktree attachment, and read-only revision overlay tests."
 
 [lints]
 workspace = true

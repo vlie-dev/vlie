@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for the source-conformance and real-project corpora"
+description = "Source-conformance and real-project corpus reader, catalog, comparison, and report contract tests."
 
 [package.metadata.vlie]
 test-binaries = ["vlie-corpus"]

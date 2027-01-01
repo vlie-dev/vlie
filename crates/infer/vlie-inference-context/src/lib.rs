@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Per-body inference context, worklist steps, statically monomorphized
-//! [`expression_walk::ExprWalk`] trait, PCLA constraint store, and refinements core.
+//! Per-body inference state, type and resolution tables, worklist,
+//! walker interface, and postponed lambda constraint store.
 
 #[cfg(test)]
 use vlie_test_support as _;

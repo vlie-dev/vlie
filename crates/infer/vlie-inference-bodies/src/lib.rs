@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Tracked body inference, inference diagnostics, and cyclic body
+//! queries.
+//!
 //! # Testing
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |

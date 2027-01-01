@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Parser and lexer infrastructure for the Vlie language server platform.
+//! Tracked full/diet parse and incremental reparse queries.
 //!
 //! This crate provides:
 //! - Lexers for Java and Kotlin

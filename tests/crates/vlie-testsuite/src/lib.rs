@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Theme-organized gold test suite for the Vlie platform.
+//! Diagnostics and layer gold suites, counting checks, and workspace
+//! governance tests.
 //!
 //! This crate is test-only (`publish = false`). Its discovery runner drives the
 //! full pipeline (`vlie_analysis::all_diagnostics`) per fixture over two gold

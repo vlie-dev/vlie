@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Control-flow graph and dataflow analyses for Vlie.
+//! Tracked flow queries and flow diagnostic checks.
 //!
 //! This crate materializes the structural and attributed flow stages of a HIR
 //! [`Body`](vlie_hir_queries::Body) as a basic-block [`Cfg`] with read/write operations,

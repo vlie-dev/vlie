@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa database, Db trait, and inputs for the Vlie platform"
+description = "VlieDatabase, Db trait, Salsa inputs, interned IDs, AvailabilityLevel, and TestDb behind test-utils."
 
 [lints]
 workspace = true

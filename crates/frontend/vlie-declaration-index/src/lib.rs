@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Declaration provider ([`DeclProvider`], [`TypeDecl`]), declaration queries,
-//! source callables, canonicalization, and Java source nullability for the Vlie
-//! platform.
+//! Declaration providers, tracked scoped queries, canonicalization, and
+//! Java source nullability.
 //!
 //! # Testing
 //!

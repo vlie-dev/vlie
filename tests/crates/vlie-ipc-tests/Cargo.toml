@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-ipc"
+description = "Public local daemon endpoint and JSON-RPC framing tests."
 
 [lints]
 workspace = true

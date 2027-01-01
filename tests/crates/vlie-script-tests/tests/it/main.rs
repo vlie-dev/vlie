@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Starlark script host, plugin and rule evaluation, argument schema,
+//! and sandbox contract tests.
+
 use vlie_test_support as _;
 
 mod answers;

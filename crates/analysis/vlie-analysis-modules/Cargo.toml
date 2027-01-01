@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "JPMS graph and module diagnostics"
+description = "JPMS module graph, module visibility, and module descriptor checks."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

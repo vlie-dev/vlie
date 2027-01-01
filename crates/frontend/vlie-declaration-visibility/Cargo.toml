@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Compilation scope, source paths, archive views, and Java module descriptor visibility"
+description = "Compilation and module visibility, source path ranking, archive views, and JPMS export scope."
 
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Configuration, hooks, and skill installation for Vlie coding-agent integrations"
+description = "Local coding-agent configuration, patching, hooks, and packaged skills."
 
 [lints]
 workspace = true

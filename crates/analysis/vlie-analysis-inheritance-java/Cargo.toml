@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java inheritance and override legality checks"
+description = "Java inheritance, override, abstract-member, and hierarchy diagnostics."
 
 [lints]
 workspace = true

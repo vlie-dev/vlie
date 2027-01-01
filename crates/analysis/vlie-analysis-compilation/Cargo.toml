@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Compilation and compiled-class diagnostics"
+description = "Compilation configuration, class-file availability, annotation processing, and extension failures."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

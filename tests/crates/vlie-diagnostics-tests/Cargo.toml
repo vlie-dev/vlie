@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public diagnostic model, configuration, and compiler key tests"
+description = "Public diagnostic model, configuration, and compiler key tests."
 
 [lints]
 workspace = true

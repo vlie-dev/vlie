@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Isolated public-API unit tests for vlie-compiler-options"
+description = "Public compiler option parser and filesystem probe contract tests."
 
 [lints]
 workspace = true

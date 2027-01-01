@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Parameter removal, reordering, and Kotlin default-parameter insertion refactorings for the Vlie platform"
+description = "Parameter removal, reordering, and default parameter edits."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

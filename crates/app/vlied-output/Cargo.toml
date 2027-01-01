@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "CLI diagnostic formatters, streams, project setup, doctor, and output helpers for vlied"
+description = "CLI diagnostic formatters (text, compact, json, sarif, agent, github, gitlab), streams, init, and doctor."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

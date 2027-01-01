@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Division-by-zero and other Java HIR analyses for the Vlie platform"
+description = "Java typed-model diagnostic checks, including division by zero and library-call analysis."
 
 [lints]
 workspace = true

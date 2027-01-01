@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! LSP session actor, workspace lifecycle, request execution, and
+//! diagnostic delivery.
+//!
 //! Language server runtime: [`server::ServerState`], workspace session actor,
 //! snapshot executor, diagnostics push delivery, file watching, and workspace
 //! synchronization.

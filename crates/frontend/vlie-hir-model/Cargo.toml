@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "HIR core data model — Body, Expr, Pat, Stmt arenas, DefId, BodySourceMap, BodyScopes, and LoweringCtx"
+description = "Owned HIR arenas, scopes, source maps, and lowering context."
 
 [lints]
 workspace = true

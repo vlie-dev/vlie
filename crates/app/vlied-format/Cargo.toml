@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "CLI workspace formatting, import organization, and unified diff rendering"
+description = "Daemon formatting and import organization for workspace documents."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

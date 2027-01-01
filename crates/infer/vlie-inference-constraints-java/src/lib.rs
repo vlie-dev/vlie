@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! [`InferencePolicy`] for Java — JLS §18.
+//! Java constraint solving policy and JLS applicability reductions.
 //!
 //! Reduction follows §18.2, incorporation all of §18.3, resolution §18.4's
 //! `InferenceStep`s, and scheduling javac's `GraphSolver`: variables are

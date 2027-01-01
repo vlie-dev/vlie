@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Vlie's MCP transport and evaluator boundary.
+//! Stream-based Model Context Protocol adapter behind EvalHost with no
+//! direct analysis dependency (SPC-0750).
 //!
 //! # Testing
 //!

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Navigation, symbol identity, spelling, callables, and lexical
-//! scope helpers for the Vlie analysis pipeline.
+//! Symbol identity, navigation, spelling, scope, and reference type
+//! helpers.
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin flow attribution, condition and contract refinements, smart casts, and loop and assignment facts"
+description = "Kotlin smart-cast application and invalidation, condition, when, alias, contract, and loop facts."
 
 [lints]
 workspace = true

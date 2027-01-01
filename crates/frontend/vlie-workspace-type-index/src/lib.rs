@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Raw source type identities, Kotlin facade groups and top-level callable tables.
-//! Resolved class visibility and receiver classification belong to declaration-index.
+//! Raw workspace type lookup, Kotlin file facades, and source callable
+//! tables.
 
 pub mod workspace_types;
 pub mod source_facades;

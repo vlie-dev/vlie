@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin call candidate construction, receiver and argument mapping, callable applicability, and candidate diagnostics"
+description = "Kotlin callable and property candidate mapping, receiver and argument binding, overload preparation, and candidate facts."
 
 [lints]
 workspace = true

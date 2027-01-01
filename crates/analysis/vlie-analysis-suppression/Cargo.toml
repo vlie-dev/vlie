@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Source-level diagnostic suppression"
+description = "Tracked source diagnostic suppression scopes."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

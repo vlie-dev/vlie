@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free lossless Java CST parser"
+description = "Salsa-free lossless recursive-descent Java CST parser."
 
 [lints]
 workspace = true

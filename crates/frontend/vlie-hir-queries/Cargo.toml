@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "HIR data model, lowering queries, flow analysis, contracts, and inference tables for the Vlie platform"
+description = "Tracked HIR lowering and body queries, flow analysis, contracts, and inference fact tables."
 
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Diagnostic model, descriptor registry, severity rules, globs, and baselines for Vlie"
+description = "Diagnostic model, diagnostics! descriptor registry, severity rules, globs, compiler key map, and baselines."
 
 [lints]
 workspace = true

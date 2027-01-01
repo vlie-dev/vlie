@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared diagnostic reporting and the full-CST diagnostic scope.
+//! Diagnostic report merging, severity floors, compilation selection,
+//! and report caching.
 //!
 //! The CLI and LSP share severity resolution, compilation-view merging and
 //! compilation reports (REQ-3200).

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin flow attribution, condition and contract refinements, smart casts, and loop and assignment facts.
+//! Kotlin smart-cast application and invalidation, condition, when,
+//! alias, contract, and loop facts.
 
 #[cfg(test)]
 use vlie_test_support as _;

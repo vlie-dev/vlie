@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Human-readable Java and Kotlin type display.
+//! Human-readable type rendering and structured type text.
 
 #[cfg(test)]
 use vlie_test_support as _;

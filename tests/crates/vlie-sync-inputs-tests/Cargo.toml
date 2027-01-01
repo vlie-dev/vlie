@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public API tests for vlie-sync-inputs"
+description = "Public build input discovery, content snapshot, and model freshness tests."
 
 [lints]
 workspace = true

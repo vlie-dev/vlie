@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin-specific declaration semantics: type alias expansion, expanded types,
-//! JVM projection, and override visibility for the Vlie platform.
+//! Kotlin type aliases, expanded alias types, JVM projection,
+//! expect/actual index, and override visibility.
 //!
 //! # Testing
 //!

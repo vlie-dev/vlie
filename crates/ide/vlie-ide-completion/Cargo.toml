@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "IDE code completion, override insertion, and inline suggestions for the Vlie platform"
+description = "Code completion, override insertion, and inline suggestions (SPC-0300)."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

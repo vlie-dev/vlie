@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Foundational pure types, IDs, language versions, paths, and process port for Vlie"
+description = "Pure foundational types, FileId, ContentHash, Language, language versions, JLS character tables, and ProcessRunner."
 
 [lints]
 workspace = true

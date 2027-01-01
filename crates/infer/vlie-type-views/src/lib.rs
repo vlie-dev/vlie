@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java and Kotlin type projections, structural identities, and owner substitution.
+//! Java and Kotlin type projections and platform type reads.
 
 #[cfg(test)]
 use vlie_test_support as _;

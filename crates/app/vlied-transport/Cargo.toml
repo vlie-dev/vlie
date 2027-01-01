@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Daemon listeners, root grants, confined path translation and call streams"
+description = "Daemon listeners, canonical root grants, confined path translation, pipes, and stream forwarding."
 
 [lints]
 workspace = true

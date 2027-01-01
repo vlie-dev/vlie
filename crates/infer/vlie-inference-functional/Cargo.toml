@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java functional interfaces, lambda attribution, method references, and conversions"
+description = "Functional target and callable-value applicability, receiver and property type inference, Java poly expressions, and switch case checks."
 
 [lints]
 workspace = true

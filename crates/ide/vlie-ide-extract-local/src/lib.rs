@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Extract-local refactoring and expression-selection analysis.
+//! Extract Local refactoring and expression selection.
 
 #[cfg(test)]
 use vlie_test_support as _;

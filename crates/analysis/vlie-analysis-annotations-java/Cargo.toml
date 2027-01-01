@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Java annotation and deprecation checks"
+description = "Java annotation declaration, value and deprecation checks."
 
 [lints]
 workspace = true

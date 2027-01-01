@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Library indexes and persistent stub cache for the Vlie platform"
+description = "Tracked library indexes, archive lookup, cache lifecycle, and prefetch."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Core expression/member/type resolution, capture projection, and shared utilities.
+//! Receiver and member scope lookup, candidate signatures, callable and
+//! operand types, and lookup constraints.
 
 #[cfg(test)]
 use vlie_test_support as _;

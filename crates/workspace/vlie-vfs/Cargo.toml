@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Virtual file system layer for the Vlie platform"
+description = "Canonical file interning, editor overlays, encoding decode, TextLoader / DiskReader, native watcher, and ChangePipeline (SPC-0140)."
 
 [lints]
 workspace = true

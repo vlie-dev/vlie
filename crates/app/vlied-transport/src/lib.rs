@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Daemon listeners, authorized attachments and their call streams.
+//! Daemon listeners, canonical root grants, confined path translation,
+//! pipes, and stream forwarding.
 
 #[cfg(test)]
 use vlie_test_support as _;

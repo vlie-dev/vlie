@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The DataFrame compiler plugin's schema refinements for named columns and
-//! grouping by existing columns. The schema type is nominal; its arguments
-//! are the inferred column element types, and ordinary generic substitution
-//! carries them through callbacks and receivers.
+//! Kotlin DataFrame compiler plugin schema inference and generated
+//! column property lookup.
 
 mod schema_properties;
 

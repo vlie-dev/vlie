@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Value-level Java and Kotlin constant evaluation independent of name resolution.
+//! Pure Java and Kotlin constant value evaluation and intrinsics.
 
 pub mod java_conversions;
 pub mod kotlin_intrinsics;

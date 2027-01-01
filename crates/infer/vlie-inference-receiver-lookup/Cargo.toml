@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Core expression/member/type resolution, capture projection, and shared utilities"
+description = "Receiver and member scope lookup, candidate signatures, callable and operand types, and lookup constraints."
 
 [lints]
 workspace = true

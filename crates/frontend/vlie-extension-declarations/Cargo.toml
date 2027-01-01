@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Extension ABI declaration adapter, API model, and Kotlin serialization synthesis for the Vlie platform"
+description = "Runtime-neutral ExtensionHost declaration adapter, API model, and Kotlin serialization synthesis."
 
 [lints]
 workspace = true

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin declaration, resolution, generic, visibility, and modifier checks.
+//! Kotlin declaration, generic, type resolution, receiver,
+//! redeclaration, delegation, and visibility diagnostics.
 
 #[cfg(test)]
 use vlie_test_support as _;

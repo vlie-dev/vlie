@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Pure LSP 3.18 protocol types, custom extensions, transport, middleware,
-//! URI/position/edit/diagnostic converters, and stateless caches for Vlie.
+//! LSP 3.18 protocol types, transport, middleware, URI/encoding codecs,
+//! and stateless converters (SPC-0260).
 
 #[cfg(test)]
 use vlie_test_support as _;

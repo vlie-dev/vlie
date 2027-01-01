@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Sandboxed StarlarkHost runtime with deterministic tick and heap
+//! budgets (SPC-0330).
+//!
 //! The Starlark runtime for Vlie's extensions (ADR-0686, SPC-0330).
 //!
 //! An extension is a directory with a `vlie-extension.toml` manifest and the

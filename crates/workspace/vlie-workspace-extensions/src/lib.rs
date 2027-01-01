@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Workspace extension loading, rule discovery, and script discovery backed by
-//! `vlie-extension-starlark` and `vlie-extension-wasm`.
+//! Composite Starlark/WebAssembly extension host wiring, rule file
+//! discovery, and script discovery.
 
 #[cfg(test)]
 use vlie_test_support as _;

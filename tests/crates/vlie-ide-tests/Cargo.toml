@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "IDE contract tests and shared library fixtures"
+description = "Shared public IDE queries, rendering, decorations, reports, indexes, editing and refactoring tests and fixtures."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

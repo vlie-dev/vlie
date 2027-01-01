@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! HIR data model, lowering queries, flow analysis, contracts, and inference
-//! tables for the Vlie platform.
+//! Tracked HIR lowering and body queries, flow analysis, contracts, and
+//! inference fact tables.
 //!
 //! Re-exports the core HIR types from `vlie-hir-model` and the language-specific
 //! lowering helpers from `vlie-hir-lower-java` and `vlie-hir-lower-kotlin`,

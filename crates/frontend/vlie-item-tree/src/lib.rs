@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Per-file ItemTree data model, CST collector, queries, and persistent
+//! index.
+//!
 //! Per-file [`ItemTree`] data model, CST collector, Salsa queries, and
 //! persistent declaration index for the Vlie platform.
 //!

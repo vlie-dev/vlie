@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Per-user local daemon endpoints, wire protocol (SPC-0755), and
+//! JSON-RPC framing (SPC-0260).
+//!
 //! IPC between Vlie processes: per-user local endpoints, and addresses a daemon listens on for
 //! clients of other builds and containers. [`jsonrpc`] frames the editor's messages those channels
 //! carry.

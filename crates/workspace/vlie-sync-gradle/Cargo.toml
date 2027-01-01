@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Gradle build-system sync backend for the Vlie platform"
+description = "Gradle build-system sync backend and bundled init script."
 
 [package.metadata.vlie]
 test-tools = ["gradle", "gradle-5", "jdk", "jdk-11"]

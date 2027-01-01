@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Shared in-memory test substitutes for Vlie's outside-system ports so unit
-//! tests run deterministically without disk, processes, clocks, or network.
+//! Shared in-memory test substitutes and contract tests for Vlie
+//! outside-system ports.
 
 #[cfg(test)]
 use vlie_test_support as _;

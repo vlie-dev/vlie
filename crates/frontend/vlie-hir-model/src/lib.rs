@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Owned HIR arenas, scopes, source maps, and lowering context.
+//!
 //! HIR core data model — [`Body`], [`Expr`], [`Pat`], [`Stmt`] arenas,
 //! [`DefId`], [`FunctionLoc`], [`BodySourceMap`], [`BodyScopes`],
 //! [`BodySites`], and shared lowering context for the Vlie platform.

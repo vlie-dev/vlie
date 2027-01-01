@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Guarded JVM class-file parsing, signatures, and reference extraction.
+//! Class-file decoding, JVM signatures, and reference extraction.
 //!
 //! # Testing
 //!

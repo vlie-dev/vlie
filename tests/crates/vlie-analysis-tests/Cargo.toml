@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-analysis"
+description = "Public Java and Kotlin semantic and HIR analysis, module, diagnostic, and analysis-driver contract tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

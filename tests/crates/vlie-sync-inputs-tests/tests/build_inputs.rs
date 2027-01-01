@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Public build input discovery, content snapshot, and model freshness
+//! tests.
+
 use std::path::{Path, PathBuf};
 use vlie_sync_inputs::build_inputs::{build_file_for, folder_holding};
 use vlie_test_support as _;

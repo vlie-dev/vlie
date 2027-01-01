@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin's inference policy, after K2's `resolution.common` constraint system.
+//! Kotlin constraint solving policy, readiness, completion modes,
+//! capture approximation, and bounds checks.
 //!
 //! The engine (`infer/mod.rs`), bound representation (`infer/bounds.rs`), and
 //! neutral structural reduction/resolution helpers (`infer/constraints/mod.rs`)

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Semantic validator and the file-level all_diagnostics aggregator — combines every pipeline stage's diagnostics for the Vlie platform"
+description = "File and workspace analysis orchestration, diagnostic aggregation, and the parallel driver with its cost ledger port."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

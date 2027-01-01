@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Declaration fingerprints, dependency closures and conservative affected-file selection.
+//! Declaration fingerprints, dependency closures, affected-file
+//! selection, and portable index representation.
 
 #[cfg(test)]
 use vlie_test_support as _;

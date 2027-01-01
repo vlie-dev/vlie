@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Per-body lowering facts extraction and compiler-independent semantic type records"
+description = "Opt-in per-body lowering facts extraction and compiler-independent semantic type records."
 
 [lints]
 workspace = true

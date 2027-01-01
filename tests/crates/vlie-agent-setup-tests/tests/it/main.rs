@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Agent setup public contract tests.
+//! Tests of agent configuration patching, adapters, commands, and skill
+//! installation.
 
 use vlie_test_support as _;
 

@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! CLI diagnostic formatters (text, compact, json, sarif, agent,
+//! github, gitlab), streams, init, and doctor.
+//!
 //! Diagnostic output formatters, agent context rendering, thread-local stream
 //! redirection, `vlie doctor`, `vlie init`, `vlie list-groups`, and shared CLI
 //! reporting helpers for `vlied`.

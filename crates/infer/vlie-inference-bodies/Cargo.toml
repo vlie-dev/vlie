@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Type inference engine — SubtypeChecker, parameterized_supertypes, InferenceContext"
+description = "Tracked body inference, inference diagnostics, and cyclic body queries."
 
 [lints]
 workspace = true

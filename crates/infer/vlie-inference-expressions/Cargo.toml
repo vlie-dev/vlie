@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Control-flow statement/pattern/branch inference, refinements conditions, and class facts"
+description = "Expression and statement attribution for operators, assignments, calls, delegates, parameters, and literals."
 
 [lints]
 workspace = true

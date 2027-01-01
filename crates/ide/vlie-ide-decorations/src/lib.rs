@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Editor decorations: inlay hints, inline debug values, code lenses,
-//! and color values and presentations.
+//! Inlay hints, inline values, code lenses, and document colors.
 
 #[cfg(test)]
 use vlie_test_support as _;

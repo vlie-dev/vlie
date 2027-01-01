@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! javac and kotlinc conformance oracle (oracle) and recorded fixture
+//! verdict runner (verdict).
+//!
 //! The conformance oracle: runs `vlie check`, `javac` and `kotlinc` on the same
 //! files and reports where they disagree (ADR-0395).
 //!

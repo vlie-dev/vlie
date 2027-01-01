@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Salsa-free Java CST syntax validation checks"
+description = "Salsa-free Java CST syntax and version-gate validation checks."
 
 [lints]
 workspace = true

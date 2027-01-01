@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Control-flow graph IR and core dataflow analyses for Vlie.
+//! Control-flow graph representation, builder, and dataflow algorithms.
 //!
 //! This crate owns the basic-block [`Cfg`] representation, Java and Kotlin CFG
 //! materialization ([`cfg()`], [`builder::cfg_with_flow`],

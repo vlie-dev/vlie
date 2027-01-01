@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Workspace text trigrams, regex filtering, and attached source search"
+description = "Trigram indexes, regular expression filtering, and attached library source search."
 
 [lints]
 workspace = true

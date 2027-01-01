@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Development automation tasks for Vlie"
+description = "Cargo xtask command dispatcher for development automation without linking analysis crates."
 default-run = "xtask"
 
 # What the tests start: CI installs it in this crate's job only.

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin declaration, resolution, generic, visibility, and modifier checks for the Vlie platform"
+description = "Kotlin declaration, generic, type resolution, receiver, redeclaration, delegation, and visibility diagnostics."
 
 [lints]
 workspace = true

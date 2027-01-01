@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Owned declaration records and type projections for the Vlie platform"
+description = "Owned declaration type and member records, contracts, and pure type projections."
 
 [lints]
 workspace = true

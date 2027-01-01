@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin type aliases, expanded types, JVM projection, and override visibility for the Vlie platform"
+description = "Kotlin type aliases, expanded alias types, JVM projection, expect/actual index, and override visibility."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

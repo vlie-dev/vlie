@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Kotlin receiver tower, property and Java-property lookup, class refs, and implicit it"
+description = "Overload applicability, receiver compatibility, functional signatures, candidate constraint assembly, and selection."
 
 [lints]
 workspace = true

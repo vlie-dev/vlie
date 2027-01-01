@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Editor client verification and input protocol test server"
+description = "Editor client verification and input protocol test server."
 
 [lints]
 workspace = true

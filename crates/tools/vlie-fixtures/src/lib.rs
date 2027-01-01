@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Fixture splitting, verdict hashing, reference pins, and compiler testdata
-//! utilities shared by developer tools and test suites.
+//! Fixture splitting, verdict hashing, reference compiler pins, and
+//! testdata utilities shared by conformance tools.
 //!
 //! # Testing
 //!

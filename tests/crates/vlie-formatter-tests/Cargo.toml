@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-formatter"
+description = "Public Java and Kotlin formatting and import layout tests."
 
 [lints]
 workspace = true

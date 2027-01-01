@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-syntax-kind"
+description = "Public syntax token taxonomy and classification tests."
 
 [lints]
 workspace = true

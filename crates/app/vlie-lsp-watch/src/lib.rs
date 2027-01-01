@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Coverage planning and filtering for LSP file watchers.
+//! LSP file watch coverage, path matching, and registration input
+//! planning.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

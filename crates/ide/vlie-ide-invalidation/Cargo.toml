@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Declaration fingerprints, dependency closures and conservative affected-file selection"
+description = "Declaration fingerprints, dependency closures, affected-file selection, and portable index representation."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

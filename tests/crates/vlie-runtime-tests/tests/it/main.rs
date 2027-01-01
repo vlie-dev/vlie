@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Runtime public API tests in a shared integration test binary.
+//! Public runtime scheduler, cancellation, confined filesystem, and
+//! telemetry tests.
 
 use vlie_test_support as _;
 

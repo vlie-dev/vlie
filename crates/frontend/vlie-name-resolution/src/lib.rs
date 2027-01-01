@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Import maps, type hierarchy, implicit receivers, and lexical name resolution.
+//! Import maps, type hierarchy, implicit receivers, lexical name
+//! resolution, and query-aware constants.
 //!
 //! # Testing
 //!

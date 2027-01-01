@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for name resolution and completion"
+description = "Name resolution, completion, constants, source indexing, and statement flow contract tests."
 
 [package.metadata.vlie]
 test-tools = ["jdk", "kotlinc"]

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Per-file ItemTree data model, CST collector, queries, and persistent index for the Vlie platform"
+description = "Per-file ItemTree data model, CST collector, queries, and persistent index."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

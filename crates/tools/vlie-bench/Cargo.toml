@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Measures Vlie's time and memory locally"
+description = "Local latency, memory, and server comparison CLI and CI budget gates (SPC-0830)."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

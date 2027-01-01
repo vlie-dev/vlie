@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Salsa-free syntax token taxonomy for Java and Kotlin.
+//! Salsa-free SyntaxKind taxonomy and token classification for Java and
+//! Kotlin.
 
 #[cfg(test)]
 use vlie_test_support as _;

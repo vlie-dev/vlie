@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verifies committed test fixtures for `vlie-extension-wasm-tests` are present.
+//! WebAssembly extension admission, deterministic execution,
+//! cancellation, and resource-limit contract tests.
 
 use vlie_test_support as _;
 

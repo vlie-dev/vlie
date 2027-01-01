@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Name and import resolution for the Vlie platform"
+description = "Import maps, type hierarchy, implicit receivers, lexical name resolution, and query-aware constants."
 
 [package.metadata.vlie]
 test-tools = ["jdk", "kotlinc"]

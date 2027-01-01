@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Shared build-sync runtime, classpath resolution, capture kit, and nested build merging for the Vlie platform"
+description = "Shared build-sync runtime, classpath resolution, capture kit, and nested build merging."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

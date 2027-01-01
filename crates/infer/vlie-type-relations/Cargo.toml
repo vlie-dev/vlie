@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Subtype checking, LUB/GLB, castability, type tests, and override return compatibility"
+description = "Subtype, cast, member, and SAM relations."
 
 [lints]
 workspace = true

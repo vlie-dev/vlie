@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-hir-queries"
+description = "Public HIR lowering, body query, source map, and HIR data model tests."
 
 [lints]
 workspace = true

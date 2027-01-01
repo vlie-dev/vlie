@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Declaration target strings and navigation destinations, definition, call hierarchy and documentation-link resolution"
+description = "Cross-document definition, declaration and hierarchy targets, call hierarchy, document links, and target parsing."
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

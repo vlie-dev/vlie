@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The corpus command integration tests, built as one test binary so a change
-//! relinks one executable instead of one per file.
+//! Source-conformance and real-project corpus reader, catalog,
+//! comparison, and report contract tests.
 
 use vlie_test_support as _;
 

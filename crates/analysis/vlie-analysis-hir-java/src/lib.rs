@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java body-level and file-level HIR diagnostics.
+//! Java typed-model diagnostic checks, including division by zero and
+//! library-call analysis.
 
 #[cfg(test)]
 use vlie_test_support as _;
