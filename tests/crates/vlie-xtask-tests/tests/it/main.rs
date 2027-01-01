@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Development automation, public verification planner, workflow, and
-//! release contract tests.
+//! Development automation, public verification planner, workflow and
+//! release contract tests, and executable substitutes.
 
 use vlie_test_support as _;
 
@@ -43,7 +43,7 @@ fn xtask() -> std::ffi::OsString {
 
 /// The shared Rust test stub binary used in place of Python stand-ins.
 fn test_stub() -> std::ffi::OsString {
-    vlie_test_support::workspace_bin("vlie-xtask", "xtask-test-stub").into_os_string()
+    vlie_test_support::workspace_bin("vlie-xtask-tests", "xtask-test-stub").into_os_string()
 }
 
 mod verification_jobs;

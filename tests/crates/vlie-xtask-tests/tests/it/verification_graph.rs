@@ -103,3 +103,20 @@ test-binaries = ["a", "auto", "named"]
     write(root, "consumer/Cargo.toml", &fs::read_to_string(root.join("consumer/Cargo.toml")).unwrap().replace("named", "custom"));
     assert!(WorkspaceGraph::load(root).is_err());
 }
+
+#[test]
+fn the_test_stub_is_built_by_the_test_package_that_owns_it() {
+    let root = crate::support::repo_root().unwrap();
+    let graph = WorkspaceGraph::load(&root).unwrap();
+    assert_eq!(
+        graph.test_programs("vlie-xtask-tests").unwrap(),
+        BTreeMap::from([
+            ("xtask", "vlie-xtask"),
+            ("xtask-test-stub", "vlie-xtask-tests"),
+        ])
+    );
+    assert_eq!(
+        graph.test_programs("vlie-xtask-release").unwrap(),
+        BTreeMap::from([("xtask-test-stub", "vlie-xtask-tests")])
+    );
+}

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Development automation, public verification planner, workflow, and release contract tests."
+description = "Development automation, public verification planner, workflow and release contract tests, and executable substitutes."
 
 [package.metadata.vlie]
 test-binaries = ["xtask", "xtask-test-stub"]
@@ -18,20 +18,28 @@ test-tools = ["rust"]
 [lints]
 workspace = true
 
-[dev-dependencies]
+[[bin]]
+name = "xtask-test-stub"
+path = "src/bin/xtask_test_stub.rs"
+doc = false
+test = false
+
+[dependencies]
 anyhow = "1"
+serde_json = { workspace = true }
+url = "2"
+
+[dev-dependencies]
 clap = { version = "4", features = ["derive", "env"] }
 flate2 = "1"
 jiff = "1"
 oneyaml = "1.4"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { workspace = true }
 sha2 = "0.10"
 tar = "0.4"
 tempfile = "3"
 toml = "1"
-url = "2"
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
 vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }

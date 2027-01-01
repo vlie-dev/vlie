@@ -17,12 +17,6 @@ test-tools = ["rust"]
 name = "xtask"
 path = "src/main.rs"
 
-[[bin]]
-name = "xtask-test-stub"
-path = "src/bin/xtask_test_stub.rs"
-doc = false
-test = false
-
 # No analysis crate, not even vlie-core: the code generator must build while
 # the parser it generates doesn't (ADR-0408, REQ-9461).
 [lints]

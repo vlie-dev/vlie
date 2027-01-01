@@ -556,7 +556,7 @@ test inventory.
 | `vlie-workspace-extensions-tests` | Public workspace extension, rule, script, and composite host discovery tests. |
 | `vlie-workspace-git-tests` | Public Git source scope, worktree attachment, and read-only revision overlay tests. |
 | `vlie-workspace-tests` | Public workspace bootstrap, classpath, VFS bridge, writes, and project lifecycle tests. |
-| `vlie-xtask-tests` | Development automation, public verification planner, workflow, and release contract tests. |
+| `vlie-xtask-tests` | Development automation, public verification planner, workflow and release contract tests, and executable substitutes. |
 | `vlied-tests` | Daemon engine, editor-attached sessions, transport, logging, formatting, and public command tests. |
 
 ### Crate naming rule

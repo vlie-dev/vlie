@@ -6555,7 +6555,6 @@ dependencies = [
  "vlie-metadata-kotlin",
  "vlie-name-resolution",
  "vlie-parse-queries",
- "vlie-runtime",
  "vlie-salsa",
  "vlie-source-index",
  "vlie-store",
