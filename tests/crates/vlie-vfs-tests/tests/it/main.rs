@@ -9,4 +9,5 @@ use vlie_test_support as _;
 
 mod change_pipeline;
 mod pipeline_ordering;
+mod public_api;
 mod vfs;

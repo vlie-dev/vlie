@@ -227,19 +227,6 @@ mod tests {
         }
     }
 
-    /// SPC-0140: every sender of one channel counts what a full channel
-    /// drops, and the receiver reads the same count.
-    #[test]
-    fn a_full_channel_counts_each_drop_across_senders() {
-        let (tx, rx) = disk_channel(1);
-        let other = tx.clone();
-        assert!(tx.send(event("a.java")));
-        assert!(!tx.send(event("b.java")));
-        assert!(!other.send(event("c.java")));
-        assert_eq!(tx.dropped(), 2);
-        assert_eq!(rx.dropped(), 2);
-    }
-
     /// A wake marker is no event and never counts as a drop.
     #[test]
     fn a_refused_wake_marker_is_not_a_drop() {
