@@ -25,3 +25,4 @@ mod parser_properties;
 mod parser_recovery_budgets;
 mod token_cache;
 mod type_param_owners;
+mod query_api;

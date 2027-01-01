@@ -8,8 +8,8 @@ use salsa::Setter as _;
 use vlie_core::{ContentHash, FileId};
 use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
 
-use super::{diet_cst, edit_open_document, full_cst};
-use crate::{
+use vlie_parse_queries::queries::{diet_cst, edit_open_document, full_cst};
+use vlie_parse_queries::{
     AstNode as _, ParseMode, SyntaxNode, TextEdit, parse_java, parse_java_at, parse_java_module,
 };
 
@@ -67,7 +67,7 @@ fn a_descriptor_name_is_its_last_segment_exactly() {
         "m/module-info.java",
         "a/b/module-info.java",
     ] {
-        assert!(crate::is_java_module_info_path(path), "{path}");
+        assert!(vlie_parse_queries::is_java_module_info_path(path), "{path}");
     }
     for path in [
         "",
@@ -80,7 +80,7 @@ fn a_descriptor_name_is_its_last_segment_exactly() {
         "m/package-info.java",
         "m\\module-info.java",
     ] {
-        assert!(!crate::is_java_module_info_path(path), "{path}");
+        assert!(!vlie_parse_queries::is_java_module_info_path(path), "{path}");
     }
 }
 
@@ -120,7 +120,7 @@ fn a_descriptor_only_in_java_takes_the_module_entry_point() {
         "fun main() {}",
         Language::Kotlin,
     );
-    let kotlin = crate::parse_kotlin("fun main() {}", ParseMode::Full);
+    let kotlin = vlie_parse_queries::parse_kotlin("fun main() {}", ParseMode::Full);
     assert_eq!(
         dump(&full_cst(&db, sf).cst()),
         dump(&kotlin.tree().syntax().clone())

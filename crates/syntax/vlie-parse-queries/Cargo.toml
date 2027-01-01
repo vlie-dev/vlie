@@ -31,10 +31,4 @@ vlie-syntax-check-kotlin = { path = "../vlie-syntax-check-kotlin" }
 vlie-syntax-kind = { path = "../vlie-syntax-kind" }
 
 [dev-dependencies]
-parking_lot = { workspace = true }
-proptest = "1"
-text-size = { workspace = true }
-# The tree grammars the typed AST is generated from, which the tests compare
-# with the trees the parsers build.
-ungrammar = "1.16"
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

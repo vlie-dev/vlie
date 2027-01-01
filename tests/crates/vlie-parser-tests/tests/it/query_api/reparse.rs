@@ -4,12 +4,12 @@
 use rowan::{GreenNode, TextRange, TextSize};
 use vlie_diagnostics::Diagnostic;
 
-use super::*;
-use crate::SyntaxNode;
-use crate::parser::{ParseMode, parse_java, parse_kotlin};
-use crate::token_cache::TokenSnapshot;
+use vlie_parse_queries::parser::reparse::{Language, TextEdit, apply_edits, brace_interior, find_reparse_boundary};
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::parser::{ParseMode, parse_java, parse_kotlin};
+use vlie_parse_queries::token_cache::TokenSnapshot;
 
-/// [`super::incremental_reparse`] with a fresh lex of the edited text.
+/// [`vlie_parse_queries::incremental_reparse`] with a fresh lex of the edited text.
 fn incremental_reparse(
     old_green: &GreenNode,
     old_errors: &[Diagnostic],
@@ -20,7 +20,7 @@ fn incremental_reparse(
 ) -> Option<(GreenNode, Vec<Diagnostic>)> {
     let new_text = apply_edits(old_text, std::slice::from_ref(edit));
     let tokens = TokenSnapshot::lex(language, new_text.into());
-    super::incremental_reparse(old_green, old_errors, old_text, edit, &tokens, mode)
+    vlie_parse_queries::incremental_reparse(old_green, old_errors, old_text, edit, &tokens, mode)
 }
 
 /// The `mode` parse of `text` as a green tree and sorted errors.
@@ -518,7 +518,7 @@ fn assert_edit_matches_or_declines(
 #[test]
 fn edits_around_the_recursion_budget_match_or_decline() {
     let limit = vlie_runtime::depth::MAX_DEPTH as usize;
-    crate::parser::tests::on_default_stack(move || {
+    super::parser::on_default_stack(move || {
         for parens in [limit - 60, limit - 20, limit - 3, limit] {
             let nested = format!("{}1{}", "(".repeat(parens), ")".repeat(parens));
             let java = format!(

@@ -14,9 +14,9 @@ use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId, Language};
 use vlie_salsa::{AvailabilityLevel, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 
-use super::{diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text};
-use crate::token_cache::{CHECKPOINT_INTERVAL, TokenSnapshot};
-use crate::{ParseMode, TextEdit};
+use vlie_parse_queries::queries::{diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text};
+use vlie_parse_queries::token_cache::{CHECKPOINT_INTERVAL, TokenSnapshot};
+use vlie_parse_queries::{ParseMode, TextEdit};
 
 /// Worst-case token budget for a checkpoint-restarted incremental window:
 /// at most one checkpoint interval (`CHECKPOINT_INTERVAL` = 128) before the
@@ -135,9 +135,9 @@ fn run_trivia_sequence(
         let current = sf.content(&db).to_string();
         let edit = edit_within(&current, case.context, case.inner, case.replacement);
 
-        let files_before = crate::counters::FILES_LEXED.get();
-        let tokens_before = crate::counters::TOKENS_LEXED.get();
-        let full_parses_before = crate::counters::FULL_PARSES.get();
+        let files_before = vlie_parse_queries::counters::FILES_LEXED.get();
+        let tokens_before = vlie_parse_queries::counters::TOKENS_LEXED.get();
+        let full_parses_before = vlie_parse_queries::counters::FULL_PARSES.get();
 
         edit_open_document(&mut db, sf, &edit);
         let after_lex = lexed(&db, sf);
@@ -147,9 +147,9 @@ fn run_trivia_sequence(
             full_cst(&db, sf),
         );
 
-        let files_delta = crate::counters::FILES_LEXED.get() - files_before;
-        let tokens_delta = crate::counters::TOKENS_LEXED.get() - tokens_before;
-        let full_parses_delta = crate::counters::FULL_PARSES.get() - full_parses_before;
+        let files_delta = vlie_parse_queries::counters::FILES_LEXED.get() - files_before;
+        let tokens_delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - tokens_before;
+        let full_parses_delta = vlie_parse_queries::counters::FULL_PARSES.get() - full_parses_before;
 
         let base = sf
             .reparse_base(&db)
@@ -662,10 +662,10 @@ fn large_body_trivia_edit_reuses_cached_tokens_without_relexing_body() {
         );
 
         let edit = edit_within(&source, "// large body note", "note", "note updated");
-        let files_before = crate::counters::FILES_LEXED.get();
-        let tokens_before = crate::counters::TOKENS_LEXED.get();
-        let full_parses_before = crate::counters::FULL_PARSES.get();
-        let diet_parses_before = crate::counters::DIET_PARSES.get();
+        let files_before = vlie_parse_queries::counters::FILES_LEXED.get();
+        let tokens_before = vlie_parse_queries::counters::TOKENS_LEXED.get();
+        let full_parses_before = vlie_parse_queries::counters::FULL_PARSES.get();
+        let diet_parses_before = vlie_parse_queries::counters::DIET_PARSES.get();
 
         edit_open_document(&mut db, sf, &edit);
         let _ = (
@@ -674,10 +674,10 @@ fn large_body_trivia_edit_reuses_cached_tokens_without_relexing_body() {
             full_cst(&db, sf),
         );
 
-        let files_delta = crate::counters::FILES_LEXED.get() - files_before;
-        let tokens_delta = crate::counters::TOKENS_LEXED.get() - tokens_before;
-        let full_parses_delta = crate::counters::FULL_PARSES.get() - full_parses_before;
-        let diet_parses_delta = crate::counters::DIET_PARSES.get() - diet_parses_before;
+        let files_delta = vlie_parse_queries::counters::FILES_LEXED.get() - files_before;
+        let tokens_delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - tokens_before;
+        let full_parses_delta = vlie_parse_queries::counters::FULL_PARSES.get() - full_parses_before;
+        let diet_parses_delta = vlie_parse_queries::counters::DIET_PARSES.get() - diet_parses_before;
 
         assert_eq!(files_delta, 0, "{language:?}: no full-file lex");
         assert_eq!(
@@ -705,8 +705,8 @@ fn full_file_fallback_increments_files_lexed_and_tokens_lexed() {
         let replaced: Arc<str> = Arc::from(source.replace("field0", "fieldZ"));
 
         let file_id = sf.file_id(&db);
-        let files_before = crate::counters::FILES_LEXED.get();
-        let tokens_before = crate::counters::TOKENS_LEXED.get();
+        let files_before = vlie_parse_queries::counters::FILES_LEXED.get();
+        let tokens_before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         apply_vfs_changes(
             &mut db,
             &[VfsChange::modify(
@@ -721,8 +721,8 @@ fn full_file_fallback_increments_files_lexed_and_tokens_lexed() {
             full_cst(&db, sf),
         );
 
-        let files_delta = crate::counters::FILES_LEXED.get() - files_before;
-        let tokens_delta = crate::counters::TOKENS_LEXED.get() - tokens_before;
+        let files_delta = vlie_parse_queries::counters::FILES_LEXED.get() - files_before;
+        let tokens_delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - tokens_before;
         assert_eq!(files_delta, 1, "{language:?}: full fallback counts 1 file");
         assert!(
             tokens_delta >= total_tokens,

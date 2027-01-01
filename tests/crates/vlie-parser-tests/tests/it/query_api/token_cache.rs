@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Incremental token-cache wiring tests for [`super::edit_open_document`] and
+//! Incremental token-cache wiring tests for [`vlie_parse_queries::queries::edit_open_document`] and
 //! `lexed` (`REQ-6215`).
 
 use std::fmt::Write as _;
@@ -16,9 +16,9 @@ use vlie_salsa::{
     apply_vfs_changes,
 };
 
-use super::{diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text};
-use crate::token_cache::TokenSnapshot;
-use crate::{ParseMode, TextEdit};
+use vlie_parse_queries::queries::{diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text};
+use vlie_parse_queries::token_cache::TokenSnapshot;
+use vlie_parse_queries::{ParseMode, TextEdit};
 
 fn setup_db() -> VlieDatabase {
     let mut db = VlieDatabase::new();
@@ -149,7 +149,7 @@ fn single_character_edit_lexes_only_affected_range_and_matches_fresh_lex() {
         // 1. Single-character edit outside any method body (full_cst/diet_cst
         //    fall back to `run_parser`, which consumes `lexed` directly).
         let edit_field = replace_substring(&source, "targetField", "targetFielx");
-        let before = crate::counters::TOKENS_LEXED.get();
+        let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         edit_open_document(&mut db, sf, &edit_field);
         let after_lex = lexed(&db, sf);
         let _ = (
@@ -157,7 +157,7 @@ fn single_character_edit_lexes_only_affected_range_and_matches_fresh_lex() {
             diet_cst(&db, sf),
             full_cst(&db, sf),
         );
-        let delta = crate::counters::TOKENS_LEXED.get() - before;
+        let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
         let base = sf.reparse_base(&db).expect("edit installs reparse_base");
         let base_tokens = base.tokens.as_ref().expect("edit installs token snapshot");
@@ -174,11 +174,11 @@ fn single_character_edit_lexes_only_affected_range_and_matches_fresh_lex() {
         // 2. Single-character edit inside a method/function body.
         let current = sf.content(&db).to_string();
         let edit_body = replace_substring(&current, "localVal", "localVar");
-        let before = crate::counters::TOKENS_LEXED.get();
+        let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         edit_open_document(&mut db, sf, &edit_body);
         let after_lex = lexed(&db, sf);
         let _ = lexer_diagnostics(&db, sf);
-        let delta = crate::counters::TOKENS_LEXED.get() - before;
+        let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
         let base = sf
             .reparse_base(&db)
@@ -201,11 +201,11 @@ fn single_character_edit_lexes_only_affected_range_and_matches_fresh_lex() {
         //    tokens, exercising stateful checkpoint restart and suffix splice.
         let current = sf.content(&db).to_string();
         let edit_split = replace_substring(&current, "targetFielx", "target Fielx");
-        let before = crate::counters::TOKENS_LEXED.get();
+        let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         edit_open_document(&mut db, sf, &edit_split);
         let after_lex = lexed(&db, sf);
         let _ = lexer_diagnostics(&db, sf);
-        let delta = crate::counters::TOKENS_LEXED.get() - before;
+        let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
         let base = sf
             .reparse_base(&db)
@@ -244,7 +244,7 @@ fn module_info_single_character_edit_reuses_token_cache_and_matches_fresh_lex() 
     let _ = (diet_cst(&db, sf), full_cst(&db, sf));
 
     let edit = replace_substring(&source, "targetPkg", "targetPkx");
-    let before = crate::counters::TOKENS_LEXED.get();
+    let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
     edit_open_document(&mut db, sf, &edit);
     let after_lex = lexed(&db, sf);
     let _ = (
@@ -252,7 +252,7 @@ fn module_info_single_character_edit_reuses_token_cache_and_matches_fresh_lex() 
         diet_cst(&db, sf),
         full_cst(&db, sf),
     );
-    let delta = crate::counters::TOKENS_LEXED.get() - before;
+    let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
     let base_tokens = sf
         .reparse_base(&db)
@@ -290,10 +290,10 @@ fn consecutive_edits_without_intermediate_lexed_query_stay_incremental() {
         // come from revision 1's `ReparseBase` without re-lexing the file.
         let text1 = sf.content(&db).to_string();
         let edit2 = replace_substring(&text1, "targetField", "targetFiel2");
-        let before = crate::counters::TOKENS_LEXED.get();
+        let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         edit_open_document(&mut db, sf, &edit2);
         let _ = lexer_diagnostics(&db, sf);
-        let delta = crate::counters::TOKENS_LEXED.get() - before;
+        let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
         assert!(
             delta < total_tokens / 10,
@@ -325,9 +325,9 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         let full_tokens = valid_tokens.tokens.len() as u64;
 
         let check_fallback = |db: &mut VlieDatabase, label: &str| {
-            let before = crate::counters::TOKENS_LEXED.get();
+            let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
             let result = lexed(db, sf);
-            let delta = crate::counters::TOKENS_LEXED.get() - before;
+            let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
             assert!(
                 delta >= full_tokens,
                 "{language:?} {label}: expected full lex (>= {full_tokens}), got {delta}"
@@ -413,9 +413,9 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         sf.set_reparse_base(&mut db)
             .to(Some(Arc::clone(&valid_base)));
         sf.set_language(&mut db).to(other_lang);
-        let before = crate::counters::TOKENS_LEXED.get();
+        let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         let switched = lexed(&db, sf);
-        let delta = crate::counters::TOKENS_LEXED.get() - before;
+        let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
         assert!(delta > 0, "{language:?}: language change must re-lex");
         assert!(!Arc::ptr_eq(switched.tokens_arc(), &valid_tokens.tokens));
         assert_eq!(switched.language(), other_lang);
@@ -434,9 +434,9 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
             )],
         );
         assert!(sf.reparse_base(&db).is_none());
-        let before = crate::counters::TOKENS_LEXED.get();
+        let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
         let after_vfs = lexed(&db, sf);
-        let delta = crate::counters::TOKENS_LEXED.get() - before;
+        let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
         assert!(delta >= full_tokens);
         assert_eq!(
             after_vfs.tokens(),
@@ -508,10 +508,10 @@ fn edit_open_document_clears_undecodable_and_updates_token_cache_incrementally()
     let _ = (diet_cst(&db, sf), full_cst(&db, sf));
 
     let edit = replace_substring(&source, "targetField", "targetFielx");
-    let before = crate::counters::TOKENS_LEXED.get();
+    let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
     edit_open_document(&mut db, sf, &edit);
     let diags = lexer_diagnostics(&db, sf);
-    let delta = crate::counters::TOKENS_LEXED.get() - before;
+    let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
     assert!(sf.undecodable(&db).is_none());
     assert!(
@@ -560,10 +560,10 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
 
     let text1 = kt_sf.content(&db).to_string();
     let edit2 = replace_substring(&text1, "qux + zap", "m1 * n2");
-    let before = crate::counters::TOKENS_LEXED.get();
+    let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
     edit_open_document(&mut db, kt_sf, &edit2);
     let after_lex = lexed(&db, kt_sf);
-    let delta = crate::counters::TOKENS_LEXED.get() - before;
+    let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
     let base_tokens = kt_sf
         .reparse_base(&db)
@@ -601,10 +601,10 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
     // mislex `\\u0041` and fail `assert_matches_fresh`.
     let j_text1 = java_sf.content(&db).to_string();
     let j_edit2 = replace_substring(&j_text1, "int foo", "long bar");
-    let before = crate::counters::TOKENS_LEXED.get();
+    let before = vlie_parse_queries::counters::TOKENS_LEXED.get();
     edit_open_document(&mut db, java_sf, &j_edit2);
     let after_lex = lexed(&db, java_sf);
-    let delta = crate::counters::TOKENS_LEXED.get() - before;
+    let delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - before;
 
     let base_tokens = java_sf
         .reparse_base(&db)
@@ -631,9 +631,9 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
 /// back to a full parse, and match a fresh lex and parse.
 #[test]
 fn trivia_only_edits_anywhere_reuse_cached_tokens_across_languages() {
-    super::trivia_edit_tests::run_java_trivia_edits();
-    super::trivia_edit_tests::run_kotlin_trivia_edits();
-    super::trivia_edit_tests::run_kotlin_script_trivia_edits();
+    super::trivia_edit::run_java_trivia_edits();
+    super::trivia_edit::run_kotlin_trivia_edits();
+    super::trivia_edit::run_kotlin_script_trivia_edits();
 }
 
 /// Sibling check for REQ-8017: `module-info.java` always falls back to a full
@@ -641,7 +641,7 @@ fn trivia_only_edits_anywhere_reuse_cached_tokens_across_languages() {
 /// still reuse the cached token snapshot without running a full-file lex.
 #[test]
 fn module_info_trivia_only_edits_reuse_cached_tokens() {
-    super::trivia_edit_tests::run_module_info_trivia_edits();
+    super::trivia_edit::run_module_info_trivia_edits();
 }
 
 /// An edit inside a body cannot splice a tree produced by another language
