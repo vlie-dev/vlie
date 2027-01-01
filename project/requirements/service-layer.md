@@ -478,7 +478,8 @@ arguments may be left out.
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs]
+  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
 A library method's or constructor's parameter names, shown by
 completion, signature help and hover, MUST come from the class file's

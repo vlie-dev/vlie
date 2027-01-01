@@ -24,7 +24,8 @@ queried name; it may over-include.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs]
 
 Declaration-index search MUST be case-insensitive in exact, prefix, and
 fuzzy subsequence modes.
@@ -196,8 +197,8 @@ its getter name, and its setter name.
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
 Find references on an overridable member MUST include, recursively,
 references to its overrides and implementations.
@@ -268,7 +269,8 @@ declares `Class<?>`.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs]
 
 A workspace symbol whose name's capital letters match a query of
 capitals in order MUST rank above a symbol matched only by a
@@ -477,7 +479,7 @@ keystroke inside an argument list.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
   tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
 
@@ -539,7 +541,7 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
   tests/crates/vlie-ide-tests/tests/it/signature_help.rs]
 
@@ -629,6 +631,7 @@ on any of them.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/scale.rs,
   crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/symbol_cache.rs,
@@ -647,8 +650,8 @@ restart, so that a warm start does not rebuild them.
   [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
   tests/layers/semantic/java/ReferencesToKotlin.java,
   tests/layers/semantic/kotlin/ReferencesByConvention.kt]
 
@@ -674,7 +677,8 @@ find-references on Java and Kotlin workspaces of 50K or more files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs]
+- tests: [crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
+  tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs]
 
 Workspace symbol search MUST support exact, prefix, fuzzy (edit distance
 up to 2), and camel-case subsequence matching, ranked by relevance.
@@ -707,8 +711,8 @@ rebuilt, leaving library symbol indexes untouched.
   tests/crates/vlie-ide-tests/tests/it/rename_member_identity.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
 Find references and rename on a method or Kotlin property MUST include
 the members it overrides and the members that override it, including
@@ -736,7 +740,7 @@ overloaded or ambiguous reference.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
 Go-to-type-definition MUST navigate to the definition of the inferred
 type of the expression at the cursor.
@@ -752,7 +756,7 @@ type of the expression at the cursor.
   tests/crates/vlie-ide-tests/tests/it/core_implementation_signatures.rs,
   tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
   tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs]
 
 Go-to-implementation MUST return every implementing type of an interface

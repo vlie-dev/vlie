@@ -351,8 +351,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
@@ -1305,8 +1305,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-ide-tests/tests/it/view_lenses.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
 The LSP server MUST return a code lens above each type, method,
 constructor, field and Kotlin property declaration, showing how many
@@ -1485,8 +1485,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
 `callHierarchy/incomingCalls` MUST list every method, constructor,
 initializer and Kotlin property accessor in the workspace that calls the
@@ -2026,9 +2026,11 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   crates/ide/vlie-ide-declaration-rendering/src/library.rs,
   crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
   crates/ide/vlie-ide-declaration-rendering/src/library/name_tests.rs,
   crates/ide/vlie-ide-declaration-rendering/src/library/source_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -2568,8 +2570,8 @@ a false K06004 error.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-symbol-queries/src/symbol.rs,
   tests/crates/vlie-ide-tests/tests/it/core_symbol_ids.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
 
 Every feature that identifies a symbol across requests or in a stored
 index MUST use a single canonical symbol identity that distinguishes any

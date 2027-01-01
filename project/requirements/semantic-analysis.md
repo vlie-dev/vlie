@@ -1493,7 +1493,8 @@ with the component's name, no parameters, and the component's type, so
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs]
 
 When hovering a JDK or library symbol whose sources JAR (or the JDK
 `src.zip`) is available, hover MUST show the Javadoc or KDoc extracted
