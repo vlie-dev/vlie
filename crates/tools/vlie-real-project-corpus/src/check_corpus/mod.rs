@@ -207,6 +207,17 @@ pub fn prepare(
     resync: bool,
     download: impl Fn(&projects::Project) -> Result<PathBuf>,
 ) -> Prepared {
+    prepare_with_clock(selected, resync, download, std::time::Instant::now)
+}
+
+/// Prepare each project and record its download and sync durations using a
+/// supplied monotonic clock, independently of the check's duration.
+pub fn prepare_with_clock(
+    selected: &[&'static projects::Project],
+    resync: bool,
+    download: impl Fn(&projects::Project) -> Result<PathBuf>,
+    mut now: impl FnMut() -> std::time::Instant,
+) -> Prepared {
     let mut prepared = Prepared {
         projects: Vec::with_capacity(selected.len()),
         undownloaded: Vec::new(),
@@ -215,10 +226,10 @@ pub fn prepare(
         times: BTreeMap::new(),
     };
     for &project in selected {
-        let started = std::time::Instant::now();
+        let started = now();
         let downloaded = download(project);
         let time = prepared.times.entry(project.name).or_default();
-        time.download = started.elapsed().as_secs_f64();
+        time.download = now().saturating_duration_since(started).as_secs_f64();
         let dir = match downloaded {
             Ok(dir) => dir,
             Err(error) => {
@@ -234,7 +245,7 @@ pub fn prepare(
                 continue;
             }
         };
-        let started = std::time::Instant::now();
+        let started = now();
         let modeled = match project.model {
             projects::Model::Sync | projects::Model::SyncExcluding(_) => {
                 sync::ensure_synced(project, &dir, resync).map_err(|e| e.to_string())
@@ -243,7 +254,7 @@ pub fn prepare(
                 .map(|()| None)
                 .map_err(|e| format!("{e:#}")),
         };
-        time.sync = started.elapsed().as_secs_f64();
+        time.sync = now().saturating_duration_since(started).as_secs_f64();
         match modeled {
             Ok(None) => {}
             // The last model stays in use, so the project isn't model-less.

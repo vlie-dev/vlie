@@ -253,6 +253,7 @@ mod check {
             cold: false,
             jobs: None,
             label: None,
+            checks_only: false,
         };
         assert!(run(&args).unwrap_err().to_string().contains("--runs"));
     }
@@ -655,6 +656,7 @@ mod edit {
             all_diagnostics: false,
             check: false,
             label: None,
+            checks_only: false,
         };
         assert!(run(args).unwrap_err().to_string().contains("--runs"));
     }
@@ -1235,7 +1237,7 @@ mod isolated_daemon {
 }
 
 mod keystroke {
-    use vlie_bench::bench::keystroke::{reparseable_body_lines, measure, reference_inputs, LOCALS_PER_METHOD, METHODS, NONE_DECLINED, reparse_figure, declined_figure, check_budget, language_for_path, validate_input_len};
+    use vlie_bench::bench::keystroke::{reparseable_body_lines, measure, reference_inputs, LOCALS_PER_METHOD, METHODS, NONE_DECLINED, reparse_figure, declined_figure, check_budget, check_reparses, language_for_path, validate_input_len};
     use std::path::Path;
     use vlie_parse_queries::{Language, ParseMode};
     use vlie_bench_harness::record::{Figure, ProjectRecord, Unit};
@@ -1359,6 +1361,7 @@ mod keystroke {
         assert!(check_budget(&projects).is_ok());
         projects[0].figures[0].samples = vec![budget * 2.0];
         projects[1].figures[2].samples = vec![budget * 3.0];
+        assert!(check_reparses(&projects).is_ok());
         let error = check_budget(&projects).unwrap_err().to_string();
         assert_eq!(
             error,
@@ -1366,6 +1369,7 @@ mod keystroke {
              Keystroke.kt: diet: minimum keystroke reparse 15.000 ms exceeds 5.000 ms"
         );
         projects[1].figures[2].samples.clear();
+        assert!(check_reparses(&projects).is_ok());
         assert!(
             check_budget(&projects)
                 .unwrap_err()

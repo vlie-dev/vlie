@@ -167,12 +167,7 @@ pub fn five_in_flight(session: &mut Session<'_>, spec: &Spec, site: &Site, label
     let newest_typed = typed(label, older.len());
     let sample = judge::judge(answer, false, |a| check::completion_has(a, label));
     session.record(spec, FIGURE, round, sample);
-    let deadline = Instant::now() + OLDER_GRACE;
-    for (i, &id) in older.iter().enumerate() {
-        let left = deadline.saturating_duration_since(Instant::now());
-        let Ok(r) = session.client.wait_response(id, left) else {
-            continue;
-        };
+    for (i, r) in collect_older_responses(older, Instant::now, |id, left| session.client.wait_response(id, left).ok()) {
         let stale = r
             .result
             .as_ref()
@@ -184,6 +179,15 @@ pub fn five_in_flight(session: &mut Session<'_>, spec: &Spec, site: &Site, label
         }
     }
     let _ = doc.restore(session);
+}
+
+/// Collect older completions using one grace deadline shared by every wait.
+/// The receiver is given only the portion of the grace period still available.
+pub fn collect_older_responses<T>(ids: &[i64], mut now: impl FnMut() -> Instant, mut receive: impl FnMut(i64, Duration) -> Option<T>) -> Vec<(usize, T)> {
+    let deadline = now() + OLDER_GRACE;
+    ids.iter().enumerate().filter_map(|(i, &id)| {
+        receive(id, deadline.saturating_duration_since(now())).map(|answer| (i, answer))
+    }).collect()
 }
 
 /// What M2 has typed of `label` when it sends completion `i`, counting from

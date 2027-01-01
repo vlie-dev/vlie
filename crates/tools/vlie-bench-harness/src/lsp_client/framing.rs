@@ -24,13 +24,22 @@ const MAX_BODY: usize = 1 << 30;
 /// message, then the reason the messages ended when it isn't the end of the
 /// output.
 pub(super) fn messages(reader: impl Read + Send + 'static) -> Receiver<Result<Message, WaitError>> {
+    messages_with_decoder(reader, |bytes| serde_json::from_slice(bytes))
+}
+
+/// Read and frame each message independently of its decoding. The decoder
+/// runs on the consumer thread and may block without delaying the next read.
+pub fn messages_with_decoder(
+    reader: impl Read + Send + 'static,
+    mut decode: impl FnMut(&[u8]) -> serde_json::Result<serde_json::Value> + Send + 'static,
+) -> Receiver<Result<Message, WaitError>> {
     let (framed, frames) = channel();
     std::thread::spawn(move || read_frames(reader, |frame| framed.send(frame).is_ok()));
     let (parsed, incoming) = channel();
     std::thread::spawn(move || {
         for frame in frames {
             let message = match frame {
-                Ok(frame) => match serde_json::from_slice(&frame.body) {
+                Ok(frame) => match decode(&frame.body) {
                     Ok(value) => Ok(Message {
                         value,
                         first: frame.first,

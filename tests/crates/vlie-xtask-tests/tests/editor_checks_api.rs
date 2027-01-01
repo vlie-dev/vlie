@@ -7,7 +7,7 @@ mod cases {
     use anyhow::bail;
     use std::process::{Command, ExitCode};
     use std::time::{Duration, Instant};
-    use vlie_xtask_editor_checks::editor_test::{Cases, ClientTestArgs, Outcome, missing, run_within};
+    use vlie_xtask_editor_checks::editor_test::{Cases, ClientTestArgs, Outcome, missing, run_within, run_within_clock};
 
     #[test]
     fn a_missing_tool_skips_unless_it_is_required() {
@@ -24,15 +24,22 @@ mod cases {
     #[cfg(unix)]
     #[test]
     fn a_process_that_outlives_its_limit_is_killed_and_reaped() {
-        let mut sleeper = Command::new("sleep");
-        sleeper.arg("30");
+        let directory = tempfile::tempdir().unwrap();
+        let pid = directory.path().join("pid");
+        let mut sleeper = Command::new("sh");
+        sleeper.args(["-c", "echo $$ > \"$1.part\"; mv \"$1.part\" \"$1\"; exec sleep 30", "sh"]).arg(&pid);
         let started = Instant::now();
-        let error = run_within(&mut sleeper, Duration::from_millis(100), true)
+        let limit = Duration::from_millis(100);
+        let mut first = true;
+        let error = run_within_clock(&mut sleeper, limit, true, || {
+            if std::mem::take(&mut first) || !pid.exists() { started } else { started + limit }
+        })
             .err()
             .expect("a process past its limit fails");
         assert!(error.to_string().contains("didn't finish in 0 seconds"));
-        // Killed, not waited out.
-        assert!(started.elapsed() < Duration::from_secs(20));
+        let pid = std::fs::read_to_string(pid).unwrap();
+        let alive = Command::new("kill").args(["-0", pid.trim()]).output().unwrap();
+        assert!(!alive.status.success(), "process {pid} still runs");
     }
 
     fn selection(tests: &[&str]) -> ClientTestArgs {

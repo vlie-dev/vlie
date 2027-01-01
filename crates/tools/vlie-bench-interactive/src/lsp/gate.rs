@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, ensure};
 use serde_json::json;
 
-use super::sources::Gaps;
 use super::{Class, REQUEST_TIMEOUT, percentile, report, sample, tokens};
 use vlie_bench_harness::budgets::Budget;
 use vlie_bench_harness::facts::check::completion_has;
@@ -76,10 +75,11 @@ pub(super) fn soak(
     candidates: &[Site],
     sampler: &Sampler,
     figures: &mut Vec<Figure>,
+    checks_only: bool,
 ) -> Result<()> {
     let target = completion_site(client, opened_uri, candidates)?;
     let mut previous_window = Instant::now();
-    soak_edits(
+    soak_edits_mode(
         client,
         &target,
         PACE,
@@ -95,6 +95,7 @@ pub(super) fn soak(
             resident_at(&readings, at).ok_or_else(|| anyhow::anyhow!("missing RSS window {window}"))
         },
         figures,
+        checks_only,
     )
 }
 
@@ -161,9 +162,13 @@ pub fn soak_edits(
     target: &SoakTarget,
     pace: Duration,
     edits: usize,
-    mut rss: impl FnMut(usize) -> Result<u64>,
+    rss: impl FnMut(usize) -> Result<u64>,
     figures: &mut Vec<Figure>,
 ) -> Result<()> {
+    soak_edits_mode(client, target, pace, edits, rss, figures, false)
+}
+
+fn soak_edits_mode(client: &mut Client, target: &SoakTarget, pace: Duration, edits: usize, mut rss: impl FnMut(usize) -> Result<u64>, figures: &mut Vec<Figure>, checks_only: bool) -> Result<()> {
     let started = Instant::now();
     let here = json!({"line": target.position.0, "character": target.position.1});
     let mut samples = vec![Vec::new(); edits / WINDOW];
@@ -186,7 +191,7 @@ pub fn soak_edits(
                     edit / WINDOW,
                 )?;
             }
-            collect_completions(&mut samples, flight.harvest(client), &target.label)?;
+            collect_completions_mode(&mut samples, flight.harvest(client), &target.label, checks_only)?;
             if (edit + 1) % WINDOW == 0 {
                 let window = (edit + 1) / WINDOW;
                 figures.push(Figure::new(
@@ -198,7 +203,7 @@ pub fn soak_edits(
         }
         Ok(())
     })();
-    let drained = collect_completions(&mut samples, flight.drain(client), &target.label);
+    let drained = collect_completions_mode(&mut samples, flight.drain(client), &target.label, checks_only);
     for (window, samples) in samples.iter().enumerate() {
         if samples.len() == WINDOW / COMPLETION_EVERY {
             figures.push(
@@ -228,6 +233,10 @@ pub fn collect_completions(
     answers: Vec<(usize, Result<Response>)>,
     label: &str,
 ) -> Result<()> {
+    collect_completions_mode(samples, answers, label, false)
+}
+
+fn collect_completions_mode(samples: &mut [Vec<f64>], answers: Vec<(usize, Result<Response>)>, label: &str, checks_only: bool) -> Result<()> {
     let mut failure = None;
     for (window, answer) in answers {
         let response = match answer {
@@ -254,15 +263,14 @@ pub fn collect_completions(
             });
             continue;
         }
-        samples[window].push(response.latency().as_secs_f64());
+        samples[window].push(if checks_only { 0.0 } else { response.latency().as_secs_f64() });
     }
     failure.map_or(Ok(()), Err)
 }
 
 /// Evaluate all recorded budgets, emitting the summary before failing CI.
-pub(super) fn check(record: &Record, gaps: &Gaps) -> Result<()> {
-    let (passed, summary) = evaluate(record, &gaps.failures, &gaps.without_tokens);
-    summary::emit(&summary)?;
+pub(super) fn check(passed: bool, summary: &str) -> Result<()> {
+    summary::emit(summary)?;
     ensure!(
         passed,
         "LSP benchmark budget breached or measurement missing"
@@ -272,13 +280,19 @@ pub(super) fn check(record: &Record, gaps: &Gaps) -> Result<()> {
 
 /// Evaluates the recorded budgets and returns the verdict and summary.
 pub fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> (bool, String) {
+    evaluate_mode(record, failures, without_tokens, false)
+}
+
+/// Check required successful replies and memory, optionally omitting latency thresholds.
+pub fn evaluate_mode(record: &Record, failures: &[String], without_tokens: &[String], checks_only: bool) -> (bool, String) {
     let mut passed = failures.is_empty() && !record.projects.is_empty();
     let mut summary = String::new();
     let _ = writeln!(
         summary,
-        "## LSP budgets\n\n{}\n\nLatency values are milliseconds. Memory growth is percent.\n\n\
+        "## LSP budgets\n\n{}\n\n{}\n\n\
          | Project | Scenario | Measured | Limit | Result |\n| --- | --- | ---: | ---: | --- |",
-        record.conditions.describe()
+        record.conditions.describe(),
+        if checks_only { "A request row counts failures. Memory growth is percent." } else { "Latency values are milliseconds. Memory growth is percent." }
     );
     for project in &record.projects {
         let mut row = |name: &str, measured: Option<f64>, limit: f64, over: bool| {
@@ -293,12 +307,12 @@ pub fn evaluate(record: &Record, failures: &[String], without_tokens: &[String])
         };
         // `failed` rejects a latency that would pass by its value alone.
         let mut latency = |name: &str, measured: Option<f64>, budget: Bound, failed: bool| {
-            row(
-                name,
-                measured.map(|value| value * 1000.0),
-                budget.limit * 1000.0,
-                failed || measured.is_none_or(|value| !budget.admits(value)),
-            );
+            if checks_only {
+                // The sample exists only when the request completed; its duration is irrelevant.
+                row(name, measured.map(|_| f64::from(u8::from(failed))), 0.0, failed || measured.is_none());
+            } else {
+                row(name, measured.map(|value| value * 1000.0), budget.limit * 1000.0, failed || measured.is_none_or(|value| !budget.admits(value)));
+            }
         };
         for (name, budget) in [
             ("cold start: syntax answer", super::COLD_START_BUDGET),
@@ -326,7 +340,7 @@ pub fn evaluate(record: &Record, failures: &[String], without_tokens: &[String])
                 .and_then(Figure::stats)
                 .is_some_and(|s| s.max > 0.0);
             latency(method, value, budget, errors);
-            if let Some(limit) = report::hard_limit(method) {
+            if !checks_only && let Some(limit) = report::hard_limit(method) {
                 latency("hover hard limit", value, limit, errors);
             }
         }

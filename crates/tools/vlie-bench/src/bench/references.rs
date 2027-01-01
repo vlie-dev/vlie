@@ -47,6 +47,9 @@ pub(super) struct ReferencesArgs {
     /// the release binary.
     #[arg(long)]
     gate: bool,
+    /// Check exact answers and interruption count without timing budgets.
+    #[arg(long)]
+    checks_only: bool,
 }
 
 #[derive(Copy, Clone)]
@@ -184,7 +187,7 @@ struct Timing {
     interruptions: usize,
 }
 
-fn request(client: &mut Client, fixture: &Fixture, token: usize) -> Result<Timing> {
+fn request(client: &mut Client, fixture: &Fixture, token: usize, checks_only: bool) -> Result<Timing> {
     let deadline = Instant::now() + TIMEOUT;
     let mut started = None;
     let mut interruptions = 0;
@@ -244,8 +247,8 @@ fn request(client: &mut Client, fixture: &Fixture, token: usize) -> Result<Timin
         let first = first.context("reference search had no first result")?;
         return Ok(Timing {
             started: start,
-            first: first.saturating_duration_since(start).as_secs_f64(),
-            complete: answer.last.saturating_duration_since(start).as_secs_f64(),
+            first: if checks_only { 0.0 } else { first.saturating_duration_since(start).as_secs_f64() },
+            complete: if checks_only { 0.0 } else { answer.last.saturating_duration_since(start).as_secs_f64() },
             interruptions,
         });
     }
@@ -257,6 +260,7 @@ fn session(
     files: usize,
     name: &'static str,
     profile_search: bool,
+    checks_only: bool,
 ) -> Result<Vec<Figure>> {
     let workspace = tempfile::tempdir()?;
     let runtime = tempfile::tempdir()?;
@@ -286,26 +290,23 @@ fn session(
         "unexpected index: {}",
         indexed.value
     );
-    let indexing = indexed
-        .first
-        .saturating_duration_since(opened)
-        .as_secs_f64();
-    let first = request(&mut client, &fixture, 0)
+    let indexing = if checks_only { 0.0 } else { indexed.first.saturating_duration_since(opened).as_secs_f64() };
+    let first = request(&mut client, &fixture, 0, checks_only)
         .with_context(|| format!("first search for {name} in {}", project.name()))?;
     // Collection can mutate the snapshot; subsequent requests measure the settled workspace.
     client.wait_notification(TIMEOUT, |event| {
         event["method"] == "$/logTrace" && event["params"]["message"] == "usage collection finished"
     })?;
     let repeated = (1..=REPEATS)
-        .map(|token| request(&mut client, &fixture, token))
+        .map(|token| request(&mut client, &fixture, token, checks_only))
         .collect::<Result<Vec<_>>>()?;
     // Move the use by one line. The expected range changes, so an outdated answer fails.
     let mut fixture = fixture;
     client.open(&fixture.user.uri, fixture.user.language, &fixture.user.text)?;
     fixture.user.text.insert(0, '\n');
     let edited = client.change(&fixture.user.uri, json!([{"text": fixture.user.text}]))?;
-    let after_edit = request(&mut client, &fixture, REPEATS + 1)?;
-    let edit_delay = edited.elapsed().as_secs_f64();
+    let after_edit = request(&mut client, &fixture, REPEATS + 1, checks_only)?;
+    let edit_delay = (!checks_only).then(|| edited.elapsed().as_secs_f64());
     let interruptions = first.interruptions
         + after_edit.interruptions
         + repeated.iter().map(|r| r.interruptions).sum::<usize>();
@@ -317,6 +318,9 @@ fn session(
         {
             writeln!(std::io::stderr(), "{line}").expect("failed printing to stderr");
         }
+    }
+    if checks_only {
+        return Ok(vec![Figure::new(INTERRUPTED, Unit::Count, vec![interruptions as f64])]);
     }
     let mut figures = vec![
         Figure::new("index wait", Unit::Seconds, vec![indexing]),
@@ -342,7 +346,7 @@ fn session(
                     + first.complete,
             ],
         ),
-        Figure::new("edit to complete", Unit::Seconds, vec![edit_delay]),
+        Figure::new("edit to complete", Unit::Seconds, vec![edit_delay.unwrap_or_default()]),
         Figure::new(INTERRUPTED, Unit::Count, vec![interruptions as f64]),
     ];
     for (phase, timing) in [("first", first), ("edited", after_edit)] {
@@ -414,8 +418,9 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
             let title = format!("{} ({files} files), {name}", project.name());
             writeln!(std::io::stdout(), "{title}").expect("failed printing to stdout");
             let reference = matches!(project, Project::Mixed) && files == REFERENCE_MIXED_FILES;
-            let budgets = budgets(name, reference);
-            match session(&binary, project, files, name, args.profile_search) {
+            let mut budgets = budgets(name, reference);
+            if args.checks_only { budgets.retain(|(name, _)| *name == INTERRUPTED); }
+            match session(&binary, project, files, name, args.profile_search, args.checks_only) {
                 Ok(figures) => {
                     let figures = with_budgets(figures, &budgets);
                     for figure in &figures {
@@ -459,7 +464,7 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
     };
     writeln!(std::io::stdout(), "saved {}", record.save(&root)?.display()).expect("failed printing to stdout");
     writeln!(std::io::stdout()).expect("failed printing to stdout");
-    summary::emit(&render_summary(&record, &failures))?;
+    summary::emit(&render_summary_mode(&record, &failures, args.checks_only))?;
     ensure!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }
@@ -521,6 +526,10 @@ const COLUMNS: &[(&str, &str)] = &[
 /// The Markdown result: one row per project and name searched for, then each
 /// failure.
 pub fn render_summary(record: &Record, failures: &[String]) -> String {
+    render_summary_mode(record, failures, false)
+}
+
+fn render_summary_mode(record: &Record, failures: &[String], checks_only: bool) -> String {
     let mut out = format!(
         "## Reference search\n\n{}\n\n",
         record.conditions.describe()
@@ -528,11 +537,12 @@ pub fn render_summary(record: &Record, failures: &[String]) -> String {
     if !record.gated {
         out.push_str("This run doesn't enforce the limits.\n\n");
     }
-    let titles: Vec<&str> = COLUMNS.iter().map(|&(title, _)| title).collect();
+    let columns: Vec<_> = COLUMNS.iter().filter(|(_, name)| !checks_only || *name == INTERRUPTED).copied().collect();
+    let titles: Vec<&str> = columns.iter().map(|&(title, _)| title).collect();
     let _ = writeln!(out, "| Project | {} | Result |", titles.join(" | "));
-    let _ = writeln!(out, "| --- |{} --- |", " ---: |".repeat(COLUMNS.len()));
+    let _ = writeln!(out, "| --- |{} --- |", " ---: |".repeat(columns.len()));
     for project in &record.projects {
-        let cells: Vec<String> = COLUMNS
+        let cells: Vec<String> = columns
             .iter()
             .map(|&(_, name)| cell(project.figure(name)))
             .collect();

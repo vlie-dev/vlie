@@ -374,7 +374,7 @@ esac
     assert!(outputs.contains("prep_run=4242\n"), "{outputs}");
 
     // A tag builds without PGO and BOLT, also when something asks for them.
-    let asked = [("PGO", "true"), ("BOLT", "true"), ("MEASURE", "true")];
+    let asked = [("PGO", "true"), ("BOLT", "true")];
     let empty = asked.map(|(name, _)| (name, ""));
     for env in [&asked, &empty] {
         let (out, outputs) = check_tag("push", &passing.to_string(), env)?;
@@ -427,12 +427,7 @@ esac
         assert!(out.status.success(), "{out:?}");
         let expected = format!("pgo={}\nbolt={}\n", pgo == "true", bolt == "true");
         assert!(outputs.contains(&expected), "{outputs}");
-        // Without a pass there is nothing to compare with the plain build.
-        let measured = [asked[0], asked[1], ("MEASURE", "true")];
-        let (out, outputs) = check_tag("workflow_dispatch", "", &measured)?;
-        let any = pgo == "true" || bolt == "true";
-        assert_eq!(out.status.success(), any, "{out:?}");
-        assert_eq!(outputs.is_empty(), !any, "{outputs}");
+
     }
 
     git(&["commit", "--allow-empty", "-qm", "fix(cli): not on main"])?;

@@ -320,7 +320,13 @@ fn render_release(out: &mut String, sections: &Sections) {
     }
     let seconds =
         |value: Option<f64>| value.map_or_else(|| "–".to_owned(), |value| format!("{value:.1} s"));
-    let trials = sections.first_use.iter().map(|trial| {
+    if sections.first_use.iter().any(|trial| trial.checks_only) {
+        let trials = sections.first_use.iter().filter(|trial| trial.checks_only).map(|trial| {
+            vec![trial.project.clone(), trial.cache.clone(), trial.error.clone().unwrap_or_else(|| "passed".to_owned())]
+        });
+        table(out, "First-use diagnostics", &["Project", "Caches", "Result"], trials);
+    }
+    let trials = sections.first_use.iter().filter(|trial| !trial.checks_only).map(|trial| {
         vec![
             trial.project.clone(),
             trial.cache.clone(),

@@ -6,7 +6,6 @@
 
 use std::fmt;
 
-use anyhow::{Result, ensure};
 use clap::Args;
 use clap::builder::FalseyValueParser;
 use serde_json::Value;
@@ -24,17 +23,9 @@ pub struct Passes {
 }
 
 impl Passes {
-    /// The passes of a run that asks for these. A run that publishes has none,
-    /// and a comparison with the plain build needs one.
-    pub fn of_run(self, publishes: bool, measures: bool) -> Result<Self> {
-        if publishes {
-            return Ok(Self::default());
-        }
-        ensure!(
-            !measures || self.any(),
-            "measure compares an optimized build with the plain one, so turn on pgo or bolt too"
-        );
-        Ok(self)
+    /// The passes of a run that asks for these. A run that publishes has none.
+    pub fn of_run(self, publishes: bool) -> Self {
+        if publishes { Self::default() } else { self }
     }
 
     pub const fn any(self) -> bool {

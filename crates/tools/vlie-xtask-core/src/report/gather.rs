@@ -192,10 +192,10 @@ impl Gathered {
             });
         } else if name == COVERAGE {
             self.read_coverage(name, folder);
-        } else if name == "first-use-timings" {
+        } else if matches!(name, "first-use-timings" | "first-use-checks") {
             let files = Ok(vec![folder.join("first-use.json")]);
             self.read(name, Section::FirstUse, files, |this, _, trials| {
-                this.add_first_use(trials);
+                this.add_first_use(trials, name == "first-use-checks");
                 Ok(())
             });
         } else if name == "pgo-compare" {
@@ -552,7 +552,7 @@ impl Gathered {
     /// The trials, and their budget as a record of the kind `first-use`. The
     /// trials don't say what machine they ran on, so no comparison uses them
     /// (`REQ-3920`). A trial that failed is a finding, and no budget judges it.
-    fn add_first_use(&mut self, trials: Vec<Trial>) {
+    fn add_first_use(&mut self, trials: Vec<Trial>, checks_only: bool) {
         for project in FIRST_USE_PROJECTS {
             for cache in ["cold", "cached"] {
                 let is_it = |trial: &&Trial| trial.project == project && trial.cache == cache;
@@ -561,6 +561,11 @@ impl Gathered {
                     Some(Trial {
                         error: Some(error), ..
                     }) => &format!("failed: {error}"),
+                    Some(trial) if checks_only && !(trial.checks_only
+                        && trial.installed == Some(true) && trial.trusted == Some(true)
+                        && trial.sync_accept_event.is_some() && trial.sync_start_event.is_some()
+                        && trial.first_syntax_event.zip(trial.sync_end_event).is_some_and(|(syntax, sync)| syntax < sync)
+                        && trial.sync_end_event.zip(trial.first_correct_semantic_event).is_some_and(|(sync, semantic)| sync < semantic)) => "has missing or out-of-order first-use events",
                     Some(_) => continue,
                 };
                 let message = format!("the {cache} first use of {project} {problem}");
@@ -569,7 +574,7 @@ impl Gathered {
             }
         }
         let projects: Vec<Project> = trials
-            .iter()
+            .iter().filter(|_| !checks_only)
             .filter(|trial| trial.cache == "cached" && trial.error.is_none())
             .map(|trial| Project {
                 name: format!("{} ({})", trial.project, trial.cache),

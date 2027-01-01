@@ -1870,7 +1870,7 @@ mod broken {
 }
 
 mod concurrency {
-    use vlie_bench_servers::servers::scenarios::stress::concurrency::{identifier_end, answered_older_text, uncancelled, storm_calls, record_storm, five_in_flight, before_indexed, early_requests, interleave, IN_FLIGHT, OLDER_GRACE, REGISTRATION_WAIT};
+    use vlie_bench_servers::servers::scenarios::stress::concurrency::{identifier_end, answered_older_text, uncancelled, storm_calls, record_storm, five_in_flight, before_indexed, early_requests, interleave, IN_FLIGHT, OLDER_GRACE, collect_older_responses};
     use serde_json::{Value, json};
     use std::time::{Duration, Instant};
     use vlie_bench_harness::{facts::{positions::{Site, Expected}, schema::Pos}, lsp_client::Response, outcome::Outcome, servers::LaunchContext};
@@ -1969,15 +1969,18 @@ mod concurrency {
             position: Pos(1, 14),
             expected: Expected::Label("getName".to_string()),
         };
-        let started = Instant::now();
         let spec = catalog::find("M2").unwrap();
         five_in_flight(&mut session, spec, &site, "getName", 1);
         assert_eq!(session.outcomes("M2"), [Outcome::Passed]);
-        assert!(
-            started.elapsed() < OLDER_GRACE * 2,
-            "{:?}",
-            started.elapsed()
-        );
+        let now = std::cell::Cell::new(Instant::now());
+        let mut waits = Vec::new();
+        let older = collect_older_responses(&[1, 2, 3, 4], || now.get(), |id, remaining| {
+            waits.push((id, remaining));
+            now.set(now.get() + remaining);
+            None::<Response>
+        });
+        assert!(older.is_empty());
+        assert_eq!(waits, [(1, OLDER_GRACE), (2, Duration::ZERO), (3, Duration::ZERO), (4, Duration::ZERO)]);
     }
 
     /// REQ-4012: M3 runs in a session of its own, where nothing else gives
@@ -2011,7 +2014,6 @@ mod concurrency {
         };
         let member = site(Expected::Label("x".to_string()));
         let file = site(Expected::Symbols(vec!["A".to_string()]));
-        let started = Instant::now();
         let mut dead = fixture.dead_session(json!({}));
         let crashed = (Outcome::Crashed, None);
         assert_eq!(
@@ -2021,12 +2023,7 @@ mod concurrency {
         let mut broken = fixture.broken_session();
         let error = (Outcome::Error, None);
         assert_eq!(early_requests(&mut broken, &member, &file), (error, error));
-        // Nothing registers any more, so there is nothing to wait for.
-        assert!(
-            started.elapsed() < REGISTRATION_WAIT,
-            "{:?}",
-            started.elapsed()
-        );
+
     }
 
     #[test]

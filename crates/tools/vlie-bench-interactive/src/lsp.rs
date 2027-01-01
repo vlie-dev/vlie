@@ -122,6 +122,9 @@ pub struct LspArgs {
     /// Enforce release latency budgets and run the 5,000-edit soak.
     #[arg(long, requires = "project")]
     pub gate: bool,
+    /// Enforce request correctness and the RSS soak without latency budgets.
+    #[arg(long, requires = "gate")]
+    pub checks_only: bool,
 }
 
 /// A request class and its budget at p95 (ADR-0442).
@@ -329,6 +332,7 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
                     args.positions,
                     &sites,
                     args.gate,
+                    args.checks_only,
                     hooks,
                 ) {
                     Ok(run) => {
@@ -366,19 +370,25 @@ pub fn run(args: LspArgs, hooks: &LspHooks) -> Result<()> {
     if projects.is_empty() && !args.gate {
         bail!("no project to measure under {}", corpus.display());
     }
-    let record = Record {
+    let mut record = Record {
         kind: if args.gate { "lsp-gate" } else { "lsp" }.to_string(),
         label: args.label.unwrap_or_else(|| "lsp".to_string()),
         gated: args.gate,
         conditions,
         projects,
     };
-    report::print(&record);
+    let verdict = if args.gate { Some(gate::evaluate_mode(&record, &gaps.failures, &gaps.without_tokens, args.checks_only)) } else { None };
+    if args.checks_only {
+        record.retain_checks();
+        record.print_checks();
+    } else {
+        report::print(&record);
+    }
     let path = record.save(&root)?;
     let _ = writeln!(std::io::stdout());
     let _ = writeln!(std::io::stdout(), "saved {}", path.display());
-    if args.gate {
-        gate::check(&record, &gaps)?;
+    if let Some((passed, summary)) = verdict {
+        gate::check(passed, &summary)?;
     }
     Ok(())
 }
@@ -462,6 +472,7 @@ fn session(
     positions: usize,
     sites: &JavaSites,
     gate: bool,
+    checks_only: bool,
     hooks: &LspHooks,
 ) -> Result<Run> {
     let file = documents.measured;
@@ -472,7 +483,7 @@ fn session(
         .arg("lsp")
         .env("VLIE_NO_RELEASE_CHECK", "1")
         .env("VLIE_NO_DAEMON", "1");
-    command.env("VLIE_LOG", tokens::LOG_FILTER);
+    if !checks_only { command.env("VLIE_LOG", tokens::LOG_FILTER); }
     let mut client = Client::spawn(command, None, Box::new(reply_to))?;
     let sampler = if gate {
         Some(Sampler::start(
@@ -524,9 +535,9 @@ fn session(
     if gate && folding.result.is_err() {
         bail!("cold syntax request failed");
     }
-    let cold_start = seconds(folding.first, started);
+    let cold_start = sample_seconds(folding.first, started, checks_only);
     let indexed = client.wait_notification(Duration::from_secs(1800), indexed_event)?;
-    let index = seconds(indexed.first, started);
+    let index = sample_seconds(indexed.first, started, checks_only);
     // Keep already received notifications: small workspaces may finish
     // collection before the diagnostic request returns.
     // Full semantic availability: the document's own diagnostics.
@@ -534,7 +545,7 @@ fn session(
         .context("readiness diagnostic request failed")?;
     // The steady state: the background collection that indexing starts is
     // done, so a request doesn't wait on the queries it computes.
-    let collecting = Instant::now();
+    let collecting = (!checks_only).then(Instant::now);
     let collected = loop {
         let event = client.wait_notification(Duration::from_secs(1800), |m| {
             m["method"] == "$/logTrace" && m["params"]["message"] == "usage collection finished"
@@ -543,7 +554,7 @@ fn session(
             break event;
         }
     };
-    let warm_up = seconds(collected.first, collecting);
+    let warm_up = collecting.map_or(0.0, |at| seconds(collected.first, at));
     let short_file = if text.lines().count() <= SHORT_DOCUMENT_LINES {
         None
     } else {
@@ -560,20 +571,21 @@ fn session(
     } else {
         short_uri.as_deref()
     };
-    let sampled = sample::sample(
+    let sampled = sample::sample_mode(
         &mut client,
         &uri,
         &text,
         positions,
         &sites.private,
         short_target,
+        checks_only,
     )?;
-    let keystrokes = keystrokes_with(&mut client, &uri, &text, hooks.keystroke_line)?;
+    let keystrokes = keystrokes_mode(&mut client, &uri, &text, hooks.keystroke_line, checks_only)?;
     if let Some(secondary_uri) = short_uri {
         client.close(&secondary_uri)?;
     }
     let tokens = match documents.tokens {
-        Some(file) => tokens::sample(&mut client, file, &uri, positions)?,
+        Some(file) => tokens::sample_mode(&mut client, file, &uri, positions, checks_only)?,
         None => Vec::new(),
     };
     let mut failures = Vec::new();
@@ -584,7 +596,7 @@ fn session(
         } else {
             (hooks.kotlin_sites)(file, &text)
         };
-        let result = gate::soak(&mut client, &uri, &candidates, &sampler, &mut figures);
+        let result = gate::soak(&mut client, &uri, &candidates, &sampler, &mut figures, checks_only);
         if let Err(error) = result {
             failures.push(format!("soak: {error:#}"));
         }
@@ -633,13 +645,19 @@ fn session(
 
 /// Wait for the document's diagnostic answer before taking measurements.
 pub fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Response> {
-    let deadline = Instant::now() + timeout;
+    readiness_with_clock(client, uri, timeout, Instant::now)
+}
+
+/// Wait for a diagnostic response against a supplied monotonic clock. A
+/// cancellation can be retried only within the original request deadline.
+pub fn readiness_with_clock(client: &mut Client, uri: &str, timeout: Duration, mut now: impl FnMut() -> Instant) -> Result<Response> {
+    let deadline = now() + timeout;
     let mut last_cancellation = None;
     loop {
         let response = match client.request(
             "textDocument/diagnostic",
             json!({"textDocument": {"uri": uri}}),
-            deadline.saturating_duration_since(Instant::now()),
+            deadline.saturating_duration_since(now()),
         ) {
             Ok(response) => response,
             Err(error) if error.downcast_ref::<WaitError>() == Some(&WaitError::Timeout) => {
@@ -654,7 +672,7 @@ pub fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Re
             Ok(_) => return Ok(response),
             Err(error)
                 if error["code"].as_i64() == Some(SERVER_CANCELLED)
-                    && Instant::now() < deadline =>
+                    && now() < deadline =>
             {
                 last_cancellation = Some(error.clone());
             }
@@ -675,6 +693,10 @@ pub fn keystrokes_with(
     text: &str,
     keystroke_line: fn(&str, &str) -> usize,
 ) -> Result<Vec<f64>> {
+    keystrokes_mode(client, uri, text, keystroke_line, false)
+}
+
+fn keystrokes_mode(client: &mut Client, uri: &str, text: &str, keystroke_line: fn(&str, &str) -> usize, checks_only: bool) -> Result<Vec<f64>> {
     let warm = client.request(
         "textDocument/foldingRange",
         json!({"textDocument": {"uri": uri}}),
@@ -704,10 +726,15 @@ pub fn keystrokes_with(
             bail!("keystroke syntax request failed");
         }
         if keystroke < KEYSTROKES {
-            times.push(seconds(folding.first, typed));
+            times.push(sample_seconds(folding.first, typed, checks_only));
         }
     }
     Ok(times)
+}
+
+/// A successful sample is a presence marker during correctness-only runs.
+fn sample_seconds(end: Instant, start: Instant, checks_only: bool) -> f64 {
+    if checks_only { 0.0 } else { seconds(end, start) }
 }
 
 /// The seconds from `start` to `end`, zero when `end` came first.

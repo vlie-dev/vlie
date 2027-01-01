@@ -315,6 +315,26 @@ pub struct Record {
 }
 
 impl Record {
+    /// Keep only memory, counters and correctness figures for automated checks.
+    pub fn retain_checks(&mut self) {
+        for project in &mut self.projects {
+            project.figures.retain(|figure| figure.unit != Unit::Seconds);
+        }
+    }
+
+    /// Display only the retained non-time figures of a checks-only run.
+    pub fn print_checks(&self) {
+        use std::io::Write as _;
+        let mut out = std::io::stdout().lock();
+        for project in &self.projects {
+            let _ = writeln!(out, "{}", project.name);
+            for figure in &project.figures {
+                let value = figure.measured().map_or_else(|| "missing".to_owned(), |value| figure.unit.show(value));
+                let _ = writeln!(out, "  {}: {value}", figure.name);
+            }
+        }
+    }
+
     /// Write the record to `target/bench/<revision>-<label>.json`, returning
     /// the path.
     pub fn save(&self, root: &Path) -> Result<PathBuf> {

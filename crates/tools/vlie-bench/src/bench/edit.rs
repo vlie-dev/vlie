@@ -66,6 +66,9 @@ pub struct EditArgs {
     /// revision.
     #[arg(long)]
     pub label: Option<String>,
+    /// Retain the edit work counters and memory without timing the edits.
+    #[arg(long, conflicts_with = "check")]
+    pub checks_only: bool,
 }
 
 /// The time a body edit may take to its file's current diagnostics
@@ -121,7 +124,7 @@ pub fn run(args: EditArgs) -> Result<()> {
                     args.runs,
                     file.strip_prefix(&project.dir).unwrap_or(file).display()
                 ).expect("failed printing to stderr");
-                open_figures(&binary, project, file, &args)
+                if args.checks_only { Ok(Vec::new()) } else { open_figures(&binary, project, file, &args) }
             },
             |file| edit_figures(project, file, &args),
         )?
@@ -142,14 +145,19 @@ pub fn run(args: EditArgs) -> Result<()> {
     let label = args
         .label
         .unwrap_or_else(|| default_label(&conditions.cache, args.all_diagnostics));
-    let record = Record {
+    let mut record = Record {
         kind: "edit".to_string(),
         label,
         gated: args.check,
         conditions,
         projects,
     };
-    report(&record, args.all_diagnostics);
+    if args.checks_only {
+        record.retain_checks();
+        record.print_checks();
+    } else {
+        report(&record, args.all_diagnostics);
+    }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
@@ -427,13 +435,12 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
 
     // Analyze everything once, as an editor does after loading, so every edit
     // is measured against warm memos.
-    let started = Instant::now();
+    let started = (!args.checks_only).then(Instant::now);
     session.diagnostics(&all)?;
-    let mut figures = vec![Figure::new(
-        "edit:initial",
-        Unit::Seconds,
-        vec![started.elapsed().as_secs_f64()],
-    )];
+    let mut figures = Vec::new();
+    if let Some(started) = started {
+        figures.push(Figure::new("edit:initial", Unit::Seconds, vec![started.elapsed().as_secs_f64()]));
+    }
 
     for kind in [EditKind::Body, EditKind::Signature] {
         let text = edit(file, &original, kind).context("the chosen file has no method to edit")?;
@@ -442,13 +449,13 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
         let (mut file_work, mut project_work) = (Vec::new(), Vec::new());
         for _ in 0..args.runs {
             let before = vlie_analysis::counters::work_counts();
-            let started = Instant::now();
+            let started = (!args.checks_only).then(Instant::now);
             session.set_text(edited, text.clone());
             session.diagnostics(&[edited])?;
-            to_file.push(started.elapsed().as_secs_f64());
+            if let Some(started) = started { to_file.push(started.elapsed().as_secs_f64()); }
             let after_file = vlie_analysis::counters::work_counts();
             session.diagnostics(&all)?;
-            to_project.push(started.elapsed().as_secs_f64());
+            if let Some(started) = started { to_project.push(started.elapsed().as_secs_f64()); }
             let after_project = vlie_analysis::counters::work_counts();
             file_work = vlie_runtime::counters::delta(&before, &after_file);
             project_work = vlie_runtime::counters::delta(&after_file, &after_project);

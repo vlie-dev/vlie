@@ -322,6 +322,22 @@ pub(super) struct Trial {
     pub(super) first_syntax_s: Option<f64>,
     pub(super) sync_end_s: Option<f64>,
     pub(super) first_correct_semantic_s: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) checks_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) installed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) trusted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) sync_accept_event: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) sync_start_event: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) first_syntax_event: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) sync_end_event: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) first_correct_semantic_event: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) error: Option<String>,
 }

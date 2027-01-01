@@ -52,6 +52,7 @@ fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> R
     assert!(jobs["first-use"].contains("needs: [verify]"));
     assert!(jobs["first-use"].contains("uses: ./.github/workflows/first-use.yml"));
     assert!(jobs["first-use"].contains("distribution: ${{ inputs.artifact }}"));
+    assert!(jobs["first-use"].contains("checks-only: true"));
     assert!(jobs["publish"].contains("needs: [meta, packaging, verify, report]"));
     assert!(jobs["publish"].contains("preparation_run: ${{ needs.meta.outputs.prep_run }}"));
     assert!(jobs["release"].contains("needs: [draft, verify-installers]"));

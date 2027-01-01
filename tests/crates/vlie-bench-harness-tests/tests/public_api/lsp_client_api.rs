@@ -40,10 +40,10 @@ const BROKEN_FRAMING: &str = "the server broke the message framing";
 
 /// The fake server stamps the instant it writes each response's first
 /// byte, in the same process clock as the client, so the client's
-/// first-byte stamp must sit right after it, however slow the server's
-/// injected delay was.
+/// first-byte stamp must follow the write, and the last byte must not
+/// precede the first.
 #[test]
-fn the_first_byte_stamp_follows_the_servers_write_within_a_millisecond() {
+fn the_first_byte_stamp_follows_the_servers_write() {
     let (mut client, server) = connected();
     let (stamps, written): (Sender<Instant>, _) = channel();
     let server_thread = std::thread::spawn(move || {
@@ -51,13 +51,11 @@ fn the_first_byte_stamp_follows_the_servers_write_within_a_millisecond() {
         let mut writer = server;
         for _ in 0..21 {
             let request = read_frame(&mut reader).unwrap();
-            std::thread::sleep(Duration::from_millis(20));
             let bytes = frame(&json!({"jsonrpc": "2.0", "id": request["id"], "result": []}));
             stamps.send(Instant::now()).unwrap();
             writer.write_all(&bytes).unwrap();
         }
     });
-    let mut gaps = Vec::new();
     for _ in 0..21 {
         let response = client
             .request(
@@ -67,15 +65,11 @@ fn the_first_byte_stamp_follows_the_servers_write_within_a_millisecond() {
             )
             .unwrap();
         let server_wrote = written.recv().unwrap();
-        gaps.push(response.first.saturating_duration_since(server_wrote));
-        assert!(response.latency() >= Duration::from_millis(20));
+        assert!(response.sent <= server_wrote);
+        assert!(server_wrote <= response.first);
+        assert!(response.first <= response.last);
+        assert_eq!(response.latency(), response.first.duration_since(response.sent));
     }
-    gaps.sort();
-    assert!(
-        gaps[10] < Duration::from_millis(1),
-        "p50 gap {:?}",
-        gaps[10]
-    );
     server_thread.join().unwrap();
 }
 
@@ -96,7 +90,6 @@ fn a_slow_large_answer_stamps_its_first_and_last_byte_apart() {
         }
     }
 
-    let delay = Duration::from_millis(50);
     let timeout = Duration::from_secs(5);
     let (client_end, server) = connected_streams();
     let (signal, first_read) = channel();
@@ -123,7 +116,6 @@ fn a_slow_large_answer_stamps_its_first_and_last_byte_apart() {
         let first = Instant::now();
         writer.write_all(&bytes[..half]).unwrap();
         let after_first_read = first_read.recv_timeout(timeout).unwrap();
-        std::thread::sleep(delay);
         let second = Instant::now();
         writer.write_all(&bytes[half..]).unwrap();
         stamps.send((first, after_first_read, second)).unwrap();
@@ -150,11 +142,7 @@ fn a_slow_large_answer_stamps_its_first_and_last_byte_apart() {
         response.last,
         second
     );
-    let gap = second.saturating_duration_since(after_first_read);
-    assert!(
-        gap >= delay,
-        "expected at least {delay:?} between parts, measured {gap:?}"
-    );
+    let gap = second.duration_since(after_first_read);
     assert!(
         response.to_last_byte() >= response.latency() + gap,
         "to_last_byte {:?} was not separated from latency {:?} by gap {gap:?}",
@@ -314,27 +302,23 @@ fn a_large_answer_is_not_parsed_before_the_next_read() {
 
     let numbers: Vec<u32> = (0..1_000_000).collect();
     let bytes = frame(&json!({"id": 1, "result": numbers}));
-    let started = Instant::now();
-    let parsed: Value =
-        serde_json::from_slice(&bytes[bytes.iter().position(|b| *b == b'{').unwrap()..]).unwrap();
-    let parsing = started.elapsed();
-    assert_eq!(parsed["id"], 1);
+
     let chunks: Vec<Vec<u8>> = bytes.chunks(32 * 1024).map(<[u8]>::to_vec).collect();
+    let reads = chunks.len() + 1; // including the read that finds EOF
     let (calls, called) = channel();
     let reader = Chunks {
         chunks: chunks.into_iter(),
         calls,
     };
-    let mut client = Client::over(reader, std::io::sink(), Box::new(|_| Value::Null));
-    let id = client.send_request("test", json!({})).unwrap();
-    assert_eq!(id, 1);
-    client.wait_response(id, Duration::from_secs(60)).unwrap();
-    // The last call finds the end of the output; the one before it
-    // returned the last bytes of the answer.
-    let calls: Vec<Instant> = called.iter().collect();
-    let gap = calls[calls.len() - 1] - calls[calls.len() - 2];
-    assert!(
-        gap < parsing / 2,
-        "the reader was away for {gap:?}; parsing the answer takes {parsing:?}"
-    );
+    let messages = vlie_bench_harness::lsp_client::framing::messages_with_decoder(reader, move |bytes| {
+        // Decoding holds this thread until the reader has returned for EOF.
+        // A combined reader/decoder thread would deadlock at this barrier.
+        for _ in 0..reads {
+            called.recv_timeout(Duration::from_secs(60)).expect("the reader did not continue while decoding");
+        }
+        serde_json::from_slice(bytes)
+    });
+    let answer = messages.recv_timeout(Duration::from_secs(60)).unwrap().unwrap();
+    assert_eq!(answer.value["id"], 1);
+    assert_eq!(answer.value["result"].as_array().unwrap().len(), numbers.len());
 }

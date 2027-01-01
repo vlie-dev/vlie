@@ -72,7 +72,7 @@ fn a_sync_that_waits_for_another_one_can_be_cancelled() {
     let (first, _) = run(workspace.options());
     wait_for(&started);
     let (second, hears) = run(workspace.options().cancellable(Arc::clone(&cancel)));
-    assert!(still_waiting(&hears));
+    assert!(still_waiting(&root, 1, &hears));
     cancel.store(true, Ordering::SeqCst);
     let second = second.join().unwrap();
     assert!(matches!(second, Err(SyncError::Cancelled)), "{second:?}");

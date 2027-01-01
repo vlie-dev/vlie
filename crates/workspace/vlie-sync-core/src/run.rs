@@ -123,6 +123,13 @@ impl LockFile {
             .unwrap_or_else(|_| self.path.clone())
     }
 
+    /// The number of local requests queued for this build root's sync lock.
+    /// A snapshot is useful for reporting contention independently of the
+    /// process-wide lock's ownership.
+    pub fn queued_requests(&self) -> usize {
+        WAITERS.lock().get(&self.queue_key()).map_or(0, VecDeque::len)
+    }
+
     /// The lock, or this file again while another sync holds it.
     fn try_lock(self) -> Result<Result<SyncLockGuard, Self>, SyncError> {
         match self.file.try_lock() {

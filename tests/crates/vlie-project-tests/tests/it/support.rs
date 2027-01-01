@@ -200,8 +200,17 @@ pub(crate) fn spawn_reporting<T: Send + 'static>(
     (handle, hears)
 }
 
-/// Whether the call `hears` reports on is still running after a wait long
-/// enough for one that doesn't block to return.
-pub(crate) fn still_waiting(hears: &std::sync::mpsc::Receiver<()>) -> bool {
-    hears.recv_timeout(Duration::from_millis(300)).is_err()
+/// Wait for a build's actual lock queue to contain `requests` requests,
+/// checking that the latest request hasn't returned while the lock is held.
+pub(crate) fn still_waiting(root: &Path, requests: usize, hears: &std::sync::mpsc::Receiver<()>) -> bool {
+    let lock = vlie_sync_core::run::LockFile::open(root).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if !matches!(hears.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+            return false;
+        }
+        if lock.queued_requests() >= requests { return true; }
+        assert!(Instant::now() < deadline, "sync did not queue at {}", root.display());
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

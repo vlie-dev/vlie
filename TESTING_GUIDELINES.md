@@ -30,19 +30,18 @@ can carry a compiler verdict and a source inside a Rust string can't.
 | Kind            | Location                                                                         |
 | --------------- | -------------------------------------------------------------------------------- |
 | Gold fixture    | `tests/diagnostics/` or `tests/layers/` at the workspace                         |
-| Unit test       | `tests/crates/<crate>-tests/` (legacy private inline tests remain until Stage 3) |
+| Unit test       | `tests/crates/<crate>-tests/` |
 | Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                   |
 | Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests   |
 | Inline snapshot | `expect_test` in the test that owns it                                           |
 
 Keep no `tests/` directories under `crates/` or at root `tests/it/`, and
-add no new inline tests inside `crates/*/src/`. All test crates, test
+keep no inline tests or test-only helpers inside `crates/` or root `src/`. All test crates, test
 support, mocks, gold harnesses, and meta suites live under
 `tests/crates/`. Do not add new multi-crate Rust integration test files;
 multi-crate integration belongs in `vlie-testsuite` and gold fixtures,
-while relocated legacy external tests in `tests/crates/<crate>-tests/`
-are converted to isolated public-API unit tests in each crate's Stage 3
-issue. A test file stays a binary of its own, and says why in its
+while every unit test exercises the public API of its owner. A public
+production component must have a reason to exist independently of a test. A test file stays a binary of its own, and says why in its
 comment, only when another test in its process would change its result:
 it reads process-wide counters, sets a process-wide hook or policy, has
 its own global allocator, or runs its own harness.
@@ -482,12 +481,16 @@ shows both.
   cost about 2.7%.
 - Add a counter before you reach for a timer or a profiler, descending
   project, file, body, call site, then counter.
-- Add a benchmark to the `vlie-bench` crate. Run time and memory
-  benchmarks locally. Nightly runs check the fixed reference workspace
-  memory gate and the LSP latency and editing-session memory gate
-  (`SPC-0830`). Run the `vlie check` timing on the eight-project
-  multilingual probe set with `mise run bench:check`, which saves its
-  figures under `target/bench/`.
+- Add a benchmark to the `vlie-bench` crate when measuring speed.
+  Run benchmark commands by hand. CI, nightly and release preparation and
+  build check correct answers, memory and counted work. They do not measure
+  speed. The separate benchmark run is tracked by #4142.
+- A test checks event order, counters or a controlled clock instead of
+  elapsed time. A generous timeout is a hang guard only. Behavioral time
+  limits (lock waits and script deadlines) remain part of the API contract.
+- CI aims for jobs of ten minutes, with the main build exempt. The final
+  report names jobs above that target and their longest step. A missed
+  target never fails or cancels a job.
 - If a performance change alters documented behavior, update the
   specification in the same pull request.
 

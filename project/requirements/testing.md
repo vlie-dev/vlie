@@ -828,13 +828,12 @@ fixture names its upstream source and copies none of it.
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
-CI's test job MUST enforce a per-test time limit so that any test
-exceeding the limit fails and is reported by name. The same limit MUST
-apply independently to each trial of the gold jobs. The trial of a Java
-diagnostics fixture includes its reachability agreement check.
-
-Without per-test timeouts, slow or hung tests silently inflate job
-runtime without identifying the offending test.
+CI's test jobs MUST report a hung test by name and use a generous hang
+guard, independently for each nextest test and each gold trial. The trial
+of a Java diagnostics fixture includes its reachability agreement check.
+A duration is no speed verdict. Tests MUST check answers, order, counted
+work or a controlled clock. Performance targets are evaluated only in the
+separate benchmark run (#4142).
 
 ## REQ-9432
 

@@ -19,10 +19,6 @@ on:
         description: Lay out the engine with BOLT on the Linux platforms that support it
         type: boolean
         default: false
-      measure:
-        description: Time the engine with PGO, BOLT or both against the plain dist engine. Needs one of them
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -78,7 +74,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PGO: ${{ inputs.pgo }}
           BOLT: ${{ inputs.bolt }}
-          MEASURE: ${{ inputs.measure }}
         run: mise run release:check-tag
       - env:
           PGO: ${{ steps.version.outputs.pgo }}
@@ -97,7 +92,6 @@ jobs:
       version: ${{ needs.meta.outputs.version }}
       pgo: ${{ needs.meta.outputs.pgo == 'true' }}
       bolt: ${{ needs.meta.outputs.bolt == 'true' }}
-      measure: ${{ inputs.measure == true }}
     secrets: inherit
 
   # Exercises the documented `cargo install` command from the release tag into
@@ -276,7 +270,7 @@ jobs:
       - uses: ./.github/actions/release-xtask
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{binary-*,build-info,verification-*,first-use-timings,pgo-compare}"
+          pattern: "{binary-*,build-info,verification-*,first-use-checks}"
           path: ${{ runner.temp }}/artifacts
       - name: Write the report
         env:

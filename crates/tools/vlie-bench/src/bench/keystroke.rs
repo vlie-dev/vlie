@@ -53,6 +53,9 @@ pub(crate) struct KeystrokeArgs {
     /// The name the results are saved under in `target/bench/`.
     #[arg(long)]
     label: Option<String>,
+    /// Check incremental reparse availability without timing it.
+    #[arg(long)]
+    checks_only: bool,
 }
 
 pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
@@ -87,7 +90,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     for (name, language, text) in inputs {
         let mut figures = Vec::new();
         for mode in [ParseMode::Full, ParseMode::Diet] {
-            figures.extend(measure(&text, language, mode, args.keystrokes)?);
+            figures.extend(measure_mode(&text, language, mode, args.keystrokes, args.checks_only)?);
         }
         projects.push(ProjectRecord {
             name,
@@ -103,12 +106,12 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
         conditions,
         projects,
     };
-    report(&record);
+    if args.checks_only { record.print_checks(); } else { report(&record); }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");
     if args.check {
-        check_budget(&record.projects)?;
+        check_budget_mode(&record.projects, args.checks_only)?;
     }
     Ok(())
 }
@@ -206,6 +209,15 @@ pub fn declined_figure(mode: ParseMode) -> &'static str {
 /// reparse incrementally before the run, so a declined one is a defect that
 /// the minimum of the other samples would hide.
 pub fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
+    check_budget_mode(projects, false)
+}
+
+/// Check that no reparse was declined, independently of timing.
+pub fn check_reparses(projects: &[ProjectRecord]) -> Result<()> {
+    check_budget_mode(projects, true)
+}
+
+fn check_budget_mode(projects: &[ProjectRecord], checks_only: bool) -> Result<()> {
     let mut failures = Vec::new();
     for project in projects {
         for mode in [ParseMode::Full, ParseMode::Diet] {
@@ -216,6 +228,7 @@ pub fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
                 ),
                 (declined_figure(mode), NONE_DECLINED),
             ] {
+                if checks_only && name == reparse_figure(mode) { continue; }
                 let figure = project.figure(name);
                 let (unit, measured) = figure
                     .and_then(|figure| Some((figure.unit, figure.measured()?)))
@@ -244,12 +257,16 @@ pub fn measure(
     mode: ParseMode,
     keystrokes: usize,
 ) -> Result<Vec<Figure>> {
+    measure_mode(text, language, mode, keystrokes, false)
+}
+
+fn measure_mode(text: &str, language: Language, mode: ParseMode, keystrokes: usize, checks_only: bool) -> Result<Vec<Figure>> {
     if keystrokes == 0 {
         bail!("keystrokes must be greater than zero");
     }
     validate_input_len(text.len())?;
     let mut whole = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..if checks_only { 0 } else { 5 } {
         let started = Instant::now();
         std::hint::black_box(vlie_parse_queries::parse_text(
             "",
@@ -287,7 +304,7 @@ pub fn measure(
         // A keystroke updates the file's tokens and reparses the body they are
         // in. A reparse the parser declines falls back to a whole parse, as
         // `full_cst` does, and the keystroke costs both.
-        let started = Instant::now();
+        let started = (!checks_only).then(Instant::now);
         tokens.edit(next.clone(), &[token_edit]);
         let reparsed = std::hint::black_box(vlie_parse_queries::incremental_reparse(
             &green,
@@ -305,9 +322,12 @@ pub fn measure(
                 (parsed.green().clone(), parsed.errors.to_vec())
             }
         };
-        reparses.push(started.elapsed().as_secs_f64());
+        if let Some(started) = started { reparses.push(started.elapsed().as_secs_f64()); }
         green = new_green;
         errors = new_errors;
+    }
+    if checks_only {
+        return Ok(vec![Figure::new(declined_figure(mode), Unit::Count, vec![declined as f64]).with_budget(NONE_DECLINED)]);
     }
     let tree = match mode {
         ParseMode::Full => "full",

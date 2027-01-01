@@ -247,6 +247,17 @@ pub fn run_within(
     limit: Duration,
     capture: bool,
 ) -> Result<Finished> {
+    run_within_clock(command, limit, capture, Instant::now)
+}
+
+/// Run a process against a supplied monotonic clock. The clock starts when
+/// spawning succeeds, and the same deadline governs each status poll.
+pub fn run_within_clock(
+    command: &mut Command,
+    limit: Duration,
+    capture: bool,
+    mut now: impl FnMut() -> Instant,
+) -> Result<Finished> {
     let mut stdout = capture.then(tempfile::tempfile).transpose()?;
     let mut stderr = capture.then(tempfile::tempfile).transpose()?;
     if let (Some(out), Some(err)) = (&stdout, &stderr) {
@@ -256,12 +267,12 @@ pub fn run_within(
     let mut child = command
         .spawn()
         .with_context(|| format!("starting {:?}", command.get_program()))?;
-    let started = Instant::now();
+    let started = now();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if started.elapsed() >= limit {
+        if now().saturating_duration_since(started) >= limit {
             child.kill().ok();
             child.wait().ok();
             let written = format!(

@@ -33,6 +33,7 @@ mod session {
             positions: 1,
             max_unresolved: 0,
             label: None,
+            checks_only: false,
             gate: false,
         };
         const TEST_PROBES: &[&str] = &["disruptor", "hikaricp", "vavr"];
@@ -482,7 +483,9 @@ mod session {
                         .set_read_timeout(Some(Duration::from_secs(5)))
                         .unwrap();
                     let mut reader = BufReader::new(server.try_clone().unwrap());
+                    let mut count = 0;
                     while let Some(request) = read_frame(&mut reader) {
+                        count += 1;
                         let answer = json!({"jsonrpc": "2.0", "id": request["id"],
                             "error": {"code": code, "message": "readiness refused"}});
                         if server.write_all(&frame(&answer)).is_err() {
@@ -492,17 +495,21 @@ mod session {
                             break;
                         }
                     }
+                    count
                 });
                 // The cancellations last the whole wait, in which a busy machine
                 // still answers once. Any other error ends it at once.
-                let timeout = Duration::from_secs(if code == -32802 { 1 } else { 30 });
+                let timeout = Duration::from_secs(30);
                 let start = Instant::now();
-                let error = readiness(&mut client, uri, timeout).unwrap_err();
-                assert!(start.elapsed() < Duration::from_secs(5));
+                let mut ticks = 0;
+                let error = vlie_bench_interactive::lsp::readiness_with_clock(&mut client, uri, timeout, || {
+                    ticks += 1;
+                    if ticks >= 5 { start + timeout } else { start }
+                }).unwrap_err();
                 assert!(error.to_string().contains("readiness refused"), "{error}");
                 assert!(error.to_string().contains(&code.to_string()), "{error}");
                 drop(client);
-                thread.join().unwrap();
+                assert_eq!(thread.join().unwrap(), if code == -32802 { 2 } else { 1 });
             }
         }
     }
@@ -1132,6 +1139,25 @@ mod gate {
         let figures = &mut record.projects[0].figures;
         figures.retain(|figure| figure.name != GROWTH);
         figures.extend(growth(figures));
+    }
+
+    #[test]
+    fn checks_only_keeps_correctness_and_memory_independent_of_latency() {
+        use vlie_bench_interactive::lsp::gate::evaluate_mode;
+        let mut measured = record(1000.0);
+        for figure in &mut measured.projects[0].figures {
+            if figure.unit == Unit::Seconds { figure.samples = vec![1000.0]; }
+        }
+        assert!(!evaluate(&measured, &[], &[]).0);
+        assert!(evaluate_mode(&measured, &[], &[], true).0);
+        let mut missing = measured.clone();
+        missing.projects[0].figures.retain(|f| f.name != "cold start: syntax answer");
+        assert!(!evaluate_mode(&missing, &[], &[], true).0);
+        assert!(!evaluate_mode(&measured, &["wrong answer".into()], &[], true).0);
+        assert!(!evaluate_mode(&record(1200.0), &[], &[], true).0);
+        measured.retain_checks();
+        assert!(measured.projects[0].figures.iter().all(|f| f.unit != Unit::Seconds));
+        assert!(measured.projects[0].figure(GROWTH).is_some());
     }
 
     #[test]

@@ -78,7 +78,6 @@ pub(super) fn public_call(root: Option<&Path>, args: &[&str]) -> Result<PublicOu
         .env(CHILD, serde_json::to_string(&arguments)?)
         .env("PGO", "false")
         .env("BOLT", "false")
-        .env("MEASURE", "false")
         .env_remove("GITHUB_OUTPUT")
         .env_remove("GITHUB_REPOSITORY");
     if let Some(root) = root {

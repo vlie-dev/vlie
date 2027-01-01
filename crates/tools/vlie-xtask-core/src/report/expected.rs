@@ -114,7 +114,7 @@ const NIGHTLY: &[Expected] = &[
         &["check", "edit"],
     ),
     records(Section::Memory, "memory-budgets", "memory", &["memory"]),
-    records(Section::FirstUse, "first-use-timings", "first-use", &[]),
+    records(Section::FirstUse, "first-use-checks", "first-use", &[]),
 ];
 
 const PREPARE: &[Expected] = &[
@@ -132,7 +132,7 @@ const PREPARE: &[Expected] = &[
 const RELEASE: &[Expected] = &[
     details(Section::Signing, "verification-darwin-x64", "verify"),
     details(Section::Signing, "verification-darwin-arm64", "verify"),
-    records(Section::FirstUse, "first-use-timings", "verify", &[]),
+    records(Section::FirstUse, "first-use-checks", "verify", &[]),
 ];
 
 /// The job of the comparisons with the compilers. The names of its artifacts

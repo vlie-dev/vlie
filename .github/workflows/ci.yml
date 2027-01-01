@@ -191,7 +191,8 @@ jobs:
     uses: ./.github/workflows/coverage.yml
     with:
       mode: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
-      collect-only: true
+      collect-only: ${{ github.event_name != 'push' || needs.changes.outputs.tests == 'true' }}
+      standalone: ${{ github.event_name == 'push' && needs.changes.outputs.tests != 'true' }}
       reuse: ${{ github.event_name == 'push' }}
       keep: ${{ github.event_name == 'push' && 'coverage-main' || '' }}
       fill-cache: ${{ needs.changes.outputs.coverage-cache == 'true' }}

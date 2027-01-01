@@ -10,6 +10,23 @@ use serde_json::{Value, json};
 use vlie_xtask_release::release::{canonical_path, file_uri, server::{Framing, JsonRpcServer}};
 
 #[test]
+fn first_use_checks_require_installation_trust_and_diagnostic_order() {
+    let report = json!({
+        "installed": true, "trusted": true, "sync_accept_event": 1,
+        "sync_start_event": 2, "first_syntax_event": 3, "sync_end_event": 4,
+        "first_correct_semantic_event": 5,
+    });
+    assert!(validate_checks(&report).is_ok());
+    for (field, value) in [("installed", json!(false)), ("trusted", json!(false)),
+        ("sync_accept_event", Value::Null), ("sync_start_event", Value::Null),
+        ("first_syntax_event", json!(5)), ("first_correct_semantic_event", json!(3))] {
+        let mut invalid = report.clone();
+        invalid[field] = value;
+        assert!(validate_checks(&invalid).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn first_use_gate_checks_cached_budget_and_syntax_order() {
     let mut report = json!({
         "cache":"cached", "first_syntax_s":5, "sync_end_s":59,
@@ -42,6 +59,7 @@ fn first_use_report_retains_every_trial_after_a_slow_sync() -> Result<()> {
         assets: scratch.path().to_owned(),
         version: "0.0.4-pre-alpha".to_owned(),
         report: scratch.path().join("report.json"),
+        checks_only: false,
     };
     let measure = |input: &Trial<'_>, report: &mut Value| {
         // The daemon refuses a directory below one that others can change.

@@ -19,10 +19,6 @@ on:
         description: "Lay out the engine with BOLT, on the platforms that it supports"
         type: boolean
         default: false
-      measure:
-        description: "Time the engine with these passes against the plain dist one"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -242,26 +238,6 @@ jobs:
       - name: Lay out the engine with BOLT
         if: inputs.bolt && matrix.bolt
         run: mise run pgo:bolt "$ENGINE"
-
-      # A manual run with `measure` and a pass builds the plain `dist` binary of
-      # one leg and times both on the training projects of BOLT. The ratio goes to
-      # the job summary, under the names of the passes in PGO and BOLT.
-      - name: Measure against the plain dist binary
-        if: inputs.measure && matrix.platform == 'linux-x64-glibc'
-        run: |
-          set -euo pipefail
-          cargo build --locked --profile dist -p vlied --target "$TARGET" --target-dir target/baseline
-          mkdir -p target/pgo-compare
-          mise run pgo:compare "target/baseline/$TARGET/dist/$(basename "$ENGINE")" "$ENGINE" 5 \
-            --json "target/pgo-compare/$PLATFORM.json"
-      - if: inputs.measure && matrix.platform == 'linux-x64-glibc'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pgo-compare
-          path: target/pgo-compare/*.json
-          overwrite: true
-          retention-days: 7
-          if-no-files-found: error
 
       - name: Verify static Linux linkage and smoke test in Alpine
         if: endsWith(matrix.target, '-musl')

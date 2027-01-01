@@ -50,6 +50,9 @@ pub struct CheckArgs {
     /// revision.
     #[arg(long)]
     pub label: Option<String>,
+    /// Record memory and work counters only.
+    #[arg(long, conflicts_with = "cold")]
+    pub checks_only: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,14 +94,19 @@ pub fn run(args: &CheckArgs) -> Result<()> {
                 .map_or_else(|| "auto".to_string(), |n| n.to_string())
         )
     });
-    let record = Record {
+    let mut record = Record {
         kind: "check".to_string(),
         label,
         gated: false,
         conditions,
         projects,
     };
-    report(&record, &selected);
+    if args.checks_only {
+        record.retain_checks();
+        record.print_checks();
+    } else {
+        report(&record, &selected);
+    }
     let path = record.save(&root)?;
     writeln!(std::io::stdout()).expect("failed printing to stdout");
     writeln!(std::io::stdout(), "saved {}", path.display()).expect("failed printing to stdout");

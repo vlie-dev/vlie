@@ -49,11 +49,8 @@ fn build() -> (Vec<Value>, Vec<Value>) {
 #[test]
 fn a_run_that_publishes_has_no_pass() {
     for asked in COMBINATIONS {
-        for measures in [false, true] {
-            assert_eq!(asked.of_run(true, measures).unwrap(), Passes::default());
-        }
-        assert_eq!(asked.of_run(false, false).unwrap(), asked);
-        assert_eq!(asked.of_run(false, true).is_ok(), asked.any());
+        assert_eq!(asked.of_run(true), Passes::default());
+        assert_eq!(asked.of_run(false), asked);
     }
     assert_eq!(
         COMBINATIONS.map(|passes| passes.to_string()),
@@ -89,7 +86,8 @@ fn only_a_run_by_hand_turns_a_pass_on() {
     assert_eq!(check["id"], "version");
     assert_eq!(check["env"]["PGO"], "${{ inputs.pgo }}");
     assert_eq!(check["env"]["BOLT"], "${{ inputs.bolt }}");
-    assert_eq!(check["env"]["MEASURE"], "${{ inputs.measure }}");
+    assert!(check["env"].get("MEASURE").is_none());
+    assert!(release["on"]["workflow_dispatch"]["inputs"].get("measure").is_none());
     // The tools are those of the passes that the run gets.
     let tools = step("mise run release:check-tools");
     assert_eq!(tools["env"]["PGO"], "${{ steps.version.outputs.pgo }}");

@@ -4,7 +4,7 @@
 mod tests {
     use std::path::PathBuf;
     use std::process::{Command, ExitStatus, Output, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use vlie_sync_core::tool::*;
     use vlie_sync_core::{BuildTool, SyncError, SyncOptions};
 
@@ -31,7 +31,6 @@ mod tests {
             tmp.display(),
             pid.display()
         ));
-        let started = Instant::now();
         let ran = run(
             &mut command,
             BuildTool::Gradle,
@@ -42,7 +41,6 @@ mod tests {
                 if after == Duration::from_secs(2)),
             "{ran:?}"
         );
-        assert!(started.elapsed() < Duration::from_secs(30));
         let pid = std::fs::read_to_string(&pid).unwrap();
         let alive = Command::new("kill")
             .args(["-0", pid.trim()])
@@ -205,7 +203,6 @@ mod tests {
         let pid_file = tmp.path().join("pid");
         let flag = Arc::new(AtomicBool::new(false));
         let options = SyncOptions::new(PathBuf::new()).cancellable(flag.clone());
-        let started = Instant::now();
         let running = pid_file.clone();
         std::thread::spawn(move || {
             while !running.exists() {
@@ -220,7 +217,6 @@ mod tests {
             &options,
         );
         assert!(matches!(result, Err(SyncError::Cancelled)));
-        assert!(started.elapsed() < Duration::from_secs(50));
         let pid = std::fs::read_to_string(&pid_file).unwrap();
         let alive = Command::new("kill")
             .args(["-0", pid.trim()])

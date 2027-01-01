@@ -196,7 +196,7 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   layer dump, and reachability trial. `vlie_gold::fixture_trial` runs
   each check on a reusable worker with Vlie's analysis stack
   (`vlie_runtime::depth::stack_size`). A panic, a `salsa::Cancelled`
-  unwind, or a 300-second timeout fails the named trial. The failure of
+  unwind, or a 30-minute hang guard fails the named trial. The failure of
   a panic holds its message and place, and a gold that differs is named
   as that. On timeout, the runner drops the worker's channels and starts
   a fresh worker for the next trial without waiting for the stalled
@@ -205,7 +205,7 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `binary(diagnostics)` and `binary(layers)` so each runner shares
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
-  `slow-timeout = { period = "60s", terminate-after = 5 }`. In
+  `slow-timeout = { period = "300s", terminate-after = 6 }`. In
   `.github/workflows/build-and-test.yml`, the tests of the crates and
   the gold tests are in different jobs. All of them run prebuilt
   artifacts and no failure stops another job, so a crate's test failure
@@ -287,202 +287,75 @@ its workspace-relative path with `/` separators (`REQ-0518`).
 
 ### Test jobs of a CI run
 
-`crates/tools/vlie-xtask-verify/src/verify/jobs.rs` lists the jobs of a
-run and writes a test archive for each crate with a job. `binaries.yml`
-runs it after the build, through `cargo xtask ci exact-build make`, and
-`build-and-test.yml` makes the matrices of its `test` and `gold` jobs
-from the list. `cargo xtask test-jobs` prints the same list. No list of
-crates or fixtures is kept by hand.
+`cargo xtask ci coverage build` plans the required tests and supplies their
+instrumented executables. `build-and-test.yml` invokes the measurement jobs
+of `coverage.yml`; the report workflow combines their parts without running
+the tests again.
 
-- **Crates** — `binaries.yml` builds every test once, with the features
-  unified for the whole workspace, and lists them with
-  `cargo nextest list`. A crate whose tests start a tool has a job of
-  its own, named after it, or several if its manifest splits its tests.
-  The other crates share jobs: one for each 250 tests, at most three for
-  the crates that read no JDK and at most six for those that do. The
-  crate with the most tests is placed first, each in the job with the
-  fewest so far.
-- **A split crate** — under `[package.metadata.vlie]`, `test-jobs` says
-  how many jobs share the crate's tests, and the table `test-group`
-  names tests that have a job of their own: its `name`, the nextest
-  `filter` that picks them, and their `test-tools`
-  (`crates/tools/vlie-xtask-verify/src/verify/jobs/split.rs`). The other
-  jobs get the opposite filter and one slice each of what it picks, so
-  all jobs together run each test once, and a new test needs no entry.
-  The jobs read the same archive and install only the tools of their own
-  tests. `vlie-project-tests` is split into three jobs for its Gradle
-  and Maven builds and one for Bazel, which prepares the Android tools.
-  `vlie-tests` splits the client integration tests over two jobs. The
-  remaining `vlie-sync-dispatch` dispatcher tests run together, and
-  `vlie-sync-gradle` splits its tests over two jobs.
-- **Gold fixtures** — the fixtures of `tests/diagnostics/` and
-  `tests/pipeline/` share jobs of their own, one for each 150 fixtures
-  and at most eight. They are dealt out in turn, which spreads the
-  fixtures of a topic, whose costs are alike, over all jobs. The command
-  writes the fixtures of each job to a file, which the job names in
-  `VLIE_GOLD_ONLY`. A Java fixture of `tests/diagnostics/` is checked in
-  the same job for agreement of the two reachability judgments. One more
-  job runs `layers`, which holds the layer golds only.
-- **Selection** — a full run, as in the merge queue and at night, gets
-  every job and checks every edit. A pull request gets the changed
-  crates and all their transitive dependents, including test, build,
-  platform and executable dependencies, with `vlie` and `vlied`
-  together. Crates that read changed inputs and dependents of rebuilt
-  inputs join the selection. A change to `Cargo.lock` or to the root
-  manifest selects every crate and gold fixture, because any of them can
-  use what it moved. Other pull requests get the gold fixtures that
-  `cargo xtask verify --fast` selects, with `VLIE_GOLD_EDITS=stated`. A
-  crate or fixture that isn't selected is in no job.
-- **Exact build** — `cargo xtask ci exact-build`
-  (`crates/tools/vlie-xtask/src/ci/exact_build.rs`) gives each commit
-  one debug build. The name of a build is a hash of the commit, the
-  toolchain, the runner image, the flags, and whether it holds the
-  tests, and all of them or those of a change. The build explicitly
-  compiles the ordinary executables before the workspace test harnesses,
-  because integration tests in separate packages do not request the
-  executable targets of their dependencies. A run that builds uploads
-  the programs, the job list and the test archives, and then an artifact
-  of that name, which so proves that the others are there. A later run
-  of the same commit finds it and compiles nothing. It takes a build
-  only from a run of this repository that GitHub reports for the same
-  commit, from an event it can trust as much as its own, and that is
-  less than 18 hours old, because the archives are kept for a day. It
-  downloads the programs and reads the archives from the run that made
-  them. A build holds no test verdict.
-- **Compiler cache** — a run without an exact build compiles with
-  `sccache`, with incremental compilation disabled, procedural macros
-  cached, and a limit of 2 GiB. Only `main` saves the cache, and every
-  run restores the one of the toolchain and the commit, or the newest of
-  the toolchain. A push to `main` that the merge queue has verified, and
-  that changes Rust, fills the cache and runs no test. The queue has
-  verified a commit when the required job `CI` of its run passed: the
-  report of that run may still be missing or have failed. The summary of
-  the job shows the hits, the misses and the calls that can't be cached.
-  Linux x64 links with `rust-lld`, the toolchain's default.
-- **Archives** — each crate with a job has a nextest archive of its own,
-  `nextest-<crate>.tar.zst`, and a job downloads only those of its
-  crates (`crates/tools/vlie-xtask-verify/src/verify/archives.rs`). The
-  archives are cut from the one build, four at a time, so nothing is
-  compiled again. An archive holds the test binaries and the programs of
-  its crate, and the programs of other crates that the manifest names as
-  `test-binaries` under `[package.metadata.vlie]`. Each executable's
-  owning package is a dependency for test selection as well. The client
-  tests name `vlie` and `vlied`, the oracle tests name their executable
-  and the pair, and the task tests name `xtask` and its test stub. The
-  archive planner takes their paths from Cargo's executable artifacts
-  even when nextest's test build did not list them. The command reads
-  back what each archive holds and fails unless together they hold each
-  test binary of the crates with a job exactly once.
-  `.github/actions/upload-files` uploads each archive as an artifact.
-- **Test environment** — what several jobs read is kept in three caches:
-  `runner` holds `cargo-nextest`, `jdk` the default JDK and the Kotlin
-  libraries, and `gold` the JDKs of the explicit releases that fixtures
-  name. A key holds the lock files and `tests/oracle/reference.toml`, so
-  a cache lasts until a pin moves. `test-environment.yml` looks each of
-  them up, and fills the ones that are missing with
-  `cargo xtask ci prepare-env`. A CI or nightly run calls it once, and
-  the tests and the coverage need it. A run of either workflow on its
-  own, and the release preparation, call it too.
-  `.github/actions/setup-test-environment` restores in a job only the
-  layers its tests read, and sets the variables that name them.
-- **Tools of a crate** — a crate names what else its tests start, as
-  `test-tools` under `[package.metadata.vlie]` in its manifest, and only
-  its job installs that. `jdk` and `gold` name the layers of the test
-  environment: a crate whose tests look for a JDK, or load a fixture
-  through the gold harness, without `jdk` fails the tests of
-  `vlie-xtask`. `vlie-gold` alone names `gold`.
-  `tests/toolchains/sync/mise.toml` pins the oldest supported Gradle and
-  the JDK it runs on. `vlie-sync-dispatch` alone names `android`, whose
-  fixture Bazel builds ahead of the tests.
-- **Verdict** — a job has 60 minutes. `cargo xtask ci verify-gate`
-  decides the required check `CI` from the results of all workflows and
-  from the ones the run selected. It fails when one of them fails or is
-  cancelled, and when a selected one was skipped, as after a failed
-  build.
+- **Subjects** — `.config/test-jobs.toml` names each job after its subject.
+  Whole test packages share related jobs, and a large package is divided by
+  its top-level test modules and integration targets. The exact nextest
+  inventory is validated so every runnable test belongs to one subject and
+  every companion crate has a subject. The dependencies and executable
+  inputs of those tests, together with the gold runners, reach every
+  workspace crate. Gold jobs group fixtures by language and diagnostic
+  subject, with pipeline and layer jobs by language.
+- **Selection** — the merge queue and nightly run select every test and
+  every gold fixture. A pull request selects changed crates, all their
+  transitive dependents (including dev, build, platform and executable
+  dependencies), readers of changed inputs, and the same gold fixtures as
+  `cargo xtask verify --fast`. Root `Cargo.toml` or `Cargo.lock` changes
+  select everything. Gold edit trials use `VLIE_GOLD_EDITS=stated` for a
+  selected change and `full` for a complete run.
+- **Build and archives** — one instrumented workspace build unifies the
+  features. It lists the exact tests and builds any missing fixture
+  executables with the same compiler flags. A subject downloads the nextest
+  archive of its packages and their declared external executables. Subjects
+  of the same packages share the archive. `VLIE_TEST_EXACT_ARCHIVE` prohibits
+  a test from building an undeclared executable on the runner. The archived
+  executable paths come from Cargo's artifacts. Gold subjects share their
+  instrumented runner archive. The ordinary debug artifact supplies the
+  editor and parallel-determinism checks of the actual product binaries.
+- **Compiler cache and tools** — the build uses `sccache` and the pinned Rust
+  toolchain. `test-environment.yml` prepares the runner, JDK and gold layers
+  once. A subject restores only the layers it reads; manifests declare
+  `test-tools` and `test-binaries` under `[package.metadata.vlie]`, and the
+  subject configuration can select the relevant tools of a split package.
+- **Verdict** — each unit subject runs nextest once, checks that the JUnit
+  test IDs match its planned IDs, and writes the required verdict before
+  exporting coverage. Gold subjects run their selected gold fixtures once.
+  `cargo xtask ci verify-gate` reads the required workflow results and fails
+  if a selected check fails, is cancelled or is skipped. Coverage comparison
+  is informational. Ten minutes is a job duration target, with the main
+  build exempt. The final CI report names longer jobs and their longest
+  step. Hang guards are set generously and measure no speed requirement.
 
 ### Coverage reports
 
-`cargo xtask ci coverage` (`crates/tools/vlie-xtask/src/ci/coverage.rs`)
-reports what the unit tests cover and what the gold fixtures cover, as
-two reports that are never added up. `coverage.yml` runs it with the
-`cargo-llvm-cov` that `mise.toml` pins. The figures are lines, regions
-and functions for the workspace, each crate and each module, where a
-module is a source file. Branches aren't measured, because the pinned
-stable compiler can't measure them.
+The unit and gold reports contain lines, regions and functions, by crate and
+source module. They are never added together. The same instrumented tests
+produce the required test verdict and the coverage figures.
 
-- **What is counted** — both reports have the same product code: what
-  either kind of build instrumented, and each function that only the
-  sources show, such as one of a module no binary links or a generic one
-  that nothing instantiates, with the lines of its body, none covered.
-  `.config/coverage.toml` lists the files that are left out, each with
-  its reason. Every item that only a test build compiles is left out
-  too, and so is the file of a module that such an item declares. The
-  crates and their folders come from the workspace. A crate with the
-  tools for tests says `test-crate = true` under
-  `[package.metadata.vlie]`.
-- **Unit tests** — a crate's figure is what the tests of its own
-  libraries and binaries reach, never what a fixture, an integration
-  test or the tests of another crate reach. The time of those tests
-  stands beside it. The tool crates have a section of their own and no
-  part in the total, and module tables, an LCOV file and pages of their
-  own. Integration tests are in neither report, which names the number
-  of them in each measured crate, as their test programs list them. Unit
-  tests that start executables from another package receive the paths of
-  their ordinary builds, recorded by Cargo before the instrumented tests
-  run. A crate with tests must leave their number and time.
-- **Gold fixtures** — the product code that the fixtures of
-  `tests/diagnostics/`, `tests/layers/` and `tests/pipeline/` reach, in
-  total, for each of these kinds and for Java and Kotlin, each by crate
-  and module. It lists the modules of the analysis crates, those that
-  the gold runners render fixtures with, that no fixture reaches.
-- **Jobs** — `plan` derives them from the workspace and the gold trees:
-  one job for each crate whose tests run builds, the other crates dealt
-  out to a job for every four of them and at most twelve, with the
-  largest test dependency closures assigned first, and a job for each
-  kind and language of fixtures, split at 150 fixtures into at most
-  eight (`layers` isn't split). Each `measure` job writes parts that
-  hold every instrumented line, region and function and which of them
-  ran, and `combine` merges them as the union.
-- **Failures** — `combine` fails when the plan isn't of the checkout,
-  when a planned part is missing, as it names, even when no part
-  arrived, there twice, of another commit or unreadable, when a part
-  lacks a kind of figure, ran code that it doesn't list or has a file
-  that isn't its own, when a full run plans no unit or no gold job, and
-  when a crate that has code has no figure. The run report of CI, the
-  nightly run and the release preparation fails when the coverage jobs
-  passed and left no report with figures.
-- **Comparison** — a pull request measures the unit tests of the crates
-  it changes, and names the changed lines that no unit test reaches.
-  Every figure of every crate, module, kind and language stands beside
-  the earlier one. A change is compared with the reports of the nearest
-  ancestor on `main` of its first parent, and a night with those of the
-  night before. A lower figure is said at the top of the report and
-  fails nothing.
-- **Where** — `ci.yml` measures a pull request that changes Rust, every
-  merge group and every manual run. A push to `main` takes the reports
-  of its merge group, found by an artifact named after the Git tree,
-  from a run of the same commit that the exact build would trust too.
-  While such a run of `ci.yml` is unfinished, the push waits for its
-  reports, for at most 150 minutes. It measures itself when the run
-  ended without them, as a cancelled group does, or when they aren't
-  whole. The release preparation does the same, and the nightly run
-  always measures.
-- **No waiting** — the required check `CI` doesn't need the coverage
-  jobs.
-- **Compiler cache** — the instrumented builds have caches of their own,
-  one of the unit jobs and one of the gold jobs, of at most 2 GiB each.
-  A push to `main` that changes Rust, whether or not the merge queue
-  verified it, builds what the unit jobs build, crate by crate, runs no
-  test and saves the first: no pull request can read a cache of a merge
-  group, and no unit job saves one. The first gold job of a run on
-  `main` that measures saves the second. The log and the summary of each
-  job that compiles show the hits and misses.
-- **Form** — the figures are on the summary page of the run, and the
-  report of a CI, nightly or preparation run holds them without the
-  tables by module. The artifact `coverage-report` has `report.json`,
-  the Markdown, `unit.lcov`, `tools.lcov`, `gold.lcov` and pages to
-  browse. The instrumented build stays on its runner. Nothing is sent to
-  another service.
+- **What is counted** — product code from the instrumented measurements
+  and uncovered functions from the sources, excluding test-only items and
+  files named with a reason in `.config/coverage.toml`. Test-tool crates
+  have their own presentation. A companion's tests contribute to the
+  production dependencies they exercise, including external instrumented
+  executables. Each unit part records its exact executed test identities.
+- **Gold** — the product code exercised by `tests/diagnostics/`,
+  `tests/layers/` and `tests/pipeline/`, in total, by kind and by language.
+- **Reports** — `combine` validates the commit, planned parts and source
+  figures, rejecting missing or inconsistent data. CI shows one informational
+  coverage check with the figure and signed difference from main (fell,
+  rose, the same, or not comparable). Comparison uses matching crates and
+  exact test sets. New and unmatched crates are named, and a fall never
+  fails CI. The nightly comparison uses the preceding nightly baseline.
+  A push to main takes its merge group's full report by tree, and release
+  preparation also reuses a complete report when available. A missing
+  report can be measured by a standalone run.
+- **Form** — `coverage-report` contains `report.json`, Markdown, `unit.lcov`,
+  `tools.lcov`, `gold.lcov` and browsable module pages. The CI and nightly
+  run reports include the figures. Nothing is sent to another service.
 
 ## Applied `quickfix` code actions
 
@@ -490,7 +363,7 @@ A diagnostics gold does not apply a code action. The applied result of a
 `quickfix` code action is verified on fixtures with the same `//!` headers and
 `// ===== file: =====` markers, which the the IDE owner crates tests
 load through `vlie_gold::GoldWriter`
-(`crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs`). The harness
+(`tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs`). The harness
 applies each offered `WorkspaceEdit` and fails when the diagnostic code
 that offered it is still reported at the edited position (`REQ-9410`).
 `SPC-0370` defines the harness's whole contract.

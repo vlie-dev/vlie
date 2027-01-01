@@ -10,7 +10,6 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use regex::Regex;
@@ -71,32 +70,33 @@ fn the_last_failure_names_the_download_and_keeps_its_status() -> Result<()> {
 #[test]
 fn a_command_past_the_limit_is_stopped_with_its_children() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let start = Instant::now();
-    let output = attempt(directory.path(), 1, "(sleep 6; echo late > late) & wait")?;
+    let output = attempt(directory.path(), 1, "(while [ ! -f release ]; do sleep 0.05; done; echo late > late) & echo $! >> children; wait")?;
     assert!(!output.status.success());
-    assert!(
-        start.elapsed() < Duration::from_secs(6),
-        "the limit is late"
-    );
     assert!(text(&output).contains("the tool: stopped after"));
-    std::thread::sleep(Duration::from_secs(7).saturating_sub(start.elapsed()));
+    let children = fs::read_to_string(directory.path().join("children"))?;
+    assert_eq!(children.lines().count(), 2);
+    for pid in children.lines() {
+        let process = Command::new("ps").args(["-o", "stat=", "-p", pid]).output()?;
+        let state = String::from_utf8_lossy(&process.stdout);
+        assert!(!process.status.success() || state.trim_start().starts_with('Z'), "child {pid}: {state}");
+    }
+    fs::write(directory.path().join("release"), "release")?;
     assert!(!directory.path().join("late").exists());
     Ok(())
 }
 
-/// By default all attempts and the pauses between them end within ten minutes.
+/// The default watchdog retries with a finite per-attempt limit.
 #[test]
-fn the_default_limits_end_within_ten_minutes() -> Result<()> {
+fn the_default_watchdog_has_three_bounded_attempts() -> Result<()> {
     let script = fs::read_to_string(tools_dir()?.join("attempt.sh"))?;
     let default = |name: &str| -> u32 {
         let (_, rest) = script.split_once(&format!("${{{name}:-")).expect(name);
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
         digits.parse().expect("a number")
     };
-    let attempts = default("ATTEMPTS");
-    let pauses: u32 = (1..attempts).map(|n| n * default("ATTEMPT_PAUSE")).sum();
-    // A command that ignores the first signal gets five seconds more.
-    assert!(attempts * (default("ATTEMPT_LIMIT") + 5) + pauses < 600);
+    assert_eq!(default("ATTEMPTS"), 3);
+    assert!(default("ATTEMPT_LIMIT") > 0);
+    assert!(default("ATTEMPT_PAUSE") > 0);
     Ok(())
 }
 

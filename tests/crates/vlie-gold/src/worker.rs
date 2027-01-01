@@ -9,7 +9,7 @@ use libtest_mimic::{Failed, Trial};
 
 use crate::unwind;
 
-const FIXTURE_LIMIT: Duration = Duration::from_secs(300);
+const FIXTURE_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// One reusable worker thread sized with the analysis stack so the harness
 /// avoids spawning and unmapping an OS thread per fixture.

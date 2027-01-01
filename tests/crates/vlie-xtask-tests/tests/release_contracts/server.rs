@@ -122,9 +122,9 @@ mod cases {
 
     #[test]
     fn a_server_that_talks_without_answering_times_out() -> Result<()> {
-        // Three seconds of notifications, each well within the limit.
-        let chatter = "i=0; while [ $i -lt 60 ]; do printf '{\"method\":\"note\"}\\n'; \
-                       sleep 0.05; i=$((i+1)); done";
+        // Continuous notifications never answer the request.
+        let chatter = "while :; do printf '{\"method\":\"note\"}\\n'; \
+                       sleep 0.05; done";
         let limit = Duration::from_millis(300);
         for wait in [
             (|server| server.request("silent", &json!({})).map(drop))
@@ -132,37 +132,37 @@ mod cases {
             |server| server.wait_for("silent"),
         ] {
             let mut server = spawn_sh(chatter, Framing::NewlineDelimited, limit)?;
-            let started = Instant::now();
             let error = wait(&mut server).unwrap_err().to_string();
             assert!(error.contains("no answer to silent"), "{error}");
-            assert!(started.elapsed() < Duration::from_secs(2), "{error}");
+            assert!(error.contains("timed out after"), "{error}");
         }
         Ok(())
     }
 
     #[test]
     fn finish_and_drop_do_not_block_on_descendant_holding_stdout() -> Result<()> {
-        // Spawn a background descendant that retains stdout open for 30s while
-        // the server itself exits immediately (modeling a static BOLT writer).
-        let holder = "(sleep 30) &\nexit 0";
-
-        let started = Instant::now();
-        let server = spawn_sh(holder, Framing::ContentLength, Duration::from_secs(5))?;
-        server.finish()?;
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "finish blocked on descendant retaining stdout: {:?}",
-            started.elapsed()
-        );
-
-        let started_drop = Instant::now();
-        let server_drop = spawn_sh(holder, Framing::ContentLength, Duration::from_secs(5))?;
-        drop(server_drop);
-        assert!(
-            started_drop.elapsed() < Duration::from_secs(3),
-            "drop blocked on descendant retaining stdout: {:?}",
-            started_drop.elapsed()
-        );
+        for finish in [true, false] {
+            let directory = tempfile::tempdir()?;
+            let ready = directory.path().join("ready");
+            let release = directory.path().join("release");
+            let done = directory.path().join("done");
+            let holder = format!("(touch '{}'; while [ -d '{}' ] && [ ! -f '{}' ]; do sleep 0.01; done; touch '{}') &\nexit 0", ready.display(), directory.path().display(), release.display(), done.display());
+            let server = spawn_sh(&holder, Framing::ContentLength, Duration::from_secs(5))?;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ready.exists() {
+                assert!(Instant::now() < deadline, "descendant did not start");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // The descendant still owns stdout, and only the test can release it.
+            if finish { server.finish()?; } else { drop(server); }
+            assert!(!done.exists());
+            std::fs::write(&release, "release")?;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !done.exists() {
+                assert!(Instant::now() < deadline, "descendant did not finish");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         Ok(())
     }
 }

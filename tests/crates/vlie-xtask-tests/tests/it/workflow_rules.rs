@@ -264,7 +264,7 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             &["${{ inputs.keep }}", "release-report", "verification-"],
         ),
         // A night, and a release.
-        (&[14, 90], &["first-use-timings"]),
+        (&[14, 90], &["first-use-timings", "first-use-checks", "${{ inputs.checks-only && 'first-use-checks'"]),
     ];
     KEPT.iter()
         .find(|(_, names)| names.iter().any(|start| name.starts_with(start)))

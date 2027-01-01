@@ -6,7 +6,7 @@
 use vlie_test_support as _;
 
 mod driver {
-    use vlie_real_project_corpus::check_corpus::{engine_jobs, select, order_projects, job_count, InFlight, progress_line, prepare, record_preparation, exit_status, ProjectReport, ReportContext, Detail, RenderedRun, render_reports, render_delta, report_coverage, detached_args, baseline, check::unmeasured_report};
+    use vlie_real_project_corpus::check_corpus::{engine_jobs, select, order_projects, job_count, InFlight, progress_line, prepare, prepare_with_clock, record_preparation, exit_status, ProjectReport, ReportContext, Detail, RenderedRun, render_reports, render_delta, report_coverage, detached_args, baseline, check::unmeasured_report};
     use anyhow::{Result, bail};
     use std::ffi::OsString;
     use std::path::PathBuf;
@@ -330,18 +330,19 @@ mod driver {
             .unwrap();
         // A checkout with no build file, which no sync can model.
         let checkout = tempfile::tempdir().unwrap();
-        let slow = std::time::Duration::from_millis(20);
-        let prepared = prepare(&[project], false, |_| {
-            std::thread::sleep(slow);
+        let start = std::time::Instant::now();
+        let mut times = [0, 20, 20, 30].into_iter();
+        let prepared = prepare_with_clock(&[project], false, |_| {
             Ok(checkout.path().to_path_buf())
-        });
+        }, || start + std::time::Duration::from_millis(times.next().unwrap()));
+        assert!(times.next().is_none());
         let mut run = super::artifact::run("a", &[(project.name, 0), ("another", 0)]);
         record_preparation(&mut run.projects, &prepared.times);
         let [measured, other] = &run.projects[..] else {
             panic!("two projects");
         };
-        assert!(measured.download_secs >= slow.as_secs_f64());
-        assert!(measured.sync_secs > 0.0);
+        assert_eq!(measured.download_secs, 0.02);
+        assert_eq!(measured.sync_secs, 0.01);
         assert!(other.download_secs == 0.0 && other.sync_secs == 0.0);
     }
 

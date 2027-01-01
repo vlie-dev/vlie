@@ -184,7 +184,7 @@ fn a_check_arriving_while_a_nested_build_syncs_waits_for_the_one_publish() {
     );
     let (arriving, hears) = check();
     assert!(
-        still_waiting(&hears),
+        still_waiting(&root, 1, &hears),
         "a check arriving mid-sync must wait on .vlie/sync.lock"
     );
 
@@ -240,7 +240,7 @@ fn tool_specific_syncs_wait_on_the_lock_and_record_hashes() {
         spawn_reporting(move || sync_gradle(&root, &options))
     };
     assert!(
-        still_waiting(&hears),
+        still_waiting(&root, 1, &hears),
         "sync_gradle must wait on .vlie/sync.lock"
     );
     assert_eq!(line_count(&runs), 0);
@@ -290,10 +290,10 @@ fn an_explicit_sync_that_waited_for_an_equal_one_reuses_its_model() {
     let (first, _) = explicit(workspace.options());
     wait_for(&started);
     let (second, hears) = explicit(workspace.options());
-    assert!(still_waiting(&hears), "the second sync waits for the first");
+    assert!(still_waiting(&root, 1, &hears), "the second sync waits for the first");
     // A sync that asks for something else is no equal of the one running.
     let (offline, offline_hears) = explicit(workspace.options().offline());
-    assert!(still_waiting(&offline_hears));
+    assert!(still_waiting(&root, 2, &offline_hears));
     fs::write(&release, "").unwrap();
 
     let first = first.join().unwrap().unwrap();
@@ -347,7 +347,7 @@ fn an_explicit_sync_that_waited_for_an_equal_failed_one_reuses_its_failure() {
     let (first, _) = explicit();
     wait_for(&started);
     let (second, hears) = explicit();
-    assert!(still_waiting(&hears));
+    assert!(still_waiting(&root, 1, &hears));
     fs::write(&release, "").unwrap();
 
     let first = first.join().unwrap().unwrap_err();
@@ -397,7 +397,7 @@ fn a_waiting_sync_takes_no_failure_from_another_environment() {
     let (first, _) = explicit("terminal");
     wait_for(&started);
     let (second, hears) = explicit("editor");
-    assert!(still_waiting(&hears));
+    assert!(still_waiting(&root, 1, &hears));
     fs::write(&release, "").unwrap();
 
     for run in [first, second] {
@@ -442,7 +442,7 @@ fn an_outer_sync_and_a_direct_sync_of_its_nested_build_take_turns() {
     wait_for(&composite.nested_started);
     let (direct_second, hears) = direct();
     assert!(
-        still_waiting(&hears),
+        still_waiting(&nested, 1, &hears),
         "the direct sync waits for the outer sync to leave the nested root"
     );
     assert_eq!(line_count(&composite.nested_runs), 1);
@@ -457,7 +457,7 @@ fn an_outer_sync_and_a_direct_sync_of_its_nested_build_take_turns() {
     wait_for(&composite.nested_started);
     let (outer_second, hears) = outer();
     assert!(
-        hears.recv_timeout(Duration::from_millis(500)).is_err(),
+        still_waiting(&nested, 1, &hears),
         "the outer sync waits for the direct sync at the nested root"
     );
     assert_eq!(line_count(&composite.nested_runs), 3);

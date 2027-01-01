@@ -12,7 +12,7 @@ use serde::Deserialize;
 use vlie_xtask_core::report;
 
 /// The parts of `nightly.yml` that a published build may have failed: the
-/// comparisons with the compilers, the performance measurements, the coverage
+/// comparisons with the compilers, the memory and correctness checks, the coverage
 /// reports and the fuzzing.
 /// Every other part has to pass. The report fails for each of these too, and
 /// counts as in [`failures`].

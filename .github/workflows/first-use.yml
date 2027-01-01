@@ -1,7 +1,7 @@
 # Installs a build the way a new user does, and measures the time to the first
 # diagnostics in small Maven, Gradle, and Android projects (REQ-2043). The
-# nightly run measures the release build of `binaries.yml`, and
-# `release-verify.yml` the assembled distribution of a release.
+# nightly and release pipelines check the event order and answers of the
+# installed binary; the timing benchmark is manual.
 name: "Performance: First use"
 
 on:
@@ -15,12 +15,20 @@ on:
         description: "The artifact that holds an `xtask` for Linux. Empty restores or builds one"
         type: string
         default: ""
+      checks-only:
+        description: "Run correctness, memory and work-counter checks without timing"
+        type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
         default: false
   workflow_dispatch:
     inputs:
+      checks-only:
+        description: "Run the non-time checks alone"
+        type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean
@@ -44,7 +52,7 @@ jobs:
       release: Linux
 
   acceptance:
-    name: Timing
+    name: First-use diagnostics
     needs: binaries
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
@@ -91,6 +99,8 @@ jobs:
           (cd dist && sha256sum -- *.tar.gz > SHA256SUMS)
       # The one archive for this platform names the version.
       - name: Measure first use
+        env:
+          CHECKS_ONLY: ${{ inputs.checks-only && '--checks-only' || '' }}
         run: |
           # Without a match, the pattern itself would count as an archive.
           shopt -s nullglob
@@ -98,23 +108,23 @@ jobs:
           if [ "${#archives[@]}" -ne 1 ]; then echo "::error::expected one archive for Linux"; exit 1; fi
           version=${archives[0]#dist/vlie-}
           version=${version%-linux-x64-glibc.tar.gz}
-          mise exec java maven gradle -- "$VLIE_XTASK" release-first-use dist "$version" "$RUNNER_TEMP/first-use.json"
-      # A failed measurement writes its timings too.
-      - name: Upload the timings of a night
+          mise exec java maven gradle -- "$VLIE_XTASK" release-first-use dist "$version" "$RUNNER_TEMP/first-use.json" ${CHECKS_ONLY:+"$CHECKS_ONLY"}
+      # A failed trial writes its completed events or timings too.
+      - name: Upload the first-use report of a night
         if: ${{ !cancelled() && inputs.distribution == '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: first-use-timings
+          name: ${{ inputs.checks-only && 'first-use-checks' || 'first-use-timings' }}
           path: ${{ runner.temp }}/first-use.json
           if-no-files-found: error
           overwrite: true
           retention-days: 14
       # A release keeps them as long as its other reports.
-      - name: Upload the timings of a release
+      - name: Upload the first-use report of a release
         if: ${{ !cancelled() && inputs.distribution != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: first-use-timings
+          name: ${{ inputs.checks-only && 'first-use-checks' || 'first-use-timings' }}
           path: ${{ runner.temp }}/first-use.json
           if-no-files-found: error
           overwrite: true

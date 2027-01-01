@@ -62,15 +62,17 @@ the tests of that crate. A changed manifest, grammar or editor gets the
 dependency, grammar or editor checks. The merge queue and the nightly
 run get every test.
 
-A crate whose tests start a tool, such as Gradle or `kotlinc`, gets a
-test job of its own, or several if its manifest splits its tests
-(`test-jobs` and `test-group`). The other crates share jobs of about the
-same size, and so do the gold fixtures. `cargo xtask test-jobs` lists
-the jobs from the tests in the built binaries and the fixture folders,
-so a new crate or topic needs no change to a workflow. If a crate's
-tests start a tool or look for a JDK, name it under
-`[package.metadata.vlie]` in the crate's manifest: only the jobs of such
-crates install it.
+Test subjects are declared in `.config/test-jobs.toml`. A subject owns
+whole test packages or the modules and integration targets of one larger
+package. The planner checks the exact nextest inventory against these
+subjects, requiring one owner for every runnable test and every companion
+crate. `cargo xtask test-jobs` lists the jobs. The shared instrumented build
+supplies the archives, and each required test runs once, generating both
+its verdict and its coverage. A crate names the tools its tests start under
+`[package.metadata.vlie]` in its manifest. Each subject installs only the
+tools it needs. The coverage comparison check is informational. The job
+time target is ten minutes, with the main build exempt, and never fails a
+run.
 
 Merge Queue runs every test on the synthetic merge commit, including
 applicable dependency, grammar, and editor checks. It skips the Rust

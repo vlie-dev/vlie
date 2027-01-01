@@ -112,20 +112,22 @@ mod cases {
         let started = tmp.path().join("started");
         vlie_test_support::write_executable(
             slow.join("bin/javac"),
-            format!("#!/bin/sh\ntouch '{}'\nexec sleep 100\n", started.display()),
+            format!("#!/bin/sh\necho $$ > '{}.tmp'\nmv '{}.tmp' '{}'\nexec sleep 100\n", started.display(), started.display(), started.display()),
         )
         .unwrap();
         let kit = kit_in(tmp.path().join("capture"));
         let options = SyncOptions::new(PathBuf::new());
 
-        let began = std::time::Instant::now();
         kit.answering(&options, || {
             std::fs::write(kit.dir.join("a.request"), slow.display().to_string()).unwrap();
             while !started.exists() {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        assert!(began.elapsed() < Duration::from_secs(60), "{began:?}");
+        let pid = std::fs::read_to_string(&started).unwrap();
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid.trim()]).output().unwrap();
+        assert!(!alive.status.success(), "plugin process {pid} still runs");
         // The build's end is no reason a compile ran uncaptured.
         assert!(
             kit.held()

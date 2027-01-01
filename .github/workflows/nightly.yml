@@ -1,12 +1,12 @@
 # The one scheduled workflow. It runs the full CI and everything the
 # merge queue doesn't: fuzzing, the editors on three systems, the corpora, the
-# compiler oracle and the latency budgets. Each part is its own workflow, which
+# compiler oracle and the memory and correctness checks. Each part is its own workflow, which
 # can be started by hand.
 #
 # `binaries.yml` builds every program once, and the parts behind it download
 # them. On `main`, the release builds are packaged and published as the
 # pre-release `nightly-YYYYMMDD`, unless a part failed that has to pass. The
-# comparisons with the compilers, the performance measurements, the coverage
+# comparisons with the compilers, the memory and work checks, the coverage
 # reports and the fuzzing may fail, and the text of the release names them.
 # `mise run nightly:decide` holds the list
 # (`crates/tools/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
@@ -115,11 +115,12 @@ jobs:
   # Everything is measured, and compared with the last night.
   coverage:
     name: Coverage
-    needs: [gate, test-environment]
-    if: ${{ !failure() && !cancelled() && needs.gate.outputs.run == 'true' }}
+    needs: [gate, build-and-test]
+    if: ${{ always() && !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/coverage.yml
     with:
       mode: full
+      collect-only: true
       baseline: coverage-nightly
       baseline-event: schedule
       keep: coverage-nightly
@@ -143,10 +144,12 @@ jobs:
     uses: ./.github/workflows/platforms.yml
 
   lsp-budgets:
-    name: "Performance: language server"
+    name: "Language server correctness and memory"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/lsp-budgets.yml
+    with:
+      checks-only: true
 
   memory:
     name: "Performance: memory"
@@ -155,16 +158,20 @@ jobs:
     uses: ./.github/workflows/memory.yml
 
   kotlin-probes:
-    name: "Performance: Kotlin probes"
+    name: "Kotlin probe memory and counters"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/kotlin-probes.yml
+    with:
+      checks-only: true
 
   first-use:
-    name: "Performance: first use"
+    name: "Installed first-use diagnostics"
     needs: [gate, binaries]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/first-use.yml
+    with:
+      checks-only: true
 
   # The long parts run one after another, so they leave runners for the merge
   # queue.
@@ -215,7 +222,7 @@ jobs:
       - name: Download what the parts measured
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-timings,release-binaries-*,cache-use*}"
+          pattern: "{corpus-report-*,oracle-*,lsp-ubuntu-*,kotlin-probes-*,memory-*,first-use-checks,release-binaries-*,cache-use*}"
           path: ${{ runner.temp }}/artifacts
       # By name: a pattern that matches one artifact alone unpacks it without
       # its folder.
