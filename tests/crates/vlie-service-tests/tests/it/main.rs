@@ -61,3 +61,8 @@ mod edit_on_type;
 mod edit_placeholders;
 mod edit_transactions;
 mod edit_types;
+mod quick_fix_batch;
+mod quick_fix_imports;
+mod quick_fix_layout;
+mod quick_fix_options;
+mod quick_fixes_public;

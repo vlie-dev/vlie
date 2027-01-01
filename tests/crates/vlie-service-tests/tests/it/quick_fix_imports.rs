@@ -10,13 +10,13 @@ use salsa::Setter;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
-use super::{ActionKind, CodeAction, compute_fix};
-use crate::formatting::{FormatOptions, ImportLayout};
-use crate::transaction::apply;
+use vlie_ide_quick_fixes::fixes::{ActionKind, CodeAction, compute_fix};
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_edit::transaction::apply;
 
 fn fixture_archive(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures")
+        .join("../vlie-binary-library-tests/tests/fixtures")
         .join(name)
 }
 
@@ -36,7 +36,7 @@ fn error_diagnostics(db: &TestDb, file: SourceFile) -> Vec<Diagnostic> {
 }
 
 fn quick_fixes(db: &TestDb, file: SourceFile, shown: &[Diagnostic]) -> Vec<CodeAction> {
-    super::code_actions(
+    vlie_ide_quick_fixes::fixes::code_actions(
         db.db(),
         file,
         None,
@@ -48,7 +48,7 @@ fn quick_fixes(db: &TestDb, file: SourceFile, shown: &[Diagnostic]) -> Vec<CodeA
 }
 
 fn fix_all_action(db: &TestDb, file: SourceFile, shown: &[Diagnostic]) -> Option<CodeAction> {
-    super::code_actions(
+    vlie_ide_quick_fixes::fixes::code_actions(
         db.db(),
         file,
         None,
@@ -109,7 +109,7 @@ fun main() {
     let mut db = TestDb::new();
     let (file, _) = db.add_kotlin(text);
     db.seal_workspace();
-    crate::callables::tests::use_archives(
+    vlie_ide_core::callables::tests::use_archives(
         &mut db,
         [
             "stdlib-slice.jar",
@@ -170,7 +170,7 @@ interface List<out T> : Iterable<T>
     let (ok_file, _) = db.add_kotlin(text);
     let (bad_file, _) = db.add_kotlin(mismatch);
     db.seal_workspace();
-    crate::callables::tests::use_archives(&mut db, [fixture_archive("kotlin-import-fixes.jar")]);
+    vlie_ide_core::callables::tests::use_archives(&mut db, [fixture_archive("kotlin-import-fixes.jar")]);
 
     let ok_diags = error_diagnostics(&db, ok_file);
     let d = find_diagnostic(
@@ -260,7 +260,7 @@ fn archive_extensions_and_properties_filter_by_receiver_and_use_shape() {
         let mut db = TestDb::new();
         let (file, _) = db.add_kotlin(&text);
         db.seal_workspace();
-        crate::callables::tests::use_archives(
+        vlie_ide_core::callables::tests::use_archives(
             &mut db,
             [
                 "stdlib-slice.jar",
@@ -321,7 +321,7 @@ fn archive_extensions_and_properties_filter_by_receiver_and_use_shape() {
         let mut db = TestDb::new();
         let (file, _) = db.add_kotlin(&text);
         db.seal_workspace();
-        crate::callables::tests::use_archives(
+        vlie_ide_core::callables::tests::use_archives(
             &mut db,
             [
                 "stdlib-slice.jar",
@@ -522,7 +522,7 @@ fun f(names: Names): Int = names.size
     let (good_file, _) = db.add_kotlin(good_text);
     let (lib_alias_file, _) = db.add_kotlin(lib_alias_text);
     db.seal_workspace();
-    crate::callables::tests::use_archives(
+    vlie_ide_core::callables::tests::use_archives(
         &mut db,
         [
             "stdlib-slice.jar",
@@ -756,7 +756,7 @@ fn a_type_of_the_unnamed_package_is_not_imported_in_java() {
 
     let shown = error_diagnostics(&db, file);
     assert_eq!(shown.len(), 2, "{shown:?}");
-    let actions = super::code_actions(
+    let actions = vlie_ide_quick_fixes::fixes::code_actions(
         db.db(),
         file,
         None,

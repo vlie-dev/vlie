@@ -250,10 +250,4 @@ fn import_candidates(db: &VlieDatabase, file: SourceFile, name: &str) -> Vec<Smo
 #[cfg(test)]
 mod harness;
 #[cfg(test)]
-mod import_tests;
-#[cfg(test)]
-mod layout_tests;
-#[cfg(test)]
-mod options_tests;
-#[cfg(test)]
 mod tests;

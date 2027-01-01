@@ -7,8 +7,10 @@ use vlie_core::{AliasImports, StaticImports};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::TestDb;
 
-use super::tests::{source_action_with, unresolved_in};
-use super::*;
+use super::quick_fixes_public::{source_action_with, unresolved_in};
+use vlie_core::Language;
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_quick_fixes::fixes::*;
 
 /// REQ-3313: the organize offer and its edit follow the file's own import
 /// layout, so a block organized under it offers nothing, in Java and Kotlin.
@@ -103,7 +105,7 @@ fn fix_all_places_its_import_by_the_files_layout() {
                 &layout,
             );
             let tx = compute_fix(db.db(), file, &actions[0].data, options).unwrap();
-            crate::transaction::apply(text, &tx.file_edits[0].edits)
+            vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits)
         };
         assert_eq!(fix_all(&FormatOptions::default()), default);
         assert_eq!(fix_all(options), configured);

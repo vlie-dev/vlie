@@ -9,10 +9,9 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 
-use super::options::checked;
-use super::*;
-use crate::formatting::FormatOptions;
-use crate::transaction::{RefactoringTransaction, TransactionError};
+use vlie_ide_quick_fixes::fixes::*;
+use vlie_ide_edit::formatting::FormatOptions;
+use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 
 /// Renames a class header, asking for the name and the visibility.
 struct Header;
@@ -128,7 +127,7 @@ fn compute(given: &[(&str, &str)]) -> Result<String, TransactionError> {
     data.set_answers(answers(given));
     let transaction = registry.compute_fix(db.db(), file, &data, &FormatOptions::default())?;
     let edits = &transaction.file_edits[0].edits;
-    Ok(crate::transaction::apply(file.content(db.db()), edits))
+    Ok(vlie_ide_edit::transaction::apply(file.content(db.db()), edits))
 }
 
 #[test]
