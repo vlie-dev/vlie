@@ -26,6 +26,7 @@ mod import;
 mod level;
 mod options;
 mod organize;
+mod qualify;
 mod quick;
 mod registry;
 
@@ -168,7 +169,8 @@ pub enum FixData {
         end: u32,
         /// The text that replaces it.
         text: SmolStr,
-        /// The type the new text names that the file must import.
+        /// The type the new text names by its simple name, which an import has
+        /// to bind.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         import: Option<SmolStr>,
     },

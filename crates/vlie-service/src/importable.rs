@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::Language;
 use vlie_def::Visibility;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
@@ -43,6 +43,21 @@ impl ClasspathType {
     }
 }
 
+/// `items`, unwinding a cancelled request on the way. It is asked once for
+/// many items, because reading one takes less than asking.
+pub(crate) fn cancellable<T>(
+    db: &dyn Db,
+    items: impl Iterator<Item = T>,
+) -> impl Iterator<Item = T> {
+    const STRIDE: usize = 1_024;
+    items.enumerate().map(|(at, item)| {
+        if at.is_multiple_of(STRIDE) {
+            db.unwind_if_revision_cancelled();
+        }
+        item
+    })
+}
+
 /// Every class on the classpath an import can name, by simple name and then
 /// qualified name: the top-level classes and their member types, leaving out
 /// anonymous and local classes, Kotlin file facades and the JDK's internal
@@ -53,8 +68,7 @@ pub(crate) fn classpath_types(db: &dyn Db) -> Arc<[ClasspathType]> {
         return Arc::from([]);
     };
     let index = vlie_stubs::classpath_class_index(db, classpath);
-    let mut out: Vec<ClasspathType> = index
-        .classes()
+    let mut out: Vec<ClasspathType> = cancellable(db, index.classes())
         .filter_map(vlie_stubs::library_class_name)
         .filter(|name| !name.facade)
         .map(|name| ClasspathType {
@@ -121,11 +135,49 @@ pub(crate) fn classpath_type_is_nameable(db: &dyn Db, file: SourceFile, fqn: &st
     member_types_accessible(db, tid, classes, &own_package)
 }
 
-/// Whether a file in `from` can import the workspace type `symbol` of
+/// Whether an import in `language` can name a declaration of `package`. No
+/// Java import names a type of the unnamed package or a member of one (JLS
+/// 7.5.1); a Kotlin import does.
+pub(crate) fn package_is_importable(language: Language, package: &str) -> bool {
+    language.is_kotlin() || !package.is_empty()
+}
+
+/// The qualified name of `name` in `container`, a package or a class.
+pub(crate) fn qualified(container: &str, name: &str) -> SmolStr {
+    if container.is_empty() {
+        name.into()
+    } else {
+        format_smolstr!("{container}.{name}")
+    }
+}
+
+/// Whether an import in `from` can name the classpath type `ty`.
+pub(crate) fn classpath_type_is_importable(
+    db: &dyn Db,
+    from: SourceFile,
+    ty: &ClasspathType,
+) -> bool {
+    package_is_importable(from.language(db), &ty.package)
+        && classpath_type_is_nameable(db, from, &ty.fqn)
+}
+
+/// Whether an import in `from` can name the workspace type `symbol` of
+/// `package`.
+pub(crate) fn workspace_type_is_importable(
+    db: &dyn Db,
+    from: SourceFile,
+    symbol: &FileSymbol,
+    package: &str,
+) -> bool {
+    package_is_importable(from.language(db), package)
+        && workspace_type_is_accessible(db, from, symbol, package)
+}
+
+/// Whether `from` can access the workspace type `symbol` of
 /// `package`: its top-level type is one the file's compilation and module
 /// see, so a test class is none in main code (REQ-9336), and it and each
 /// class around it is accessible from the file's package (JLS 6.6.1).
-pub(crate) fn workspace_type_is_importable(
+pub(crate) fn workspace_type_is_accessible(
     db: &dyn Db,
     from: SourceFile,
     symbol: &FileSymbol,

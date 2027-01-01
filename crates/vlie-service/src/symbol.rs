@@ -129,13 +129,8 @@ impl SymbolId {
     /// The identity of the classpath class named `fqn`, as [`SymbolId::of`]
     /// gives it for the type, without making the type: a Kotlin built-in is
     /// keyed by the JVM class it maps to. Completion names its classpath
-    /// candidates through it, so their ids resolve and match the usage
-    /// index's keys.
-    pub fn of_classpath_name(db: &dyn Db, fqn: &str) -> Option<Self> {
-        Self::of_classpath_name_in(db, ClassViewKey::POOL, fqn)
-    }
-
-    /// The classpath type identity in the requesting compilation's view.
+    /// candidates through it, so their ids resolve in the requesting
+    /// compilation's `view` and match the usage index's keys.
     pub fn of_classpath_name_in(db: &dyn Db, view: ClassViewKey<'_>, fqn: &str) -> Option<Self> {
         let mapped = vlie_def::jvm_mapped_name(fqn, view.target_platform(db));
         let location = vlie_def::class_copy_named(db, view, &class_index_name(mapped))?;
@@ -441,8 +436,12 @@ mod tests {
         let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
         db.db_mut().set_classpath(classpath);
         db.seal_workspace();
-        let id = SymbolId::of_classpath_name(db.db(), "kotlin.collections.Map.Entry")
-            .expect("the nested JDK class is on the classpath");
+        let id = SymbolId::of_classpath_name_in(
+            db.db(),
+            ClassViewKey::POOL,
+            "kotlin.collections.Map.Entry",
+        )
+        .expect("the nested JDK class is on the classpath");
         assert_eq!(id.key, "java/util/Map$Entry");
         assert_eq!(
             class_index_name("java.util.Map.Entry"),

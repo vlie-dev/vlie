@@ -129,21 +129,6 @@ fn class_arguments<'db>(
     }
 }
 
-/// The arguments `class` gives the type parameters of `owner`, a type it
-/// is or extends, as a declaration in `class` writes them.
-pub(crate) fn class_arguments_of<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    class: TypeId<'db>,
-    owner: TypeId<'db>,
-    kotlin: bool,
-) -> TypeArguments {
-    let mut out = TypeArguments::default();
-    let receiver = declared_type(db, view, class);
-    class_arguments(db, view, receiver, owner, kotlin, &mut out);
-    out
-}
-
 /// `class` applied to its own type variables, the type its declaration gives
 /// it: the type to read its supertypes' arguments from, because a bare generic
 /// class is a raw type, whose supertypes have none (JLS 4.8).
@@ -173,18 +158,23 @@ pub(crate) fn declared_type<'db>(
     )
 }
 
-/// `ty` as signature help writes a type, or `None` for one inference doesn't
-/// know.
-fn argument<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<TypeArgument> {
-    if ty.has_error(db) || matches!(ty.kind(db), TypeKind::Never) {
-        return None;
-    }
+/// `ty` as signature help writes a type.
+pub(super) fn type_text<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> String {
     let text = vlie_infer::TypePrinter::new(db)
         .with_kotlin_style(kotlin)
         .with_max_depth(16)
         .display_type(ty);
+    if kotlin { text } else { text.replace('!', "") }
+}
+
+/// `ty` as an argument of a type parameter, or `None` for one inference
+/// doesn't know.
+fn argument<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<TypeArgument> {
+    if ty.has_error(db) || matches!(ty.kind(db), TypeKind::Never) {
+        return None;
+    }
     Some(TypeArgument {
-        text: if kotlin { text } else { text.replace('!', "") },
+        text: type_text(db, ty, kotlin),
         compound: matches!(
             ty.kind(db),
             TypeKind::Function { .. } | TypeKind::Intersection(_)

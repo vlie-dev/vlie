@@ -381,11 +381,13 @@ Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
 - Trigger: `type_parameter_misuse_diagnostics` finds a single-segment
   `Expr::Path` in a function body, bare or as the receiver of `.`, that
   matches the enclosing function's or class's type-parameter names while
-  the name resolves to no value there, neither a nearer local or
-  parameter nor a member. The operand of `T::class` is skipped when `T`
-  is a `reified` type parameter of the function or of the property an
-  accessor belongs to. The class-reference inference reads the lexical
-  type parameter and produces its parameterized `KClass`. (REQ-6016)
+  the name reaches nothing else there: no value, neither a nearer local
+  or parameter nor a member, no classifier, and before a dot no package.
+  In an expression a Kotlin type parameter hides none of them. The
+  operand of `T::class` is skipped when `T` is a `reified` type
+  parameter of the function or of the property an accessor belongs to.
+  The class-reference inference reads the lexical type parameter and
+  produces its parameterized `KClass`. (REQ-6016)
 - Message:
   `"Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR
@@ -596,6 +598,9 @@ coverage (`REQ-9433`).
 | `K09016` | `ordinary-identifier-use`                                          | near-miss  | Ordinary Identifier Use.                                                                          |
 | `K09016` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
 | `K09016` | `reified-class-literal`                                            | fires      | Reified Class Literal.                                                                            |
+| `K09016` | `type-parameter-named-as-class`                                    | near-miss  | The name reaches a class that the file imports or an outer class declares.                        |
+| `K09016` | `type-parameter-named-as-package`                                  | near-miss  | Before a dot, the name reaches a package.                                                         |
+| `K09016` | `type-parameter-names-no-package`                                  | fires      | The receiver of a dot names no value, class or package.                                           |
 | `K09016` | `type-parameter-shadowed-by-local`                                 | near-miss  | Type Parameter Shadowed By Local.                                                                 |
 | `K09016` | `type-parameter-shadowed-by-parameter`                             | near-miss  | Type Parameter Shadowed By Parameter.                                                             |
 | `K09016` | `type-parameter-used-as-argument`                                  | fires      | Type Parameter Used As Argument.                                                                  |

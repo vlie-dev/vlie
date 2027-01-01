@@ -123,7 +123,8 @@ exists, even when the file is edited.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/navigation.rs]
+- tests: [crates/vlie-analysis/src/references/tests.rs,
+  crates/vlie-service/src/navigation.rs]
 
 Go to definition MUST answer the declaration for every name in Java
 source that resolves to one, including an annotation's name, the type of
@@ -142,7 +143,7 @@ returning `null` for them reads as a declaration that does not exist.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/hover.rs,
+- tests: [crates/vlie-service/src/hover/tests.rs,
   crates/vlie-service/src/navigation.rs,
   crates/vlie-service/src/references.rs]
 
@@ -245,7 +246,7 @@ under 200 ms.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/hover.rs]
+- tests: [crates/vlie-service/src/hover/tests.rs]
 
 Hover on a local variable or parameter MUST show the declared or
 inferred binding type, except at a Kotlin use where a smart cast narrows
@@ -328,7 +329,8 @@ Accepting a completion MUST NOT invalidate any Salsa query.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/completion/types_tests.rs,
+  crates/vlie-service/src/completion.rs]
 
 When accepting a candidate would import a simple name that an existing
 import already binds to a different FQN, completion MUST insert the
@@ -340,7 +342,8 @@ fully qualified name at the call site instead of adding an import.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/imports.rs]
+- tests: [crates/vlie-service/src/imports/comment_tests.rs,
+  crates/vlie-service/src/imports/tests.rs]
 
 In a Kotlin file, an import added by completion MUST be inserted into
 the import block in alphabetical order, respecting the formatter's
@@ -367,6 +370,7 @@ receiver accepts null.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/types_tests.rs,
   crates/vlie-service/tests/it/sweep.rs]
 
 Inside an import directive, completion MUST offer only types and
@@ -461,7 +465,7 @@ keystroke inside an argument list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs,
+- tests: [crates/vlie-service/src/hover/tests.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/signature/tests.rs,
   crates/vlie-service/tests/it/signature_help.rs]
@@ -475,7 +479,7 @@ in Kotlin style with platform-type nullability shown as `T!`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs]
+- tests: [crates/vlie-service/src/hover/tests.rs]
 
 The hover range MUST cover the hovered name token only, not the whole
 qualified expression.
@@ -486,7 +490,9 @@ qualified expression.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature/tests.rs]
+- tests: [crates/vlie-service/src/signature/arguments.rs,
+  crates/vlie-service/src/signature/call_tests.rs,
+  crates/vlie-service/src/signature/tests.rs]
 
 Signature help MUST return accessible overloads of the callee, including
 inherited methods and applicable Kotlin extensions, with
@@ -498,7 +504,8 @@ inherited methods and applicable Kotlin extensions, with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature/tests.rs]
+- tests: [crates/vlie-service/src/signature/arguments.rs,
+  crates/vlie-service/src/signature/tests.rs]
 
 Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 
@@ -519,7 +526,7 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs,
+- tests: [crates/vlie-service/src/hover/tests.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/signature/tests.rs,
   crates/vlie-service/tests/it/signature_help.rs]
@@ -559,6 +566,7 @@ A cached semantic-token delta request MUST complete within 5 ms at p95.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs]
 
 When a semantic token and a lexical token start at the same offset, the
 semantic token MUST win.
@@ -622,7 +630,7 @@ restart, so that a warm start does not rebuild them.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs,
-  crates/vlie-service/src/text_search.rs,
+  crates/vlie-service/src/text_search/tests.rs,
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/library/copy_tests.rs,
@@ -675,10 +683,14 @@ rebuilt, leaving library symbol indexes untouched.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
+- tests:
+  [crates/vlie-service/src/implementation/compiled_parameter_tests.rs,
+  crates/vlie-service/src/implementation/signature_tests.rs,
+  crates/vlie-service/src/implementation/tests.rs,
+  crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/rename/member_identity_tests.rs,
   crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/implementation.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/library/copy_tests.rs]
 
@@ -705,7 +717,7 @@ overloaded or ambiguous reference.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/implementation.rs,
+- tests: [crates/vlie-service/src/implementation/tests.rs,
   crates/vlie-service/src/library/tests.rs]
 
 Go-to-type-definition MUST navigate to the definition of the inferred
@@ -717,9 +729,12 @@ type of the expression at the cursor.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/navigation.rs,
+- tests:
+  [crates/vlie-service/src/implementation/compiled_parameter_tests.rs,
+  crates/vlie-service/src/implementation/signature_tests.rs,
+  crates/vlie-service/src/implementation/tests.rs,
+  crates/vlie-service/src/navigation.rs,
   crates/vlie-service/src/library/copy_tests.rs,
-  crates/vlie-service/src/implementation.rs,
   crates/vlie-service/src/multiplatform_tests.rs]
 
 Go-to-implementation MUST return every implementing type of an interface
@@ -745,8 +760,9 @@ file for it.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/imports.rs]
+- tests: [crates/vlie-service/src/imports/tests.rs,
+  crates/vlie-service/src/imports/comment_tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 In a Java file, an import added by completion or a code action MUST be
 inserted at its sorted position in the import block: among non-static

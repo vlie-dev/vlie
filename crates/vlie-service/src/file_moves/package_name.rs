@@ -3,10 +3,14 @@
 
 //! Checked package names for file operations and starting text.
 
+use rowan::TextRange;
 use smol_str::SmolStr;
-use vlie_common::{JavaVersion, Language};
+use vlie_common::{JavaVersion, Language, SyntaxKind};
+use vlie_parser::SyntaxNode;
 use vlie_parser::ast::java::make::{Identifier, NameContext};
 use vlie_salsa::{Db, SourceFile};
+
+use crate::formatting::line_ending;
 
 /// A package's semantic name and its checked source spelling.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,9 +52,7 @@ impl PackageName {
                 .ok()?;
                 spelling.push(segment.to_owned());
             } else if language.is_kotlin() && crate::rename::is_identifier(segment, language) {
-                spelling.push(
-                    crate::rename::kotlin_quoted(segment).unwrap_or_else(|| segment.to_owned()),
-                );
+                spelling.push(crate::rename::kotlin_name(segment).into_owned());
             } else {
                 return None;
             }
@@ -121,6 +123,60 @@ impl PackageName {
 /// Whether a file stem can name a Java class at the compilation's release.
 pub fn java_class_name(stem: &str, release: JavaVersion) -> bool {
     Identifier::new(stem, release.max(JavaVersion::MIN), NameContext::Type).is_ok()
+}
+
+/// The edit that makes `file` declare `package`: the name of its package
+/// declaration replaced, keeping the annotations before its keyword; one
+/// inserted after the file's header; or the declaration removed for the
+/// default package.
+pub(super) fn package_edit(
+    db: &dyn Db,
+    file: SourceFile,
+    package: &PackageName,
+) -> Option<(TextRange, String)> {
+    let package = package.spelling().to_owned();
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let terminator = if file.language(db) == Language::Java {
+        ";"
+    } else {
+        ""
+    };
+    let declaration = root.descendants().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
+        )
+    });
+    let Some(declaration) = declaration else {
+        if package.is_empty() {
+            return None;
+        }
+        let content = file.content(db);
+        let declared = format!("package {package}{terminator}");
+        let blank = line_ending(content).repeat(2);
+        return Some(match crate::imports::header_end(&root, content) {
+            Some(end) => (TextRange::empty(end), format!("{blank}{declared}")),
+            None => (TextRange::empty(0.into()), format!("{declared}{blank}")),
+        });
+    };
+    if package.is_empty() {
+        return Some((declaration.text_range(), String::new()));
+    }
+    // The name is what follows the keyword, which annotations can precede.
+    let names: Vec<_> = declaration
+        .descendants_with_tokens()
+        .filter_map(|e| e.into_token())
+        .filter(|t| !t.kind().is_trivia())
+        .skip_while(|t| !matches!(t.kind(), SyntaxKind::PACKAGE_KW | SyntaxKind::KT_PACKAGE_KW))
+        .skip(1)
+        .filter(|t| t.kind() != SyntaxKind::SEMICOLON)
+        .collect();
+    let (first, last) = (names.first()?, names.last()?);
+    Some((
+        TextRange::new(first.text_range().start(), last.text_range().end()),
+        package,
+    ))
 }
 
 #[cfg(test)]

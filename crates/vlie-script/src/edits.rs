@@ -90,16 +90,17 @@ pub(crate) fn rename_declaration(
         .ok_or("the declaration is gone")?;
     let mut tx = vlie_service::rename::rename_declaration(db, symbol, new_name)
         .map_err(|e| e.to_string())?;
-    for edit in &mut tx.file_edits {
-        edit.file = vlie_salsa::declaring_file(db, edit.file);
-    }
-    let mut grouped = merge::group_file_edits(tx.file_edits);
-    for edit in &mut grouped {
-        edit.edits
-            .sort_by_key(|item| (item.range.start(), item.range.end()));
-        edit.edits.dedup();
-    }
-    tx.file_edits = grouped;
+    tx.file_edits
+        .map_files(|file| vlie_salsa::declaring_file(db, file));
+    tx.file_edits = merge::group_file_edits(tx.file_edits)
+        .into_iter()
+        .map(|mut edit| {
+            edit.edits
+                .sort_by_key(|item| (item.range.start(), item.range.end()));
+            edit.edits.dedup();
+            edit
+        })
+        .collect();
     for (file, _) in &mut tx.moves {
         *file = vlie_salsa::declaring_file(db, *file);
     }

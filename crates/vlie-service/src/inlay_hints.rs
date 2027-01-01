@@ -200,6 +200,8 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
     };
     let root = SyntaxNode::new_root(green);
     let body = vlie_hir::function_body(db, func);
+    // The walk owns what it changes, so a caught panic leaves nothing
+    // half-written behind.
     let walk = std::panic::AssertUnwindSafe(|| {
         let mut found = Vec::new();
         let hinter = Hinter {
@@ -223,7 +225,10 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
         Ok(found) => found.into(),
         Err(payload) if payload.is::<salsa::Cancelled>() => std::panic::resume_unwind(payload),
         Err(_) => {
-            tracing::warn!("inlay hints of a body panicked and were skipped");
+            tracing::warn!(
+                "inlay hints of a body in {} panicked and were skipped",
+                file.path(db)
+            );
             Arc::from([])
         }
     }
@@ -448,6 +453,18 @@ impl<'db> Hinter<'_, 'db> {
                 Expr::New { args, .. } => (args, &[]),
                 _ => continue,
             };
+            // Few calls have a literal argument, and only one that does needs
+            // its callee's parameters.
+            let literals: Vec<(usize, TextSize)> = args
+                .iter()
+                .enumerate()
+                // A named argument shows its name already.
+                .filter(|(n, _)| names.get(*n).is_none_or(Option::is_none))
+                .filter_map(|(n, arg)| Some((n, self.argument_start(*arg)?)))
+                .collect();
+            if literals.is_empty() {
+                continue;
+            }
             let Some(member) = crate::signature::call_member(&inference, expr) else {
                 continue;
             };
@@ -470,20 +487,10 @@ impl<'db> Hinter<'_, 'db> {
                 }
                 _ => continue,
             };
-            for (n, arg) in args
-                .iter()
-                .take(params.len().saturating_sub(trailing))
-                .enumerate()
-            {
-                // A named argument shows its name already.
-                if names.get(n).is_some_and(Option::is_some) {
-                    continue;
-                }
-                // A vararg parameter's hint goes on its first argument only.
+            // A vararg parameter's hint goes on its first argument only.
+            let named = params.len().saturating_sub(trailing);
+            for (n, start) in literals.into_iter().take_while(|(n, _)| *n < named) {
                 let Some((Some(name), _)) = params.get(n) else {
-                    continue;
-                };
-                let Some(start) = self.argument_start(*arg) else {
                     continue;
                 };
                 out.push(InlayHint {
@@ -498,9 +505,10 @@ impl<'db> Hinter<'_, 'db> {
         }
     }
 
-    /// Where the literal argument `arg` starts, when it is a literal or
-    /// `null` written in a call's argument list: an operator or index
-    /// desugared into a call has no argument list, so it gets no hint.
+    /// Where the literal argument `arg` starts, the parentheses around it
+    /// included, when it is a literal or `null` written in a call's argument
+    /// list: an operator, an index or an infix call has no argument list, so
+    /// it gets no hint.
     fn argument_start(&self, arg: ExprId<'db>) -> Option<TextSize> {
         let literal = match &self.body.body.exprs[arg] {
             Expr::Literal(literal) => !matches!(literal.kind, LiteralKind::Unit),
@@ -528,12 +536,22 @@ impl<'db> Hinter<'_, 'db> {
         while first.kind().is_trivia() {
             first = first.next_token()?;
         }
-        let mut token = first.prev_token();
-        while let Some(t) = token.as_ref().filter(|t| t.kind().is_trivia()) {
-            token = t.prev_token();
+        loop {
+            let mut before = first.prev_token()?;
+            while before.kind().is_trivia() {
+                before = before.prev_token()?;
+            }
+            match (before.kind(), before.parent()?.kind()) {
+                (
+                    SyntaxKind::L_PAREN | SyntaxKind::COMMA,
+                    SyntaxKind::ARG_LIST | SyntaxKind::KT_VALUE_ARG_LIST,
+                ) => return Some(first.text_range().start()),
+                (SyntaxKind::L_PAREN, SyntaxKind::PAREN_EXPR | SyntaxKind::KT_PAREN_EXPR) => {
+                    first = before;
+                }
+                _ => return None,
+            }
         }
-        matches!(token?.kind(), SyntaxKind::L_PAREN | SyntaxKind::COMMA)
-            .then_some(first.text_range().start())
     }
 }
 

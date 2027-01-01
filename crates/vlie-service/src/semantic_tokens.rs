@@ -12,8 +12,11 @@
 //! names inference narrowed by a smart cast, and those whose value may be
 //! null, are marked (REQ-9946).
 
+use std::cmp::Ordering;
+
 use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
+use vlie_common::Language;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::token_at_offset;
@@ -21,6 +24,7 @@ use vlie_salsa::{AvailabilityLevel, Db};
 
 use crate::document::SyntaxDocument;
 use crate::references::{ReferenceKind, ValueNullness, file_references};
+use crate::structure::SymbolKind;
 use crate::workspace_symbols::file_symbols;
 
 mod classes;
@@ -57,7 +61,7 @@ pub enum TokenType {
     Function,
     /// A method.
     Method,
-    /// A keyword, a contextual one included.
+    /// A keyword, or an identifier in a Kotlin modifier list.
     Keyword,
     /// A comment.
     Comment,
@@ -188,16 +192,20 @@ pub fn semantic_tokens(
         covered => covered.flatten(),
     };
     let mut tokens: FxHashMap<TextRange, SemanticToken> = FxHashMap::default();
-    lexical_pass(&root, covered, &mut tokens);
+    lexical_pass(db, &root, covered, &mut tokens);
     if level == AvailabilityLevel::OpenFilesParsed {
         return sorted(tokens, within);
     }
     let file = match document {
         SyntaxDocument::File(file) => *file,
-        SyntaxDocument::Library(_) => {
+        SyntaxDocument::Library(library) => {
             let mut outline = crate::structure::document_symbols(db, document);
             while let Some(symbol) = outline.pop() {
-                if overlaps(covered, symbol.selection_range) {
+                // A Kotlin constructor is selected by its keyword or by its
+                // class's name, neither of which is a name of its own.
+                let named =
+                    symbol.kind != SymbolKind::Constructor || library.language == Language::Java;
+                if named && overlaps(covered, symbol.selection_range) {
                     declarations::declare(
                         &mut tokens,
                         &root,
@@ -237,6 +245,8 @@ pub fn semantic_tokens(
         return sorted(tokens, within);
     }
     let index = file_references(db, file);
+    let view = crate::navigation::symbol_view(db, file);
+    let mut uses: FxHashMap<TextRange, SemanticToken> = FxHashMap::default();
     for (symbol, references) in index.iter() {
         // An operator may be written outside the range its call is recorded
         // at, as a closing bracket is, so `sorted` filters those.
@@ -248,7 +258,6 @@ pub fn semantic_tokens(
         if references.peek().is_none() {
             continue;
         }
-        let view = crate::navigation::symbol_view(db, file);
         let Some((kind, mut modifiers)) = classes::def_class(db, view, symbol, &root) else {
             continue;
         };
@@ -270,17 +279,18 @@ pub fn semantic_tokens(
                 .get(&range)
                 .is_some_and(|t| t.modifiers & modifier::DECLARATION != 0);
             if !declared {
-                tokens.insert(
+                let token = SemanticToken {
                     range,
-                    SemanticToken {
-                        range,
-                        kind,
-                        modifiers,
-                    },
-                );
+                    kind,
+                    modifiers,
+                };
+                uses.entry(range)
+                    .and_modify(|earlier| *earlier = shared(*earlier, token))
+                    .or_insert(token);
             }
         }
     }
+    tokens.extend(uses);
     locals::declarations(db, file, &root, covered, &mut tokens);
     for range in index.smart_casts() {
         // Only the implicit `it` has no token yet: a read-only parameter.
@@ -304,10 +314,28 @@ pub fn semantic_tokens(
     sorted(tokens, within)
 }
 
-/// Whether `range` shares text with `within`; everything does when there is
-/// none. Ranges that only touch, or an empty one inside the other, don't.
+/// The token of a name that names two declarations, as an import of a class
+/// and a function does: the one whose type comes first in the legend, or,
+/// for two of one type, one with the modifiers both have, and a write when
+/// either is. The index lists symbols in no fixed order, and this answers the
+/// same in any.
+fn shared(a: SemanticToken, b: SemanticToken) -> SemanticToken {
+    match (a.kind as u32).cmp(&(b.kind as u32)) {
+        Ordering::Less => a,
+        Ordering::Greater => b,
+        Ordering::Equal => SemanticToken {
+            modifiers: a.modifiers & b.modifiers
+                | (a.modifiers | b.modifiers) & modifier::MODIFICATION,
+            ..a
+        },
+    }
+}
+
+/// Whether `range` has text and shares some of it with `within`, if given.
+/// Ranges that only touch don't.
 fn overlaps(within: Option<TextRange>, range: TextRange) -> bool {
-    within.is_none_or(|w| w.intersect(range).is_some_and(|both| !both.is_empty()))
+    !range.is_empty()
+        && within.is_none_or(|w| w.intersect(range).is_some_and(|both| !both.is_empty()))
 }
 
 /// `range` grown to the whole tokens its edges fall in, or `None` when it
@@ -324,12 +352,14 @@ fn whole_tokens(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
 /// Classify from the tree alone each token under `root` that overlaps
 /// `within`, entering no subtree that doesn't.
 fn lexical_pass(
+    db: &dyn Db,
     root: &SyntaxNode,
     within: Option<TextRange>,
     tokens: &mut FxHashMap<TextRange, SemanticToken>,
 ) {
     let mut nodes = vec![root.clone()];
     while let Some(node) = nodes.pop() {
+        db.unwind_if_revision_cancelled();
         for child in node.children_with_tokens() {
             let range = child.text_range();
             if !overlaps(within, range) {
@@ -360,8 +390,8 @@ fn sorted(
 ) -> Vec<SemanticToken> {
     let mut out: Vec<SemanticToken> = tokens.into_values().collect();
     out.sort_by_key(|t| (t.range.start(), t.range.end()));
-    // Ranges come from tokens and names, so they never overlap; a token
-    // whose range holds another's is a lexical token a name refined. A
+    // Ranges come from tokens and names, so none crosses another's end; a
+    // token whose range holds another's is a lexical token a name refined. A
     // short template entry, `$name`, is one string token that ends in the
     // name, so it keeps its prefix.
     out.dedup_by(|later, earlier| {

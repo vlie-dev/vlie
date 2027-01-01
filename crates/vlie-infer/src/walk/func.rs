@@ -19,6 +19,7 @@ use super::candidate::{Candidate, CandidateResult, Site, expression_body_result}
 use super::drive::{PostStep, Step, push_post};
 use super::expr::infer_expr;
 use super::flow::infer_pat;
+use super::new_overload::ReferencedAfter;
 
 /// The codes a lambda body that misses its target's result is reported under.
 const LAMBDA_BODY_KINDS: [vlie_common::DiagnosticKind; 5] = [
@@ -753,6 +754,90 @@ impl<'db> Declaration<'db> {
     }
 }
 
+/// What `arities`, those of the methods `name` of `qualifier`, become with
+/// the overloads that a change gives the reference to them. The declaration
+/// that it has for a function type isn't searched among those.
+fn arities_after<'db>(
+    ctx: &InferenceContext<'db>,
+    (self_ty, qualifier): (Type<'db>, Type<'db>),
+    name: &str,
+    mut arities: Vec<MemberArity<'db>>,
+) -> Vec<MemberArity<'db>> {
+    let members: Vec<_> = arities
+        .iter()
+        .map(|arity| vlie_hir::MemberId::new(arity.member.0, arity.member.1))
+        .collect();
+    let (Some(changes), Some(after)) = (
+        &ctx.changed_signatures,
+        ReferencedAfter::of(ctx, name, qualifier, &members),
+    ) else {
+        return arities;
+    };
+    if let Some(members) = after
+        .renamed
+        .and_then(|name| reference_members(ctx, self_ty, name))
+    {
+        arities.extend(
+            members
+                .candidates
+                .iter()
+                .filter_map(|candidate| MemberArity::of(ctx, candidate, name)),
+        );
+    }
+    arities.retain(|arity| {
+        let (owner, index) = arity.member;
+        !changes
+            .followed
+            .contains(&vlie_hir::MemberId::new(owner, index))
+    });
+    arities.extend(after.overloads.into_iter().map(|overload| {
+        let member = overload.member;
+        MemberArity {
+            member: (member.owner, member.index),
+            arity: overload.parameters.len(),
+            varargs: overload.variadic,
+            is_static: overload
+                .name
+                .as_ref()
+                .map(|_| member_is_static_ref(ctx, member.owner, member.index)),
+            accessible: super::candidate::Candidate::new_overload(
+                ctx,
+                overload,
+                super::candidate::Site::Declared,
+            )
+            .is_none_or(|candidate| candidate.accessible),
+        }
+    }));
+    arities
+}
+
+impl<'db> MemberArity<'db> {
+    /// What the arity rules read of `candidate`, a method that a reference
+    /// by `name` can mean.
+    fn of(
+        ctx: &InferenceContext<'db>,
+        candidate: &vlie_resolve::ResolvedName<'db>,
+        name: &str,
+    ) -> Option<Self> {
+        let vlie_resolve::ResolvedName::Member {
+            owner,
+            member_index,
+        } = candidate
+        else {
+            return None;
+        };
+        let declared =
+            super::candidate::Candidate::of(ctx, candidate, super::candidate::Site::Declared)?;
+        Some(MemberArity {
+            member: (*owner, *member_index),
+            arity: declared.params.len(),
+            varargs: declared.varargs,
+            is_static: (name != "new").then(|| member_is_static_ref(ctx, *owner, *member_index)),
+            accessible: declared.accessible,
+        })
+    }
+}
+
 impl<'db> ReferenceSite<'db> {
     /// Build the same target-independent site for attribution and overload checks.
     fn compute(
@@ -772,29 +857,11 @@ impl<'db> ReferenceSite<'db> {
             qualifier,
             candidates,
         } = reference_members(ctx, self_ty, name)?;
-        let arities: Vec<MemberArity<'db>> = candidates
+        let arities = candidates
             .iter()
-            .filter_map(|c| {
-                let vlie_resolve::ResolvedName::Member {
-                    owner,
-                    member_index,
-                } = c
-                else {
-                    return None;
-                };
-                let declared =
-                    super::candidate::Candidate::of(ctx, c, super::candidate::Site::Declared)?;
-                let is_static =
-                    (name != "new").then(|| member_is_static_ref(ctx, *owner, *member_index));
-                Some(MemberArity {
-                    member: (*owner, *member_index),
-                    arity: declared.params.len(),
-                    varargs: declared.varargs,
-                    is_static,
-                    accessible: declared.accessible,
-                })
-            })
+            .filter_map(|candidate| MemberArity::of(ctx, candidate, name))
             .collect();
+        let arities = arities_after(ctx, (self_ty, qualifier), name, arities);
         let mut exact = if name == "new" {
             exact_constructor(ctx, expr_id, tid, bound, qualifier, &candidates, &arities)
         } else {
@@ -1596,6 +1663,18 @@ fn exact_method<'db>(
         _ => None,
     };
     Some(ExactMethod { params, result })
+}
+
+/// The methods that the reference `expr_id` could denote if it wrote `name`.
+pub(super) fn reference_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> Vec<vlie_resolve::ResolvedName<'db>> {
+    method_ref_qualifier(ctx, expr_id, None)
+        .and_then(|(self_ty, _)| reference_members(ctx, self_ty, name))
+        .map(|members| members.candidates)
+        .unwrap_or_default()
 }
 
 /// Every member a reference qualified by `tid` could denote: the methods
@@ -5066,7 +5145,7 @@ pub(super) fn call_candidates<'db>(
         return CallCandidates::Functions(candidates);
     }
     if let Some(class) =
-        super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
+        super::resolve::resolve_qualifier_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
     {
         return classifier_call_candidates(
             ctx,

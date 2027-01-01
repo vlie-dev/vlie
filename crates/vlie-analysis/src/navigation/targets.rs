@@ -11,7 +11,7 @@ use vlie_salsa::Db;
 
 use super::declarations::{
     NavTarget, body_class_member_declared_here, declaration_node_at, declaration_spans,
-    header_name, header_parameter_declared_here, names, type_decl,
+    field_declarator, header_name, header_parameter_declared_here, names, type_decl,
 };
 
 /// The syntax declaration of an anonymous method or property, in collector order.
@@ -414,7 +414,8 @@ pub fn declaration_node(
 }
 
 /// The declaration node `ast_id` names in `file`, with its own name as the
-/// focus. An unnamed primary constructor shares its class's name.
+/// focus: a Java field's is its declarator's, where one declaration has
+/// several. An unnamed primary constructor shares its class's name.
 pub fn location_target(
     db: &dyn Db,
     file: FileId,
@@ -438,7 +439,9 @@ pub fn location_target(
             .filter_map(rowan::NodeOrToken::into_token)
             .find(|token| token.text() == "constructor")
     } else {
-        header_name(node).or_else(|| {
+        let spans = declaration_spans(db, db.lookup_file(file)?);
+        let declarator = field_declarator(node, &spans, ast_id.0 as usize);
+        header_name(declarator.as_ref().unwrap_or(node)).or_else(|| {
             // An unnamed companion object is named by its `object` keyword.
             node.children_with_tokens()
                 .filter_map(rowan::NodeOrToken::into_token)

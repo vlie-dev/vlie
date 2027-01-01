@@ -2,7 +2,7 @@
 id: SPC-1854
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-31
 states: [REQ-8975, REQ-8976, REQ-8977, REQ-8978, REQ-8979, REQ-8980]
 ---
 
@@ -83,14 +83,16 @@ Each diagnostic carries its quick fix as a `TextReplacement`
 (`SPC-0230`): the range, the text, the title and the types the text
 names by their simple names. The `ReplaceText` provider writes such a
 type in full (`java.lang.Integer`, `java.util.Objects`) where an import,
-a top-level class or a nested class of the file binds the simple name to
-another type, and otherwise by its simple name, importing a type outside
-`java.lang` unless an import already brings it in. It puts a space
-between the new text and an identifier character next to the range, so a
-rewrite never fuses with the token before or after it. `Fix all` applies
-the imports of its rewrites as one insertion. The provider offers it as
-the only fix of the diagnostic (`SPC-0370`). Analyzing a rewritten
-source reports neither the code nor an error.
+a class of the file, a type parameter or a variable in scope takes the
+simple name, and otherwise by its simple name, importing a type outside
+`java.lang` unless an import already brings it in. It offers no fix
+where the first segment of the full name means a type or a variable (JLS
+6.4.2). It puts a space between the new text and an identifier character
+next to the range, so a rewrite never fuses with the token before or
+after it. `Fix all` applies the imports of its rewrites as one
+insertion. The provider offers it as the only fix of the diagnostic
+(`SPC-0370`). Analyzing a rewritten source reports neither the code nor
+an error.
 
 ### J54001 TemporaryObjectOnStringParse
 

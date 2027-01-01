@@ -30,7 +30,7 @@ use crate::ir::{
 
 /// Kind of source comment.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum CommentKind {
+enum CommentKind {
     /// `// ...`
     Line,
     /// `/* ... */`
@@ -52,7 +52,7 @@ impl CommentKind {
 
 /// Position of a comment relative to its surrounding tokens.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum CommentPosition {
+enum CommentPosition {
     /// Stands on its own line(s) separated from the preceding token by at least
     /// one newline.
     OwnLine,
@@ -60,26 +60,26 @@ pub enum CommentPosition {
     /// (followed by a newline, another end-of-line comment, or EOF).
     EndOfLine,
     /// Inline block/doc comment on the same line between two tokens.
-    SameLine,
+    Inline,
 }
 
 /// One comment extracted from a CST with its source span and newline counts.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SourceComment {
+struct SourceComment {
     /// Exact text of the comment token (normalized to `\n` line endings).
-    pub text: SmolStr,
+    text: SmolStr,
     /// Byte range of the comment token in the original source.
-    pub range: TextRange,
+    range: TextRange,
     /// Line, block, or doc comment.
-    pub kind: CommentKind,
+    kind: CommentKind,
     /// Relative placement around neighboring tokens.
-    pub position: CommentPosition,
+    position: CommentPosition,
     /// Newlines immediately before this comment (from the previous comment or
     /// previous significant token).
-    pub lines_before: u32,
+    lines_before: u32,
     /// Newlines immediately after this comment (before the next comment or
     /// next significant token).
-    pub lines_after: u32,
+    lines_after: u32,
 }
 
 /// Precomputed leading, trailing, and dangling comments for one CST.
@@ -457,7 +457,7 @@ impl Comments {
                         inline_suffix(text)
                     });
                 }
-                CommentPosition::SameLine => {
+                CommentPosition::Inline => {
                     // Punctuation can move ahead of a queued line comment.
                     // An inline comment on that punctuation cannot.
                     out.push(line_suffix_boundary());
@@ -542,7 +542,7 @@ impl Comments {
                     {
                         CommentPosition::OwnLine
                     } else {
-                        CommentPosition::SameLine
+                        CommentPosition::Inline
                     };
                 let id = self.push_comment(raw, position);
                 self.dangling_node
@@ -585,13 +585,13 @@ impl Comments {
         for raw in run.drain(..) {
             let trails = raw.same_line_as_prev && !inline;
             let position = if inline {
-                CommentPosition::SameLine
+                CommentPosition::Inline
             } else if !trails {
                 CommentPosition::OwnLine
             } else if raw.kind == CommentKind::Line || raw.lines_after > 0 || next_sig.is_none() {
                 CommentPosition::EndOfLine
             } else {
-                CommentPosition::SameLine
+                CommentPosition::Inline
             };
             let id = self.push_comment(raw, position);
             let ids = match (&before, &below) {

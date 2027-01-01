@@ -42,7 +42,7 @@ mod graph;
 
 /// The workspace's declarations and the names that link them.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct DeclarationGraph {
+struct DeclarationGraph {
     /// The node of each file's declarations.
     files: FxHashMap<FileId, u32>,
     /// The node of each type name some file declares, nested ones included.
@@ -71,7 +71,7 @@ impl DeclarationGraph {
 /// The declaration graph of the workspace. An edit inside a body leaves
 /// every input equal, so only a declaration change builds it again.
 #[salsa::tracked(returns(clone))]
-pub(crate) fn declaration_graph(db: &dyn Db) -> Arc<DeclarationGraph> {
+fn declaration_graph(db: &dyn Db) -> Arc<DeclarationGraph> {
     let sources: Vec<SourceFile> = db
         .workspace()
         .map(|w| w.files(db).to_vec())

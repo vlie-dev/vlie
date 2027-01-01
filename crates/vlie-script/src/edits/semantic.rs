@@ -16,7 +16,7 @@ use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{Diagnostic, FileId, Severity, SyntaxKind};
 use vlie_parser::{LineIndex, SyntaxNode};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
-use vlie_service::transaction::{RefactoringTransaction, TextEdit, apply};
+use vlie_service::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
 use vlie_service::{ChangedFile, dependent_files};
 use vlie_vfs::Vfs;
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
@@ -252,21 +252,14 @@ impl SemanticGate<'_> {
     ) -> Result<RefactoringTransaction, ScriptError> {
         let mut tx = tx.clone().validate(db).map_err(raised)?;
         let mut changed = false;
-        let mut edits = Vec::<vlie_service::transaction::FileEdit>::new();
-        let mut edit_index: FxHashMap<FileId, usize> = FxHashMap::default();
-        for mut edit in tx.file_edits.drain(..) {
+        let mut edits = FileEdits::default();
+        for mut edit in std::mem::take(&mut tx.file_edits) {
             let physical = self.vfs.file_of(edit.file);
             if physical != edit.file {
                 edit.file = physical;
                 changed = true;
             }
-            if let Some(&index) = edit_index.get(&edit.file) {
-                edits[index].edits.extend(edit.edits);
-                changed = true;
-            } else {
-                edit_index.insert(edit.file, edits.len());
-                edits.push(edit);
-            }
+            changed |= edits.join(edit);
         }
         tx.file_edits = edits;
         for (file, _) in &mut tx.moves {

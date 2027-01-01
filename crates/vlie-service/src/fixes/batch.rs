@@ -4,17 +4,20 @@
 //! Coalesce sole quick fixes into a validated source action and run the shared
 //! fixpoint batch loop (`SPC-0370`, `REQ-8881`, `REQ-8882`, `REQ-9802`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use rowan::TextRange;
-use salsa::Setter as _;
+use rowan::TextSize;
+use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::{Database as _, Setter as _};
 use smol_str::SmolStr;
 use vlie_common::{ContentHash, Diagnostic, FileId, Severity};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
-use super::correspond::{Change, Finding, introduced, moved, resolved_count};
+use super::correspond::{Change, Finding, introduced, resolved_count};
+use super::quick::{Site, site_edits};
 use super::{
-    ActionKind, FixData, FixProvider, PROVIDERS, SourceContext, actions_of, compute_with, indices,
+    ActionKind, FixData, FixProvider, PROVIDERS, SourceContext, actions_of, indices,
     quick_fix_allowed,
 };
 use crate::formatting::{FormatOptions, ImportLayout};
@@ -22,23 +25,19 @@ use crate::imports::ImportBlock;
 use crate::transaction::{RefactoringTransaction, TextEdit, TransactionError, apply};
 
 /// Default maximum number of fixpoint passes in [`FixpointOptions`].
-pub const DEFAULT_MAX_ROUNDS: usize = 8;
+const DEFAULT_MAX_ROUNDS: usize = 8;
 
 /// Configuration for [`run_fixpoint`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FixpointOptions {
-    /// Maximum number of fixpoint passes (defaults to `DEFAULT_MAX_ROUNDS`).
+    /// Maximum number of fixpoint passes, 8 by default.
     pub max_rounds: usize,
-    /// Optional byte range restricting which diagnostics' fixes are eligible
-    /// (`None` fixes the whole file).
-    pub scope: Option<TextRange>,
 }
 
 impl Default for FixpointOptions {
     fn default() -> Self {
         Self {
             max_rounds: DEFAULT_MAX_ROUNDS,
-            scope: None,
         }
     }
 }
@@ -71,16 +70,12 @@ pub struct AnalyzedDiagnostics {
 pub struct FixedFile {
     /// The primary [`FileId`] (first entry of [`FixpointTarget::views`]).
     pub file: FileId,
-    /// All compilation-view [`FileId`]s updated for this file.
-    pub views: Vec<FileId>,
     /// Original content before any pass ran.
     pub original_text: Arc<str>,
     /// Hash of `original_text` (for atomic write pre-flight checks).
     pub original_hash: ContentHash,
     /// Final text after all accepted passes.
     pub final_text: Arc<str>,
-    /// Number of diagnostics resolved in this file.
-    pub fixes_applied: usize,
 }
 
 /// Summary of a [`run_fixpoint`] execution.
@@ -115,67 +110,184 @@ pub(super) fn sole_fixes(
         .collect()
 }
 
-/// Compute the normalized import-block [`TextEdit`] for `add` and `remove`, if
-/// any change is needed.
-fn build_import_edit(
-    db: &dyn Db,
+/// What a batch changes in the import block.
+#[derive(Clone)]
+struct ImportChanges {
+    /// The indices of the imports to remove.
+    remove: BTreeSet<usize>,
+    /// The types to import.
+    add: BTreeSet<SmolStr>,
+}
+
+impl ImportChanges {
+    /// These changes to `block`, changed so that an import binds the type
+    /// `fqn`: an import that stays, one that would have been removed, or a new
+    /// one. `None` when an import that stays gives the simple name to another
+    /// type.
+    fn binding(&self, block: &ImportBlock, fqn: &SmolStr) -> Option<Self> {
+        let imports = || block.imports().iter().enumerate();
+        let kept = || imports().filter(|(i, _)| !self.remove.contains(i));
+        let name = simple_name(fqn);
+        if kept().any(|(_, import)| import.takes_name(name, fqn)) {
+            return None;
+        }
+        let mut changes = self.clone();
+        if self.add.contains(fqn) || kept().any(|(_, import)| import.binds_type(fqn)) {
+            return Some(changes);
+        }
+        // An import of the type alone says more than one of its package.
+        let spared = imports()
+            .filter(|(_, import)| import.binds_type(fqn))
+            .min_by_key(|(_, import)| import.is_on_demand());
+        match spared {
+            Some((index, _)) => changes.remove.remove(&index),
+            None => changes.add.insert(fqn.clone()),
+        };
+        Some(changes)
+    }
+}
+
+/// The last name of the dotted `fqn`.
+fn simple_name(fqn: &str) -> &str {
+    fqn.rsplit('.').next().unwrap_or(fqn)
+}
+
+/// The edits one batch makes to a file: its import changes as one edit, and
+/// the edits at the sites, none of which overlap.
+struct Batch<'a> {
+    db: &'a dyn Db,
     file: SourceFile,
-    add: &[SmolStr],
-    remove: &[(u32, u32)],
-    options: &FormatOptions,
-) -> Option<TextEdit> {
-    if add.is_empty() && remove.is_empty() {
-        return None;
-    }
-    let block = ImportBlock::of(db, file);
-    let (range, text) = block.edit(
-        file.content(db),
-        &indices(&block, remove),
-        add,
-        options.imports,
-    )?;
-    let (range, text) = crate::formatting::normalize_generated_edit(
-        file.content(db),
-        range,
-        text,
-        file.language(db),
-        options,
-    );
-    Some(TextEdit {
-        range,
-        new_text: SmolStr::new(text),
-    })
+    options: &'a FormatOptions,
+    block: ImportBlock,
+    changes: ImportChanges,
+    import: Option<TextEdit>,
+    /// The type that each simple name stands for in what the batch writes
+    /// and imports.
+    named: FxHashMap<SmolStr, SmolStr>,
+    /// The accepted edits by their start.
+    sites: BTreeMap<TextSize, TextEdit>,
 }
 
-/// Split an import-bearing `ReplaceText` into a site-only fix and its optional
-/// import, leaving other site fixes unchanged.
-fn split_site_import(fix: &FixData) -> (FixData, Option<SmolStr>) {
-    match fix {
-        FixData::ReplaceText {
-            start,
-            end,
-            text,
-            import: Some(fqn),
-        } => (
-            FixData::ReplaceText {
-                start: *start,
-                end: *end,
-                text: text.clone(),
-                import: None,
+impl<'a> Batch<'a> {
+    fn new(
+        db: &'a dyn Db,
+        file: SourceFile,
+        remove: &[(u32, u32)],
+        add: BTreeSet<SmolStr>,
+        options: &'a FormatOptions,
+    ) -> Self {
+        let block = ImportBlock::of(db, file);
+        let mut batch = Batch {
+            db,
+            file,
+            options,
+            named: add
+                .iter()
+                .map(|fqn| (SmolStr::new(simple_name(fqn)), fqn.clone()))
+                .collect(),
+            changes: ImportChanges {
+                remove: indices(&block, remove).into_iter().collect(),
+                add,
             },
-            Some(fqn.clone()),
-        ),
-        other => (other.clone(), None),
+            block,
+            import: None,
+            sites: BTreeMap::new(),
+        };
+        batch.import = batch.import_edit(&batch.changes);
+        batch
+    }
+
+    /// The import block's edit that makes `changes`, laid out for the file.
+    fn import_edit(&self, changes: &ImportChanges) -> Option<TextEdit> {
+        if changes.add.is_empty() && changes.remove.is_empty() {
+            return None;
+        }
+        let content = self.file.content(self.db);
+        let remove: Vec<usize> = changes.remove.iter().copied().collect();
+        let add: Vec<SmolStr> = changes.add.iter().cloned().collect();
+        let (range, text) = self
+            .block
+            .edit(content, &remove, &add, self.options.imports)?;
+        let (range, text) = crate::formatting::normalize_generated_edit(
+            content,
+            range,
+            text,
+            self.file.language(self.db),
+            self.options,
+        );
+        Some(TextEdit {
+            range,
+            new_text: SmolStr::new(text),
+        })
+    }
+
+    /// Whether `edit` overlaps an accepted site. The sites are disjoint and
+    /// none is empty, so only the last one that starts before the end of
+    /// `edit` can.
+    fn overlaps_site(&self, edit: &TextEdit) -> bool {
+        self.sites
+            .range(..edit.range.end())
+            .next_back()
+            .is_some_and(|(_, site)| site.range.end() > edit.range.start())
+    }
+
+    /// Take `site` with the import it needs, or neither where an edit taken
+    /// before overlaps one of them or gives the simple name of the type to
+    /// another one.
+    fn accept(&mut self, site: Site) {
+        if self.overlaps_site(&site.edit) {
+            return;
+        }
+        // A type named before has its import already.
+        let mut imported = None;
+        if let Some(fqn) = site.import {
+            let name = simple_name(&fqn);
+            match self.named.get(name) {
+                Some(other) if *other != fqn => return,
+                Some(_) => {}
+                None => {
+                    let Some(changes) = self.changes.binding(&self.block, &fqn) else {
+                        return;
+                    };
+                    let edit = self.import_edit(&changes);
+                    if edit.as_ref().is_some_and(|edit| self.overlaps_site(edit)) {
+                        return;
+                    }
+                    imported = Some((SmolStr::new(name), fqn, changes, edit));
+                }
+            }
+        }
+        let block = match &imported {
+            Some((.., edit)) => edit.as_ref(),
+            None => self.import.as_ref(),
+        };
+        if block.is_some_and(|block| block.overlaps(&site.edit)) {
+            return;
+        }
+        if let Some((name, fqn, changes, edit)) = imported {
+            self.named.insert(name, fqn);
+            self.changes = changes;
+            self.import = edit;
+        }
+        self.sites.insert(site.edit.range.start(), site.edit);
+    }
+
+    /// The validated transaction of the edits taken.
+    fn transaction(self) -> Result<RefactoringTransaction, TransactionError> {
+        let id = self.file.file_id(self.db);
+        let mut transaction = RefactoringTransaction::new("Fix all");
+        for edit in self.import.into_iter().chain(self.sites.into_values()) {
+            transaction.edit(self.db, id, edit.range, edit.new_text.to_string())?;
+        }
+        if transaction.is_empty() {
+            return Err(TransactionError::StaleContent(id));
+        }
+        transaction.validate(self.db)
     }
 }
 
-fn any_overlaps(edits: &[TextEdit], against: &[TextEdit]) -> bool {
-    edits
-        .iter()
-        .any(|edit| against.iter().any(|existing| existing.overlaps(edit)))
-}
-
-/// Validate each member against the registry and combine its edits.
+/// The transaction of the batch `fixes`, each member of which `registry` has
+/// to own and to serve at the file's language level.
 pub(super) fn compute(
     registry: &[&dyn FixProvider],
     db: &dyn Db,
@@ -183,187 +295,42 @@ pub(super) fn compute(
     fixes: &[FixData],
     options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
-    let id = file.file_id(db);
-    let mut remove = Vec::new();
-    let mut add = Vec::new();
-    let mut sites = Vec::new();
-    for fix in fixes {
-        if !quick_fix_allowed(registry, db, file, fix) {
-            return Err(TransactionError::StaleContent(id));
-        }
-        match fix {
-            FixData::AddImport { fqn } => add.push(fqn.clone()),
-            FixData::RemoveImport { start, end } => remove.push((*start, *end)),
-            FixData::QualifyName { .. } | FixData::ReplaceText { .. } => {
-                sites.push(split_site_import(fix));
-            }
-            // Only quick fixes can be part of a diagnostic batch.
-            FixData::OrganizeImports { .. }
-            | FixData::FixAll { .. }
-            | FixData::ExtractLocal { .. }
-            | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. }
-            | FixData::ChangeSignature { .. }
-            | FixData::AddOverride { .. }
-            | FixData::ExpandOnDemandImport { .. }
-            | FixData::ExpandStaticImport { .. }
-            | FixData::Refactoring { .. } => return Err(TransactionError::StaleContent(id)),
-        }
+    if !fixes
+        .iter()
+        .all(|fix| quick_fix_allowed(registry, db, file, fix))
+    {
+        return Err(TransactionError::StaleContent(file.file_id(db)));
     }
-
-    let mut import_edit = build_import_edit(db, file, &add, &remove, options);
-    let mut accepted_sites: Vec<TextEdit> = Vec::new();
-
-    for (site_fix, opt_import) in &sites {
-        let candidate = compute_with(registry, db, file, site_fix, options)?;
-        let [change] = candidate.file_edits.as_slice() else {
-            return Err(TransactionError::StaleContent(id));
-        };
-        if change.file != id
-            || !candidate.creates.is_empty()
-            || !candidate.deletes.is_empty()
-            || !candidate.moves.is_empty()
-        {
-            return Err(TransactionError::StaleContent(id));
-        }
-        if any_overlaps(&change.edits, &accepted_sites) {
-            continue;
-        }
-        if let Some(fqn) = opt_import {
-            let mut next_add = add.clone();
-            next_add.push(fqn.clone());
-            let next_import = build_import_edit(db, file, &next_add, &remove, options);
-            if let Some(ref imp) = next_import
-                && (any_overlaps(std::slice::from_ref(imp), &accepted_sites)
-                    || any_overlaps(std::slice::from_ref(imp), &change.edits))
-            {
-                continue;
-            }
-            add = next_add;
-            import_edit = next_import;
-            accepted_sites.extend(change.edits.iter().cloned());
-        } else {
-            if let Some(ref imp) = import_edit
-                && any_overlaps(&change.edits, std::slice::from_ref(imp))
-            {
-                continue;
-            }
-            accepted_sites.extend(change.edits.iter().cloned());
-        }
-    }
-
-    let mut transaction = RefactoringTransaction::new("Fix all");
-    if let Some(imp) = import_edit {
-        transaction.edit(db, id, imp.range, imp.new_text.to_string())?;
-    }
-    for edit in accepted_sites {
-        transaction.edit(db, id, edit.range, edit.new_text.to_string())?;
-    }
-    if transaction.is_empty() {
-        return Err(TransactionError::StaleContent(id));
-    }
-    transaction.validate(db)
+    combine(db, file, fixes, options)
 }
 
-/// Compute one non-overlapping fixpoint pass for a logical file, accepting
-/// edits (and any import a replacement requires) atomically in source order
-/// while deferring conflicting or uncomputable site edits.
-fn compute_pass(
-    registry: &[&dyn FixProvider],
+/// The transaction of the quick fixes `fixes`: the import changes as one edit,
+/// then each edit at a site, with the import it needs, in the order given. A
+/// fix that can't be made or that overlaps an earlier one is left out.
+fn combine(
     db: &dyn Db,
-    primary_sf: SourceFile,
-    fixes: &[(SourceFile, FixData)],
+    file: SourceFile,
+    fixes: &[FixData],
     options: &FormatOptions,
-) -> Option<RefactoringTransaction> {
-    let primary_id = primary_sf.file_id(db);
+) -> Result<RefactoringTransaction, TransactionError> {
     let mut remove = Vec::new();
-    let mut add = Vec::new();
-    let mut sites: Vec<(SourceFile, FixData, Option<SmolStr>)> = Vec::new();
-
-    for (view_sf, fix) in fixes {
-        if !quick_fix_allowed(registry, db, *view_sf, fix) {
-            continue;
-        }
+    let mut add = BTreeSet::new();
+    let mut sites = Vec::new();
+    for fix in fixes {
         match fix {
-            FixData::AddImport { fqn } => add.push(fqn.clone()),
+            FixData::AddImport { fqn } => {
+                add.insert(fqn.clone());
+            }
             FixData::RemoveImport { start, end } => remove.push((*start, *end)),
-            FixData::QualifyName { .. } | FixData::ReplaceText { .. } => {
-                let (site_only, opt_import) = split_site_import(fix);
-                sites.push((*view_sf, site_only, opt_import));
-            }
-            FixData::OrganizeImports { .. }
-            | FixData::FixAll { .. }
-            | FixData::AddOverride { .. }
-            | FixData::ExpandOnDemandImport { .. }
-            | FixData::ExpandStaticImport { .. }
-            | FixData::Refactoring { .. }
-            | FixData::ExtractLocal { .. }
-            | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. }
-            | FixData::ChangeSignature { .. } => {}
+            _ => sites.push(fix),
         }
     }
-
-    let mut import_edit = build_import_edit(db, primary_sf, &add, &remove, options);
-    let mut accepted_sites: Vec<TextEdit> = Vec::new();
-
-    for (view_sf, site_fix, opt_import) in &sites {
-        let view_id = view_sf.file_id(db);
-        let Ok(candidate) = compute_with(registry, db, *view_sf, site_fix, options) else {
-            continue;
-        };
-        let [change] = candidate.file_edits.as_slice() else {
-            continue;
-        };
-        if change.file != view_id
-            || !candidate.creates.is_empty()
-            || !candidate.deletes.is_empty()
-            || !candidate.moves.is_empty()
-            || change.edits.is_empty()
-        {
-            continue;
-        }
-        if any_overlaps(&change.edits, &accepted_sites) {
-            continue;
-        }
-        if let Some(fqn) = opt_import {
-            let mut next_add = add.clone();
-            next_add.push(fqn.clone());
-            let next_import = build_import_edit(db, primary_sf, &next_add, &remove, options);
-            if let Some(ref imp) = next_import
-                && (any_overlaps(std::slice::from_ref(imp), &accepted_sites)
-                    || any_overlaps(std::slice::from_ref(imp), &change.edits))
-            {
-                continue;
-            }
-            add = next_add;
-            import_edit = next_import;
-            accepted_sites.extend(change.edits.iter().cloned());
-        } else {
-            if let Some(ref imp) = import_edit
-                && any_overlaps(&change.edits, std::slice::from_ref(imp))
-            {
-                continue;
-            }
-            accepted_sites.extend(change.edits.iter().cloned());
-        }
+    let mut batch = Batch::new(db, file, &remove, add, options);
+    for site in site_edits(db, file, &sites)?.into_iter().flatten() {
+        db.unwind_if_revision_cancelled();
+        batch.accept(site);
     }
-
-    let mut transaction = RefactoringTransaction::new("Fix all");
-    if let Some(imp) = import_edit {
-        transaction
-            .edit(db, primary_id, imp.range, imp.new_text.to_string())
-            .ok()?;
-    }
-    for edit in accepted_sites {
-        transaction
-            .edit(db, primary_id, edit.range, edit.new_text.to_string())
-            .ok()?;
-    }
-    if transaction.is_empty() {
-        return None;
-    }
-    transaction.validate(db).ok()
+    batch.transaction()
 }
 
 /// Apply sole safe quick fixes across `targets` in memory until a pass changes
@@ -373,7 +340,8 @@ fn compute_pass(
 ///   files with error-level syntax diagnostics, and files with incomplete analysis.
 /// - On each pass, collects each enabled, non-suppressed diagnostic's sole safe
 ///   quick fix in source order, drops overlapping edits in source order, applies
-///   the edits as in-memory overlays in `db`, and re-analyzes.
+///   the edits as in-memory overlays in `db`, and re-analyzes each file whose
+///   text or neighbors changed since its last analysis.
 /// - Drops a file's pass edits (restoring its overlay, halting further passes
 ///   on that file, and re-validating remaining candidates) if the pass
 ///   introduces any new error-level diagnostic or parse error in any view
@@ -390,7 +358,8 @@ pub fn run_fixpoint(
 }
 
 struct TargetSnapshot {
-    per_view_shown: Vec<Vec<(Diagnostic, Severity)>>,
+    /// Each view's diagnostics in source order.
+    per_view_shown: Vec<Vec<Diagnostic>>,
     per_view_errors: Vec<Finding>,
     per_view_parse_errors: Vec<Finding>,
     merged_findings: Vec<Finding>,
@@ -399,7 +368,6 @@ struct TargetSnapshot {
 struct TargetState {
     views: Vec<FileId>,
     format: FormatOptions,
-    scope: Option<TextRange>,
     original_text: Arc<str>,
     original_hash: ContentHash,
     current_text: Arc<str>,
@@ -412,8 +380,18 @@ struct PassCandidate {
     idx: usize,
     new_text: Arc<str>,
     edits: Vec<TextEdit>,
-    rolled_back: bool,
-    validated: Option<TargetSnapshot>,
+    verdict: Verdict,
+}
+
+/// What validation found out about a candidate.
+enum Verdict {
+    Pending,
+    RolledBack,
+    /// Sound in the workspace as it was after `rollbacks` rollbacks.
+    Sound {
+        rollbacks: usize,
+        snapshot: TargetSnapshot,
+    },
 }
 
 fn run_fixpoint_with(
@@ -427,10 +405,10 @@ fn run_fixpoint_with(
         return FixpointResult::default();
     }
 
-    let mut states = init_targets(db, targets, options.scope, &mut analyze);
+    let mut states = init_targets(db, targets, &mut analyze);
     let mut rounds = 0usize;
 
-    for _round in 0..options.max_rounds {
+    while rounds < options.max_rounds {
         let mut candidates = collect_pass_candidates(registry, db, &states);
         if candidates.is_empty() {
             break;
@@ -444,12 +422,13 @@ fn run_fixpoint_with(
 
         validate_candidates(db, &mut states, &mut candidates, &mut analyze);
 
-        let mut accepted_indices = Vec::new();
+        let mut accepted_indices = FxHashSet::default();
         for candidate in candidates {
-            if candidate.rolled_back {
-                continue;
-            }
-            let Some(new_snapshot) = candidate.validated else {
+            let Verdict::Sound {
+                snapshot: new_snapshot,
+                ..
+            } = candidate.verdict
+            else {
                 continue;
             };
             let state = &mut states[candidate.idx];
@@ -465,19 +444,21 @@ fn run_fixpoint_with(
             );
             state.current_text = candidate.new_text;
             state.fixes_applied += resolved;
-            state.scope = state.scope.map(|r| moved(&candidate.edits, r));
             state.snapshot = new_snapshot;
-            accepted_indices.push(candidate.idx);
+            accepted_indices.insert(candidate.idx);
         }
 
         if accepted_indices.is_empty() {
+            break;
+        }
+        rounds += 1;
+        if rounds == options.max_rounds {
             break;
         }
 
         // Refresh every other active target against the new consistent revision
         // so cross-file edits update their diagnostics before the next pass.
         refresh_other_active_targets(db, &mut states, &accepted_indices, &mut analyze);
-        rounds += 1;
     }
 
     let mut changed_files = Vec::new();
@@ -487,11 +468,9 @@ fn run_fixpoint_with(
             fixed_count += state.fixes_applied;
             changed_files.push(FixedFile {
                 file: state.views[0],
-                views: state.views,
                 original_text: state.original_text,
                 original_hash: state.original_hash,
                 final_text: state.current_text,
-                fixes_applied: state.fixes_applied,
             });
         }
     }
@@ -506,7 +485,6 @@ fn run_fixpoint_with(
 fn init_targets(
     db: &VlieDatabase,
     targets: &[FixpointTarget],
-    scope: Option<TextRange>,
     analyze: &mut impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
 ) -> Vec<TargetState> {
     let mut states = Vec::with_capacity(targets.len());
@@ -531,7 +509,6 @@ fn init_targets(
         states.push(TargetState {
             views: target.views.clone(),
             format: target.format,
-            scope,
             original_text: original_text.clone(),
             original_hash,
             current_text: original_text,
@@ -556,28 +533,22 @@ fn collect_pass_candidates(
         let Some(sf0) = db.lookup_file(state.views[0]) else {
             continue;
         };
-        let mut fixes: Vec<(SourceFile, FixData)> = Vec::new();
-        for (view_idx, &view_id) in state.views.iter().enumerate() {
+        let mut fixes: Vec<FixData> = Vec::new();
+        let mut seen = FxHashSet::default();
+        for (&view_id, shown) in state.views.iter().zip(&state.snapshot.per_view_shown) {
             let Some(view_sf) = db.lookup_file(view_id) else {
                 continue;
             };
-            let Some(shown) = state.snapshot.per_view_shown.get(view_idx) else {
-                continue;
-            };
-            let eligible = eligible_diagnostics(shown, state.scope);
-            if eligible.is_empty() {
-                continue;
-            }
-            for fix in sole_fixes(registry, db, view_sf, &eligible) {
-                if !fixes.iter().any(|(_, existing)| existing == &fix) {
-                    fixes.push((view_sf, fix));
-                }
-            }
+            fixes.extend(
+                sole_fixes(registry, db, view_sf, shown)
+                    .into_iter()
+                    .filter(|fix| seen.insert(fix.clone())),
+            );
         }
         if fixes.is_empty() {
             continue;
         }
-        let Some(tx) = compute_pass(registry, db, sf0, &fixes, &state.format) else {
+        let Ok(tx) = combine(db, sf0, &fixes, &state.format) else {
             continue;
         };
         let Some(file_edit) = tx.file_edits.into_iter().next() else {
@@ -594,27 +565,30 @@ fn collect_pass_candidates(
             idx,
             new_text,
             edits: file_edit.edits,
-            rolled_back: false,
-            validated: None,
+            verdict: Verdict::Pending,
         });
     }
     candidates
 }
 
 /// Validate all non-rolled-back candidates against the current consistent DB
-/// revision. Whenever a candidate rolls back, re-validate every remaining
-/// candidate so no accepted file silently inherits an error from a rollback.
+/// revision. Whenever a candidate rolls back, re-validate each candidate found
+/// sound before, so no accepted file silently inherits an error from a
+/// rollback.
 fn validate_candidates(
     db: &mut VlieDatabase,
     states: &mut [TargetState],
     candidates: &mut [PassCandidate],
     analyze: &mut impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
 ) {
+    let mut rollbacks = 0usize;
     loop {
-        let mut newly_rolled_back = false;
+        let known = rollbacks;
         for candidate in candidates.iter_mut() {
-            if candidate.rolled_back {
-                continue;
+            match candidate.verdict {
+                Verdict::RolledBack => continue,
+                Verdict::Sound { rollbacks: at, .. } if at == rollbacks => continue,
+                Verdict::Sound { .. } | Verdict::Pending => {}
             }
             let state = &mut states[candidate.idx];
             let view_changes: Vec<Change<'_>> = (0..state.views.len())
@@ -638,27 +612,29 @@ fn validate_candidates(
                 analyze_target(db, &state.views, analyze)
             };
 
-            let should_drop = match &analyzed {
-                None => true,
-                Some(snapshot) => !introduced(
+            let sound = analyzed.filter(|snapshot| {
+                introduced(
                     &view_changes,
                     &state.snapshot.per_view_errors,
                     &snapshot.per_view_errors,
                 )
-                .is_empty(),
-            };
+                .is_empty()
+            });
 
-            if should_drop {
-                set_overlay(db, &state.views, &state.current_text);
-                state.active = false;
-                candidate.rolled_back = true;
-                candidate.validated = None;
-                newly_rolled_back = true;
-            } else {
-                candidate.validated = analyzed;
-            }
+            candidate.verdict = match sound {
+                Some(snapshot) => Verdict::Sound {
+                    rollbacks,
+                    snapshot,
+                },
+                None => {
+                    set_overlay(db, &state.views, &state.current_text);
+                    state.active = false;
+                    rollbacks += 1;
+                    Verdict::RolledBack
+                }
+            };
         }
-        if !newly_rolled_back {
+        if rollbacks == known {
             break;
         }
     }
@@ -667,7 +643,7 @@ fn validate_candidates(
 fn refresh_other_active_targets(
     db: &VlieDatabase,
     states: &mut [TargetState],
-    accepted_indices: &[usize],
+    accepted_indices: &FxHashSet<usize>,
     analyze: &mut impl FnMut(&VlieDatabase, FileId) -> AnalyzedDiagnostics,
 ) {
     for (idx, state) in states.iter_mut().enumerate() {
@@ -722,12 +698,7 @@ fn parse_error_findings(db: &dyn Db, views: &[FileId]) -> Vec<Finding> {
         };
         for d in vlie_parser::queries::syntax_diagnostics(db, sf).iter() {
             if is_syntax_error(db, view_id, d) {
-                out.push(Finding {
-                    file: view_idx,
-                    code: d.code(),
-                    args: d.args.to_vec(),
-                    range: d.range,
-                });
+                out.push(finding(view_idx, d));
             }
         }
     }
@@ -741,74 +712,50 @@ fn analyze_target(
 ) -> Option<TargetSnapshot> {
     let mut per_view_shown = Vec::with_capacity(views.len());
     let mut per_view_errors = Vec::new();
-    let mut merged: Vec<Diagnostic> = Vec::new();
+    let mut merged: FxHashSet<Finding> = FxHashSet::default();
 
     for (view_idx, &view_id) in views.iter().enumerate() {
+        db.unwind_if_revision_cancelled();
         let report = analyze(db, view_id);
         if report.partial {
             return None;
         }
         for (diag, sev) in &report.diagnostics {
             if *sev == Severity::Error {
-                per_view_errors.push(Finding {
-                    file: view_idx,
-                    code: diag.code(),
-                    args: diag.args.to_vec(),
-                    range: diag.range,
-                });
+                per_view_errors.push(finding(view_idx, diag));
             }
-            if !merged.iter().any(|existing| existing == diag) {
-                merged.push(diag.clone());
-            }
+            // The views are one file to whoever counts its diagnostics.
+            merged.insert(finding(0, diag));
         }
-        per_view_shown.push(report.diagnostics);
+        let mut shown: Vec<Diagnostic> = report.diagnostics.into_iter().map(|(d, _)| d).collect();
+        shown.sort_by(|a, b| {
+            let place = |d: &Diagnostic| (d.range.start(), d.range.end(), d.code());
+            place(a).cmp(&place(b))
+        });
+        per_view_shown.push(shown);
     }
 
     let per_view_parse_errors = parse_error_findings(db, views);
-    let merged_findings = merged
-        .iter()
-        .map(|d| Finding {
-            file: 0,
-            code: d.code(),
-            args: d.args.to_vec(),
-            range: d.range,
-        })
-        .collect();
-
     Some(TargetSnapshot {
         per_view_shown,
         per_view_errors,
         per_view_parse_errors,
-        merged_findings,
+        merged_findings: merged.into_iter().collect(),
     })
 }
 
-fn eligible_diagnostics(
-    shown: &[(Diagnostic, Severity)],
-    scope: Option<TextRange>,
-) -> Vec<Diagnostic> {
-    let mut eligible: Vec<Diagnostic> = shown
-        .iter()
-        .filter(|(d, _)| match scope {
-            Some(range) => ranges_intersect(d.range, range),
-            None => true,
-        })
-        .map(|(d, _)| d.clone())
-        .collect();
-    eligible.sort_by(|a, b| {
-        a.range
-            .start()
-            .cmp(&b.range.start())
-            .then_with(|| a.range.end().cmp(&b.range.end()))
-            .then_with(|| a.code().cmp(b.code()))
-    });
-    eligible
+fn finding(file: usize, diagnostic: &Diagnostic) -> Finding {
+    Finding {
+        file,
+        code: diagnostic.code(),
+        args: diagnostic.args.to_vec(),
+        range: diagnostic.range,
+    }
 }
 
-fn ranges_intersect(a: TextRange, b: TextRange) -> bool {
-    a.start() <= b.end() && b.start() <= a.end()
-}
-
+#[cfg(test)]
+#[path = "batch_import_tests.rs"]
+mod import_tests;
 #[cfg(test)]
 #[path = "batch_tests.rs"]
 mod tests;

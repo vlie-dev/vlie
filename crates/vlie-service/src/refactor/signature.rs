@@ -5,20 +5,37 @@
 //! type, access modifier, parameters, and `throws` clause across the override
 //! family and every Java and Kotlin call site in one transaction.
 
+mod after;
 mod body;
 mod call_checks;
 mod call_locals;
+mod call_sites;
 mod calls;
 mod clash;
+mod compared;
+mod constructors;
 mod declaration;
 mod default_expr;
+mod default_kotlin;
+mod default_members;
+mod default_place;
+mod default_reader;
 mod delegate;
+mod exceptions;
 mod family;
+mod imports;
 mod kotlin_decl;
+mod list_text;
+mod named_calls;
+mod names;
 mod options;
+mod own_calls;
 mod resolve;
+mod rules;
 #[cfg(test)]
 mod tests;
+mod type_checks;
+mod type_vars;
 
 use std::collections::BTreeMap;
 
@@ -31,13 +48,10 @@ use vlie_parser::SyntaxToken;
 use vlie_parser::positioning::significant_range;
 use vlie_salsa::{Db, SourceFile};
 
-pub use clash::{ParamSource, ResolvedParam, ResolvedReturn, ResolvedSignature, signature_clash};
-pub use default_expr::ResolvedDefault;
-pub use family::{FamilyMember, override_family};
+pub(in crate::refactor) use options::ChangeSignatureOptions;
 pub use options::{
-    AccessModifier, ChangeSignatureOptions, OPT_ACCESS, OPT_KEEP_DELEGATING_OVERLOAD,
-    OPT_KEEP_SIDE_EFFECTS, OPT_NAME, OPT_PARAMETERS, OPT_RETURN_TYPE, OPT_THROWS, ParameterChange,
-    SideEffectPolicy, SignatureOptionSpec,
+    OPT_ACCESS, OPT_KEEP_DELEGATING_OVERLOAD, OPT_KEEP_SIDE_EFFECTS, OPT_NAME, OPT_PARAMETERS,
+    OPT_RETURN_TYPE, OPT_THROWS,
 };
 
 use crate::fixes::{ActionKind, FixData, FixProvider, OptionKind, RefactoringOption};
@@ -47,14 +61,22 @@ use crate::refactor::change_signature::{Refusal, edits::Edits};
 use crate::refactor::types::import_edit;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
+use after::After;
 use body::prepare_body_edits;
 use calls::rewrite_all_calls;
+use clash::signature_clash;
 use declaration::edit_declaration_header;
+use exceptions::check_bodies_throw_less;
+pub(crate) use exceptions::throws_more;
 use family::{
-    member_constructor_item, member_function_item, param_node_name, value_parameter_nodes,
+    FamilyMember, member_constructor_item, member_function_item, override_family, param_node_name,
+    value_parameter_nodes,
 };
-use options::{CurrentParam, CurrentSignature};
-use resolve::{build_old_params_meta, resolve_signature};
+use names::check_written_names;
+use options::{AccessModifier, CurrentParam, CurrentSignature, SignatureOptionSpec};
+use resolve::resolve_signature;
+use rules::{check_declaration_rules, check_delegating_call};
+use type_checks::TypeChecks;
 
 /// Code-action provider for Java Change Signature (`refactor.rewrite`),
 /// offered on a Java method or constructor declaration or call.
@@ -229,11 +251,7 @@ impl FileEditsMap {
 }
 
 /// Declares the interactive options (keys, labels, defaults) for `target`.
-pub fn option_specs(
-    db: &dyn Db,
-    file: SourceFile,
-    target: DefKind<'_>,
-) -> Vec<SignatureOptionSpec> {
+fn option_specs(db: &dyn Db, file: SourceFile, target: DefKind<'_>) -> Vec<SignatureOptionSpec> {
     let view = symbol_view(db, file);
     let Ok(family) = override_family(db, view, target) else {
         return Vec::new();
@@ -260,7 +278,7 @@ pub fn option_specs(
 /// option or default expression is invalid, a removed parameter is still used,
 /// an added checked exception is unhandled by a caller, or a method/callable
 /// reference or side-effecting call cannot be rewritten safely.
-pub fn change_signature(
+pub(in crate::refactor) fn change_signature(
     db: &dyn Db,
     file: SourceFile,
     target: DefKind<'_>,
@@ -271,24 +289,33 @@ pub fn change_signature(
     let family = override_family(db, view, target)?;
     let primary = primary_member(&family, target).ok_or(Refusal::SyntaxError)?;
     let current = read_current_signature(db, primary).ok_or(Refusal::SyntaxError)?;
-    let resolved = resolve_signature(db, primary, &current, options)?;
+    let mut resolved = resolve_signature(db, primary, &current, options)?;
+    check_declaration_rules(db, &family, &resolved)?;
+    check_written_names(db, &family, &resolved)?;
     signature_clash(db, &family, &resolved)?;
+    check_delegating_call(db, &family, &resolved)?;
+    resolved.after = After::of(db, &family, &resolved);
+    resolved.after.check_other_calls(db, &family, &resolved)?;
 
-    let old_meta = build_old_params_meta(db, primary, &current);
     let mut file_edits = FileEditsMap::default();
-
     for entry in &family {
+        db.unwind_if_revision_cancelled();
         let fid = entry.file.file_id(db);
         prepare_body_edits(db, entry, &resolved, file_edits.edits_for(fid))?;
+        let root = vlie_parser::queries::full_cst(db, entry.file).cst();
+        TypeChecks::new(db, entry.file, &root, &family, &resolved).check_body(entry)?;
     }
+    check_bodies_throw_less(db, &family, &resolved)?;
 
-    rewrite_all_calls(db, &family, &resolved, &old_meta, &mut file_edits)?;
-
+    // A call takes the edits inside its arguments along, those of an overrider
+    // in an anonymous class there too, so the declarations come first.
     for entry in &family {
         let fid = entry.file.file_id(db);
         let (edits, imports) = file_edits.entry_for(fid);
         edit_declaration_header(db, entry, &resolved, edits, imports)?;
     }
+    rewrite_all_calls(db, &family, &resolved, &mut file_edits)?;
+    resolved.after.check_bodies(db)?;
 
     let mut tx = RefactoringTransaction::new(format!("Change signature of '{}'", current.name));
     for fid in file_edits.order {
@@ -318,14 +345,14 @@ pub fn change_signature(
     tx.validate(db)
 }
 
-/// [`change_signature`] for the option texts a caller gives by key, as an
+/// `change_signature` for the option texts a caller gives by key, as an
 /// editor or a script does. The keys are the `OPT_*` constants, and a key left
 /// out keeps what the declaration has.
 ///
 /// # Errors
 /// Returns [`TransactionError::StaleContent`] when `target` no longer names a
 /// Java method or constructor, [`TransactionError::Refused`] for an unknown
-/// key or a malformed value, and what [`change_signature`] returns.
+/// key or a malformed value, and what `change_signature` returns.
 pub fn change_signature_with_answers(
     db: &dyn Db,
     file: SourceFile,

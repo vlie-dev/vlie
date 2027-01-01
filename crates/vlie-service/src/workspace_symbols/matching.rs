@@ -172,7 +172,7 @@ pub(crate) fn camel_case_matches(name: &str, query: &str) -> bool {
 /// capital with the letters after it spells a prefix of one of `name`'s
 /// humps, in order from the first: `AD` and `AbDe` match
 /// `AbstractDeserializer`, and `AD` doesn't match `ADMIN`, one hump.
-pub(super) fn abbreviation_matches(name: &str, query: &str) -> bool {
+fn abbreviation_matches(name: &str, query: &str) -> bool {
     let mut chars = query.chars();
     if !chars.next().is_some_and(char::is_uppercase) || !chars.any(char::is_uppercase) {
         return false;

@@ -300,7 +300,13 @@ fn early_signatures_use_source_overloads_and_named_arguments() {
             assert_eq!(help(&db).is_some(), same_file, "{text}");
             db.set_availability(FullyParsed);
             let found = help(&db).unwrap();
-            assert_eq!((found.active_signature, found.active_parameter), (index, 1));
+            assert_eq!(
+                (
+                    found.active_signature,
+                    found.signatures[index].active_parameter
+                ),
+                (index, Some(1))
+            );
             let queries = logs.lock().take().unwrap().join("");
             assert!(!queries.contains("inference("), "{queries}");
         }
@@ -497,7 +503,7 @@ fn an_extension_of_a_common_file_comes_once_to_a_refining_source_set() {
     assert_eq!(found, ["pad(a: Int)", "pad(a: Int, b: Int)"]);
 }
 
-/// BUG-0928: a Kotlin named argument marks the parameter it names
+/// A Kotlin named argument marks the parameter it names
 /// (REQ-8777).
 #[test]
 fn a_named_argument_marks_the_parameter_it_names() {
@@ -507,11 +513,20 @@ fn a_named_argument_marks_the_parameter_it_names() {
     let file = db.add_kotlin(text).0;
     db.seal_workspace();
     let help = signature_help(db.db(), file, at(text, "times = ")).unwrap();
-    assert_eq!(help.active_parameter, 2);
+    assert_eq!(
+        help.signatures[help.active_signature].active_parameter,
+        Some(2)
+    );
     let help = signature_help(db.db(), file, at(text, "name = ")).unwrap();
-    assert_eq!(help.active_parameter, 1);
+    assert_eq!(
+        help.signatures[help.active_signature].active_parameter,
+        Some(1)
+    );
     let help = signature_help(db.db(), file, at(text, "greet(\"h")).unwrap();
-    assert_eq!(help.active_parameter, 0);
+    assert_eq!(
+        help.signatures[help.active_signature].active_parameter,
+        Some(0)
+    );
 }
 
 #[test]
@@ -524,7 +539,13 @@ fn the_innermost_call_and_the_argument_at_the_cursor_are_active() {
     let help = signature_help(db.db(), file, at(text, "pick(1, ")).unwrap();
     let labels: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
     assert_eq!(labels, ["pick(int a)", "pick(int a, int b)"]);
-    assert_eq!((help.active_signature, help.active_parameter), (1, 1));
+    assert_eq!(
+        (
+            help.active_signature,
+            help.signatures[help.active_signature].active_parameter
+        ),
+        (1, Some(1))
+    );
     let (start, end) = help.signatures[1].parameters[1];
     assert_eq!(
         &help.signatures[1].label[start as usize..end as usize],
@@ -548,7 +569,7 @@ fn a_constructor_call_lists_the_constructors() {
     assert_eq!(help.active_signature, 1);
 }
 
-/// #757: of two constructors with one parameter each, the active one is
+/// REQ-1369: of two constructors with one parameter each, the active one is
 /// the one inference chose for the argument, not the first that takes
 /// one argument.
 #[test]
@@ -602,4 +623,430 @@ fn a_trailing_lambda_keeps_signature_help() {
     db.seal_workspace();
     let help = signature_help(db.db(), file, at(text, "{ run(")).unwrap();
     assert_eq!(help.signatures[0].label, "run(a: Int, block: () -> Unit)");
+}
+
+/// REQ-1369: the methods and constructors of a class a body declares are
+/// listed as those of any other class.
+#[test]
+fn a_class_declared_in_a_body_lists_its_overloads() {
+    let java = Language::Java;
+    let kotlin = Language::Kotlin;
+    for (language, text, needle, labels) in [
+        (
+            java,
+            "class A { void f() { class L { L(int a) {} L(int a, int b) {} } new L(1, 2); } }",
+            "new L(1, ",
+            &["L(int a)", "L(int a, int b)"][..],
+        ),
+        (
+            java,
+            "class A { void f() { class L { private void g(int a) {} void g(String... b) {} } \
+             new L().g(1); } }",
+            ".g(",
+            &["g(int a)", "g(String... b)"],
+        ),
+        (
+            java,
+            "class B { void g(int a) {} void g(long a) {} } class A { void f() { \
+             new B() { void g(int b) {} void h() { g(1); } }; } }",
+            "h() { g(",
+            &["g(int b)", "g(long a)"],
+        ),
+        (
+            kotlin,
+            "fun f() { class L(a: Int, b: Int); L(1, 2) }",
+            "L(1, ",
+            &["L(a: Int, b: Int)"],
+        ),
+        (
+            kotlin,
+            "fun f() { val o = object { fun g(a: Int) {}\n fun g(vararg b: String) {} }\n o.g(1) }",
+            "o.g(",
+            &["g(a: Int)", "g(vararg b: String)"],
+        ),
+    ] {
+        let mut db = TestDb::new();
+        let file = db.add_file_lang(text, language).0;
+        db.seal_workspace();
+        let help = signature_help(db.db(), file, at(text, needle));
+        let found: Vec<String> = help
+            .into_iter()
+            .flat_map(|help| help.signatures)
+            .map(|s| s.label)
+            .collect();
+        assert_eq!(found, labels, "{text}");
+    }
+}
+
+/// REQ-1369: a Kotlin class's name before the dot is its companion object.
+#[test]
+fn a_call_through_a_class_name_lists_the_companions_functions() {
+    let declared = "class A { companion object { fun g(a: Int) {}\n fun g(a: String) {} } }\n";
+    for call in ["A.g(1)", "A.g()", "A.Companion.g(1)"] {
+        let text = format!("{declared}fun f() {{ {call} }}");
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(&text).0;
+        db.seal_workspace();
+        let help = signature_help(db.db(), file, at(&text, ".g("));
+        let labels: Vec<String> = help
+            .into_iter()
+            .flat_map(|help| help.signatures)
+            .map(|s| s.label)
+            .collect();
+        assert_eq!(labels, ["g(a: Int)", "g(a: String)"], "{call}");
+    }
+}
+
+/// The labels, the active signature's index and its active parameter at the
+/// `|` of the Kotlin `text`, with every signature's label.
+fn kotlin_help(text: &str) -> Option<(Vec<String>, usize, usize)> {
+    let offset = u32::try_from(text.find('|').unwrap()).unwrap();
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(&text.replacen('|', "", 1)).0;
+    db.seal_workspace();
+    let help = signature_help(db.db(), file, offset.into())?;
+    let labels = help.signatures.iter().map(|s| s.label.clone()).collect();
+    let active = help.signatures[help.active_signature].active_parameter?;
+    Some((labels, help.active_signature, active))
+}
+
+/// REQ-1369, REQ-8777: a call of a function a Kotlin body declares shows its
+/// parameters, before every argument is written too, and lists it before the
+/// function of its name outside the body.
+#[test]
+fn a_call_of_a_local_function_shows_its_parameters() {
+    let g = "g(a: Int, vararg b: String)";
+    for (text, labels, parameter) in [
+        (
+            "fun f() { fun g(a: Int, vararg b: String) {}\n g(1, \"\", |\"\") }",
+            &[g][..],
+            1,
+        ),
+        (
+            "fun f() { fun g(a: Int, vararg b: String) {}\n g(|) }",
+            &[g],
+            0,
+        ),
+        (
+            "fun f() { fun g(a: Int, vararg b: String) {}\n g(b = |\"\") }",
+            &[g],
+            1,
+        ),
+        (
+            "fun f() { fun g(a: Int, vararg b: String) {}\n object { fun h() { g(1, |) } } }",
+            &[g],
+            1,
+        ),
+        (
+            "fun g(a: String) {}\nfun f() { fun g(a: Int) {}\n g(|1) }",
+            &["g(a: Int)", "g(a: String)"],
+            0,
+        ),
+    ] {
+        let expected = Some((
+            labels.iter().map(ToString::to_string).collect(),
+            0,
+            parameter,
+        ));
+        assert_eq!(kotlin_help(text), expected, "{text}");
+    }
+}
+
+/// REQ-1369, REQ-8777: a call of a value of a function type shows the type's
+/// parameters, with the names it gives them, whatever holds the value.
+#[test]
+fn a_call_of_a_function_value_shows_the_parameters_of_its_type() {
+    for (text, label, parameter) in [
+        (
+            "fun f(b: (Int, s: String) -> Unit) { b(1, |) }",
+            "b(Int, s: String)",
+            1,
+        ),
+        (
+            "fun f() { val b: ((n: Int) -> Unit) = {}\n b(|1) }",
+            "b(n: Int)",
+            0,
+        ),
+        ("fun f() { val b = { n: Int -> n }\n b(|) }", "b(Int)", 0),
+        ("val b: (Int) -> Unit = {}\nfun f() { b(|1) }", "b(Int)", 0),
+        (
+            "class A(val b: (n: Int) -> Unit) { fun f() { b(|1) } }",
+            "b(n: Int)",
+            0,
+        ),
+        (
+            "class A<T>(val b: (T, Int) -> Unit)\nfun f(a: A<Long>) { a.b(1L, |2) }",
+            "b(Long, Int)",
+            1,
+        ),
+        (
+            "class A(val b: (n: Int) -> Unit)\nfun f(a: A?) { a?.b(|1) }",
+            "b(n: Int)",
+            0,
+        ),
+        (
+            "fun f(b: (n: Int) -> Unit) { b.invoke(|1) }",
+            "invoke(n: Int)",
+            0,
+        ),
+        (
+            "fun f(b: ((n: Int) -> Unit)?) { b?.invoke(|1) }",
+            "invoke(n: Int)",
+            0,
+        ),
+        (
+            "open class P<T> { val b: (T?) -> Unit = {} }\nclass A : P<Long>()\n\
+          fun f(a: A) { a.b(|1L) }",
+            "b(Long?)",
+            0,
+        ),
+        (
+            "fun f() { val o = object { val b: (n: Int) -> Unit = {} }\n o.b(|1) }",
+            "b(n: Int)",
+            0,
+        ),
+        (
+            "fun m(): (Int) -> Unit = {}\nfun f() { m()(|1) }",
+            "invoke(Int)",
+            0,
+        ),
+        (
+            "fun f(b: Long.(n: Int) -> Unit) { b(1L, |2) }",
+            "b(Long, n: Int)",
+            1,
+        ),
+        (
+            "fun f(b: Long.(n: Int) -> Unit) { 1L.b(|2) }",
+            "b(n: Int)",
+            0,
+        ),
+    ] {
+        let expected = Some((vec![label.to_owned()], 0, parameter));
+        assert_eq!(kotlin_help(text), expected, "{text}");
+    }
+}
+
+/// REQ-1369: a call of a value of a class with `operator fun invoke` lists
+/// the overloads of that function, an extension's too.
+#[test]
+fn a_call_of_a_value_lists_the_overloads_of_its_invoke_operator() {
+    let declared = "class A { operator fun invoke(n: Int) {}\n operator fun invoke(s: String) {} }\n\
+                    operator fun A.invoke(n: Int, m: Int) {}\n\
+                    object O { operator fun invoke(n: Int) {} }\n";
+    let all = &[
+        "invoke(n: Int)",
+        "invoke(s: String)",
+        "invoke(n: Int, m: Int)",
+    ][..];
+    for (body, labels, active) in [
+        ("fun f(a: A) { a(|1) }", all, 0),
+        ("fun f(a: A) { a(|) }", all, 0),
+        ("fun f(a: A) { a(1, |2) }", all, 2),
+        ("class B(val a: A)\nfun f(b: B) { b.a(|1) }", all, 0),
+        ("fun f() { O(|1) }", &["invoke(n: Int)"], 0),
+        (
+            "class C(s: String) { companion object { operator fun invoke(n: Int) {} } }\n\
+             fun f() { C(|1) }",
+            &["C(s: String)", "invoke(n: Int)"],
+            1,
+        ),
+    ] {
+        let found = kotlin_help(&format!("{declared}{body}"));
+        let found = found.map(|(labels, active, _)| (labels, active));
+        let expected = Some((labels.iter().map(ToString::to_string).collect(), active));
+        assert_eq!(found, expected, "{body}");
+    }
+}
+
+/// REQ-1369: a class reaches the private functions of its companion object.
+#[test]
+fn a_private_function_of_the_companion_is_listed_in_its_class() {
+    let text = "class A { companion object { private fun g(a: Int) {} }\n fun f() { g(|1) } }";
+    assert_eq!(
+        kotlin_help(text),
+        Some((vec!["g(a: Int)".to_owned()], 0, 0))
+    );
+}
+
+/// REQ-8777: the receiver of an extension is no parameter, so a parameter that
+/// takes any number of arguments keeps its place.
+#[test]
+fn an_extension_keeps_the_place_of_its_vararg() {
+    let text = "fun Int.v(a: Int, vararg b: Int) {}\nfun f() { 1.v(1, 2, |3) }";
+    let found = kotlin_help(text);
+    assert_eq!(
+        found,
+        Some((vec!["v(a: Int, vararg b: Int)".to_owned()], 0, 1))
+    );
+}
+
+/// REQ-1369: a parameter of a function type whose own type doesn't resolve is
+/// shown with the type the source writes, whatever holds the value and through
+/// a typealias too.
+#[test]
+fn an_unresolved_parameter_of_a_function_type_is_shown_as_written() {
+    let cases = [
+        (
+            "fun f(b: (n: Missing) -> Unit) { b(|1) }",
+            "b(n: Missing)",
+            0,
+        ),
+        (
+            "fun f(b: (List<Missing>?, s: String) -> Unit) { b(|1) }",
+            "b(List<Missing>?, s: String)",
+            0,
+        ),
+        (
+            "fun f(b: Missing.(n: Int) -> Unit) { b(1, |2) }",
+            "b(Missing, n: Int)",
+            1,
+        ),
+        (
+            "fun f(b: ((n: Missing) -> Unit)?) { b?.invoke(|1) }",
+            "invoke(n: Missing)",
+            0,
+        ),
+        (
+            "fun f() { val b = { n: Missing -> n }\n b(|1) }",
+            "b(Missing)",
+            0,
+        ),
+        (
+            "typealias F = (Missing) -> Unit\nfun f(b: F) { b(|1) }",
+            "b(Missing)",
+            0,
+        ),
+        (
+            "val b: (n: Missing) -> Unit = {}\nfun f() { b(|1) }",
+            "b(n: Missing)",
+            0,
+        ),
+        (
+            "class A(val b: (n: Missing) -> Unit) { fun f() { b(|1) } }",
+            "b(n: Missing)",
+            0,
+        ),
+        (
+            "class A<T>(val b: (T, Missing) -> Unit)\nfun f(a: A<Long>) { a.b(1L, |2) }",
+            "b(Long, Missing)",
+            1,
+        ),
+        (
+            "fun f() { val o = object { val b: (n: Missing) -> Unit = {} }\n o.b(|1) }",
+            "b(n: Missing)",
+            0,
+        ),
+        (
+            "fun m(): (Missing) -> Unit = {}\nfun f() { m()(|1) }",
+            "invoke(Missing)",
+            0,
+        ),
+        (
+            "typealias F<T> = (T, Missing) -> Unit\nclass A(val b: F<Long>) { fun f() { b(1L, |2) } }",
+            "b(Long, Missing)",
+            1,
+        ),
+        (
+            "typealias F = (n: Int) -> Unit\ntypealias G = F?\nfun f(b: G) { b?.invoke(|1) }",
+            "invoke(n: Int)",
+            0,
+        ),
+        (
+            "fun f(): (n: Missing) -> Unit { val b = { s: Int -> s }\n b(|1) }",
+            "b(Int)",
+            0,
+        ),
+    ];
+    let found = cases.map(|(text, ..)| kotlin_help(text));
+    let expected = cases.map(|(_, label, active)| Some((vec![label.to_owned()], 0, active)));
+    assert_eq!(found, expected);
+}
+
+/// REQ-8778: a call of a generic local function shows the type arguments it
+/// writes, and the type parameters where it writes none.
+#[test]
+fn a_generic_local_function_shows_the_type_arguments_of_the_call() {
+    let declared = "fun <T, R> g(a: T, b: List<T>, c: (T) -> R) {}";
+    for (call, label) in [
+        (
+            "g<Long, String?>(|)",
+            "g(a: Long, b: List<Long>, c: (Long) -> String?)",
+        ),
+        (
+            "g<Long, String?>(1L, |)",
+            "g(a: Long, b: List<Long>, c: (Long) -> String?)",
+        ),
+        ("g<Long>(|)", "g(a: T, b: List<T>, c: (T) -> R)"),
+        ("g(1L, |)", "g(a: T, b: List<T>, c: (T) -> R)"),
+    ] {
+        let text = format!("fun f() {{ {declared}\n {call} }}");
+        let found = kotlin_help(&text).map(|(labels, ..)| labels);
+        assert_eq!(found, Some(vec![label.to_owned()]), "{call}");
+    }
+}
+
+/// REQ-1369: the name of a Kotlin class without a companion object reaches no
+/// function of its instances, and the name of a Java class its static methods.
+#[test]
+fn a_call_through_a_class_name_lists_no_function_of_its_instances() {
+    let text = "class A { fun g(a: Int) {} }\nfun f() { A.g(|1) }";
+    assert_eq!(kotlin_help(text), None);
+
+    let caller = "fun f() { J.g(1) }";
+    let mut db = TestDb::new();
+    db.add_java("class J { void g(int a) {} static void g(String a) {} }");
+    let file = db.add_kotlin(caller).0;
+    db.seal_workspace();
+    let help = signature_help(db.db(), file, at(caller, "J.g(")).unwrap();
+    let found: Vec<&str> = help.signatures.iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(found, ["fun g(a: String!): Unit"]);
+}
+
+/// REQ-1369: a function whose name takes backticks is shown with them, a
+/// member, a top-level or a local one and a value of a function type.
+#[test]
+fn a_function_name_that_needs_backticks_is_shown_in_them() {
+    for (text, label) in [
+        (
+            "fun `my fun`(a: Int) {}\nfun f() { `my fun`(|1) }",
+            "`my fun`(a: Int)",
+        ),
+        (
+            "class A { fun `is`(`in`: Int) {} }\nfun f(a: A) { a.`is`(|1) }",
+            "`is`(`in`: Int)",
+        ),
+        (
+            "fun f() { fun `my fun`(a: Int) {}\n `my fun`(|1) }",
+            "`my fun`(a: Int)",
+        ),
+        (
+            "fun f(`my fun`: (Int) -> Unit) { `my fun`(|1) }",
+            "`my fun`(Int)",
+        ),
+        (
+            "fun `plain`(a: Int) {}\nfun f() { `plain`(|1) }",
+            "plain(a: Int)",
+        ),
+    ] {
+        assert_eq!(
+            kotlin_help(text),
+            Some((vec![label.to_owned()], 0, 0)),
+            "{text}"
+        );
+    }
+}
+
+/// REQ-1369: a private function of a class a Kotlin body declares is listed
+/// inside that class alone.
+#[test]
+fn a_private_function_of_a_local_class_is_listed_in_that_class_alone() {
+    let class = "class A { private fun g(a: Int) {}\n fun g(a: String) {}\n fun h() {";
+    let labels = |text: &str| kotlin_help(text).map(|(labels, ..)| labels);
+    for call in ["g(|1)", "this.g(|1)", "A().g(|1)"] {
+        let text = format!("fun f() {{ {class} {call} }} }} }}");
+        let both = vec!["g(a: Int)".to_owned(), "g(a: String)".to_owned()];
+        assert_eq!(labels(&text), Some(both), "{call}");
+    }
+    let text = format!("fun f() {{ {class} }} }}\n A().g(|\"\") }}");
+    assert_eq!(labels(&text), Some(vec!["g(a: String)".to_owned()]));
 }

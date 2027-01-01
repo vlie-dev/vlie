@@ -2,7 +2,7 @@
 id: SPC-0860
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-31
 states:
   [
     REQ-8481,
@@ -122,7 +122,7 @@ A call (`Expr::Call`) or constructor (`Expr::New`) argument that is a
 literal (including negated literals `UnaryOp::Neg` and non-template
 Kotlin `Expr::StringConcat` strings), or `null` (excluding
 `LiteralKind::Unit`), receives `<paramName>:` immediately before the
-argument (`REQ-9935`):
+argument, ahead of any parentheses around it (`REQ-9935`):
 
 - Restricting parameter hints to literals and `null` avoids repeating
   names already present in source (for example, `copy(source, target)`),
@@ -131,8 +131,10 @@ argument (`REQ-9935`):
   callee's parameter list, following Java JLS 15.12.4.2 positional
   matching and Kotlin positional arguments before the first named
   argument.
-- `argument_start` verifies that the preceding non-trivia token is `(`
-  or `,`, so desugared operators and index calls emit no hint.
+- `argument_start` verifies that the preceding non-trivia token is a `(`
+  or `,` of the call's argument list, so desugared operators, index
+  calls and infix calls emit no hint, around a parenthesized operand
+  too.
 - The shared `render::parameters` lookup reads source declarations in
   the caller’s view, including Kotlin’s JVM projection, and library
   signatures with names from `MethodParameters`, a class file's
@@ -229,9 +231,9 @@ before the last expression of its body (`REQ-8493`):
 
 - `body_hints` wraps per-body inference and walking in `catch_unwind`:
   `salsa::Cancelled` is resumed immediately for normal request
-  cancellation (`SPC-0260`), while any other panic logs a warning and
-  returns an empty slice for that body so other bodies in the file still
-  produce hints.
+  cancellation (`SPC-0260`), while any other panic logs a warning with
+  the file's path and returns an empty slice for that body so other
+  bodies in the file still produce hints.
 - An undecodable `ResolveData` payload, a URI without a supported file
   language, or a label with a different number of parts returns the hint
   unchanged; any `SymbolId` that does not resolve in the current

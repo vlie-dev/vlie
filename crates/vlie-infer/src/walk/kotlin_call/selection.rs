@@ -247,6 +247,12 @@ impl<'db> KotlinSelection<'db> {
             .map(|i| &self.candidates[i].signature)
     }
 
+    /// Whether the call invokes the first of the candidates it was made among,
+    /// and is not ambiguous.
+    pub(in crate::walk) fn settles_on_first(&self, ctx: &InferenceContext<'db>) -> bool {
+        self.best == Some(0) && self.is_unique(ctx)
+    }
+
     /// Whether a recovery candidate accepts the argument mapping, even if its
     /// argument types fail applicability.
     pub(in crate::walk) fn has_mapped_candidate(&self) -> bool {

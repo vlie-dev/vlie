@@ -13,22 +13,31 @@
 //! `alias_imports` format settings choose where its static imports and
 //! aliased imports sit (REQ-3313).
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{Language, SyntaxKind};
+use vlie_common::{DiagnosticKind, Language, SyntaxKind};
 pub use vlie_formatter::imports::ImportKind as ImportGroup;
 use vlie_formatter::imports::{ImportKey, ImportLayout};
+use vlie_parser::token_cache::TokenSnapshot;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 
-use crate::formatting::FormatOptions;
+use crate::formatting::{FormatOptions, line_ending, with_line_ending};
 use crate::transaction::{RefactoringTransaction, TransactionError};
+use header::{Header, is_comment};
+use lines::{indent_of, line_break_after, line_of, only_separates, splice, with_comments};
 
 pub(crate) mod expand;
+mod header;
+mod lines;
 mod organize;
 mod resolution;
 
+pub(crate) use header::header_end;
 pub(crate) use organize::{Changes, organized_edit};
 pub(crate) use resolution::Decl;
 
@@ -47,6 +56,10 @@ pub struct Import {
     /// The declaration's whole line with its line break, when nothing else
     /// is on the line, else the declaration alone: what removing it deletes.
     pub line: TextRange,
+    /// The declaration with the comments before and after it on its line.
+    commented: TextRange,
+    /// The comments between its tokens.
+    inner_comments: Vec<TextRange>,
 }
 
 impl Import {
@@ -57,18 +70,51 @@ impl Import {
             alias: self.alias.as_deref(),
         }
     }
+
+    /// Whether it is a single type import that binds `name`, its alias
+    /// included, to another path than `fqn`.
+    pub(crate) fn takes_name(&self, name: &str, fqn: &str) -> bool {
+        self.group == ImportGroup::Type
+            && !self.is_on_demand()
+            && self
+                .alias
+                .as_deref()
+                .or_else(|| names(&self.path).next_back())
+                == Some(name)
+            && !names(&self.path).eq(names(fqn))
+    }
+
+    /// Whether it brings the type `fqn` into scope under its own name.
+    pub(crate) fn binds_type(&self, fqn: &str) -> bool {
+        self.group == ImportGroup::Type
+            && self.alias.is_none()
+            && match self.path.strip_suffix(".*") {
+                Some(imported) => fqn
+                    .rsplit_once('.')
+                    .is_some_and(|(package, _)| names(imported).eq(names(package))),
+                None => names(&self.path).eq(names(fqn)),
+            }
+    }
+
+    /// Whether it imports on demand.
+    pub(crate) fn is_on_demand(&self) -> bool {
+        self.path.ends_with(".*")
+    }
 }
 
 /// A file's import block: its imports in source order, where an added
-/// import goes when there are none, and whether a comment sits between two
+/// import goes when there are none, and whether the block holds more than its
 /// imports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportBlock {
     language: Language,
     imports: Vec<Import>,
-    commented: bool,
-    /// The end of the package declaration, or of the header of a file
-    /// with none.
+    /// Whether a comment or code sits between two imports, or a comment shares
+    /// the line of the first or last one. Printing the block from its imports alone would
+    /// drop that text or hand it to another import.
+    interleaved: bool,
+    /// The end of the package declaration with the comment that ends its
+    /// line, or of the header of a file with none.
     package_end: Option<TextSize>,
 }
 
@@ -117,44 +163,33 @@ pub(crate) fn declares_type(db: &dyn Db, file: SourceFile, name: &str) -> bool {
 impl ImportBlock {
     /// The single type import binding `name` to a different path, including a Kotlin alias.
     pub fn conflicting(&self, name: &str, fqn: &str) -> Option<&Import> {
-        self.imports.iter().find(|import| {
-            import.group == ImportGroup::Type
-                && import.path != fqn
-                && !import.path.ends_with(".*")
-                && import
-                    .alias
-                    .as_deref()
-                    .or_else(|| import.path.rsplit('.').next())
-                    == Some(name)
-        })
+        self.imports
+            .iter()
+            .find(|import| import.takes_name(name, fqn))
     }
 
     /// Whether a single-type or on-demand import of the package already
     /// brings the type `fqn` into scope under its own name.
     pub fn imports_type(&self, fqn: &str) -> bool {
-        let package = fqn.rsplit_once('.').map(|(package, _)| package);
-        self.imports.iter().any(|import| {
-            import.group == ImportGroup::Type
-                && import.alias.is_none()
-                && (import.path == fqn
-                    || package.is_some_and(|p| {
-                        import.path.strip_suffix(".*").is_some_and(|pkg| pkg == p)
-                    }))
-        })
+        self.imports.iter().any(|import| import.binds_type(fqn))
     }
 
     /// The import block of `file`, read from its syntax tree.
     pub fn of(db: &dyn Db, file: SourceFile) -> ImportBlock {
         let parse = vlie_parser::queries::full_cst(db, file);
         let root = SyntaxNode::new_root(parse.green().clone());
-        ImportBlock::read(&root, file.content(db), file.language(db))
+        ImportBlock::read(&root, file.content(db), file.language(db), &|| {
+            leaves_comment_open(&vlie_parser::queries::lexed(db, file))
+        })
     }
 
     /// Read imports from staged source text, with the same parser as a workspace file.
     pub fn from_text(path: &str, text: &str, language: Language) -> ImportBlock {
         let parse = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Full);
         let root = SyntaxNode::new_root(parse.green().clone());
-        Self::read(&root, text, language)
+        Self::read(&root, text, language, &|| {
+            leaves_comment_open(&TokenSnapshot::lex(language, Arc::from(text)))
+        })
     }
 
     /// Whether `path` is the exact dotted or wildcard path of one type import.
@@ -169,18 +204,27 @@ impl ImportBlock {
             return false;
         }
         let root = SyntaxNode::new_root(parse.green().clone());
-        matches!(Self::read(&root, &text, language).imports.as_slice(), [import]
+        matches!(Self::read(&root, &text, language, &|| false).imports.as_slice(), [import]
             if import.group == ImportGroup::Type && import.alias.is_none() && import.path == path)
     }
 
-    fn read(root: &SyntaxNode, text: &str, language: Language) -> ImportBlock {
+    /// The block of the file `root` with the text `text`. `open` tells whether
+    /// a comment that ends the file misses its own end.
+    fn read(
+        root: &SyntaxNode,
+        text: &str,
+        language: Language,
+        open: &dyn Fn() -> bool,
+    ) -> ImportBlock {
         let mut imports = Vec::new();
         let mut package_end = None;
-        for node in root.descendants() {
+        // The parser puts the package declaration and every import directly
+        // under the root.
+        for node in root.children() {
             match node.kind() {
                 SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE => {
-                    package_end = package_end
-                        .or_else(|| significant(&node).last().map(|t| t.text_range().end()));
+                    package_end =
+                        package_end.or_else(|| Some(significant(&node).pop()?.text_range().end()));
                 }
                 SyntaxKind::IMPORT_DECL
                 | SyntaxKind::IMPORT_MODULE_DECL
@@ -192,20 +236,39 @@ impl ImportBlock {
                 _ => {}
             }
         }
+        let statements: Vec<TextRange> = imports.iter().map(|import| import.statement).collect();
+        let header = Header::new(root, &statements, package_end.unwrap_or_default(), open);
+        for import in &mut imports {
+            import.commented = header.commented(import.statement);
+        }
         // With no package declaration, an import goes after the header.
-        let package_end = package_end.or_else(|| header_end(root, text));
-        let commented = match (imports.first(), imports.last()) {
-            (Some(first), Some(last)) => {
-                comment_between(root, first.statement.end(), last.statement.start())
-            }
-            _ => false,
-        };
+        let package_end = package_end
+            .map(|end| header.after_comments(end))
+            .or_else(|| header_end(root, text));
+        let interleaved = imports
+            .windows(2)
+            .any(|pair| !only_separates(text, pair[0].statement.end(), pair[1].statement.start()))
+            || imports
+                .first()
+                .is_some_and(|first| first.commented.start() < first.statement.start())
+            || imports
+                .last()
+                .is_some_and(|last| last.statement.end() < last.commented.end());
         ImportBlock {
             language,
             imports,
-            commented,
+            interleaved,
             package_end,
         }
+    }
+
+    /// `path` as an import of the block's language spells it: with backticks
+    /// around each name that Kotlin reads only in them.
+    fn spelled<'p>(&self, path: &'p str) -> Cow<'p, str> {
+        if !self.language.is_kotlin() {
+            return Cow::Borrowed(path);
+        }
+        crate::rename::kotlin_path(path)
     }
 
     /// The imports, in source order.
@@ -282,7 +345,7 @@ impl ImportBlock {
     /// wildcard but not its place: it leaves where it was and returns at its
     /// place in the order of the new path, as an added import does, so the
     /// one edit carries every change to the block, no two overlap, and the
-    /// block stays in the layout's order.
+    /// block stays in the layout's order. The comments on its line go with it.
     pub fn edit_repathing(
         &self,
         text: &str,
@@ -292,45 +355,47 @@ impl ImportBlock {
         layout: ImportLayout,
     ) -> Option<(TextRange, String)> {
         let mut removed: FxHashSet<usize> = remove.iter().copied().collect();
-        let repathed: Vec<(usize, &SmolStr)> = repath
+        let repathed: Vec<(usize, Cow<'_, str>)> = repath
             .iter()
             .filter(|(i, _)| !removed.contains(i) && *i < self.imports.len())
-            .map(|(i, path)| (*i, path))
+            .map(|(i, path)| (*i, self.spelled(path)))
             .collect();
         removed.extend(repathed.iter().map(|(i, _)| *i));
         let kept: Vec<usize> = (0..self.imports.len())
             .filter(|i| !removed.contains(i))
             .collect();
-        // A block that empties takes the blank line after it along, so the
-        // header isn't left with two.
-        let emptied = kept.is_empty() && add.is_empty() && repathed.is_empty();
-        let mut ops: Vec<(TextRange, String)> = removed
+        let kept_keys: FxHashSet<ImportKey<'_>> =
+            kept.iter().map(|&i| self.imports[i].key()).collect();
+        let added: Vec<Cow<'_, str>> = add.iter().map(|path| self.spelled(path)).collect();
+        // Each key with the import it replaces.
+        let mut adds: Vec<(ImportKey<'_>, Option<usize>)> = added
             .iter()
-            .copied()
-            .filter(|&i| i < self.imports.len())
-            .map(|i| (self.removal_range(text, i, emptied), String::new()))
-            .collect();
-        let mut adds: Vec<_> = add
-            .iter()
-            .map(|path| ImportKey {
-                kind: ImportGroup::Type,
-                path: path.as_str(),
-                alias: None,
+            .map(|path| {
+                let key = ImportKey {
+                    kind: ImportGroup::Type,
+                    path,
+                    alias: None,
+                };
+                (key, None)
             })
-            .chain(repathed.iter().map(|&(i, path)| ImportKey {
-                kind: self.imports[i].group,
-                path: path.as_str(),
-                alias: self.imports[i].alias.as_deref(),
+            .chain(repathed.iter().map(|(i, path)| {
+                let key = ImportKey {
+                    kind: self.imports[*i].group,
+                    path,
+                    alias: self.imports[*i].alias.as_deref(),
+                };
+                (key, Some(*i))
             }))
-            .filter(|key| !kept.iter().any(|&i| self.imports[i].key() == *key))
+            .filter(|(key, _)| !kept_keys.contains(key))
             .collect();
-        adds.sort_by(|a, b| layout.compare(self.language, *a, *b));
-        adds.dedup();
+        adds.sort_by(|a, b| layout.compare(self.language, a.0, b.0));
+        adds.dedup_by(|a, b| a.0 == b.0);
         // A moved import leaves its place, so the block is laid out again
         // whole, where the text between imports is the blank lines of its
-        // sections alone, and a block with a comment is edited in place.
-        if !repathed.is_empty() && !self.commented {
+        // sections alone, and any other block is edited in place.
+        if !repathed.is_empty() && !self.interleaved {
             let mut seen = FxHashSet::default();
+            let mut moved = FxHashSet::default();
             let mut entries: Vec<(ImportKey<'_>, String)> = kept
                 .iter()
                 .map(|&i| &self.imports[i])
@@ -340,17 +405,52 @@ impl ImportBlock {
                     Some((import.key(), statement.to_owned()))
                 })
                 .collect();
-            entries.extend(
-                adds.iter()
-                    .filter(|key| seen.insert(**key))
-                    .map(|&key| (key, layout.format_statement(self.language, key))),
-            );
+            entries.extend(adds.iter().filter(|(key, _)| seen.insert(*key)).map(
+                |&(key, replaced)| {
+                    let statement = layout.format_statement(self.language, key);
+                    // An on-demand import can become several, of which
+                    // the first takes the comments.
+                    let statement = match replaced {
+                        Some(i) if moved.insert(i) => {
+                            with_comments(text, &self.imports[i], &statement)
+                        }
+                        _ => statement,
+                    };
+                    (key, statement)
+                },
+            ));
             return self.rewrite(text, entries, layout);
         }
+        self.edit_in_place(text, removed, &kept, &adds, layout)
+    }
+
+    /// The edit that deletes the imports at `removed` and inserts `adds`,
+    /// each with the import it replaces, among those at `kept`, in the
+    /// layout's order.
+    fn edit_in_place(
+        &self,
+        text: &str,
+        mut removed: FxHashSet<usize>,
+        kept: &[usize],
+        adds: &[(ImportKey<'_>, Option<usize>)],
+        layout: ImportLayout,
+    ) -> Option<(TextRange, String)> {
+        // A block that empties takes the blank line after it along, so the
+        // header isn't left with two.
+        let emptied = kept.is_empty() && adds.is_empty();
+        let mut ops: Vec<(TextRange, String)> = Vec::new();
         let mut pending: Option<(Anchor, Vec<String>)> = None;
-        for key in adds {
-            let anchor = self.anchor(&kept, key, layout);
-            let statement = layout.format_statement(self.language, key);
+        for &(key, replaced) in adds {
+            let anchor = self.anchor(kept, key, layout);
+            let mut statement = layout.format_statement(self.language, key);
+            if let Some(i) = replaced {
+                // As above, the first takes the comments.
+                let import = &self.imports[i];
+                if removed.remove(&i) {
+                    statement = with_comments(text, import, &statement);
+                    ops.push((line_of(text, import.commented), String::new()));
+                }
+            }
             match &mut pending {
                 Some((at, statements)) if *at == anchor => statements.push(statement),
                 _ => {
@@ -364,14 +464,20 @@ impl ImportBlock {
         if let Some((at, statements)) = pending {
             ops.push(self.insertion(text, at, &statements));
         }
+        ops.extend(
+            removed
+                .into_iter()
+                .filter(|&i| i < self.imports.len())
+                .map(|i| (self.removal_range(text, i, emptied), String::new())),
+        );
         splice(text, ops)
     }
 
     /// The edit that organizes the block: drops the imports at `remove` and
     /// the duplicates, and orders the rest, rewriting the block's lines and
     /// nothing else (REQ-9931). `None` when the block is organized already,
-    /// or when a comment between two imports belongs to an import the block
-    /// can't name, so moving it would lose the user's text.
+    /// or when it holds a comment or code besides its imports, which ordering
+    /// it would lose or hand to another import.
     pub fn organize(
         &self,
         text: &str,
@@ -381,8 +487,8 @@ impl ImportBlock {
         self.organize_adding(text, remove, &[], layout)
     }
 
-    /// [`ImportBlock::organize`] that also imports `added`. A block with a
-    /// comment between two imports takes only the added types, in place.
+    /// [`ImportBlock::organize`] that also imports `added`. A block that
+    /// holds more than its imports takes only the added types, in place.
     pub(crate) fn organize_adding(
         &self,
         text: &str,
@@ -392,10 +498,11 @@ impl ImportBlock {
     ) -> Option<(TextRange, String)> {
         // Only an import that exists can be expanded into static ones, so a
         // block with none takes types alone.
-        if self.commented || self.imports.is_empty() {
+        if self.interleaved || self.imports.is_empty() {
             let types: Vec<SmolStr> = added.iter().map(|decl| decl.path.clone()).collect();
             return self.edit(text, &[], &types, layout);
         }
+        let remove: FxHashSet<usize> = remove.iter().copied().collect();
         let mut seen = FxHashSet::default();
         let entries: Option<Vec<(ImportKey<'_>, String)>> = self
             .imports
@@ -453,11 +560,15 @@ impl ImportBlock {
                 }
                 out.push_str(statement);
             }
+            if let Some((_, statement)) = entries.last() {
+                out.push_str(line_break_after(text, last.statement.end(), statement));
+            }
             (
                 TextRange::new(first.statement.start(), last.statement.end()),
                 out,
             )
         };
+        let organized = with_line_ending(organized, line_ending(text));
         let current = text.get(std::ops::Range::<usize>::from(range))?;
         (current != organized).then_some((range, organized))
     }
@@ -498,6 +609,10 @@ impl ImportBlock {
 
     /// The insertion of `statements`, in order, at `anchor`.
     fn insertion(&self, text: &str, anchor: Anchor, statements: &[String]) -> (TextRange, String) {
+        let break_at = |end| match statements.last() {
+            Some(last) => line_break_after(text, end, last),
+            None => "",
+        };
         match anchor {
             Anchor::Before(i) => {
                 let import = &self.imports[i];
@@ -508,7 +623,7 @@ impl ImportBlock {
                     out.push('\n');
                     out.push_str(indent);
                 }
-                (TextRange::empty(import.statement.start()), out)
+                (TextRange::empty(import.commented.start()), out)
             }
             Anchor::After(i) => {
                 let import = &self.imports[i];
@@ -519,14 +634,16 @@ impl ImportBlock {
                     out.push_str(indent);
                     out.push_str(statement);
                 }
-                (TextRange::empty(after_trailing_comment(text, import)), out)
+                let end = import.commented.end();
+                out.push_str(break_at(end));
+                (TextRange::empty(end), out)
             }
             Anchor::BeforeSection(i) => {
                 let import = &self.imports[i];
                 let indent = indent_of(text, import);
                 let joined = statements.join(&format!("\n{indent}"));
                 (
-                    TextRange::empty(import.statement.start()),
+                    TextRange::empty(import.commented.start()),
                     format!("{joined}\n\n{indent}"),
                 )
             }
@@ -534,9 +651,11 @@ impl ImportBlock {
                 let import = &self.imports[i];
                 let indent = indent_of(text, import);
                 let joined = statements.join(&format!("\n{indent}"));
+                let end = import.commented.end();
+                let after = break_at(end);
                 (
-                    TextRange::empty(after_trailing_comment(text, import)),
-                    format!("\n\n{indent}{joined}"),
+                    TextRange::empty(end),
+                    format!("\n\n{indent}{joined}{after}"),
                 )
             }
             Anchor::InPlaceOf(i) => {
@@ -548,11 +667,12 @@ impl ImportBlock {
                     out.push_str(statement);
                     out.push('\n');
                 }
-                (TextRange::empty(import.line.start()), out)
+                let line = line_of(text, import.commented);
+                (TextRange::empty(line.start()), out)
             }
             Anchor::AfterPackage(end) => (
                 TextRange::empty(end),
-                format!("\n\n{}", statements.join("\n")),
+                format!("\n\n{}{}", statements.join("\n"), break_at(end)),
             ),
             Anchor::FileStart => (
                 TextRange::empty(TextSize::from(0)),
@@ -580,73 +700,23 @@ pub fn import_transaction(
     transaction.validate(db)
 }
 
-/// Where the file's header ends, which a package declaration or an import
-/// added to a file with neither goes after: past a shebang, a Kotlin
-/// file's `@file:` annotations and the comments a blank line sets off from
-/// what follows them; `None` when the file starts with its first
-/// declaration. A comment with no blank line after it, or a doc comment,
-/// belongs to the declaration below it, so the header ends before it.
-pub(crate) fn header_end(root: &SyntaxNode, text: &str) -> Option<TextSize> {
-    let mut end: Option<TextSize> = None;
-    // Every token in order; `first_token` stops at an empty leading node.
-    let tokens = root
-        .descendants_with_tokens()
-        .filter_map(|element| element.into_token());
-    for current in tokens {
-        if end.is_some_and(|end| current.text_range().start() < end) {
-            continue;
-        }
-        match current.kind() {
-            SyntaxKind::WHITESPACE | SyntaxKind::NEWLINE => {}
-            SyntaxKind::SHEBANG => end = Some(current.text_range().end()),
-            SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT => {
-                let after = usize::from(current.text_range().end());
-                let rest = text.get(after..).unwrap_or_default();
-                let gap = &rest[..rest.len() - rest.trim_start().len()];
-                if gap.matches('\n').count() < 2 && !rest.trim_start().is_empty() {
-                    break;
-                }
-                end = Some(current.text_range().end());
-            }
-            SyntaxKind::AT => {
-                let Some(annotation) = file_annotation(&current) else {
-                    break;
-                };
-                end = Some(annotation.text_range().end());
-            }
-            _ => break,
-        }
-    }
-    end
-}
-
-/// The Kotlin `@file:` annotation whose `@` is `at`.
-fn file_annotation(at: &SyntaxToken) -> Option<SyntaxNode> {
-    let mut next = at.next_token();
-    let mut significant = std::iter::from_fn(|| {
-        while let Some(token) = next.take() {
-            next = token.next_token();
-            if !token.kind().is_trivia() {
-                return Some(token);
-            }
-        }
-        None
-    });
-    let target = significant.next()?;
-    let colon = significant.next()?;
-    if target.text() != "file" || colon.kind() != SyntaxKind::COLON {
-        return None;
-    }
-    at.parent_ancestors()
-        .find(|n| n.kind() == SyntaxKind::KT_ANNOTATION)
-}
-
 /// The non-trivia tokens of `node`, in order.
 fn significant(node: &SyntaxNode) -> Vec<SyntaxToken> {
     node.descendants_with_tokens()
         .filter_map(|element| element.into_token())
         .filter(|token| !token.kind().is_trivia())
         .collect()
+}
+
+/// Whether a comment in the file of `lexed` has no end, so it takes in the
+/// rest of the file.
+fn leaves_comment_open(lexed: &TokenSnapshot) -> bool {
+    lexed.diagnostics().iter().any(|fault| {
+        matches!(
+            fault.kind,
+            DiagnosticKind::JUnterminatedBlockComment | DiagnosticKind::KUnterminatedBlockComment
+        )
+    })
 }
 
 fn read_import(node: &SyntaxNode, text: &str) -> Option<Import> {
@@ -694,88 +764,25 @@ fn read_import(node: &SyntaxNode, text: &str) -> Option<Import> {
         alias,
         statement,
         line: line_of(text, statement),
+        commented: statement,
+        inner_comments: node
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(is_comment)
+            .map(|token| token.text_range())
+            .filter(|range| statement.contains_range(*range))
+            .collect(),
     })
 }
 
-/// `statement` grown to its whole line with the line break when nothing
-/// else is on the line, so deleting it leaves no blank line (REQ-8771).
-/// Where an import added after `import` goes: past a comment that ends the
-/// import's line, which belongs to the import.
-fn after_trailing_comment(text: &str, import: &Import) -> TextSize {
-    let end = import.statement.end();
-    let rest = text.get(usize::from(end)..).unwrap_or_default();
-    let line = rest.split('\n').next().unwrap_or_default().trim_end();
-    let trimmed = line.trim_start();
-    let comment = trimmed.starts_with("//")
-        || (trimmed.starts_with("/*")
-            && trimmed.find("*/").is_some_and(|n| n + 2 == trimmed.len()));
-    match (comment, TextSize::try_from(line.len())) {
-        (true, Ok(len)) => end + len,
-        _ => end,
-    }
+/// The names of the dotted `path`, without the backticks Kotlin writes some
+/// in.
+fn names(path: &str) -> impl DoubleEndedIterator<Item = &str> {
+    path.split('.').map(vlie_parser::identifier_name)
 }
 
-fn line_of(text: &str, statement: TextRange) -> TextRange {
-    let (start, end) = (usize::from(statement.start()), usize::from(statement.end()));
-    let (Some(before), Some(after)) = (text.get(..start), text.get(end..)) else {
-        return statement;
-    };
-    let line_start = before.rfind('\n').map_or(0, |n| n + 1);
-    let line_end = after.find('\n').map_or(text.len(), |n| end + n + 1);
-    let alone = before[line_start..].trim().is_empty() && text[end..line_end].trim().is_empty();
-    let size = |n: usize| TextSize::try_from(n).ok();
-    match (alone, size(line_start), size(line_end)) {
-        (true, Some(from), Some(to)) => TextRange::new(from, to),
-        _ => statement,
-    }
-}
-
-/// The whitespace before `import` on its line.
-fn indent_of<'a>(text: &'a str, import: &Import) -> &'a str {
-    let before = text
-        .get(usize::from(import.line.start())..usize::from(import.statement.start()))
-        .unwrap_or("");
-    if before.trim().is_empty() { before } else { "" }
-}
-
-/// Whether a comment sits between `start` and `end`.
-fn comment_between(root: &SyntaxNode, start: TextSize, end: TextSize) -> bool {
-    let mut token = match vlie_parser::positioning::token_at_offset(root, start).right_biased() {
-        Some(token) => Some(token),
-        None => return false,
-    };
-    while let Some(current) = token {
-        if current.text_range().start() >= end {
-            return false;
-        }
-        if matches!(
-            current.kind(),
-            SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT
-        ) {
-            return true;
-        }
-        token = current.next_token();
-    }
-    false
-}
-
-/// `ops`, which don't overlap, as one edit over the span they cover.
-fn splice(text: &str, mut ops: Vec<(TextRange, String)>) -> Option<(TextRange, String)> {
-    ops.sort_by_key(|(range, _)| (range.start(), range.end()));
-    let start = ops.first()?.0.start();
-    let mut end = start;
-    let mut out = String::new();
-    for (range, insert) in ops {
-        if range.start() < end {
-            return None;
-        }
-        out.push_str(text.get(usize::from(end)..usize::from(range.start()))?);
-        out.push_str(&insert);
-        end = range.end();
-    }
-    Some((TextRange::new(start, end), out))
-}
-
+#[cfg(test)]
+mod comment_tests;
 #[cfg(test)]
 mod rewrite_tests;
 #[cfg(test)]

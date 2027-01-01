@@ -5,7 +5,7 @@
 
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_def::{Name, TypeParameterScope, TypeRef};
+use vlie_def::{Name, TypeParameterScope, TypeRef, TypeScope};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -129,6 +129,7 @@ pub(super) fn resolve_in_class_scope<'db>(
             );
         }
     }
+    let type_parameters = type_parameters.at_head(type_ref);
     if let TypeRef::Named {
         qualifier, name, ..
     } = type_ref
@@ -162,7 +163,7 @@ pub(super) fn resolve_in_class_scope<'db>(
             // JLS 6.5.5.2: the qualifier of `Q.Id` is itself a type name, so
             // a member type in scope starts it, as `Ingredient` does in
             // `permits Ingredient.Item` inside the class declaring it, and a
-            // type variable in scope selects from its bound.
+            // Java type variable in scope selects from its bound.
             Some((head, rest)) => {
                 match qualifier_head(
                     db,
@@ -247,13 +248,14 @@ pub fn resolve_type_ref_in_class<'db>(
     resolve_type_ref_to_id_in_class_scope(db, &file_import_map, type_ref, &owner.fqn(db).class_path)
 }
 
-/// `type_ref`, a type the Java class `owner` names in its own `extends`,
-/// `implements` or `permits` clause, resolved in the scope that clause sits
-/// in: `owner`'s own type parameters, the classes enclosing `owner`, and the
-/// compilation unit, but not `owner`'s own member types, whose scope is its
-/// body (JLS 6.3, 8.1.4), so `class X extends D { class D {} }` extends the
-/// top-level `D`, and `class C<T> extends T` shadows top-level `T`. `None`
-/// for a class-file `owner`, whose supertypes arrive resolved.
+/// `type_ref`, a type the class `owner` names in its header, as in a Java
+/// `extends`, `implements` or `permits` clause, resolved in the scope that
+/// header sits in: `owner`'s own type parameters
+/// ([`vlie_def::TypeScope::shadows_head`]), the classes enclosing `owner`,
+/// and the compilation unit, but not `owner`'s own member types, whose scope
+/// is its body (JLS 6.3, 8.1.4), so `class X extends D { class D {} }`
+/// extends the top-level `D`, and `class C<T> extends T` shadows top-level
+/// `T`. `None` for a class-file `owner`, whose supertypes arrive resolved.
 pub fn resolve_supertype_ref<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
@@ -264,30 +266,22 @@ pub fn resolve_supertype_ref<'db>(
     };
     let source_file = db.lookup_file(file)?;
     let view = vlie_def::ClassViewKey::of_file(db, file);
-    if let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref.unannotated()
-    {
-        let head = qualifier.first().unwrap_or(name).as_str();
-        if vlie_def::type_decl_in(db, view, owner)
-            .type_params(db)
-            .iter()
-            .any(|tp| tp.name.as_str() == head)
-        {
-            return None;
-        }
+    let own_parameters = vlie_def::type_decl_in(db, view, owner).type_params(db);
+    let own_parameters: Vec<&str> = own_parameters.iter().map(|tp| tp.name.as_str()).collect();
+    let written = TypeScope::for_header(db, file, owner, &[], &own_parameters);
+    if written.shadows_head(type_ref) {
+        return None;
     }
     let file_import_map = crate::import_map::file_import_map(db, source_file);
     let class_path = &owner.fqn(db).class_path;
     let enclosing = &class_path[..class_path.len().saturating_sub(1)];
-    let type_parameters = TypeParameterScope::for_file(db, file).outside(db, view, owner);
     resolve_in_class_scope(
         db,
         &file_import_map,
         type_ref,
         enclosing,
         Some(owner),
-        type_parameters,
+        written.type_parameters,
         &[],
         0,
     )
@@ -322,7 +316,7 @@ enum QualifierHead<'db> {
     Member(TypeId<'db>),
     /// Two or more inherited member types of the same name (JLS 8.5).
     Ambiguous,
-    /// A type parameter of the class `depth` classes down the path.
+    /// A Java type parameter of the class `depth` classes down the path.
     TypeVar {
         depth: usize,
         type_var: VisitingTypeVar<'db>,

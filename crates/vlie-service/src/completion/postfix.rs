@@ -10,8 +10,8 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::Nullability;
 
+use super::receiver::Value;
 use super::{CompletionItem, CompletionKind, Site, simple_item};
-use crate::implementation::all_supertypes;
 
 /// The score of the first postfix item. It is below the score any member can
 /// reach, so the items rank after the real members whatever the typed
@@ -86,59 +86,40 @@ const TEMPLATES: [Template; 7] = [
 ];
 
 /// What the receiver is, as far as the templates need to know.
-pub(super) struct Subject<'db> {
+pub(super) struct Subject<'a, 'db> {
     /// The class of the receiver's value.
     pub owner: TypeId<'db>,
-    /// Whether the receiver's type admits `null`.
-    pub nullable: bool,
+    /// The value itself, where the receiver stands for one.
+    pub value: Option<&'a Value<'db>>,
 }
 
-impl Subject<'_> {
-    fn satisfies(&self, site: &Site<'_>, needs: Needs) -> bool {
-        match needs {
-            Needs::Any => true,
-            Needs::Boolean => {
-                !self.nullable && self.owner.is(site.access.db, WellKnownType::KotlinBoolean)
-            }
-            Needs::Iterable => !self.nullable && is_iterable(site, self.owner),
+impl<'db> Subject<'_, 'db> {
+    fn satisfies(&self, site: &Site<'db>, needs: Needs) -> bool {
+        let db = site.access.db;
+        if needs == Needs::Any {
+            return true;
         }
+        // A receiver without an inferred type can be null and can be of any
+        // type, so `if` and `for` wait for one.
+        let Some(Value {
+            func: Some(func),
+            expr: Some(expr),
+            ty,
+            ..
+        }) = self.value
+        else {
+            return false;
+        };
+        ty.nullability(db) != Nullability::Nullable
+            && match needs {
+                Needs::Any => true,
+                Needs::Boolean => self.owner.is(db, WellKnownType::KotlinBoolean),
+                Needs::Iterable => {
+                    let inference = vlie_infer::inference(db, *func);
+                    vlie_infer::for_loop_takes(db, *func, &inference, *expr, *ty)
+                }
+            }
     }
-}
-
-/// Whether `for` can loop over a value of class `owner`: one that declares
-/// or inherits `operator fun iterator()`, or one of the standard types the
-/// loop reads through an extension: an array, an `Iterator`, a `Map` or a
-/// `CharSequence`.
-fn is_iterable<'db>(site: &Site<'db>, owner: TypeId<'db>) -> bool {
-    let db = site.access.db;
-    let looped = |tid: TypeId<'db>| {
-        const LOOPED: [WellKnownType; 15] = [
-            WellKnownType::KotlinIterable,
-            WellKnownType::KotlinMutableIterable,
-            WellKnownType::JavaLangIterable,
-            WellKnownType::KotlinIterator,
-            WellKnownType::KotlinCharSequence,
-            WellKnownType::JavaLangCharSequence,
-            WellKnownType::KotlinArray,
-            WellKnownType::KotlinBooleanArray,
-            WellKnownType::KotlinByteArray,
-            WellKnownType::KotlinShortArray,
-            WellKnownType::KotlinCharArray,
-            WellKnownType::KotlinIntArray,
-            WellKnownType::KotlinLongArray,
-            WellKnownType::KotlinFloatArray,
-            WellKnownType::KotlinDoubleArray,
-        ];
-        LOOPED.iter().any(|&known| tid.is(db, known))
-            || tid.fqn(db).is_named("kotlin.collections", &["Map"])
-    };
-    looped(owner)
-        || all_supertypes(db, site.access.view, owner)
-            .into_iter()
-            .any(looped)
-        || super::members(site, owner, Some(false))
-            .iter()
-            .any(|item| item.kind == CompletionKind::Method && item.label == "iterator")
 }
 
 /// The postfix items after the `.` token `dot` that `matches` accepts by
@@ -151,7 +132,7 @@ pub(super) fn items<'db>(
     source: &str,
     dot: &SyntaxToken,
     receiver: &SyntaxNode,
-    value: &Subject<'db>,
+    value: &Subject<'_, 'db>,
     typed: TextSize,
     matches: impl Fn(&str) -> bool,
 ) -> Vec<CompletionItem> {
@@ -210,11 +191,6 @@ fn escape(text: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// Whether a receiver of `nullability` admits `null`.
-pub(super) fn admits_null(nullability: Nullability) -> bool {
-    nullability == Nullability::Nullable
 }
 
 #[cfg(test)]
@@ -426,34 +402,68 @@ fun fourth(flag: Boolean?) {
     }
 
     /// REQ-9340: `for` follows what a Kotlin `for` loops over: a type with
-    /// `operator fun iterator()`, and the standard types the loop reads
-    /// through an extension, directly or as a supertype.
+    /// `operator fun iterator()`, declared or inherited, and the standard types
+    /// the loop reads through an extension. The sources declare the loop
+    /// protocol as the Kotlin library does, so this needs no library.
     #[test]
     fn for_is_offered_for_what_a_loop_reads() {
-        let text = "package kotlin.collections
-interface Map<K, V>
-interface Iterator<T>
-class Bag : Iterable<String> { override fun iterator(): Iterator<String> = TODO() }
-class Own { operator fun iterator(): Iterator<Int> = TODO() }
-class Pairs : Map<String, Int>
-class Cursor : Iterator<Int>
+        let collections = "package kotlin.collections
+interface Iterator<out T> { operator fun next(): T\n operator fun hasNext(): Boolean }
+interface Iterable<out T> { operator fun iterator(): Iterator<T> }
+interface Map<K, out V> { interface Entry<out K, out V> }
+operator fun <T> Iterator<T>.iterator(): Iterator<T> = this
+operator fun <K, V> Map<out K, V>.iterator(): Iterator<Map.Entry<K, V>> = TODO()
+";
+        let text = "package kotlin.text
+operator fun CharSequence.iterator(): Iterator<Char> = TODO()
+";
+        let source =
+            "class Bag : Iterable<String> { override fun iterator(): Iterator<String> = TODO() }
+open class Own { operator fun iterator(): Iterator<Int> = TODO() }
+class Child : Own()
+abstract class Pairs : Map<String, Int>
+abstract class Cursor : Iterator<Int>
 class Plain
-fun f(bag: Bag, own: Own, pairs: Pairs, cursor: Cursor, text: String, plain: Plain) {
-    bag.
+class Unmarked { fun iterator(): Iterator<Int> = TODO() }
+class Taking { operator fun iterator(step: Int): Iterator<Int> = TODO() }
+class Half { operator fun hasNext(): Boolean = true\n fun next(): Int = 1 }
+class OfHalf { operator fun iterator(): Half = Half() }
+class Extended
+fun Extended.iterator(): Iterator<Int> = TODO()
+fun f(
+    items: Iterable<Int>, bag: Bag, own: Own, child: Child, map: Map<String, Int>, pairs: Pairs,
+    iterator: Iterator<Int>, cursor: Cursor, text: String, plain: Plain, unmarked: Unmarked,
+    taking: Taking, half: OfHalf, extended: Extended,
+) {
+    VALUE.
 }
 ";
         for (name, expected) in [
+            ("items", true),
             ("bag", true),
             ("own", true),
+            ("child", true),
+            ("map", true),
             ("pairs", true),
+            ("iterator", true),
             ("cursor", true),
             ("text", true),
             ("plain", false),
+            ("unmarked", false),
+            ("taking", false),
+            ("half", false),
+            ("extended", false),
         ] {
-            let source = text.replace("    bag.\n", &format!("    {name}.\n"));
-            let (found, _) = complete_at(&source, &format!("    {name}.\n"));
-            let offered = postfix(&found).iter().any(|item| item.label == "for");
-            assert_eq!(offered, expected, "{name}");
+            let source = source.replace("VALUE", name);
+            let mut db = TestDb::new();
+            db.add_file_at("src/Collections.kt", collections, Language::Kotlin);
+            db.add_file_at("src/Strings.kt", text, Language::Kotlin);
+            let (file, _) = db.add_file_at("src/A.kt", &source, Language::Kotlin);
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(&source, &format!("    {name}.\n")));
+            let offered: Vec<&str> = postfix(&found).iter().map(|i| i.label.as_str()).collect();
+            assert!(offered.contains(&"let"), "{name}: {offered:?}");
+            assert_eq!(offered.contains(&"for"), expected, "{name}: {offered:?}");
         }
     }
 

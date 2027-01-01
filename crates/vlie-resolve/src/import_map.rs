@@ -31,8 +31,8 @@ pub use self::kotlin::declaring_file_name;
 pub(crate) use self::kotlin::members_through_class;
 
 use self::java::{
-    declares_top_level_type, inaccessible_import, is_own_top_level_type, prefix_names_type,
-    push_requires_canonical, report_uncompletable_owner, resolve_import_path,
+    declares_top_level_type, inaccessible_import, is_own_top_level_type, java_static_members,
+    prefix_names_type, push_requires_canonical, report_uncompletable_owner, resolve_import_path,
     resolve_static_member,
 };
 use self::kotlin::{
@@ -665,6 +665,74 @@ pub(super) fn dotted(path: &[Name]) -> String {
         .map(|n| n.as_str())
         .collect::<Vec<_>>()
         .join(".")
+}
+
+/// The members `name` that an import from the class `owner` binds in `file`,
+/// a static import of a Java file or a named one of a Kotlin file, those the
+/// class inherits included.
+pub fn members_imported_from<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    owner: TypeId<'db>,
+    name: &str,
+) -> Vec<vlie_hir::MemberId<'db>> {
+    let targets = if is_kotlin(file.language(db)) {
+        members_through_class(db, owner, file.file_id(db), name)
+    } else {
+        java_static_members(db, file, owner, name).into_vec()
+    };
+    targets
+        .into_iter()
+        .filter_map(|target| match target {
+            ImportTarget::Member {
+                owner,
+                member_index,
+            } => Some(vlie_hir::MemberId::new(owner, member_index)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An import of a class's static members, as Java's `import static` and
+/// Kotlin's import of a Java class's member or members.
+pub struct StaticImport<'db> {
+    /// The class that has or inherits the members.
+    pub class: TypeId<'db>,
+    /// The members' name with the one that the file gives it; `None` for an
+    /// import of all members.
+    pub names: Option<(Name, Name)>,
+}
+
+/// The imports of static members that `file` writes, in their order.
+pub fn static_imports<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<StaticImport<'db>> {
+    let language = file.language(db);
+    let index = vlie_def::ScopedTypeIndex::new(db, file.file_id(db));
+    let import = |import: &ImportItem| {
+        let (path, names) = match import {
+            ImportItem::StaticNamed {
+                path,
+                member,
+                alias,
+            } => (&path[..], Some((member, alias.as_ref()))),
+            ImportItem::StaticStar { path } => (&path[..], None),
+            ImportItem::Named { path, alias } if is_kotlin(language) => {
+                let (member, path) = path.split_last()?;
+                (path, Some((member, alias.as_ref())))
+            }
+            ImportItem::Star { path } if is_kotlin(language) => (&path[..], None),
+            _ => return None,
+        };
+        let (class, _) = static_star_owner(db, language, path, &index)?;
+        Some(StaticImport {
+            class,
+            names: names.map(|(member, alias)| (member.clone(), alias.unwrap_or(member).clone())),
+        })
+    };
+    item_tree(db, file)
+        .imports
+        .iter()
+        .filter_map(import)
+        .collect()
 }
 
 /// The dotted name of the package `file` declares, empty for none.

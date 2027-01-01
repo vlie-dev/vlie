@@ -79,7 +79,7 @@ class Caller {
         ),
         "{result}"
     );
-    // Untouched comments remain byte-identical (REQ-1442).
+    // Untouched comments remain byte-identical.
     assert!(result.contains("// untouched header comment"), "{result}");
     assert!(
         result.contains("// body comment stays identical"),

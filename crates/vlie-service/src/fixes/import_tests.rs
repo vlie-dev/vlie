@@ -696,3 +696,80 @@ fun use(b: Box, o: Other): myAlias {
     assert_eq!(usize::from(remaining[0].range.start()), mismatch_at);
     assert!(fix_all_action(&db, file, &remaining).is_none());
 }
+
+/// REQ-9807: a Kotlin file imports a declaration of the unnamed package by
+/// its simple name, one at a time and with `FixAll`.
+#[test]
+fn a_declaration_of_the_unnamed_package_is_imported_in_kotlin() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "\
+class Root
+typealias Alias = Root
+fun act() {}
+val item = 1
+fun Root.extend() {}
+",
+    );
+    let text = "\
+package q
+
+fun use(root: Root, alias: Alias) {
+    act()
+    root.extend()
+    val copy = item
+}
+";
+    let (file, _) = db.add_kotlin(text);
+    db.seal_workspace();
+
+    let shown = error_diagnostics(&db, file);
+    let titles: Vec<String> = quick_fixes(&db, file, &shown)
+        .into_iter()
+        .map(|action| action.title)
+        .collect();
+    for name in ["Root", "Alias", "act", "item"] {
+        let title = format!("Import '{name}'");
+        assert!(titles.contains(&title), "{title}: {titles:?}");
+    }
+
+    let action = fix_all_action(&db, file, &shown).expect("FixAll should be offered");
+    let mut after = apply_and_reanalyze(&mut db, file, &action);
+    // The extension's receiver has a type only once `Root` is imported.
+    let left = error_diagnostics(&db, file);
+    if let Some(action) = fix_all_action(&db, file, &left) {
+        after = apply_and_reanalyze(&mut db, file, &action);
+    }
+    assert!(after.contains("import extend\n"), "{after}");
+    assert_eq!(error_diagnostics(&db, file), [], "{after}");
+}
+
+/// JLS 7.5.1: no Java import names a type of the unnamed package or a member
+/// of one, so neither the fixes nor organizing the imports write one.
+#[test]
+fn a_type_of_the_unnamed_package_is_not_imported_in_java() {
+    let mut db = TestDb::new();
+    db.add_java("public class Root { public static class Inner {} }");
+    let text = "package q;\n\nclass A { Root root; Inner inner; }\n";
+    let (file, _) = db.add_java(text);
+    db.seal_workspace();
+
+    let shown = error_diagnostics(&db, file);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    let actions = super::code_actions(
+        db.db(),
+        file,
+        None,
+        &shown,
+        &shown,
+        &|_| true,
+        &ImportLayout::default,
+    );
+    for action in actions {
+        let fix = compute_fix(db.db(), file, &action.data, &FormatOptions::default());
+        for edit in fix.iter().flat_map(|tx| tx.file_edits.iter()) {
+            let after = apply(text, &edit.edits);
+            assert!(!after.contains("import"), "{}: {after}", action.title);
+        }
+    }
+}

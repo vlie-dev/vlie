@@ -16,6 +16,7 @@
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_hir::DefKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
@@ -46,17 +47,22 @@ pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destin
     if !imported.is_empty() {
         return imported;
     }
+    destinations(db, file, lookup_symbols(db, file, offset, true))
+}
+
+/// Where `symbols`, named in `file`, are declared, each place once.
+fn destinations<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    symbols: impl IntoIterator<Item = DefKind<'db>>,
+) -> Vec<Destination> {
     let from = Some(file.file_id(db));
-    let mut out = Vec::new();
     let mut seen = FxHashSet::default();
-    for symbol in lookup_symbols(db, file, offset, true) {
-        if let Some(found) = destination(db, from, &symbol)
-            && seen.insert(destination_key(&found))
-        {
-            out.push(found);
-        }
-    }
-    out
+    symbols
+        .into_iter()
+        .filter_map(|symbol| destination(db, from, &symbol))
+        .filter(|found| seen.insert(destination_key(found)))
+        .collect()
 }
 
 #[derive(Hash, PartialEq, Eq)]
@@ -153,7 +159,6 @@ fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec
         return Vec::new();
     };
     let name = vlie_parser::identifier_name(token.text());
-    let from = file.file_id(db);
     let top_level = imported_top_level(db, file, qualifier, name);
     let alias = imported_nested_alias(db, file, qualifier, name);
     // The import denotes the alias declaration, even when its type expands to a class.
@@ -163,24 +168,11 @@ fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec
             .any(|t| matches!(t, CallableTarget::TypeAlias(_)));
     let class = resolve_segments(db, file, &segments, &[]).filter(|_| !aliased);
     let members = imported_class_members(db, file, qualifier, name);
-    let mut out: Vec<Destination> = Vec::new();
-    let mut add = |found: Option<Destination>| {
-        out.extend(found.filter(|found| !out.contains(found)));
-    };
-    for symbol in class.map(DefKind::Type).into_iter().chain(members) {
-        add(destination(db, Some(from), &symbol));
-    }
-    for target in top_level {
-        add(destination(
-            db,
-            Some(from),
-            &callable_symbol(db, file, target),
-        ));
-    }
-    if let Some(alias) = alias {
-        add(destination(db, Some(from), &alias));
-    }
-    out
+    let top_level = top_level
+        .into_iter()
+        .map(|target| callable_symbol(db, file, target));
+    let symbols = class.map(DefKind::Type).into_iter().chain(members);
+    destinations(db, file, symbols.chain(top_level).chain(alias))
 }
 
 /// Every type and member declaration of `file` by the range of its name, as
@@ -227,19 +219,21 @@ pub(crate) fn declared_names<'db>(
     }
     owners.extend(vlie_def::source_facade(db, file).map(|facade| (facade, None)));
     for (owner, class) in owners {
-        let parameters: Vec<SyntaxToken> = class
+        let mut parameters: FxHashMap<SmolStr, SyntaxToken> = FxHashMap::default();
+        for token in class
             .into_iter()
             .flat_map(header_parameters)
             .filter_map(|parameter| header_name(&parameter))
-            .collect();
+        {
+            let name = vlie_parser::identifier_name(token.text()).into();
+            parameters.entry(name).or_insert(token);
+        }
         for member in type_decl(db, view, owner).members(db).iter() {
             let stored = matches!(
                 member.kind,
                 vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::Property { .. }
             );
-            let parameter = parameters
-                .iter()
-                .find(|token| stored && names(token, member.name.as_str()));
+            let parameter = parameters.get(member.name.as_str()).filter(|_| stored);
             let name = parameter.cloned().or_else(|| {
                 let location = member.source_location.as_ref().filter(|l| l.file == here)?;
                 let node = nodes.get(location.ast_id.0 as usize)?;
@@ -846,8 +840,8 @@ pub(crate) mod tests {
 
     /// REQ-8606: an import goes to everything it imports: the class of the
     /// name and each overload of a function, in every file and archive, a
-    /// property among them, and each overload of an object's or a Java class's
-    /// member.
+    /// property among them, and each overload of an object's member or of a
+    /// static of a Java class that the file can use.
     #[test]
     fn an_import_goes_to_every_declaration_of_its_name() {
         let first = "package lib.calls\nclass launch\nfun launch(a: String) {}\n";
@@ -877,15 +871,18 @@ pub(crate) mod tests {
             imported(&[(object, kotlin)], "import p.Tools.go", kotlin),
             ["fun go(a: Int) {}", "fun go(b: String) {}"]
         );
-        let java =
-            "package p; class Util {\nstatic void go(int a) {}\nstatic void go(long b) {}\n}";
+        let java = "package p; public class Util {\npublic static void go(int a) {}\n\
+                    public static void go(long b) {}\nvoid go() {}\nstatic void go(char c) {}\n}";
         assert_eq!(
             imported(
                 &[(java, Language::Java)],
                 "import static p.Util.go",
                 Language::Java
             ),
-            ["static void go(int a) {}", "static void go(long b) {}"]
+            [
+                "public static void go(int a) {}",
+                "public static void go(long b) {}"
+            ]
         );
     }
 
@@ -1303,6 +1300,20 @@ pub(crate) mod tests {
         db.seal_workspace();
         let targets = definition(db.db(), file, at(text, "run", 0));
         assert_eq!(target_text(text, &targets), ["run"]);
+    }
+
+    #[test]
+    fn a_later_java_declarator_is_its_own_destination() {
+        let text = "class A {\n int first, second[], third;\n int f() { return first + second[0] + third; }\n}\n";
+        let (db, file) = TestDb::single_java(text);
+        for name in ["first", "second", "third"] {
+            let targets = definition(db.db(), file, at(text, name, 1));
+            let [Destination::Workspace(target)] = targets.as_slice() else {
+                panic!("{name}: {targets:?}");
+            };
+            let declared = text.find(name).unwrap();
+            assert_eq!(usize::from(target.focus_range.start()), declared, "{name}");
+        }
     }
 
     #[test]

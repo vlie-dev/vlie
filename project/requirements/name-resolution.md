@@ -429,6 +429,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-resolve/src/import_map.rs,
+  crates/vlie-service/src/access.rs,
   crates/vlie-service/src/completion/members.rs]
 
 Resolution MUST drop a candidate that is not visible from the
@@ -566,7 +567,7 @@ condition, update and body.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_parameter.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target_is_the_outer_one.kt,
   tests/layers/types/kotlin/ImplicitIt.kt,
-  crates/vlie-service/src/hover.rs]
+  crates/vlie-service/src/hover/tests.rs]
 
 The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin
 anonymous function and a Kotlin local function MUST belong to that
@@ -859,7 +860,8 @@ imports.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/cursor_token_tests.rs]
 
 When the cursor is inside a string literal, a text block, a character
 literal, a line comment, or a non-doc block comment, completion MUST
@@ -930,7 +932,8 @@ project source files.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/types_tests.rs]
 
 When the cursor follows a type name and `.`, or `new` followed by a
 qualified type name and `.`, completion MUST offer the member types of
@@ -981,7 +984,8 @@ type suggests calls that do not compile.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/unclosed_tests.rs]
 
 Completion of a plain name MUST offer every local variable whose
 declaration ends before the cursor and whose scope holds the cursor.

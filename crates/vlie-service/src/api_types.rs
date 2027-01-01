@@ -223,7 +223,7 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
             nullable,
         },
         TypeKind::TypeParam { owner, index } => {
-            let params = type_decl(db, ClassViewKey::POOL, *owner).type_params(db);
+            let params = vlie_hir::class_type_params(db, ClassViewKey::POOL, *owner);
             match params.get(usize::from(*index)) {
                 Some(param) => named(param.name.as_str(), nullable),
                 None => api::Type::Other,
@@ -238,6 +238,45 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
         TypeKind::Captured { .. } => inner(ty.capture_upper_bound(db)),
         TypeKind::Error | TypeKind::IntegerLiteral(_) | TypeKind::InferVar { .. } => {
             api::Type::Other
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::Language;
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    /// A method's own type parameter has its name, as its class's has.
+    #[test]
+    fn a_type_parameter_of_a_method_keeps_its_name() {
+        for (language, text) in [
+            (
+                Language::Java,
+                "class C<A> { <T> T f(T x, A a) { return x; } }",
+            ),
+            (
+                Language::Kotlin,
+                "class C<A> { fun <T> f(x: T, a: A): T { return x } }",
+            ),
+            (Language::Kotlin, "fun <T> f(x: T): T { return x }"),
+            (
+                Language::Java,
+                "class A { void f() { class L { <T> T g(T x) { return x; } } } }",
+            ),
+            (
+                Language::Kotlin,
+                "fun f() { class L { fun <T> g(x: T): T { return x } } }",
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let at = text.find("return x").unwrap() + "return ".len();
+            let ty = type_at_offset(db.db(), file, TextSize::from(at as u32)).unwrap();
+            assert_eq!(type_text(&ty, true), "T", "{text}");
         }
     }
 }

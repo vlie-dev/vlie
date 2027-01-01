@@ -21,7 +21,7 @@ use vlie_salsa::{Db, SourceFile};
 
 pub use crate::declarations::each::ImplicitUse;
 use crate::declarations::each::{Declared, SpellingContext, declared, hash_each_with_headers};
-use crate::declarations::{DeclarationHash, declaration_hashes_with_headers};
+use crate::declarations::{DeclarationHash, declaration_hashes};
 
 mod widening;
 
@@ -178,7 +178,7 @@ impl Version {
     ) -> Self {
         match held {
             Some(file) if file.language(db) == language && **file.content(db) == *text => {
-                let hashed = declaration_hashes_with_headers(db, file);
+                let hashed = declaration_hashes(db, file);
                 Version {
                     tree: Arc::clone(vlie_def::queries::item_tree(db, file)),
                     hashes: hashed.hashes,
@@ -279,6 +279,7 @@ impl Seeds {
                 module: module.as_deref(),
             };
             let aliases = widening::import_aliases(&version.tree);
+            let mut enums = FxHashSet::default();
             for (declaration, ((name, hash), header)) in declared(&version.tree)
                 .iter()
                 .zip(version.hashes.iter().zip(version.headers.iter()))
@@ -295,7 +296,9 @@ impl Seeds {
                             }
                         });
                     }
-                    self.add_declaration(&change.path, declaration, &context);
+                    if declaration.constant_of().is_none_or(|id| enums.insert(id)) {
+                        self.add_declaration(&change.path, declaration, &context);
+                    }
                 }
                 if let Some(header) = header
                     && header_balance.contains_key(&(name.as_str(), *header))
@@ -674,7 +677,7 @@ mod tests {
         assert_eq!(second, first);
         let queries = logs.lock().take().unwrap().join("\n");
         assert!(
-            !queries.contains("declaration_hashes_with_headers("),
+            !queries.contains("declaration_hashes("),
             "held after text should reuse cached hashes: {queries}"
         );
     }

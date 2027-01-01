@@ -4,23 +4,48 @@
 //! How a stub writes the types of an inherited signature in the overriding
 //! class's file.
 
+mod names;
+
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
-use smol_str::SmolStr;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::Language;
-use vlie_def::{Name, TypeRef, WildcardBound};
+use vlie_def::{Name, TypeRef, Variance, WildcardBound};
 use vlie_hir::MemberId;
 use vlie_resolve::FileImportMap;
-use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_types::Nullability;
+use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
+use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
+use self::names::Named;
 use super::Declared;
+use super::semantic::Semantic;
 use crate::access::Access;
-use crate::render::{TypeArguments, instantiated_text};
+use crate::render::{TypeArgument, TypeArguments, instantiated_text};
 
 /// How many nested types a written signature is rewritten through.
 const MAX_DEPTH: u8 = 32;
+
+/// The type `class` is or extends that `owner` declares, or the Java class
+/// that the Kotlin type `owner` stands for.
+pub(crate) fn inherited_type<'db>(
+    access: &Access<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let (db, view) = (access.db, access.view);
+    let own = crate::signature::declared_type(db, view, class);
+    let supertypes = vlie_infer::parameterized_supertypes(db, view, own);
+    let platform = view.target_platform(db);
+    let find = |is_owner: &dyn Fn(TypeId<'db>) -> bool| {
+        supertypes
+            .iter()
+            .copied()
+            .find(|ty| matches!(ty.kind(db), TypeKind::Applied { base, .. } if is_owner(*base)))
+    };
+    find(&|base| base == owner)
+        .or_else(|| find(&|base| vlie_def::same_mapped_type(db, platform, base, owner)))
+}
 
 /// The scopes and type arguments that decide how a type is written.
 pub(super) struct Types<'a, 'db> {
@@ -32,10 +57,16 @@ pub(super) struct Types<'a, 'db> {
     there: Arc<FileImportMap<'db>>,
     there_path: Box<[SmolStr]>,
     arguments: TypeArguments,
-    /// Type variables, which no scope resolves.
-    variables: FxHashSet<SmolStr>,
+    /// The type variables the signature sees, which no scope resolves, with
+    /// the first bound of each.
+    variables: FxHashMap<SmolStr, Option<TypeRef>>,
+    /// The class inherits the member from a raw type, whose members have
+    /// their erased signature (JLS 4.8).
+    erased: bool,
     /// A Kotlin file overrides a member Java or a class file declares.
     from_java: bool,
+    /// That member's unannotated types are non-null.
+    null_marked: bool,
     kotlin: bool,
 }
 
@@ -59,29 +90,110 @@ impl<'a, 'db> Types<'a, 'db> {
             || here.clone(),
             |file| vlie_resolve::file_import_map(db, file),
         );
-        let mut arguments =
-            crate::signature::class_arguments_of(db, access.view, class, member.owner, kotlin);
-        let mut variables: FxHashSet<SmolStr> =
+        let mut variables: FxHashMap<SmolStr, Option<TypeRef>> =
             vlie_hir::class_type_params(db, access.view, member.owner)
                 .iter()
-                .map(|p| p.name.as_str().into())
+                .map(|p| (p.name.as_str().into(), p.bounds.first().cloned()))
                 .collect();
-        for (name, _) in &declared.type_params {
-            // The method's own parameters shadow the class's.
-            arguments.remove(name.as_str());
-            variables.insert(name.clone());
+        // The method's own parameters shadow the class's.
+        for (name, bounds) in &declared.type_params {
+            variables.insert(name.clone(), bounds.first().cloned());
         }
-        Self {
+        let from_java = kotlin && declared.language == Language::Java;
+        let mut types = Self {
             access,
             here,
             here_path: class.fqn(db).class_path,
             there,
             there_path: member.owner.fqn(db).class_path,
-            arguments,
+            arguments: TypeArguments::default(),
             variables,
-            from_java: kotlin && declared.language == Language::Java,
+            erased: false,
+            from_java,
+            null_marked: from_java && vlie_infer::java_null_marked(db, access.view, member.owner),
             kotlin,
+        };
+        types.instantiate(class, member.owner, declared);
+        types
+    }
+
+    /// Give the type parameters of `owner`, and of the classes enclosing it,
+    /// the arguments `class` extends it with, and rename each type parameter
+    /// of the method whose name one of the written arguments uses.
+    fn instantiate(&mut self, class: TypeId<'db>, owner: TypeId<'db>, declared: &Declared) {
+        let (db, view, kotlin) = (self.access.db, self.access.view, self.kotlin);
+        let semantic = Semantic { db, view, kotlin };
+        let mut given: FxHashMap<SmolStr, TypeRef> = FxHashMap::default();
+        let mut level = inherited_type(self.access, class, owner);
+        let mut level_is_owner = true;
+        while let Some(TypeKind::Applied { base, args, outer }) = level.map(|ty| ty.kind(db)) {
+            // A mapped Kotlin type names the parameters of its Java class.
+            let declares = if level_is_owner { owner } else { *base };
+            let params = vlie_hir::class_type_params(db, view, declares);
+            self.erased |= args.is_empty() && !params.is_empty();
+            for (param, arg) in params.iter().zip(args) {
+                // A wildcard or projection names no type to write.
+                if let TypeArg::Invariant(arg) = arg
+                    && let Some(arg) = semantic.type_ref(*arg)
+                {
+                    given.entry(param.name.as_str().into()).or_insert(arg);
+                }
+            }
+            level = *outer;
+            level_is_owner = false;
         }
+        if self.erased {
+            return;
+        }
+        for (name, _) in &declared.type_params {
+            given.remove(name);
+        }
+        let mut taken = names_in(declared.types());
+        let captured: FxHashSet<SmolStr> = given
+            .iter()
+            .filter(|(name, _)| taken.contains(*name))
+            .flat_map(|(_, ty)| names_in([ty]))
+            .collect();
+        taken.extend(captured.iter().cloned());
+        taken.extend(declared.type_params.iter().map(|(name, _)| name.clone()));
+        let written: Vec<(SmolStr, TypeArgument)> = given
+            .into_iter()
+            .map(|(name, ty)| {
+                let ty = self.qualify(&ty, MAX_DEPTH);
+                (name, TypeArgument::written(&ty, kotlin))
+            })
+            .collect();
+        for (name, argument) in written {
+            self.arguments.insert(name.to_string(), argument);
+        }
+        for (name, _) in &declared.type_params {
+            if !captured.contains(name) {
+                continue;
+            }
+            let mut next = 2_u32;
+            let fresh = loop {
+                let fresh = format_smolstr!("{name}{next}");
+                if taken.insert(fresh.clone()) {
+                    break fresh;
+                }
+                next += 1;
+            };
+            let argument = TypeArgument {
+                text: fresh.to_string(),
+                compound: false,
+            };
+            self.arguments.insert(name.to_string(), argument);
+        }
+    }
+
+    /// The class that `ty`, of the declaring type, names.
+    pub(super) fn class_of(&self, ty: &TypeRef) -> Option<TypeId<'db>> {
+        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+            self.access.db,
+            &self.there,
+            ty.unannotated(),
+            &self.there_path,
+        )
     }
 
     /// `ty`, of the declaring type, as the overriding file writes it.
@@ -89,19 +201,80 @@ impl<'a, 'db> Types<'a, 'db> {
         instantiated_text(&self.qualify(ty, MAX_DEPTH), self.kotlin, &self.arguments)
     }
 
-    /// Whether the overriding file reads `Override` as another type.
-    pub(super) fn override_is_shadowed(&self) -> bool {
-        let db = self.access.db;
-        vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-            db,
-            &self.here,
-            &TypeRef::named([], Name::new("Override")),
-            &self.here_path,
-        )
-        .is_some_and(|ty| {
-            !ty.fqn(db)
-                .is_annotation(vlie_salsa::WellKnownAnnotation::Override)
-        })
+    /// The type parameters the override declares, each with its bounds as
+    /// the overriding file writes them. An erased signature has none.
+    pub(super) fn type_params(&self, declared: &Declared) -> Vec<(String, Vec<String>)> {
+        if self.erased {
+            return Vec::new();
+        }
+        declared
+            .type_params
+            .iter()
+            .map(|(name, bounds)| {
+                let name = match self.arguments.get(name.as_str()) {
+                    Some(renamed) => renamed.text.clone(),
+                    None => name.to_string(),
+                };
+                (name, self.bounds(bounds))
+            })
+            .collect()
+    }
+
+    /// The bounds `bounds` of a type parameter that say more than none does,
+    /// which is `Object` in Java and `Any?` in Kotlin. A Java one has at least
+    /// `Object`, which Kotlin reads as `Any?` unless it is known to be
+    /// non-null.
+    fn bounds(&self, bounds: &[TypeRef]) -> Vec<String> {
+        if self.null_marked && bounds.is_empty() {
+            return vec![self.text(&object())];
+        }
+        let says_nothing = |bound: &TypeRef| {
+            self.is_root_class(bound)
+                && if self.kotlin {
+                    match nullability(bound) {
+                        Nullability::Nullable => true,
+                        Nullability::Unknown => self.from_java && !self.null_marked,
+                        Nullability::NotNull => false,
+                    }
+                } else {
+                    bounds.len() == 1
+                }
+        };
+        bounds
+            .iter()
+            .filter(|bound| !says_nothing(bound))
+            .map(|bound| self.text(bound))
+            .collect()
+    }
+
+    /// Whether `ty`, of the declaring type, is `Object` or `Any`.
+    pub(super) fn is_root_class(&self, ty: &TypeRef) -> bool {
+        self.names(ty, WellKnownType::JavaLangObject) || self.names(ty, WellKnownType::KotlinAny)
+    }
+
+    /// Whether `ty`, of the declaring type, is `Unit`.
+    pub(super) fn is_unit(&self, ty: &TypeRef) -> bool {
+        nullability(ty) != Nullability::Nullable && self.names(ty, WellKnownType::KotlinUnit)
+    }
+
+    /// Whether `ty` names `class`. A name nothing resolves, without a
+    /// library, is that of the class every file sees.
+    fn names(&self, ty: &TypeRef, class: WellKnownType) -> bool {
+        let TypeRef::Named {
+            qualifier, name, ..
+        } = ty.unannotated()
+        else {
+            return false;
+        };
+        if qualifier.is_empty() && self.variables.contains_key(name.as_str()) {
+            return false;
+        }
+        if let Some(found) = self.class_of(ty) {
+            return found.is(self.access.db, class);
+        }
+        let package = qualifier.iter().map(Name::as_str);
+        class.class_path() == [name.as_str()]
+            && (qualifier.is_empty() || package.eq(class.package().split('.')))
     }
 
     /// `ty` with each class name written as the overriding file reads it and
@@ -121,42 +294,24 @@ impl<'a, 'db> Types<'a, 'db> {
                 qualifier_args,
                 nullable,
             } => {
-                let generic_outer = qualifier_args.iter().any(|args| !args.is_empty());
-                let (name, nullable) =
-                    self.name(qualifier, name, spelled(*nullable), generic_outer);
-                let name = if generic_outer {
-                    self.with_outer_arguments(&name, qualifier_args, depth)
-                } else {
-                    name
-                };
-                TypeRef::Named {
-                    qualifier: Box::default(),
-                    name,
-                    type_args: many(type_args),
-                    qualifier_args: Box::default(),
-                    nullable,
+                if qualifier.is_empty() && self.variables.contains_key(name.as_str()) {
+                    return self.variable(name, spelled(*nullable), depth);
                 }
+                let written = Written {
+                    qualifier,
+                    name,
+                    args: type_args,
+                    outer_args: qualifier_args,
+                    nullable: match nullable {
+                        Nullability::Unknown if self.null_marked => Nullability::NotNull,
+                        known => *known,
+                    },
+                };
+                self.class(&written, depth)
             }
-            TypeRef::Array { element, nullable } => match element.unannotated() {
-                // Kotlin writes an array of a primitive as its own class.
-                TypeRef::Primitive(primitive) if self.kotlin => TypeRef::Named {
-                    qualifier: Box::default(),
-                    name: Name::new(format!(
-                        "{}Array",
-                        instantiated_text(
-                            &TypeRef::Primitive(*primitive),
-                            true,
-                            &TypeArguments::default()
-                        )
-                    )),
-                    type_args: Box::default(),
-                    qualifier_args: Box::default(),
-                    nullable: spelled(*nullable),
-                },
-                _ => TypeRef::Array {
-                    element: one(element),
-                    nullable: spelled(*nullable),
-                },
+            TypeRef::Array { element, nullable } => TypeRef::Array {
+                element: one(element),
+                nullable: spelled(*nullable),
             },
             TypeRef::Function {
                 context,
@@ -181,145 +336,162 @@ impl<'a, 'db> Types<'a, 'db> {
             TypeRef::DefinitelyNonNull(inner) => TypeRef::DefinitelyNonNull(one(inner)),
             TypeRef::Intersection(parts) => TypeRef::Intersection(many(parts)),
             TypeRef::Annotated { inner, .. } => self.qualify(inner, depth),
-            TypeRef::TypeVariable { name, nullable } => TypeRef::TypeVariable {
-                name: name.clone(),
-                nullable: spelled(*nullable),
-            },
+            TypeRef::TypeVariable { name, nullable } => {
+                self.variable(name, spelled(*nullable), depth)
+            }
             TypeRef::Primitive(_) | TypeRef::Error => ty.clone(),
         }
     }
 
-    /// The dotted class name `name` with the type arguments of the classes
-    /// enclosing it, as in `Outer<String>.Inner`. `arguments` holds one list
-    /// per enclosing segment as the declaration writes them.
-    fn with_outer_arguments(&self, name: &Name, arguments: &[Box<[TypeRef]>], depth: u8) -> Name {
-        let segments: Vec<&str> = name.as_str().split('.').collect();
-        let outer = segments.len().saturating_sub(1);
-        let mut text = String::new();
-        for (i, segment) in segments.iter().enumerate() {
-            if i > 0 {
-                text.push('.');
-            }
-            text.push_str(segment);
-            // The lists align with the innermost enclosing classes.
-            let written = (i < outer)
-                .then(|| arguments.len().checked_sub(outer - i))
-                .flatten()
-                .and_then(|at| arguments.get(at))
-                .filter(|list| !list.is_empty());
-            if let Some(list) = written {
-                let list: Vec<String> = list
-                    .iter()
-                    .map(|t| {
-                        instantiated_text(&self.qualify(t, depth), self.kotlin, &self.arguments)
-                    })
-                    .collect();
-                text.push('<');
-                text.push_str(&list.join(", "));
-                text.push('>');
-            }
+    /// The type variable `name`, or the erasure of its bound in an erased
+    /// signature (JLS 4.6).
+    fn variable(&self, name: &Name, nullable: Nullability, depth: u8) -> TypeRef {
+        if !self.erased {
+            return TypeRef::TypeVariable {
+                name: name.clone(),
+                nullable,
+            };
         }
-        Name::new(&text)
+        let bound = self.variables.get(name.as_str()).and_then(Option::as_ref);
+        self.qualify(bound.unwrap_or(&object()), depth)
     }
 
-    /// The text that names the class `qualifier.name` of the declaring type's
-    /// scope in the overriding file, and its nullability.
-    /// `keep_outer` writes the enclosing classes even where the simple name
-    /// would do.
-    fn name(
-        &self,
-        qualifier: &[Name],
-        name: &Name,
-        nullable: Nullability,
-        keep_outer: bool,
-    ) -> (Name, Nullability) {
-        let db = self.access.db;
-        if qualifier.is_empty() && self.variables.contains(name.as_str()) {
-            return (name.clone(), nullable);
-        }
-        let written = TypeRef::named(qualifier.to_vec(), name.clone());
-        let dotted = || {
-            let mut text = String::new();
-            for segment in qualifier {
-                text.push_str(segment.as_str());
-                text.push('.');
-            }
-            text.push_str(name.as_str());
-            text
-        };
-        let resolved = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-            db,
-            &self.there,
-            &written,
-            &self.there_path,
-        );
-        let (package, path): (SmolStr, Box<[SmolStr]>) = match resolved {
-            Some(id) => {
-                let fqn = id.fqn(db);
-                (fqn.package, fqn.class_path)
-            }
-            None => match dotted().rsplit_once('.') {
-                Some((package, simple)) => (package.into(), Box::new([simple.into()])),
-                None => (SmolStr::default(), Box::new([name.as_str().into()])),
-            },
-        };
-        let simple = path.join(".");
-        // A name nothing resolves, without a JDK, is Java's implicit one.
-        let java_package = if resolved.is_none() && package.is_empty() {
-            "java.lang"
+    fn class(&self, written: &Written<'_>, depth: u8) -> TypeRef {
+        let generic_outer = !self.erased && written.outer_args.iter().any(|args| !args.is_empty());
+        let named = self.name(written, generic_outer);
+        let name = if generic_outer {
+            self.with_outer_arguments(&named.text, written.outer_args, depth)
         } else {
-            &package
+            named.text.clone()
         };
-        if self.from_java
-            && let Some((kotlin, boxed)) = kotlin_name(java_package, &simple)
-        {
-            let nullable = if boxed {
-                Nullability::Nullable
-            } else {
-                nullable
-            };
-            return (Name::new(kotlin), nullable);
+        TypeRef::Named {
+            qualifier: Box::default(),
+            name,
+            type_args: self.arguments_of(written, &named, depth),
+            qualifier_args: Box::default(),
+            nullable: spelled(named.nullable),
         }
-        // The package every file of the language imports.
-        if self.kotlin && (package == "kotlin" || package == "kotlin.collections") {
-            return (Name::new(&simple), nullable);
-        }
-        let Some(head) = path.first() else {
-            return (Name::new(dotted()), nullable);
-        };
-        let seen = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-            db,
-            &self.here,
-            &TypeRef::named([], Name::new(head.clone())),
-            &self.here_path,
-        );
-        let same = match (resolved, seen) {
-            (Some(_), Some(seen)) => {
-                let seen = seen.fqn(db);
-                seen.package == package && seen.class_path.as_ref() == [head.clone()]
-            }
-            // A name neither scope resolves stands as written.
-            (None, _) => return (Name::new(dotted()), nullable),
-            _ => false,
-        };
-        // A member type the class inherits is visible by its simple name.
-        let inherited = resolved.is_some_and(|id| {
-            vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-                db,
-                &self.here,
-                &TypeRef::named([], name.clone()),
-                &self.here_path,
-            ) == Some(id)
-        });
-        let text = if inherited && !keep_outer {
-            name.to_string()
-        } else if same || package.is_empty() {
-            simple
-        } else {
-            format!("{package}.{simple}")
-        };
-        (Name::new(&text), nullable)
     }
+
+    /// The type arguments of `written`, which names the class `named`.
+    fn arguments_of(&self, written: &Written<'_>, named: &Named<'db>, depth: u8) -> Box<[TypeRef]> {
+        let args = if self.erased { &[] } else { written.args };
+        if !self.from_java {
+            return args.iter().map(|arg| self.qualify(arg, depth)).collect();
+        }
+        let star = TypeRef::Wildcard { bound: None };
+        let params = named
+            .class
+            .map(|class| vlie_hir::class_type_params(self.access.db, self.access.view, class))
+            .unwrap_or_default();
+        // Kotlin has no raw types.
+        if args.is_empty() {
+            return vec![star; params.len()].into();
+        }
+        args.iter()
+            .enumerate()
+            .map(|(i, arg)| {
+                let variance = params.get(i).map_or(Variance::Invariant, |p| p.variance);
+                match (arg.unannotated(), variance) {
+                    // A projection against the parameter's own variance says
+                    // nothing Kotlin can write but `*`.
+                    (
+                        TypeRef::Wildcard {
+                            bound: Some((WildcardBound::Super, _)),
+                        },
+                        Variance::Covariant,
+                    )
+                    | (
+                        TypeRef::Wildcard {
+                            bound: Some((WildcardBound::Extends, _)),
+                        },
+                        Variance::Contravariant,
+                    ) => star.clone(),
+                    _ => self.qualify(arg, depth),
+                }
+            })
+            .collect()
+    }
+}
+
+/// A class type as the declaration writes it.
+struct Written<'t> {
+    qualifier: &'t [Name],
+    name: &'t Name,
+    args: &'t [TypeRef],
+    /// The arguments of the enclosing classes, one list per segment of
+    /// `qualifier`, or none.
+    outer_args: &'t [Box<[TypeRef]>],
+    nullable: Nullability,
+}
+
+/// Every simple name `types` write, at any depth.
+fn names_in<'t>(types: impl IntoIterator<Item = &'t TypeRef>) -> FxHashSet<SmolStr> {
+    let mut names = FxHashSet::default();
+    let mut open: Vec<&TypeRef> = types.into_iter().collect();
+    while let Some(ty) = open.pop() {
+        match ty {
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                ..
+            } => {
+                names.insert(qualifier.first().unwrap_or(name).as_str().into());
+                open.extend(type_args.iter());
+                open.extend(qualifier_args.iter().flat_map(|args| args.iter()));
+            }
+            TypeRef::TypeVariable { name, .. } => {
+                names.insert(name.as_str().into());
+            }
+            TypeRef::Array { element, .. } => open.push(element),
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                open.extend(context.iter().chain(params.iter()));
+                open.extend(receiver.as_deref());
+                open.push(ret);
+            }
+            TypeRef::Wildcard { bound } => open.extend(bound.as_ref().map(|(_, ty)| &**ty)),
+            TypeRef::DefinitelyNonNull(inner) | TypeRef::Annotated { inner, .. } => {
+                open.push(inner);
+            }
+            TypeRef::Intersection(parts) => open.extend(parts.iter()),
+            TypeRef::Primitive(_) | TypeRef::Error => {}
+        }
+    }
+    names
+}
+
+/// The nullability that `ty` states.
+fn nullability(ty: &TypeRef) -> Nullability {
+    match ty.unannotated() {
+        TypeRef::Named { nullable, .. } => *nullable,
+        _ => Nullability::Unknown,
+    }
+}
+
+/// `ty` that admits null too.
+pub(super) fn nullable(ty: &TypeRef) -> TypeRef {
+    let mut ty = ty.unannotated().clone();
+    if let TypeRef::Named { nullable, .. } = &mut ty {
+        *nullable = Nullability::Nullable;
+    }
+    ty
+}
+
+/// The type `Any?`.
+pub(super) fn any() -> TypeRef {
+    nullable(&TypeRef::named(["kotlin"].map(Name::new), Name::new("Any")))
+}
+
+fn object() -> TypeRef {
+    TypeRef::named(["java", "lang"].map(Name::new), Name::new("Object"))
 }
 
 /// The nullability a written type states: an unknown one has no spelling.
@@ -328,32 +500,4 @@ fn spelled(nullable: Nullability) -> Nullability {
         Nullability::Unknown => Nullability::NotNull,
         known => known,
     }
-}
-
-/// The Kotlin type a Java class is read as, and whether the reader holds it
-/// nullable, for the classes Kotlin replaces with its own.
-fn kotlin_name(package: &str, name: &str) -> Option<(&'static str, bool)> {
-    Some(match (package, name) {
-        ("java.lang", "Object") => ("Any", false),
-        ("java.lang", "String") => ("String", false),
-        ("java.lang", "CharSequence") => ("CharSequence", false),
-        ("java.lang", "Comparable") => ("Comparable", false),
-        ("java.lang", "Throwable") => ("Throwable", false),
-        ("java.lang", "Number") => ("Number", false),
-        ("java.lang", "Iterable") => ("Iterable", false),
-        ("java.lang", "Integer") => ("Int", true),
-        ("java.lang", "Long") => ("Long", true),
-        ("java.lang", "Short") => ("Short", true),
-        ("java.lang", "Byte") => ("Byte", true),
-        ("java.lang", "Float") => ("Float", true),
-        ("java.lang", "Double") => ("Double", true),
-        ("java.lang", "Boolean") => ("Boolean", true),
-        ("java.lang", "Character") => ("Char", true),
-        ("java.util", "List") => ("List", false),
-        ("java.util", "Set") => ("Set", false),
-        ("java.util", "Map") => ("Map", false),
-        ("java.util", "Collection") => ("Collection", false),
-        ("java.util", "Iterator") => ("Iterator", false),
-        _ => return None,
-    })
 }

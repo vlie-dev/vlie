@@ -151,7 +151,7 @@ pub fn kotlin_callables<'db>(
 pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash;
 
 #[salsa::tracked(lru = 128, returns(clone))]
-pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, DeclarationHash)]>;
+pub(crate) fn declaration_hashes(db: &dyn Db, file: SourceFile) -> HashedDeclarations;
 
 #[salsa::tracked(returns(clone))]
 pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64;
@@ -202,9 +202,13 @@ pub struct SymbolId {
 - **Per-file outline extraction (`file_symbols`)**: Flattens
   `document_symbols` (built from `ItemTree` mapped back to CST ranges),
   omitting `SymbolKind::Constructor` because its enclosing class already
-  names it. Each `FileSymbol` stores `name`, dotted `container` (package
-  plus enclosing declarations), `kind`, `file`, full `range`,
-  `selection_range`, and `deprecated`.
+  names it. A declaration is selected by its own name, a module by its
+  whole dotted name, an unnamed companion by its `object`, and a Kotlin
+  constructor by its `constructor` or else by its class's name. A
+  declaration whose name isn't written is not listed, and the ones
+  inside it take its place. Each `FileSymbol` stores `name`, dotted
+  `container` (package plus enclosing declarations), `kind`, `file`,
+  full `range`, `selection_range`, and `deprecated`.
 - **Module sharding (`SymbolUnit`, `unit_index`)**: `symbol_units`
   partitions workspace files by `ModuleAssignments` (with unassigned
   files grouped into one unit with an empty module name). This satisfies
@@ -501,7 +505,8 @@ start from.
   declaration the source writes under its simple name, in source order
   and by the same walk and token rule, and ends with one entry named
   `<file>` for the tokens no declaration covers. The list changes
-  exactly when `file_declaration_hash` does.
+  exactly when `file_declaration_hash` does. A type or type alias has
+  the hash of its header alone beside it.
   - A constructor has the name of its class. An initializer block and
     the body of an enum constant or of an object expression have no
     entry and count for the declaration around them. The variables of
@@ -701,12 +706,12 @@ on them and not on what the store last persisted.
 - **Comparison.** A before text, and an after text the database doesn't
   hold for the path, is parsed outside the database in diet mode, and
   `vlie_def::item_tree_of_text` extracts its declarations. A held after
-  text is read through the LRU-bounded `declaration_hashes_with_headers`
-  memo (which also backs `declaration_hashes`). A declaration changed
-  when the two sides hold its name and hash a different number of times,
-  so moving one changes nothing, and neither does an edit of block
-  bodies. A type or type alias header changed when the two sides hold
-  its name and header hash a different number of times.
+  text is read through the LRU-bounded `declaration_hashes` memo. A
+  declaration changed when the two sides hold its name and hash a
+  different number of times, so moving one changes nothing, and neither
+  does an edit of block bodies. A type or type alias header changed when
+  the two sides hold its name and header hash a different number of
+  times.
 - **Seed names.** Each changed declaration adds its simple name and
   every other name a file can spell it by: the `vlie_def::jvm_names`
   projection of a Kotlin declaration, with the file's facade for a
@@ -820,15 +825,19 @@ sharing its text and location conversion across all matches.
   reading any file. An invalid expression returns
   `TextSearchError::Pattern`. A zero limit returns an empty result
   without reading files. For a positive limit, the service intersects
-  the trigram candidates with the scope, runs `regex::Regex::find_iter`
-  in workspace order and deduplicates matches by `(path, range)` across
-  compilation views. `WorkspaceAndDeps` then scans attached Java and
-  Kotlin sources in classpath order, grouping classpath views that share
-  a source archive and layout so each archive entry is read once while
-  the first view whose class index contains the class supplies the
-  match's full document prefix (including `-<release>` and
-  `.<source-set>` when present). `TextSearch` reports `matches`,
-  `library_matches` and `files_read`. Both match lists share one limit.
+  the trigram candidates with the scope and runs
+  `regex::Regex::find_iter` in workspace order over the text of each
+  path once, whichever compilation views share it. `WorkspaceAndDeps`
+  then scans attached Java and Kotlin sources in classpath order,
+  grouping classpath views that share a source archive and layout so
+  each archive entry is searched once. A match names the document that
+  shows its file, in the first view that has one, with the view's full
+  prefix (including `-<release>` and `.<source-set>` when present). An
+  entry is read as a library document is (`SPC-0280`): one longer than
+  16 MiB is skipped, and an invalid UTF-8 sequence becomes a replacement
+  character, so a match has the document's offsets. `TextSearch` reports
+  `matches`, `library_matches` and `files_read`. Both match lists share
+  one limit.
 - **Whole-word literal search**: `whole_word_matches` reports byte
   offsets within text already selected by a semantic rename
   (`SPC-0360`). Letters, digits, underscores and dollar signs are word
@@ -842,8 +851,16 @@ sharing its text and location conversion across all matches.
   confined client without library document support, library locations
   are omitted (SPC-0280).
 
-A library text hit must have a valid document path and a matching binary
-name in the archive's class index before it counts toward the limit.
+The document of a file is that of the class the file is named after,
+else of the first class the file declares, a Kotlin file's facade and
+its part of a multi-file facade among them. The class must be in the
+view's class index, and the selection the library documents use
+(`SPC-0280`) must give this file for it, so the match's range fits the
+text its path opens. A file no document shows has no matches and none
+that count toward the limit: one that declares no class of the
+classpath, one whose class has another file, as in `META-INF/versions`,
+and one of an archive whose content an earlier classpath entry has. The
+scan probes for cancellation at each archive entry.
 
 ### Symbol identity (`crates/vlie-service/src/symbol.rs`)
 

@@ -248,7 +248,10 @@ fn checked_names<'db>(
     } = target;
     let view = symbol_view(db, file);
     let language = declaring_language(db, symbol).unwrap_or(file.language(db));
-    if !is_identifier(new_name, language) {
+    let restricted = def_location(db, symbol)
+        .and_then(|location| db.lookup_file(location.file))
+        .is_some_and(|source| is_restricted_type_name(db, source, symbol, new_name));
+    if restricted || !is_identifier(new_name, language) {
         return Err(RenameError::InvalidName(new_name.clone()));
     }
     let names = FamilyNames::new(db, view, *symbol, family, new_name, language)?;
@@ -260,11 +263,22 @@ fn checked_names<'db>(
     {
         return Err(RenameError::InvalidName("class".into()));
     }
-    if let Some(existing) = family.iter().find_map(|member| {
+    // The members of a record component take its new name too.
+    let component = record_component_family(db, view, symbol);
+    let renamed: FxHashSet<_> = family.iter().chain(&component).copied().collect();
+    if let Some(existing) = family.iter().chain(&component).find_map(|member| {
         let declaring_view = def_target(db, member)
             .and_then(|location| db.lookup_file(location.file))
             .map_or(view, |source| symbol_view(db, source));
-        conflict(db, declaring_view, member, names.after(member))
+        let new_name = names.after(member);
+        conflict(db, declaring_view, member, new_name).or_else(|| {
+            // Under a name a related class uses, calls would reach another
+            // method. The members renamed with this one keep their relation.
+            crate::implementation::replaced_under(db, declaring_view, *member, new_name)
+                .iter()
+                .any(|other| !renamed.contains(other))
+                .then(|| new_name.into())
+        })
     }) {
         return Err(RenameError::Conflict {
             conflicting_with: existing,
@@ -315,7 +329,7 @@ fn accepted<'db>(
         | DefKind::Constructor(_) => {}
         _ => return Err(RenameError::NoSymbol),
     }
-    let family = crate::references::override_family(db, &symbol);
+    let family = named_together(db, view, symbol)?;
     for member in &family {
         let id = match member {
             DefKind::Local { body_owner, .. } => body_owner.file(db),
@@ -350,22 +364,56 @@ fn accepted<'db>(
             || vlie_resolve::is_component_name(&name)
     });
     if is_convention
-        && renamed_references(db, view, symbol).any(|(r, _)| r.kind == ReferenceKind::Operator)
+        && renamed_references(db, view, &family).any(|(r, _)| r.kind == ReferenceKind::Operator)
     {
         return Err(CALLED_BY_OPERATOR);
     }
     Ok((symbol, family))
 }
 
-/// The declarations and uses that a rename of `symbol` edits, with those of
-/// the record members it stands for, each with the member it names.
-fn renamed_references<'db>(
+/// `symbol` and the declarations that have to keep one name with it: those it
+/// overrides or that override it, and those that a subclass makes one method
+/// with them, as it inherits both.
+fn named_together<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     symbol: DefKind<'db>,
+) -> Result<Vec<DefKind<'db>>, RenameError> {
+    let family = crate::implementation::connected_family(db, view, symbol);
+    if family.certain {
+        Ok(family.members)
+    } else {
+        Err(RenameError::NotRenamable {
+            reason: "a method that may override another one, \
+                     as a type of its parameters doesn't resolve",
+        })
+    }
+}
+
+/// The declarations and uses that a rename of `family`, which
+/// [`named_together`] gives, edits, with those of the record members that its
+/// first member stands for, each with the member it names.
+fn renamed_references<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    family: &[DefKind<'db>],
 ) -> impl Iterator<Item = ResolvedReference<'db>> {
-    std::iter::once(symbol)
-        .chain(record_component_family(db, view, &symbol))
+    // A search finds the uses of an override family, of which `family` can
+    // hold several.
+    let mut searched = FxHashSet::default();
+    let mut roots = Vec::new();
+    for member in family {
+        if !searched.contains(member) {
+            searched.extend(crate::references::override_family(db, member));
+            roots.push(*member);
+        }
+    }
+    let component = family
+        .first()
+        .map(|symbol| record_component_family(db, view, symbol));
+    roots
+        .into_iter()
+        .chain(component.into_iter().flatten())
         .flat_map(move |member| {
             let mut found = Vec::new();
             let member = std::slice::from_ref(&member);
@@ -627,19 +675,30 @@ fn fqn_name(db: &dyn Db, tid: vlie_salsa::TypeId<'_>) -> Option<SmolStr> {
 mod accessors;
 mod conflicts;
 mod edits;
+mod hiding;
 mod identifier;
 mod occurrences;
 mod override_names;
 mod shadowing;
 use conflicts::conflict;
+pub(crate) use edits::name_slot;
 use edits::rename_uses;
+use hiding::hiding;
+pub(crate) use hiding::{local_changes, surroundings};
 pub use identifier::is_identifier;
-pub(crate) use identifier::kotlin_quoted;
+use identifier::is_restricted_type_name;
+pub(crate) use identifier::{
+    fits_java_slot, is_plain_identifier, kotlin_name, kotlin_path, kotlin_quoted,
+};
 use occurrences::text_occurrences;
 use override_names::FamilyNames;
-use shadowing::{is_simple_name, scopes_overlap, shadowing, visible_in_expression};
+use shadowing::{expression_scopes, in_scope, is_simple_name, scopes_overlap, shadowing};
 
 #[cfg(test)]
+mod java_name_tests;
+#[cfg(test)]
 mod kotlin_spelling_tests;
+#[cfg(test)]
+mod member_identity_tests;
 #[cfg(test)]
 mod tests;

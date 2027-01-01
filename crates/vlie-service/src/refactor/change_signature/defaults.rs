@@ -7,11 +7,14 @@ use std::fmt::{Display, Write};
 
 use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::{ItemLoc, TypeRef};
+use vlie_def::{ItemLoc, Modifiers, TypeRef};
 use vlie_hir::FunctionLoc;
 use vlie_parser::{ParseMode, SyntaxNode};
 use vlie_types::constant::Constant;
 
+use super::declaration::may_read;
+use super::default_check::{self, Added, WRITTEN_TYPES};
+use super::effects::tokens;
 use super::{Declaration, Refusal};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -50,46 +53,61 @@ impl AddedParameter {
             .children()
             .filter(|node| node.kind() == SyntaxKind::KT_PARAM);
         let parameter = parameters.next().ok_or(Refusal::SyntaxError)?;
+        let modifiers = modifiers(&parameter);
         if !parse.errors.is_empty()
             || parameters.next().is_some()
             || parameter.text().to_string().trim() != source.trim()
+            || modifiers.contains(Modifiers::VARARG)
+            // A constructor's property, which no function declares.
             || parameter
-                .children()
-                .filter(|node| node.kind() == SyntaxKind::KT_MODIFIER_LIST)
-                .flat_map(|node| node.descendants_with_tokens())
-                .filter_map(rowan::NodeOrToken::into_token)
-                .any(|token| token.text() == "vararg")
+                .children_with_tokens()
+                .any(|child| matches!(child.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
         {
             return Err(Refusal::SyntaxError);
         }
-        let name = crate::navigation::header_name(&parameter).ok_or(Refusal::SyntaxError)?;
+        let header = crate::navigation::header_name(&parameter).ok_or(Refusal::SyntaxError)?;
+        let name = vlie_parser::identifier_name(header.text());
         if declaration
             .item
             .params
             .iter()
-            .any(|p| p.name.as_str() == vlie_parser::identifier_name(name.text()))
+            .any(|p| p.name.as_str() == name)
         {
             return Err(Refusal::DuplicateParameter);
         }
-        if declaration.may_shadow(index, vlie_parser::identifier_name(name.text())) {
+        if declaration.may_shadow(index, name) {
             return Err(Refusal::Shadowing);
         }
-        let expected = parameter
+        let written = parameter
             .children()
-            .find(|node| {
-                matches!(
-                    node.kind(),
-                    SyntaxKind::KT_USER_TYPE
-                        | SyntaxKind::KT_NULLABLE_TYPE
-                        | SyntaxKind::KT_FUNCTION_TYPE
-                        | SyntaxKind::KT_PAREN_TYPE
-                        | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-                )
-            })
-            .map(|node| vlie_def::kotlin_type_ref(&node))
+            .find(|node| WRITTEN_TYPES.contains(&node.kind()))
             .ok_or(Refusal::SyntaxError)?;
+        let expected = vlie_def::kotlin_type_ref(&written);
         let value = vlie_def::decl_syntax::default_value_node(&parameter, Language::Kotlin)
             .ok_or(Refusal::MissingDefault)?;
+        if !resolves(declaration, &written) {
+            return Err(Refusal::UnrepresentableType);
+        }
+        let unset = declaration.item.params[index..]
+            .iter()
+            .map(|parameter| parameter.name.as_str())
+            .chain([name]);
+        if unset
+            .into_iter()
+            .any(|unset| tokens(&value).any(|token| may_read(&token, unset)))
+        {
+            return Err(Refusal::DefaultDependency);
+        }
+        let func = function_loc(declaration).ok_or(Refusal::SyntaxError)?;
+        let added = Added {
+            index,
+            name,
+            written: &written,
+            value: &value,
+            modifiers,
+        };
+        default_check::check(declaration, func, &added)?;
+        let name = name.into();
         let parameters = declaration.parameters[..index]
             .iter()
             .cloned()
@@ -97,11 +115,63 @@ impl AddedParameter {
         Ok(Self {
             source: source.trim().to_owned(),
             index,
-            name: vlie_parser::identifier_name(name.text()).into(),
+            name,
             java_value: java_constant(declaration, parameters, &value, &expected),
             expected,
         })
     }
+}
+
+/// The modifiers of a Kotlin parameter that decide what its argument may be.
+fn modifiers(parameter: &SyntaxNode) -> Modifiers {
+    parameter
+        .children()
+        .filter(|node| node.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .flat_map(|node| tokens(&node).collect::<Vec<_>>())
+        .fold(Modifiers::EMPTY, |all, token| {
+            all | match token.text() {
+                "vararg" => Modifiers::VARARG,
+                "noinline" => Modifiers::NOINLINE,
+                "crossinline" => Modifiers::CROSSINLINE,
+                _ => Modifiers::EMPTY,
+            }
+        })
+}
+
+/// Whether every class, type alias and type parameter that the Kotlin type
+/// `written` names is in scope at `declaration`.
+fn resolves(declaration: &Declaration<'_>, written: &SyntaxNode) -> bool {
+    let db = declaration.db;
+    let imports = vlie_resolve::file_import_map(db, declaration.file);
+    written
+        .descendants()
+        .filter(|node| node.kind() == SyntaxKind::KT_USER_TYPE)
+        .all(|node| {
+            let mut named = vlie_def::kotlin_type_ref(&node).unannotated().clone();
+            let TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                ..
+            } = &mut named
+            else {
+                return false;
+            };
+            if qualifier.is_empty()
+                && declaration
+                    .item
+                    .type_params
+                    .iter()
+                    .any(|parameter| parameter.name == *name)
+            {
+                return true;
+            }
+            // Each argument is a type of its own in the walk.
+            type_args.fill(TypeRef::Wildcard { bound: None });
+            let owner = declaration.member.owner;
+            !vlie_infer::resolve_type_ref_with_owner(db, &imports, &named, Some(owner))
+                .has_error(db)
+        })
 }
 
 /// The Java literal of an existing omitted Kotlin parameter.
@@ -118,15 +188,8 @@ pub(super) fn existing_java_default(declaration: &Declaration<'_>, index: usize)
     )
 }
 
-fn java_constant(
-    declaration: &Declaration<'_>,
-    parameters: impl IntoIterator<Item = SyntaxNode>,
-    value: &SyntaxNode,
-    expected: &TypeRef,
-) -> Option<String> {
-    if value.kind() == SyntaxKind::KT_LITERAL_EXPR && value.text().to_string().trim() == "null" {
-        return Some("null".to_owned());
-    }
+/// The address of the declared function, whose body its defaults belong to.
+fn function_loc<'db>(declaration: &Declaration<'db>) -> Option<FunctionLoc<'db>> {
     let db = declaration.db;
     let owner = declaration.member.owner;
     let tree = vlie_def::queries::item_tree(db, declaration.file);
@@ -139,7 +202,21 @@ fn java_constant(
                 declaration.member.index,
             )
         };
-    let func = FunctionLoc::of_member(db, declaration.file.file_id(db), loc, index);
+    let file = declaration.file.file_id(db);
+    Some(FunctionLoc::of_member(db, file, loc, index))
+}
+
+fn java_constant(
+    declaration: &Declaration<'_>,
+    parameters: impl IntoIterator<Item = SyntaxNode>,
+    value: &SyntaxNode,
+    expected: &TypeRef,
+) -> Option<String> {
+    if value.kind() == SyntaxKind::KT_LITERAL_EXPR && value.text().to_string().trim() == "null" {
+        return Some("null".to_owned());
+    }
+    let db = declaration.db;
+    let func = function_loc(declaration)?;
     let body = vlie_hir::lower_kotlin_default(db, func, parameters)?;
     let value = vlie_resolve::constant::kotlin_default_value(db, func, &body, expected)?;
     match value {

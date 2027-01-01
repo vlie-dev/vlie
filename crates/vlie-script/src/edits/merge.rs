@@ -8,7 +8,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::imports::ImportBlock;
-use vlie_service::transaction::{FileEdit, RefactoringTransaction, TextEdit, apply};
+use vlie_service::transaction::{FileEdit, FileEdits, RefactoringTransaction, TextEdit, apply};
 
 use super::Primitive;
 use crate::run::Run;
@@ -24,16 +24,10 @@ pub(super) enum MergeMode {
 
 /// Groups `FileEdit` entries targeting the same physical `FileId` in first-seen
 /// order, concatenating their edit lists.
-pub(super) fn group_file_edits(file_edits: Vec<FileEdit>) -> Vec<FileEdit> {
-    let mut grouped: Vec<FileEdit> = Vec::with_capacity(file_edits.len());
-    let mut indices: FxHashMap<FileId, usize> = FxHashMap::default();
+pub(super) fn group_file_edits(file_edits: FileEdits) -> FileEdits {
+    let mut grouped = FileEdits::default();
     for file in file_edits {
-        if let Some(&idx) = indices.get(&file.file) {
-            grouped[idx].edits.extend(file.edits);
-        } else {
-            indices.insert(file.file, grouped.len());
-            grouped.push(file);
-        }
+        grouped.join(file);
     }
     grouped
 }
@@ -47,7 +41,6 @@ pub(super) fn merge(
     mode: MergeMode,
 ) -> Result<RefactoringTransaction, String> {
     let mut tx = RefactoringTransaction::new("Script transform");
-    let mut file_indices: FxHashMap<FileId, usize> = FxHashMap::default();
     let mut provenance: FxHashMap<FileId, Vec<String>> = FxHashMap::default();
     let mut moves: FxHashMap<FileId, String> = FxHashMap::default();
     for primitive in primitives {
@@ -76,11 +69,9 @@ pub(super) fn merge(
                 ));
             }
             let owners = provenance.entry(file.file).or_default();
-            if let Some(&file_idx) = file_indices.get(&file.file) {
-                let existing = &mut tx.file_edits[file_idx];
+            if let Some(existing) = tx.file_edits.edits_of_mut(file.file) {
                 for edit in &file.edits {
                     if let Some((index, previous)) = existing
-                        .edits
                         .iter()
                         .enumerate()
                         .find(|(_, previous)| previous.overlaps(edit))
@@ -95,19 +86,12 @@ pub(super) fn merge(
                         ));
                     }
                 }
-                owners.extend(std::iter::repeat_n(
-                    primitive.name.clone(),
-                    file.edits.len(),
-                ));
-                existing.edits.extend(file.edits);
-            } else {
-                owners.extend(std::iter::repeat_n(
-                    primitive.name.clone(),
-                    file.edits.len(),
-                ));
-                file_indices.insert(file.file, tx.file_edits.len());
-                tx.file_edits.push(file);
             }
+            owners.extend(std::iter::repeat_n(
+                primitive.name.clone(),
+                file.edits.len(),
+            ));
+            tx.file_edits.join(file);
         }
         for (file, name) in primitive.transaction.moves {
             if let Some(previous) = moves.insert(file, primitive.name.clone()) {
@@ -116,12 +100,15 @@ pub(super) fn merge(
             tx.moves.push((file, name));
         }
     }
-    for file in &mut tx.file_edits {
+    let mut organized = FileEdits::default();
+    for mut file in std::mem::take(&mut tx.file_edits) {
         file.edits
             .sort_by_key(|edit| (edit.range.start(), edit.range.end()));
         let source = db.lookup_file(file.file).ok_or("the file is gone")?;
-        organize_imports(run, db, source, file);
+        organize_imports(run, db, source, &mut file);
+        organized.push(file);
     }
+    tx.file_edits = organized;
     // Check the union before replacing any ranges with formatter output.
     let mut postprocess: Vec<_> = format.union(organize).copied().collect();
     if !postprocess.is_empty() {
@@ -130,14 +117,20 @@ pub(super) fn merge(
             .map_err(|e| e.to_string())?;
     }
     postprocess.sort_unstable();
+    let (rewritten, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut tx.file_edits)
+        .into_iter()
+        .partition(|edit| postprocess.binary_search(&edit.file).is_ok());
+    tx.file_edits = kept.into();
+    let rewritten: FxHashMap<FileId, FileEdit> = rewritten
+        .into_iter()
+        .map(|edit| (edit.file, edit))
+        .collect();
     for id in postprocess {
         let file = db.lookup_file(id).ok_or("the file is gone")?;
         let original = file.content(db);
         let crlf = original.contains("\r\n");
-        let mut text = tx
-            .file_edits
-            .iter()
-            .find(|edit| edit.file == id)
+        let mut text = rewritten
+            .get(&id)
             .map_or_else(|| original.to_string(), |edit| apply(original, &edit.edits));
         let options = run.analysis().format_options(db, id);
         if organize.contains(&id) {
@@ -163,7 +156,6 @@ pub(super) fn merge(
             .map_err(|error| error.to_string())?;
             text = match_line_endings(&formatted, crlf);
         }
-        tx.file_edits.retain(|edit| edit.file != id);
         if text != original.as_ref() {
             if mode == MergeMode::Final {
                 run.charge_items(1 + text.len() as u64);
@@ -380,22 +372,20 @@ mod tests {
             range: TextRange::new(25.into(), 26.into()),
             new_text: "b".into(),
         };
-        let tx = RefactoringTransaction {
-            label: "multi-view".into(),
-            file_edits: vec![
-                FileEdit {
-                    file: file_id,
-                    content_hash: hash,
-                    edits: vec![edit_x.clone()],
-                },
-                FileEdit {
-                    file: file_id,
-                    content_hash: hash,
-                    edits: vec![edit_x, edit_y],
-                },
-            ],
-            ..RefactoringTransaction::default()
-        };
+        let mut tx = RefactoringTransaction::new("multi-view");
+        tx.file_edits = vec![
+            FileEdit {
+                file: file_id,
+                content_hash: hash,
+                edits: vec![edit_x.clone()],
+            },
+            FileEdit {
+                file: file_id,
+                content_hash: hash,
+                edits: vec![edit_x, edit_y],
+            },
+        ]
+        .into();
         let merged = merge(
             &run,
             db.db(),

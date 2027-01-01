@@ -2,7 +2,7 @@
 id: SPC-0320
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-31
 states:
   [
     REQ-1380,
@@ -134,14 +134,15 @@ template entry, `"$name"`, splits the same way as in a full result. For
 a range, the lexical pass walks only the CST subtrees that share text
 with it, the outline overlays only the declarations whose selection
 range does, `def_class` runs only for symbols with a reference range
-that does, and the finality query runs only for bodies with a local
-named there, so a range request builds no control-flow graph for any
-other body. `file_symbols`, `file_references` and a library document's
-`document_symbols` outline still cover the whole file, so Salsa
-dependencies are the same with and without a range. Splitting lexical
-CST classification from the semantic overlay enables progressive
-highlighting as soon as `full_cst` exists while letting resolved
-semantic facts refine identifiers after indexing.
+that does and for the functions an operator calls, because a closing
+bracket is written outside the range its call is recorded at, and the
+finality query runs only for bodies with a local named there, so a range
+request builds no control-flow graph for any other body. `file_symbols`,
+`file_references` and a library document's `document_symbols` outline
+still cover the whole file, so Salsa dependencies are the same with and
+without a range. Splitting lexical CST classification from the semantic
+overlay enables progressive highlighting as soon as `full_cst` exists
+while letting resolved semantic facts refine identifiers after indexing.
 
 1. **Pass 1 — Lexical (`lexical`)**: walks every token in
    `document.root(db)` (with `within`, every token that overlaps it)
@@ -153,14 +154,20 @@ semantic facts refine identifiers after indexing.
    (`Namespace`), type parameter declarations and matching
    single-segment type references (`TypeParameter`), parameters
    (`Parameter`), Kotlin `for`-loop variables (`Variable` + `READONLY`),
-   Kotlin local `val`/`var` and destructured locals (`Variable`, +
-   `READONLY` for `val`), and Java local `DECLARATOR` names
-   (`Variable`). Each of these declarations also takes `DECLARATION` and
-   `DEFINITION`.
+   Kotlin local `val`/`var`, the subject of a `when` and destructured
+   locals (`Variable`, + `READONLY` for `val`), Java local `DECLARATOR`
+   names (`Variable`), and Java constructor names (`Method`, +
+   `DEPRECATED` when annotated so), which no later pass classifies in a
+   workspace file. Each of these declarations also takes `DECLARATION`
+   and `DEFINITION`. A contextual keyword outside a modifier list, such
+   as Java's `record` or Kotlin's `import`, has no token.
 2. **Library documents**: `SyntaxDocument::Library` skips body analysis,
    overlays outline declarations from `document_symbols(db, document)`
    with `DECLARATION`, `DEFINITION` where the declaration has its body,
-   and `DEPRECATED` when flagged, and returns the sorted tokens.
+   and `DEPRECATED` when flagged, and returns the sorted tokens. A
+   Kotlin constructor has no name of its own and gets no token. A
+   declaration whose name isn't written is not in the outline
+   (`SPC-0270`), so no token spans one.
 3. **Pass 2 — Semantic (workspace files)**:
 
 - **Outline declarations**: at `FullyParsed` and above, overlays
@@ -169,9 +176,12 @@ semantic facts refine identifiers after indexing.
   `DEPRECATED`. Each declared name then takes the modifiers `def_class`
   gives its uses (`declarations::modifiers`, which finds every name in
   one walk, `declared_names`), each declarator of a Java field among
-  them. `DEFINITION` and `async` read the declaration's own modifier
-  keywords, not an annotation's arguments. A script has no file facade,
-  so its top-level declarations take `readonly`, `mutable`, `async` and
+  them. A module's dotted name is one name of the outline and gives a
+  token for each of its segments, so a comment or line break between two
+  segments keeps its own token and no token covers more than one line.
+  `DEFINITION` and `async` read the declaration's own modifier keywords,
+  not an annotation's arguments. A script has no file facade, so its
+  top-level declarations take `readonly`, `mutable`, `async` and
   `extension` from what they write, and a use of one is not classified.
   Names in a script's top-level statements are not resolved
   (`SPC-0215`). A library document's outline carries `DECLARATION`,
@@ -200,7 +210,11 @@ semantic facts refine identifiers after indexing.
   or import name that names a `typealias` (`DefKind::TypeAlias`) is a
   `type`, with only the `DEPRECATED` of the type it stands for.
   Constructing a `@Deprecated` class is `deprecated`, as naming the
-  class is.
+  class is. A name of several declarations, as an import of a class and
+  a function or of overloads is, takes the first of their types in the
+  legend's order and the modifiers that all declarations of that type
+  have, with `MODIFICATION` when any use of it writes, so the result
+  does not depend on the order the index lists symbols in.
 - **Operators**: a `ReferenceKind::Operator` reference classifies what
   the source writes to call the function as `operator`, with the
   function's modifiers: the operator token (`+`, `in`, `..`, `+=`), both

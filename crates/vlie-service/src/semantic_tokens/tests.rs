@@ -582,3 +582,194 @@ fn an_effectively_final_java_local_is_readonly() {
         ]
     );
 }
+
+/// The tokens of a workspace file at `path` and of a library document that
+/// hold the same text.
+fn both(language: Language, path: &str, text: &str) -> [Vec<SemanticToken>; 2] {
+    let mut db = TestDb::new();
+    let file = db.add_file_at(path, text, language).0;
+    db.seal_workspace();
+    [SyntaxDocument::File(file), library(language, text)]
+        .map(|document| semantic_tokens(db.db(), &document, None))
+}
+
+/// A declaration without a name has no token of its own, so the tokens
+/// inside it stay and none overlaps another; nor does a Kotlin constructor
+/// or a module take more than its name.
+#[test]
+fn a_token_never_spans_a_declaration() {
+    for (language, path, text) in [
+        (Language::Java, "A.java", "class { int x = 1; }"),
+        (
+            Language::Java,
+            "A.java",
+            "class D { void () { int y = 2; } int z; }",
+        ),
+        (
+            Language::Java,
+            "A.java",
+            "enum { A } interface { } record (int x) {}",
+        ),
+        (
+            Language::Java,
+            "module-info.java",
+            "@Deprecated module a.b.c { requires java.base; }",
+        ),
+        (
+            Language::Kotlin,
+            "a.kt",
+            "class { val x = 1 }\nval = 1\nobject { }",
+        ),
+        (
+            Language::Kotlin,
+            "a.kt",
+            "class Foo(val n: Int) { constructor(f: Foo) : this(f.n)\n constructor() : this(1) }",
+        ),
+    ] {
+        for tokens in both(language, path, text) {
+            for pair in tokens.windows(2) {
+                assert!(
+                    pair[0].range.end() <= pair[1].range.start(),
+                    "{text:?}: {:?}",
+                    classes(text, &tokens)
+                );
+            }
+            assert!(
+                tokens.iter().all(|t| !text[t.range].contains(' ')),
+                "{text:?}: {:?}",
+                classes(text, &tokens)
+            );
+        }
+    }
+    let text = "@Deprecated module a.b.c { requires java.base; }";
+    for tokens in both(Language::Java, "module-info.java", text) {
+        for name in ["a", "b", "c"] {
+            assert_eq!(
+                every(text, &tokens, name),
+                [(TokenType::Namespace, DEFINED)]
+            );
+        }
+        assert_eq!(every(text, &tokens, "Deprecated").len(), 1);
+    }
+}
+
+/// A Java constructor is declared by the class's name, in a workspace file
+/// as in a library document.
+#[test]
+fn a_java_constructor_declaration_is_a_method() {
+    let text = "class A { A() {} @Deprecated A(int n) {} }\nrecord R(int x) { R {} }";
+    for tokens in both(Language::Java, "A.java", text) {
+        assert_eq!(
+            every(text, &tokens, "A")[1..],
+            [
+                (TokenType::Method, DEFINED),
+                (TokenType::Method, DEFINED | modifier::DEPRECATED)
+            ]
+        );
+        assert_eq!(
+            every(text, &tokens, "R")[1..],
+            [(TokenType::Method, DEFINED)]
+        );
+    }
+}
+
+/// The subject a `when` declares is a local, whatever holds the `when`.
+#[test]
+fn a_when_subject_is_a_local_before_any_resolution() {
+    let text = "class A { fun f(g: Any) = when (val x = g) { else -> 1 } }";
+    let [_, tokens] = both(Language::Kotlin, "a.kt", text);
+    assert_eq!(
+        every(text, &tokens, "x"),
+        [(TokenType::Variable, DEFINED | modifier::READONLY)]
+    );
+}
+
+/// A name that names several declarations at once, as an import of
+/// overloads does, takes the first of their types in the legend's order and
+/// the modifiers they share, whatever order the index lists them in.
+#[test]
+fn a_name_of_several_declarations_has_one_class() {
+    use modifier::{READONLY, STATIC};
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "q/q.kt",
+        "package q\nfun twice(i: Int) = i\nfun twice(s: String) = s\nval twice = 1\n\
+         class Tint\nfun Tint(i: Int) = Tint()\nval Tint: Int = 1\n\
+         @Deprecated(\"\") fun old(i: Int) {}\nfun old() {}\nfun old(s: String) {}\n",
+        Language::Kotlin,
+    );
+    db.add_file_at(
+        "q/J.java",
+        "package q; public class J { public static int f() { return 1; } public static int f; }",
+        Language::Java,
+    );
+    let kotlin = "package r\nimport q.twice\nimport q.Tint\nimport q.old\n";
+    let java = "package r; import static q.J.f; class U {}";
+    let user = db.add_file_at("r/a.kt", kotlin, Language::Kotlin).0;
+    let other = db.add_file_at("r/U.java", java, Language::Java).0;
+    db.seal_workspace();
+    let tokens = |file| semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    let of = |name| every(kotlin, &tokens(user), name);
+    assert_eq!(of("twice"), [(TokenType::Property, STATIC | READONLY)]);
+    assert_eq!(of("Tint"), [(TokenType::Class, 0)]);
+    assert_eq!(of("old"), [(TokenType::Function, STATIC)]);
+    assert_eq!(
+        every(java, &tokens(other), "f"),
+        [(TokenType::Property, STATIC)]
+    );
+}
+
+/// A dotted name is a token for each of its names, so the comments and line
+/// breaks between them keep their own: a module's own name, those it
+/// requires and exports, a package and an import. A range request gives the
+/// same tokens.
+#[test]
+fn a_dotted_name_is_a_token_for_each_name() {
+    let module = "open module a /* c1 */ . b // c2\n . c {\n  \
+                  requires transitive d /* c3 */ . e;\n  \
+                  exports p. /* c4 */ q to f\n. g;\n  \
+                  provides p.q /* c5 */ .S with p. /** c6 */ q.T;\n}\n";
+    let java = "package a /* c1 */ .\nb;\nimport java /* c2 */ . util // c3\n . List;\n\
+                class A { java . /* c4 */ util . List<A> l; }\n";
+    let kotlin = "package a . /* c1 */ b\nimport kotlin /* c2 */ . collections . List\n\
+                  class A(val l: kotlin . /* c3 */ collections . List<A>)\n";
+    for (language, path, text, comments) in [
+        (Language::Java, "module-info.java", module, 6),
+        (Language::Java, "A.java", java, 4),
+        (Language::Kotlin, "A.kt", kotlin, 3),
+    ] {
+        for tokens in both(language, path, text) {
+            let found = classes(text, &tokens);
+            let kept = |t: &&SemanticToken| t.kind == TokenType::Comment;
+            assert_eq!(tokens.iter().filter(kept).count(), comments, "{found:?}");
+            for (name, kind, _) in &found {
+                let whole = *kind == TokenType::Comment || !name.contains(['.', ' ', '\n']);
+                assert!(whole, "{name:?} of {found:?}");
+            }
+        }
+    }
+    let mut db = TestDb::new();
+    let file = db.add_file_at("module-info.java", module, Language::Java).0;
+    db.seal_workspace();
+    let document = SyntaxDocument::File(file);
+    let all = semantic_tokens(db.db(), &document, None);
+    for name in ["a /*", "b //", "c {"] {
+        assert_eq!(
+            class_at(module, &all, name, 0),
+            (TokenType::Namespace, DEFINED)
+        );
+    }
+    for start in 0..module.len() as u32 {
+        for length in [1, 9] {
+            let end = (start + length).min(module.len() as u32);
+            let within = TextRange::new(start.into(), end.into());
+            let expected: Vec<_> = all
+                .iter()
+                .filter(|t| overlaps(Some(within), t.range))
+                .copied()
+                .collect();
+            let found = semantic_tokens(db.db(), &document, Some(within));
+            assert_eq!(found, expected, "{within:?}");
+        }
+    }
+}

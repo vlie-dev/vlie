@@ -37,8 +37,12 @@ impl<'db> FamilyNames<'db> {
         else {
             return Ok(names);
         };
+        let old = def_name(db, view, property).ok_or(RenameError::NoSymbol)?;
+        // Both accessors can take context parameters and a receiver, so their
+        // names tell them apart.
+        let old_setter = setter_name(&old);
         let setter = |m: MemberId<'db>| {
-            crate::moniker::param_type_refs(db, view, m.owner, m.index).len() == 1
+            def_name(db, view, &DefKind::Function(m)).is_some_and(|name| name == old_setter)
         };
         let refusal = || RenameError::NotRenamable {
             reason: "an accessor override to a non-accessor name",
@@ -46,7 +50,6 @@ impl<'db> FamilyNames<'db> {
         let property_name = match symbol {
             DefKind::Function(m) if setter(m) => {
                 // The setter writes `name`, or `isName` where the getter is.
-                let old = def_name(db, view, property).ok_or(RenameError::NoSymbol)?;
                 let is_property = getter_name(&old) == old.as_str();
                 kotlin_properties_of_java_setter(new_name)
                     .into_iter()

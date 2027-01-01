@@ -8,7 +8,7 @@ use text_size::{TextRange, TextSize};
 use vlie_formatter::ir::{
     FormatElement, best_fitting, empty_line, expand_group, group, hard_line, indent, inline_suffix,
     line_suffix, line_suffix_boundary, list, no_break, soft_line, soft_line_or_space, source_text,
-    space, static_text, verbatim,
+    space, verbatim,
 };
 use vlie_formatter::printer::print;
 use vlie_formatter::{FormatOptions, IndentStyle, SourceMapEntry};
@@ -22,20 +22,26 @@ fn options(line_width: u16) -> FormatOptions {
     }
 }
 
+/// Source text that touches the texts beside it, so the printer keeps none of
+/// them apart.
+fn joined_text(text: &str) -> FormatElement {
+    source_text(text, TextRange::empty(0.into()))
+}
+
 /// REQ-8207: a group prints flat while within line width and switches to break
 /// mode once its flat width exceeds the remaining line width.
 #[test]
 fn group_breaks_when_exceeding_line_width() {
     let doc = group(list(vec![
-        static_text("call("),
+        joined_text("call("),
         indent(list(vec![
             soft_line(),
-            static_text("alpha,"),
+            joined_text("alpha,"),
             soft_line_or_space(),
-            static_text("beta"),
+            joined_text("beta"),
         ])),
         soft_line(),
-        static_text(")"),
+        joined_text(")"),
     ]));
 
     assert_eq!(print(&doc, &options(20)).code, "call(alpha, beta)");
@@ -50,23 +56,23 @@ fn group_breaks_when_exceeding_line_width() {
 #[test]
 fn best_fitting_picks_flattest_fitting_variant() {
     let doc = best_fitting(vec![
-        static_text("fn(alpha, beta, gamma)"),
+        joined_text("fn(alpha, beta, gamma)"),
         list(vec![
-            static_text("fn(alpha, beta,"),
-            indent(list(vec![hard_line(), static_text("gamma)")])),
+            joined_text("fn(alpha, beta,"),
+            indent(list(vec![hard_line(), joined_text("gamma)")])),
         ]),
         list(vec![
-            static_text("fn("),
+            joined_text("fn("),
             indent(list(vec![
                 hard_line(),
-                static_text("alpha,"),
+                joined_text("alpha,"),
                 hard_line(),
-                static_text("beta,"),
+                joined_text("beta,"),
                 hard_line(),
-                static_text("gamma"),
+                joined_text("gamma"),
             ])),
             hard_line(),
-            static_text(")"),
+            joined_text(")"),
         ]),
     ]);
 
@@ -86,13 +92,13 @@ fn best_fitting_picks_flattest_fitting_variant() {
 #[test]
 fn line_suffix_flushes_before_next_hard_break_and_eof() {
     let doc = list(vec![
-        static_text("first"),
-        line_suffix(list(vec![space(), static_text("// trailing 1")])),
-        static_text(";"),
+        joined_text("first"),
+        line_suffix(list(vec![space(), joined_text("// trailing 1")])),
+        joined_text(";"),
         hard_line(),
-        static_text("second"),
-        line_suffix(list(vec![space(), static_text("// trailing 2")])),
-        static_text(";"),
+        joined_text("second"),
+        line_suffix(list(vec![space(), joined_text("// trailing 2")])),
+        joined_text(";"),
     ]);
 
     assert_eq!(
@@ -104,10 +110,10 @@ fn line_suffix_flushes_before_next_hard_break_and_eof() {
 #[test]
 fn queued_line_suffixes_keep_their_own_lines_at_breaks_and_eof() {
     let pair = list(vec![
-        static_text("a"),
-        line_suffix(list(vec![space(), static_text("// first")])),
-        static_text(","),
-        line_suffix(list(vec![space(), static_text("// second")])),
+        joined_text("a"),
+        line_suffix(list(vec![space(), joined_text("// first")])),
+        joined_text(","),
+        line_suffix(list(vec![space(), joined_text("// second")])),
     ]);
     let doc = indent(list(vec![pair.clone(), hard_line(), pair]));
     assert_eq!(
@@ -118,17 +124,17 @@ fn queued_line_suffixes_keep_their_own_lines_at_breaks_and_eof() {
 
 #[test]
 fn best_fitting_measures_suffix_width_at_each_flush() {
-    let suffix = line_suffix(list(vec![space(), static_text("//ok")]));
+    let suffix = line_suffix(list(vec![space(), joined_text("//ok")]));
     for (end, ending) in [
-        (list(vec![hard_line(), static_text("x")]), "\nx"),
-        (list(vec![line_suffix_boundary(), static_text("x")]), "\nx"),
+        (list(vec![hard_line(), joined_text("x")]), "\nx"),
+        (list(vec![line_suffix_boundary(), joined_text("x")]), "\nx"),
         (list(vec![]), ""),
     ] {
         let variant = |separator| {
             list(vec![
-                static_text("ab"),
+                joined_text("ab"),
                 separator,
-                static_text("cd"),
+                joined_text("cd"),
                 suffix.clone(),
                 end.clone(),
             ])
@@ -149,10 +155,10 @@ fn best_fitting_measures_suffix_width_at_each_flush() {
 fn best_fitting_counts_a_suffix_in_the_same_line_continuation() {
     let doc = list(vec![
         best_fitting(vec![
-            static_text("ab cd"),
-            list(vec![static_text("ab"), hard_line(), static_text("cd")]),
+            joined_text("ab cd"),
+            list(vec![joined_text("ab"), hard_line(), joined_text("cd")]),
         ]),
-        line_suffix(list(vec![space(), static_text("//ok")])),
+        line_suffix(list(vec![space(), joined_text("//ok")])),
         hard_line(),
     ]);
     assert_eq!(print(&doc, &options(8)).code, "ab\ncd //ok\n");
@@ -162,16 +168,16 @@ fn best_fitting_counts_a_suffix_in_the_same_line_continuation() {
 #[test]
 fn best_fitting_rejects_text_that_would_overtake_a_line_suffix() {
     let open = list(vec![
-        static_text("("),
-        line_suffix(list(vec![space(), static_text("// here")])),
+        joined_text("("),
+        line_suffix(list(vec![space(), joined_text("// here")])),
     ]);
     let doc = best_fitting(vec![
-        list(vec![open.clone(), static_text("x)")]),
+        list(vec![open.clone(), joined_text("x)")]),
         list(vec![
             open,
-            indent(list(vec![hard_line(), static_text("x")])),
+            indent(list(vec![hard_line(), joined_text("x")])),
             hard_line(),
-            static_text(")"),
+            joined_text(")"),
         ]),
     ]);
     assert_eq!(print(&doc, &options(80)).code, "( // here\n    x\n)");
@@ -180,16 +186,16 @@ fn best_fitting_rejects_text_that_would_overtake_a_line_suffix() {
 #[test]
 fn best_fitting_accounts_for_a_suffix_queued_before_the_choice() {
     let doc = list(vec![
-        static_text("("),
-        line_suffix(list(vec![space(), static_text("// here")])),
+        joined_text("("),
+        line_suffix(list(vec![space(), joined_text("// here")])),
         best_fitting(vec![
-            static_text("x)"),
-            list(vec![line_suffix_boundary(), static_text("x)")]),
+            joined_text("x)"),
+            list(vec![line_suffix_boundary(), joined_text("x)")]),
             list(vec![
                 hard_line(),
-                static_text("x"),
+                joined_text("x"),
                 hard_line(),
-                static_text(")"),
+                joined_text(")"),
             ]),
         ]),
     ]);
@@ -201,11 +207,11 @@ fn best_fitting_accounts_for_a_suffix_queued_before_the_choice() {
 #[test]
 fn line_suffix_boundary_flushes_only_when_suffix_is_pending() {
     let with_comment = list(vec![
-        static_text("public"),
-        line_suffix(list(vec![space(), static_text("// comment")])),
+        joined_text("public"),
+        line_suffix(list(vec![space(), joined_text("// comment")])),
         line_suffix_boundary(),
         space(),
-        static_text("class A {}"),
+        joined_text("class A {}"),
     ]);
     assert_eq!(
         print(&with_comment, &options(80)).code,
@@ -213,10 +219,10 @@ fn line_suffix_boundary_flushes_only_when_suffix_is_pending() {
     );
 
     let without_comment = list(vec![
-        static_text("public"),
+        joined_text("public"),
         line_suffix_boundary(),
         space(),
-        static_text("class A {}"),
+        joined_text("class A {}"),
     ]);
     assert_eq!(
         print(&without_comment, &options(80)).code,
@@ -229,17 +235,17 @@ fn line_suffix_boundary_flushes_only_when_suffix_is_pending() {
 #[test]
 fn line_suffix_inside_group_forces_group_to_break() {
     let doc = group(list(vec![
-        static_text("call("),
+        joined_text("call("),
         indent(list(vec![
             soft_line(),
-            static_text("a"),
-            line_suffix(list(vec![space(), static_text("// comment")])),
-            static_text(","),
+            joined_text("a"),
+            line_suffix(list(vec![space(), joined_text("// comment")])),
+            joined_text(","),
             soft_line_or_space(),
-            static_text("b"),
+            joined_text("b"),
         ])),
         soft_line(),
-        static_text(")"),
+        joined_text(")"),
     ]));
 
     assert_eq!(
@@ -252,12 +258,12 @@ fn line_suffix_inside_group_forces_group_to_break() {
 /// no break, so the layout is the same when the comment stands inside it.
 #[test]
 fn an_inline_suffix_counts_in_the_line_and_forces_no_break() {
-    let suffix = inline_suffix(list(vec![space(), static_text("/*c*/")]));
+    let suffix = inline_suffix(list(vec![space(), joined_text("/*c*/")]));
     let call = group(list(vec![
-        static_text("f("),
-        indent(list(vec![soft_line(), static_text("a")])),
+        joined_text("f("),
+        indent(list(vec![soft_line(), joined_text("a")])),
         soft_line(),
-        static_text(")"),
+        joined_text(")"),
     ]));
     let doc = list(vec![call, suffix.clone(), hard_line()]);
     assert_eq!(print(&doc, &options(10)).code, "f(a) /*c*/\n");
@@ -268,24 +274,24 @@ fn an_inline_suffix_counts_in_the_line_and_forces_no_break() {
     let layouts = |suffix: FormatElement| {
         best_fitting(vec![
             list(vec![
-                static_text("("),
-                static_text("a"),
+                joined_text("("),
+                joined_text("a"),
                 suffix.clone(),
                 soft_line_or_space(),
-                static_text("b)"),
+                joined_text("b)"),
             ]),
             list(vec![
-                static_text("("),
+                joined_text("("),
                 hard_line(),
-                static_text("a"),
+                joined_text("a"),
                 suffix,
                 hard_line(),
-                static_text("b)"),
+                joined_text("b)"),
             ]),
         ])
     };
     assert_eq!(print(&layouts(suffix), &options(80)).code, "(\na /*c*/\nb)");
-    let line = line_suffix(list(vec![space(), static_text("//c")]));
+    let line = line_suffix(list(vec![space(), joined_text("//c")]));
     assert_eq!(print(&layouts(line), &options(80)).code, "(a //c\nb)");
 }
 
@@ -295,13 +301,13 @@ fn an_inline_suffix_counts_in_the_line_and_forces_no_break() {
 fn best_fitting_lets_a_separator_pass_a_line_suffix() {
     let doc = best_fitting(vec![
         list(vec![
-            static_text("(a"),
-            line_suffix(list(vec![space(), static_text("//c")])),
-            static_text(","),
+            joined_text("(a"),
+            line_suffix(list(vec![space(), joined_text("//c")])),
+            joined_text(","),
             hard_line(),
-            static_text("b)"),
+            joined_text("b)"),
         ]),
-        static_text("other"),
+        joined_text("other"),
     ]);
     assert_eq!(print(&doc, &options(80)).code, "(a, //c\nb)");
 }
@@ -386,11 +392,11 @@ fn a_separating_space_counts_in_the_width() {
     let doc = group(list(vec![
         apart(&["ab", "cd"]),
         soft_line(),
-        static_text("e"),
+        joined_text("e"),
     ]));
     assert_eq!(print(&doc, &options(6)).code, "ab cde");
     assert_eq!(print(&doc, &options(5)).code, "ab cd\ne");
-    let doc = best_fitting(vec![apart(&["ab", "cd"]), static_text("x")]);
+    let doc = best_fitting(vec![apart(&["ab", "cd"]), joined_text("x")]);
     assert_eq!(print(&doc, &options(5)).code, "ab cd");
     assert_eq!(print(&doc, &options(4)).code, "x");
 }
@@ -399,12 +405,12 @@ fn a_separating_space_counts_in_the_width() {
 fn no_break_drops_the_space_or_break_after_it() {
     for separator in [space(), hard_line(), empty_line()] {
         let doc = list(vec![
-            static_text("a"),
+            joined_text("a"),
             no_break(),
             separator,
-            static_text("b"),
+            joined_text("b"),
             hard_line(),
-            static_text("c"),
+            joined_text("c"),
         ]);
         assert_eq!(print(&doc, &options(80)).code, "ab\nc");
     }
@@ -413,15 +419,15 @@ fn no_break_drops_the_space_or_break_after_it() {
 #[test]
 fn empty_line_emits_single_blank_line_with_no_trailing_spaces() {
     let doc = list(vec![
-        static_text("{"),
+        joined_text("{"),
         indent(list(vec![
             hard_line(),
-            static_text("a;"),
+            joined_text("a;"),
             empty_line(),
-            static_text("b;"),
+            joined_text("b;"),
         ])),
         hard_line(),
-        static_text("}"),
+        joined_text("}"),
         hard_line(),
     ]);
 
@@ -437,10 +443,10 @@ fn tabs_indent_style_emits_tabs() {
         ..FormatOptions::default()
     };
     let doc = expand_group(list(vec![
-        static_text("{"),
-        indent(list(vec![hard_line(), static_text("x;")])),
+        joined_text("{"),
+        indent(list(vec![hard_line(), joined_text("x;")])),
         hard_line(),
-        static_text("}"),
+        joined_text("}"),
     ]));
 
     assert_eq!(print(&doc, &opts).code, "{\n\tx;\n}");
@@ -474,7 +480,7 @@ fn verbatim_and_source_text_populate_source_map() {
 /// Copying both subtrees doubles the allocation at every nesting level.
 #[test]
 fn nested_layouts_share_their_alternatives() {
-    let argument = best_fitting(vec![static_text("x"), static_text("y")]);
+    let argument = best_fitting(vec![joined_text("x"), joined_text("y")]);
     let layouts = best_fitting(vec![argument.clone(), argument]);
     let FormatElement::BestFitting(outer) = &layouts else {
         panic!("missing outer layouts");
@@ -488,7 +494,7 @@ fn nested_layouts_share_their_alternatives() {
 /// Deeply nested IR trees must print iteratively without stack overflow.
 #[test]
 fn deeply_nested_ir_does_not_overflow_stack() {
-    let mut doc = static_text("leaf");
+    let mut doc = joined_text("leaf");
     for _ in 0..4_000 {
         doc = group(indent(doc));
     }

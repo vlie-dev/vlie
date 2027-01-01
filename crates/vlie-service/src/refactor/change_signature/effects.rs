@@ -8,11 +8,13 @@
 //! case refuses a rewrite rather than changing what a program does.
 
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashSet;
+use vlie_common::Language;
 use vlie_common::SyntaxKind::{self, *};
-use vlie_def::{MemberItem, Modifiers};
+use vlie_def::{Item, MemberItem, Modifiers};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::{SyntaxNode, SyntaxToken, positioning::significant_range};
-use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeKind};
 
 use crate::refactor::selection::primitive;
@@ -46,6 +48,12 @@ impl Effects {
     /// Whether leaving the evaluation out changes what the program does.
     pub(in crate::refactor) fn matter(self) -> bool {
         self.any(Self::THROW.and(Self::LOCAL_WRITE).and(Self::RUN))
+    }
+
+    /// Whether each evaluation gives the same value until the code that owns
+    /// the variables it reads writes one, and does nothing else.
+    pub(in crate::refactor) fn is_steady(self) -> bool {
+        !self.any(Self::SHARED_READ) && !self.matter()
     }
 
     /// Whether the order of two evaluations can be told apart.
@@ -99,11 +107,7 @@ impl Evaluation<'_> {
     /// The effects of what a call evaluates before its arguments: the value
     /// it is called on, where `callee` names one.
     pub(in crate::refactor) fn of_callee(&self, callee: &SyntaxNode) -> Effects {
-        // `x.<A>f(..)` holds `x` itself, and `x.f(..)` holds `x.f`.
-        let receiver = callee.parent().is_some_and(|call| {
-            call.kind() == CALL_EXPR && call.children().any(|c| c.kind() == TYPE_ARG_LIST)
-        });
-        if receiver {
+        if is_receiver(callee) {
             return self.of(callee);
         }
         match callee.kind() {
@@ -111,6 +115,7 @@ impl Evaluation<'_> {
                 Some(DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Type(_)) => {
                     Effects::NONE
                 }
+                None if self.names_script_function(callee) => Effects::NONE,
                 _ => self.of(callee),
             },
             FIELD_ACCESS_EXPR | KT_DOT_EXPR => callee
@@ -129,6 +134,35 @@ impl Evaluation<'_> {
             }
             _ => self.of(callee),
         }
+    }
+
+    /// Whether Kotlin compiles `later` only after `earlier`, whose evaluation
+    /// has `effects`: `later` reads a name by a type that code before it has
+    /// proven, as in `x.size` after `x!!` or `requireNotNull(x)`, and
+    /// `earlier` holds that name.
+    pub(in crate::refactor) fn relies_on(
+        &self,
+        later: &SyntaxNode,
+        effects: Effects,
+        earlier: impl IntoIterator<Item = SyntaxToken>,
+    ) -> bool {
+        // Code that always completes and calls nothing proves no type.
+        if !effects.any(Effects::THROW.and(Effects::RUN))
+            || !self.file.language(self.db).is_kotlin()
+        {
+            return false;
+        }
+        let source = self.file.content(self.db);
+        let range = later.text_range();
+        let narrowed: FxHashSet<&str> = crate::file_references(self.db, self.file)
+            .smart_casts()
+            .filter(|name| range.contains_range(*name))
+            .map(|name| &source[name])
+            .collect();
+        !narrowed.is_empty()
+            && earlier
+                .into_iter()
+                .any(|token| narrowed.contains(token.text()))
     }
 
     /// The effects `node` has besides those of its operands.
@@ -535,6 +569,20 @@ impl Evaluation<'_> {
         crate::navigation::symbol_at(self.db, self.file, at)
     }
 
+    /// Whether `callee`, which names no symbol, names a function that the
+    /// script around it declares. No class has it for a member.
+    fn names_script_function(&self, callee: &SyntaxNode) -> bool {
+        self.file.language(self.db) == Language::KotlinScript
+            && vlie_def::queries::item_tree(self.db, self.file)
+                .items
+                .iter()
+                .any(|item| {
+                    matches!(item, Item::Function(function)
+                        if function.name.as_str()
+                            == vlie_parser::identifier_name(callee.text().to_string().trim()))
+                })
+    }
+
     /// Whether the qualifier `node` names a class or a package, not a value.
     fn names_type(&self, node: &SyntaxNode) -> bool {
         let name = match node.kind() {
@@ -581,6 +629,41 @@ impl Evaluation<'_> {
     }
 }
 
+/// The class of the value or the class before the dot of a call, where
+/// `callee`, in the file that `evaluation` reads, writes one.
+pub(in crate::refactor) fn receiver_class<'db>(
+    db: &'db dyn Db,
+    evaluation: &Evaluation<'_>,
+    callee: &SyntaxNode,
+) -> Option<TypeId<'db>> {
+    let receiver = if is_receiver(callee) {
+        callee.clone()
+    } else {
+        match callee.kind() {
+            FIELD_ACCESS_EXPR | KT_DOT_EXPR | KT_SAFE_ACCESS_EXPR => callee.first_child()?,
+            _ => return None,
+        }
+    };
+    let (file, root) = (evaluation.file, evaluation.root);
+    let start = significant_range(root, receiver.text_range()).start();
+    match crate::navigation::symbol_at(db, file, start) {
+        Some(DefKind::Type(class)) if evaluation.names_type(&receiver) => Some(class),
+        _ => {
+            let range = significant_range(root, strip_parens(receiver).text_range());
+            let ty = crate::expression_types::expression_type(db, file, range)?;
+            crate::implementation::class_of(db, ty)
+        }
+    }
+}
+
+/// Whether the callee of a Java call is the value it is made on:
+/// `x.<A>f(..)` holds `x` itself, and `x.f(..)` holds `x.f`.
+fn is_receiver(callee: &SyntaxNode) -> bool {
+    callee.parent().is_some_and(|call| {
+        call.kind() == CALL_EXPR && call.children().any(|c| c.kind() == TYPE_ARG_LIST)
+    })
+}
+
 /// The expressions `node` evaluates to have its own value.
 fn operands(node: &SyntaxNode) -> Vec<SyntaxNode> {
     match node.kind() {
@@ -602,6 +685,35 @@ fn operands(node: &SyntaxNode) -> Vec<SyntaxNode> {
             .filter(|child| super::is_expression(child.kind()))
             .collect(),
     }
+}
+
+/// The expressions one of which gives the Kotlin expression `node` its value:
+/// the branches of an `if`, a `when`, a `try` or a `?:`, or `node` itself.
+pub(in crate::refactor) fn results(node: &SyntaxNode) -> Vec<SyntaxNode> {
+    let mut results = Vec::new();
+    let mut pending = vec![node.clone()];
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            KT_PAREN_EXPR => pending.extend(node.first_child()),
+            KT_BLOCK | KT_WHEN_ENTRY | KT_CATCH_CLAUSE | KT_LABELED_EXPR | KT_ANNOTATED_EXPR => {
+                pending.extend(node.last_child());
+            }
+            KT_ELVIS_EXPR => pending.extend(node.children()),
+            KT_IF_EXPR => pending.extend(node.children().skip(1)),
+            KT_WHEN_EXPR | KT_TRY_EXPR => pending.extend(
+                node.children()
+                    .filter(|c| matches!(c.kind(), KT_WHEN_ENTRY | KT_BLOCK | KT_CATCH_CLAUSE)),
+            ),
+            _ => results.push(node),
+        }
+    }
+    results
+}
+
+/// The tokens of `node` in the order of the text.
+pub(in crate::refactor) fn tokens(node: &SyntaxNode) -> impl Iterator<Item = SyntaxToken> {
+    node.descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
 }
 
 /// The lambda, function or class whose body `node` is written in directly.

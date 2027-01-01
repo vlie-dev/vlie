@@ -10,7 +10,7 @@ use rowan::{GreenNodeBuilder, NodeOrToken, WalkEvent};
 use vlie_common::SyntaxKind::*;
 use vlie_common::{JavaVersion, SyntaxKind};
 
-use crate::lexer::java::token_stream;
+use crate::lexer::java_keyword;
 use crate::parser::java::expressions::{PREFIX_BP, infix_binding_power};
 use crate::parser::{AstNode, SyntaxNode, VlieLang};
 
@@ -47,7 +47,7 @@ impl std::fmt::Display for InvalidIdentifier {
 impl std::error::Error for InvalidIdentifier {}
 
 impl Identifier {
-    /// Checks the spelling against the lexer and the release's restrictions.
+    /// Checks the spelling by the lexer's rules and the release's restrictions.
     /// Choose the context of the identifier's eventual use.
     ///
     /// # Errors
@@ -62,16 +62,12 @@ impl Identifier {
             .next()
             .is_some_and(vlie_common::is_java_identifier_start)
             || !chars.all(vlie_common::is_java_identifier_part)
+            || java_keyword(text).is_some()
             || (text == "_" && release >= JavaVersion(9))
             || (context == NameContext::Type && release.restricts_type_name(text))
             || (context == NameContext::UnqualifiedMethod
                 && text == "yield"
                 && release >= JavaVersion::V14)
-        {
-            return Err(InvalidIdentifier);
-        }
-        let lexed = token_stream(text);
-        if lexed.tokens.len() != 1 || lexed.tokens[0].kind != IDENT || !lexed.diagnostics.is_empty()
         {
             return Err(InvalidIdentifier);
         }

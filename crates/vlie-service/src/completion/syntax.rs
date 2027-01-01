@@ -4,7 +4,7 @@
 //! Completion before inference (SPC-0300): the candidates the open file's
 //! syntax tree gives, at `OpenFilesParsed` and `FullyParsed`.
 //!
-//! The position comes from the syntax alone, as [`super::position`] tells
+//! The position comes from the syntax alone, as [`position`] tells
 //! it: an import or a qualified name needs the packages and the receiver's
 //! type, so it offers nothing yet, an annotation offers the file's
 //! annotation types, a type position the file's types, and any other name
@@ -14,18 +14,20 @@
 use rowan::{TextRange, TextSize};
 use vlie_common::SyntaxKind;
 use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_salsa::Db;
 
 use crate::navigation::{header_name, is_type_declaration};
 
-use super::{
-    CompletionItem, CompletionKind, Completions, GATHERED, JAVA_KEYWORDS, KOTLIN_KEYWORDS,
-    Position, capped, in_scope, name_score, position, rank_candidates, simple_item,
-    statement_start, still_declaring,
-};
+use super::context::{Position, position, statement_start};
+use super::items::simple_item;
+use super::names::{JAVA_KEYWORDS, KOTLIN_KEYWORDS, still_declaring};
+use super::ranking::{GATHERED, capped, name_score, rank_candidates};
+use super::{CompletionItem, CompletionKind, Completions};
 
 /// The completions at the cursor, after the token `before`, from the syntax
 /// tree `root` alone, for the typed `prefix` that `replace` spans.
 pub(super) fn syntax_candidates(
+    db: &dyn Db,
     root: &SyntaxNode,
     before: Option<&SyntaxToken>,
     kotlin: bool,
@@ -33,7 +35,7 @@ pub(super) fn syntax_candidates(
     replace: TextRange,
 ) -> Completions {
     let at = replace.start();
-    let position = position(before);
+    let position = position(before, at);
     let lower = prefix.to_lowercase();
     let candidate = |name: &str, kind| {
         let score = name_score(name, prefix, &lower)?;
@@ -57,11 +59,13 @@ pub(super) fn syntax_candidates(
             let kind = name_kind(&node)?;
             if (position != Position::Name && kind != CompletionKind::Class)
                 || (position == Position::Annotation && !is_annotation(&node))
-                || !visible(&node, kind, at, before)
             {
                 return None;
             }
-            candidate(header_name(&node)?.text(), kind)
+            db.unwind_if_revision_cancelled();
+            // Most names don't match, and the walk to the scope is longer.
+            let item = candidate(header_name(&node)?.text(), kind)?;
+            visible(&node, kind, at, before).then_some(item)
         });
         gathered.extend(declarations.take(GATHERED - gathered.len()));
     }
@@ -90,7 +94,9 @@ fn name_kind(node: &SyntaxNode) -> Option<CompletionKind> {
         }
         SyntaxKind::DECLARATOR => CompletionKind::Variable,
         SyntaxKind::KT_PROPERTY_DECL
-            if node.ancestors().any(|a| a.kind() == SyntaxKind::KT_BLOCK) =>
+            if node
+                .parent()
+                .is_some_and(|p| p.kind() == SyntaxKind::KT_BLOCK) =>
         {
             CompletionKind::Variable
         }
@@ -123,7 +129,13 @@ fn visible(
                 if matches!(scope.kind(), SyntaxKind::BLOCK | SyntaxKind::KT_BLOCK) {
                     return node.text_range().start() < at && scope.text_range().contains(at);
                 }
-                if is_type_declaration(scope.kind()) {
+                // An anonymous class has a body and no declaration.
+                if is_type_declaration(scope.kind())
+                    || matches!(
+                        scope.kind(),
+                        SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
+                    )
+                {
                     return scope.text_range().contains(at);
                 }
             }
@@ -143,4 +155,24 @@ fn is_annotation(node: &SyntaxNode) -> bool {
         .filter_map(rowan::NodeOrToken::into_token)
         .take_while(|t| Some(t.text_range().start()) < name)
         .any(|t| t.text() == "annotation")
+}
+
+fn in_scope(node: &SyntaxNode, at: TextSize) -> bool {
+    let scope = node.ancestors().skip(1).find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::BLOCK
+                | SyntaxKind::KT_BLOCK
+                | SyntaxKind::METHOD_DECL
+                | SyntaxKind::CONSTRUCTOR_DECL
+                | SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::LAMBDA_EXPR
+                | SyntaxKind::KT_LAMBDA_EXPR
+                | SyntaxKind::FOR_STMT
+                | SyntaxKind::FOR_EACH_STMT
+                | SyntaxKind::KT_FOR_STMT
+                | SyntaxKind::CATCH_CLAUSE
+        )
+    });
+    scope.is_some_and(|s| s.text_range().contains(at))
 }

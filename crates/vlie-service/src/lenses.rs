@@ -50,16 +50,13 @@ pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
         return Vec::new();
     }
     let kotlin = file.language(db) != Language::Java;
+    let view = crate::navigation::symbol_view(db, file);
     let mut lenses = Vec::new();
     // The outline, not the workspace symbols, which leave constructors out.
     let mut outline =
         crate::structure::document_symbols(db, &crate::document::SyntaxDocument::File(file));
-    let mut declarations = Vec::new();
-    while let Some(symbol) = outline.pop() {
-        outline.extend(symbol.children.iter().cloned());
-        declarations.push(symbol);
-    }
-    for declared in &declarations {
+    while let Some(declared) = outline.pop() {
+        outline.extend(declared.children);
         if !matches!(
             declared.kind,
             SymbolKind::Class
@@ -80,8 +77,12 @@ pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
         let Some(symbol) = crate::navigation::symbol_at(db, file, at) else {
             continue;
         };
-        let Some(id) = SymbolId::of_in(db, crate::navigation::symbol_view(db, file), &symbol)
-        else {
+        // A Kotlin constructor without its keyword has only the class's name,
+        // and the class's lens counts its calls.
+        if declared.kind == SymbolKind::Constructor && !matches!(symbol, DefKind::Constructor(_)) {
+            continue;
+        }
+        let Some(id) = SymbolId::of_in(db, view, &symbol) else {
             continue;
         };
         lenses.push(Lens {
@@ -92,11 +93,9 @@ pub fn code_lenses(db: &dyn Db, file: SourceFile) -> Vec<Lens> {
         let shown = match implementable(db, &symbol, kotlin) {
             Implementable::No => false,
             Implementable::Always => true,
-            Implementable::IfImplemented => crate::implementation::is_implemented(
-                db,
-                crate::navigation::symbol_view(db, file),
-                &symbol,
-            ),
+            Implementable::IfImplemented => {
+                crate::implementation::is_implemented(db, view, &symbol)
+            }
         };
         if shown {
             lenses.push(Lens {
@@ -246,7 +245,8 @@ enum Implementable {
     /// abstract method and an interface's instance method.
     Always,
     /// It may be overridden: a Java class or method that isn't `final`, a
-    /// Kotlin `open` one, and a Kotlin `override` that isn't `final`. Its
+    /// Kotlin `open` one, a Kotlin `override` that isn't `final`, and an
+    /// enum, which the body of each of its constants extends. Its
     /// lens shows only when something overrides it, because nearly every
     /// Java declaration may be overridden, and a zero above each would bury
     /// the counts that matter.
@@ -278,6 +278,7 @@ fn implementable(db: &dyn Db, symbol: &DefKind<'_>, kotlin: bool) -> Implementab
                     Implementable::Always
                 }
                 DeclKind::Class if overridable(modifiers) => Implementable::IfImplemented,
+                DeclKind::Enum => Implementable::IfImplemented,
                 _ => Implementable::No,
             }
         }
@@ -306,6 +307,7 @@ fn implementable(db: &dyn Db, symbol: &DefKind<'_>, kotlin: bool) -> Implementab
                         || owner_modifiers.contains(Modifiers::SEALED)
                         || overridable(owner_modifiers)
                 }
+                DeclKind::Enum => true,
                 _ => false,
             };
             if owner_extendable && overridable(modifiers) {
@@ -415,6 +417,35 @@ mod tests {
         assert_eq!(named, ["Box", "Box", "Pt", "x"]);
     }
 
+    /// A Kotlin constructor gets a references lens at its `constructor`
+    /// keyword, counting its own calls; one without the keyword has the
+    /// class's name alone, whose lens counts its calls already.
+    #[test]
+    fn a_kotlin_constructor_has_a_lens_at_its_keyword() {
+        let text = "class Box(val n: Int) {\n  constructor(b: Box) : this(b.n)\n}\n\
+                    class Pt private constructor(p: Pt)\nfun f(b: Box) = Box(b)\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let named: Vec<String> = lenses_of(&db, file)
+            .into_iter()
+            .filter(|(_, kind)| *kind == LensKind::References)
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(named, ["Box", "n", "constructor", "Pt", "constructor", "f"]);
+        let secondary = &code_lenses(db.db(), file)[2];
+        let counted = lens_targets(db.db(), &secondary.symbol, secondary.kind);
+        assert_eq!(counted.len(), 1, "{counted:?}");
+
+        let text = "class One(val n: Int)\nfun g() = One(1)\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let class = &code_lenses(db.db(), file)[0];
+        let counted = lens_targets(db.db(), &class.symbol, class.kind);
+        assert_eq!(counted.len(), 1, "{counted:?}");
+    }
+
     /// REQ-9939: a Java class or method that isn't `final` gets an
     /// implementations lens when something overrides it, and none when
     /// nothing does or it can't be overridden.
@@ -508,5 +539,29 @@ mod tests {
             references, 9,
             "Shape, area, Base, run, idle, stay, name, Sub, run"
         );
+    }
+
+    /// The body of an enum constant overrides the methods of its enum, so
+    /// the enum and each method that one overrides get an implementations
+    /// lens; a final method never gets one.
+    #[test]
+    fn an_enum_with_constant_bodies_gets_implementations_lenses() {
+        let java = "enum E {\n  A { void f() {} void g() {} }, B { void f() {} };\n  abstract void f();\n  void g() {}\n  void h() {}\n  final void i() {}\n}\nenum Plain { C; void f() {} }\n";
+        let kotlin = "enum class E {\n  A { override fun f() {}\n override fun g() {} }, B { override fun f() {} };\n  abstract fun f()\n  open fun g() {}\n  open fun h() {}\n  fun i() {}\n}\nenum class Plain { C; open fun f() {} }\n";
+        for (text, language) in [
+            (java, vlie_salsa::Language::Java),
+            (kotlin, vlie_salsa::Language::Kotlin),
+        ] {
+            let mut db = TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            assert_eq!(implementable_names(&db, file), ["E", "f", "g"], "{text}");
+            let counts: Vec<usize> = code_lenses(db.db(), file)
+                .iter()
+                .filter(|lens| lens.kind == LensKind::Implementations)
+                .map(|lens| lens_targets(db.db(), &lens.symbol, lens.kind).len())
+                .collect();
+            assert_eq!(counts, [2, 2, 1], "{text}");
+        }
     }
 }

@@ -140,21 +140,24 @@ flowchart TD
    workspace declarations).
 3. **Override family (`REQ-1337`, `REQ-8604`)** traverses the connected
    override relation in both directions for methods and Kotlin
-   properties, including sibling overrides, anonymous Java classes and
-   Kotlin object expressions, and matching Java getter/setter members,
-   matching library copies by usage identity in each compilation view
-   before reading override edges. Mapped JVM owners and their Kotlin
-   counterparts are also searched. A workspace subtype contributes an
-   override only through its declaring compilation when its supertype
-   walk reaches the ancestor. Source members' ancestors come from their
-   declaring compilation. Each family member is searched using its own
-   spellings and visibility, and once where two searched accessors share
-   a family. Properties with the same name in one class use the per-file
-   semantic index to distinguish extension receivers when the persisted
-   property key is ambiguous. The internal search retains the member
-   each reference names, including short Kotlin template entries, for
-   rename. Static and private members do not traverse the override
-   graph.
+   properties, including sibling overrides, anonymous Java classes,
+   Kotlin object expressions and the class bodies of enum constants, and
+   matching Java getter/setter members, matching library copies by usage
+   identity in each compilation view before reading override edges.
+   Mapped JVM owners and their Kotlin counterparts are also searched. A
+   workspace subtype contributes an override only through its declaring
+   compilation when its supertype walk reaches the ancestor. Source
+   members' ancestors come from their declaring compilation. Each family
+   member is searched using its own spellings and visibility, and once
+   where two searched accessors share a family. Properties with the same
+   name in one class use the per-file semantic index to distinguish
+   extension receivers when the persisted property key is ambiguous. The
+   internal search retains the member each reference names, including
+   short Kotlin template entries, for rename. Static and private members
+   do not traverse the override graph. A member that may override
+   another one, as a type that decides it doesn't resolve (`SPC-0280`),
+   belongs to the family, and `judged_override_family` tells an edit
+   that the family has one.
 4. **Visibility (`REQ-1335`)** combines the member's visibility with
    every enclosing class before selecting candidate files. Source Kotlin
    type aliases follow their own visibility, narrowed by enclosing class
@@ -238,7 +241,11 @@ current archive or a fresh semantic query.
   `SemanticContext::reference_index`, which requests reference
   extraction and its resolution dependencies without requesting the
   file's diagnostic stages. Kotlin type references and imports that name
-  type aliases use `DefKind::TypeAlias` and the alias usage key.
+  type aliases use `DefKind::TypeAlias` and the alias usage key. The
+  services and providers that the `uses` and `provides` directives of a
+  Java module declaration name are type references, with the packages
+  that qualify them; the packages and modules of the other directives
+  aren't in the index.
 - **Documentation references**: The same index records resolved Kotlin
   KDoc links and Javadoc references by their declared-view symbol and
   range. Resolution uses the scope of the documented declaration, as
@@ -321,10 +328,12 @@ current archive or a fresh semantic query.
   the name denotes an alias, its token contributes a
   `ReferenceKind::TypeRef` of `DefKind::TypeAlias`. Annotation names and
   imports use the same alias identity.
-- **Import aliases of functions**: A Kotlin use of a function or
-  property by the name an `import p.f as g` gives it isn't a reference,
-  because it doesn't spell the name. `aliased_references` gives these
-  uses to a rewrite that edits calls (`SPC-0370`).
+- **Aliases of functions and constructors**: A Kotlin use of a function
+  or property by the name an `import p.f as g` gives it isn't a
+  reference, because it doesn't spell the name, and neither is a Kotlin
+  call or callable reference of a constructor by a typealias of its
+  class, in any file. `aliased_references` gives these uses to a rewrite
+  that edits calls (`SPC-0370`).
 - **Type and import references**: Walks non-nested type references and
   imports segment by segment with `qualified_symbol`, emitting
   `ReferenceKind::Import` or `ReferenceKind::TypeRef`. The enclosing
@@ -332,7 +341,10 @@ current archive or a fresh semantic query.
   including unnamed Kotlin companions (`SPC-0600`). An import's last
   name also emits a `ReferenceKind::Import` for each member or top-level
   function and property it imports, every overload
-  (`navigation::imported_callables`).
+  (`navigation::imported_callables`), those that the named class
+  inherits included: `import static p.B.bar` is a reference of the `bar`
+  that `B` inherits from `A`. It is none of an instance member `bar` of
+  either class, which no import of a class member names.
 - **Annotation references**: Each segment of a Java or Kotlin
   annotation's name emits a `ReferenceKind::TypeRef`, and the key of a
   Java `key = value` element a read of the annotation type's method,
@@ -349,14 +361,14 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the lists in LMDB `Table::Usage` (format version 22), including
-  Kotlin operator, convention and constructor uses, alias expressions
-  and annotation names, with separate keys for compilation views of a
-  shared source. The value under a key is a `StoredUsages`: one
-  `FileUsages` per declaration state, each with the checkouts that claim
-  it (`SPC-0175`). A reader takes the list whose `stamp` equals the
-  current fingerprint, whichever checkout stored it, and treats the
-  value as stale when there is none.
+  stores the lists in LMDB `Table::Usage` (format version 23), including
+  Kotlin operator, convention and constructor uses, alias expressions,
+  annotation names and the types of module directives, with separate
+  keys for compilation views of a shared source. The value under a key
+  is a `StoredUsages`: one `FileUsages` per declaration state, each with
+  the checkouts that claim it (`SPC-0175`). A reader takes the list
+  whose `stamp` equals the current fingerprint, whichever checkout
+  stored it, and treats the value as stale when there is none.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because

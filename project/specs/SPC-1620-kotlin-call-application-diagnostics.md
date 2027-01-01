@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-6101,
@@ -70,17 +70,19 @@ emitted.
   `effective_kotlin_parameters`), `vararg` (including non-trailing
   `vararg` and `*spread`), and trailing-lambda arguments, and rejects
   named arguments to Java source and bytecode callees without Kotlin
-  parameter names (`K11006`). A Java override of a mapped Kotlin builtin
-  member inherits the names of the matching Kotlin signature. Thus
-  `ArrayList.add(index = ..., element = ...)` maps the parameters of
-  `MutableList.add`, including when reached through a Kotlin binary
-  subclass. Spread operands keep their Kotlin array type (normalizing
-  raw JVM arrays) and check compatibility against the `vararg`
-  parameter's array type (`kotlin_view::vararg_parameter`), rejecting
-  non-array spreads and incompatible array element or primitive/boxed
-  array types. A candidate whose argument mapping fails is inapplicable;
-  the selected candidate carries its mapped call-site-ordered parameter
-  types once into the check phase.
+  parameter names (`K11006`). A Java method that overrides a Kotlin
+  function, a mapped builtin's included, has the parameter names of the
+  nearest one and not its own. Where it overrides two functions, neither
+  of which overrides the other, a parameter they name differently has no
+  name. Thus `ArrayList.add(index = ..., element = ...)` maps the
+  parameters of `MutableList.add`, including when reached through a
+  Kotlin binary subclass. Spread operands keep their Kotlin array type
+  (normalizing raw JVM arrays) and check compatibility against the
+  `vararg` parameter's array type (`kotlin_view::vararg_parameter`),
+  rejecting non-array spreads and incompatible array element or
+  primitive/boxed array types. A candidate whose argument mapping fails
+  is inapplicable; the selected candidate carries its mapped
+  call-site-ordered parameter types once into the check phase.
 - Named-argument faults (`K11004`–`K11007`) and spread faults
   (`K11008`–`K11009`) each carry a dedicated diagnostic code rather than
   grouped cards because each failure mode requires its own diagnostic
@@ -654,6 +656,7 @@ coverage (`REQ-9433`).
 | `K11003` | `shared-callable-input-with-revisable-result`                 | near-miss  | Overloaded references with a shared input type jointly widen an initially open generic result type.                                                                               |
 | `K11004` | -                                                             | gate       | The rule has no language-level gate in the supported Kotlin versions.                                                                                                             |
 | `K11004` | `constructor-unknown-named-arg`                               | unknown    | a constructor call with a named argument matching no parameter                                                                                                                    |
+| `K11004` | `java-override-of-kotlin-function`                            | fires      | A Java override takes the parameter names of the Kotlin function that it overrides, and no other.                                                                                 |
 | `K11004` | `known-named-argument`                                        | near-miss  | Known Named Argument.                                                                                                                                                             |
 | `K11004` | `library-extension-named-arguments-are`                       | binary     | Library Extension Named Arguments Are.                                                                                                                                            |
 | `K11004` | `library-extension-unknown-named-argument`                    | binary     | Library Extension Unknown Named Argument.                                                                                                                                         |

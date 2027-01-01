@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                 |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/vlied/src/script/transaction/editor.rs` (split commits), `crates/vlie-lsp/src/session/commit.rs` (versioned editor requests) |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                    |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/file_edits.rs` (`FileEdits`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/vlied/src/script/transaction/editor.rs` (split commits), `crates/vlie-lsp/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
 
@@ -99,7 +99,7 @@ flowchart LR
  Val -->|"Ok(validated)"| Admit["vlie_service::transaction::admit(db, tx)"]
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
  Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
- Admit -->|"Ok(())"| Cli["vlied::transaction::write_batch (rename and refactor --apply)"]
+ Admit -->|"Ok(())"| Cli["vlied::transaction::write_batch (rename, refactor and fix --apply)"]
  Admit -->|"Err(AdmitError)"| Err
 ```
 
@@ -272,9 +272,12 @@ pub struct FileEdit {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileEdits { /* the entries, and where each file's entry is */ }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefactoringTransaction {
  pub label: SmolStr,
- pub file_edits: Vec<FileEdit>,
+ pub file_edits: FileEdits, // reads as a slice of FileEdit
  pub creates: Vec<(String, String)>, // (path, initial_text)
  pub deletes: Vec<FileId>,
  pub moves: Vec<(FileId, String)>, // (file, new_filename_in_same_dir)
@@ -318,6 +321,15 @@ Builder and utility methods:
   ranges come from Vlie's lossless Rowan CST—which retains trivia and
   `ERROR` regions verbatim—unchanged source, comments, and formatting
   outside edited ranges reproduce byte-for-byte (`REQ-1442`).
+- `FileEdits` owns the entries and the position of each file's entry, so
+  an edit costs the same however many files the transaction edits. The
+  entries can be read in place, but an entry's file changes only through
+  `map_files` or by collecting the entries into a new list. The
+  positions therefore always follow from the entries, and two lists are
+  equal exactly when their entries are. `push` adds an entry, and `join`
+  adds the edits to the entry that the file already has. The script host
+  combines the edits of several compilation views of one source with
+  `join`.
 - `move_file(file, new_name)` records a same-directory file rename (used
   when renaming a top-level Java/Kotlin type).
 - `placeholder(option, file, edit, span)` marks the part of an edit's
@@ -402,7 +414,8 @@ preservation of comments and formatting outside edited ranges
 validation and performs these checks in order:
 
 1. **Existence and freshness**: looks up every `FileEdit.file` in `db`
-   (`MissingFile`) and verifies
+   (`MissingFile`), refuses a second entry for one file
+   (`InvalidTarget`) and verifies
    `ContentHash::of(current_text) == file_edit.content_hash`
    (`StaleContent`, `REQ-1437`). Staleness is checked by 128-bit content
    hash rather than a version counter so out-of-order or disk-originated
@@ -417,9 +430,11 @@ validation and performs these checks in order:
 3. Each range starts and ends on UTF-8 character boundaries in the
    input, including empty insertions. Out-of-bounds or split-character
    ranges produce `StaleContent`.
-4. The error count in `vlie_parser::queries::full_cst(db, source)` is
-   the baseline. The service parses the patched text in full mode and
-   returns `BreaksSyntax` if the error count increases (`REQ-1438`).
+4. `vlie_parser::queries::file_error_count(db, source)`, the errors of
+   the lexer and of the full parse, is the baseline. The service lexes
+   and parses the patched text (`text_error_count`) and returns
+   `BreaksSyntax` if the count increases (`REQ-1438`). It takes both,
+   since the parser reports nothing where the lexer reported a fault.
 5. Delete and move sources must exist. Duplicate deletions and edits
    combined with deletion of that file are refused. `InvalidTarget`
    covers invalid paths, duplicate move sources, moving a deleted file,
@@ -427,10 +442,11 @@ validation and performs these checks in order:
    Target reservation unifies Windows verbatim (`\\?\C:\...`,
    `\\?\C:/...`, `\\?\UNC\...`), ordinary (`C:\...`, `c:/...`,
    `\\server\share\...`), and slash/case spellings into one collision
-   identity while keeping relative and Unix paths distinct. A move keeps
-   the directory and extension. A create requires a Java, Kotlin or
-   Kotlin script path without traversal and initial text with no parse
-   errors.
+   identity while keeping relative and Unix paths distinct. The path of
+   a moved file is free to that file, so a move can change the case of
+   its name alone. A move keeps the directory and extension. A create
+   requires a Java, Kotlin or Kotlin script path without traversal and
+   initial text with no parse errors.
 
 The evaluation mode `verify = none` omits the parse error comparison for
 changed and created source, while retaining structural and freshness
@@ -774,7 +790,7 @@ admits the physical transaction before staging any trial text.
 | Target file absent from database                                      | `TransactionError::MissingFile(file)` / `ConvertError::MissingFile(file)`                                                  |
 | Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                                           |
 | File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)` / `ConvertError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`) |
-| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
+| Patched file has more lexer and parser errors than original           | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
 | A change of a signature can't keep what the program does              | `TransactionError::Refused(reason)`, whose text names the reason (`SPC-0370`, `REQ-1440`)                                  |
 | A transform adds an error-level diagnostic to its workspace           | The script gate returns `ScriptError::Raised` listing the new errors (`REQ-0643`, `REQ-0652`)                              |
 | A `verify = "no_new_errors"` transaction introduces an error          | Returns `rolled_back` with `diagnostics_delta: {fixed, introduced}` in CLI JSON shape; nothing written (`REQ-6221`)        |

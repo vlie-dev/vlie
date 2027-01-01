@@ -133,9 +133,9 @@ at least one use share the same target. Other positions return `null`.
 
 `document_links` scans comments, string literals, template parts and
 Java text blocks for HTTP and HTTPS URLs (`REQ-9842`). The URL must
-extend past the matched scheme. Whitespace, quotes and markup delimiters
-terminate it, and trailing punctuation is stripped. Web links carry
-their URI immediately.
+extend past the matched scheme. Whitespace, quotes, markup delimiters
+and the backslash of an escape sequence terminate it, and trailing
+punctuation is stripped. Web links carry their URI immediately.
 
 In workspace documentation, the references of a Javadoc comment,
 `/** */` or `///`, and KDoc bracket references produce a range with

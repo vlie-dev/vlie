@@ -14,7 +14,8 @@ revised: 2026-12-23
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_missing_type.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_reflective_function_imports.kt]
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_reflective_function_imports.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_root_package.kt]
 
 When a Kotlin import target resolves to no declaration on the classpath
 or in source, the import map MUST report K03001 UnresolvedImport.

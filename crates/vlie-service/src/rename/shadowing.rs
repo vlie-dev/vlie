@@ -13,6 +13,7 @@ use vlie_hir::{BindingId, BodyWithSourceMap, DefKind, ScopeIdx};
 use vlie_salsa::Db;
 
 use crate::navigation::symbol_at;
+use crate::range_tree::RangeTree;
 
 /// The declaration `new_name` would hide from a simple name, or that would
 /// hide `symbol` from one of its own references, which changes what the code
@@ -49,7 +50,7 @@ pub(super) fn shadowing<'db>(
             );
             let declared_end = declared.file_range(body_base).end();
             let after = TextRange::new(declared_end, end.max(declared_end));
-            let expr_index = BodyExprIndex::new(&body, body_base);
+            let scopes = expression_scopes(&body, body_base);
             let name_end = body
                 .source_map
                 .binding_name_range_at(*binding, body_base)?
@@ -63,9 +64,10 @@ pub(super) fn shadowing<'db>(
                 }
                 let range = token.text_range();
                 if name_end <= range.start()
-                    && expr_index
-                        .scope_of(range)
-                        .is_some_and(|scope| in_scope(&body, *binding, scope))
+                    && scopes
+                        .enclosing(range)
+                        .next()
+                        .is_some_and(|&scope| in_scope(&body, *binding, scope))
                     && let Some(named) = symbol_at(db, source, range.start())
                     && named != *symbol
                     && matches!(
@@ -121,12 +123,12 @@ pub(super) fn shadowing<'db>(
                     if matching_bindings.is_empty() {
                         continue;
                     }
-                    let expr_index = BodyExprIndex::new(&body, body_base);
+                    let scopes = expression_scopes(&body, body_base);
                     for (i, &range) in simple.iter().enumerate() {
                         if i.is_multiple_of(1024) {
                             db.unwind_if_revision_cancelled();
                         }
-                        let Some(scope) = expr_index.scope_of(range) else {
+                        let Some(&scope) = scopes.enclosing(range).next() else {
                             continue;
                         };
                         let shadowed = body.scopes.enclosing(scope).any(|(_, data)| {
@@ -160,25 +162,8 @@ pub(super) fn scopes_overlap<'db>(
         .any(|(scope, data)| data.bindings.contains(&later) && in_scope(body, earlier, scope))
 }
 
-pub(super) fn visible_in_expression<'db>(
-    body: &BodyWithSourceMap<'db>,
-    binding: BindingId<'db>,
-    range: TextRange,
-    body_base: TextSize,
-) -> bool {
-    body.source_map
-        .binding_name_range_at(binding, body_base)
-        .is_some_and(|name| name.end() <= range.start())
-        && body
-            .source_map
-            .expr_sources()
-            .filter(|(ptr, _)| ptr.file_range(body_base).contains_range(range))
-            .min_by_key(|(ptr, _)| ptr.range_in_body().len())
-            .and_then(|(_, expr)| body.scopes.expr_scopes.get(expr))
-            .is_some_and(|&scope| in_scope(body, binding, scope))
-}
-
-fn in_scope<'db>(
+/// Whether `scope` or one around it declares `binding`.
+pub(super) fn in_scope<'db>(
     body: &BodyWithSourceMap<'db>,
     binding: BindingId<'db>,
     scope: ScopeIdx<'db>,
@@ -188,72 +173,28 @@ fn in_scope<'db>(
         .any(|(_, data)| data.bindings.contains(&binding))
 }
 
-/// Containment tree over a body's expression spans, built once in O(E log E)
-/// so each range's innermost enclosing expression scope is found in O(log E).
-struct BodyExprIndex<'db> {
-    nodes: Vec<ExprNode<'db>>,
-    roots: Vec<usize>,
-}
-
-struct ExprNode<'db> {
-    range: TextRange,
-    scope: ScopeIdx<'db>,
-    children: Vec<usize>,
-}
-
-impl<'db> BodyExprIndex<'db> {
-    fn new(body: &BodyWithSourceMap<'db>, body_base: TextSize) -> Self {
-        let mut spans: Vec<(TextRange, ScopeIdx<'db>)> = body
-            .source_map
-            .expr_sources()
-            .filter_map(|(ptr, expr)| {
-                let &scope = body.scopes.expr_scopes.get(expr)?;
-                Some((ptr.file_range(body_base), scope))
-            })
-            .collect();
-        spans.sort_by_key(|(range, _)| (range.start(), Reverse(range.end())));
-        let mut nodes: Vec<ExprNode<'db>> = Vec::with_capacity(spans.len());
-        let mut roots: Vec<usize> = Vec::new();
-        let mut stack: Vec<usize> = Vec::new();
-        for (range, scope) in spans {
-            while let Some(&top) = stack.last() {
-                if nodes[top].range.contains_range(range) {
-                    break;
-                }
-                stack.pop();
-            }
-            let index = nodes.len();
-            nodes.push(ExprNode {
-                range,
-                scope,
-                children: Vec::new(),
-            });
-            if let Some(&parent) = stack.last() {
-                nodes[parent].children.push(index);
-            } else {
-                roots.push(index);
-            }
-            stack.push(index);
-        }
-        Self { nodes, roots }
-    }
-
-    fn scope_of(&self, query: TextRange) -> Option<ScopeIdx<'db>> {
-        let mut current = self.find_in(&self.roots, query)?;
-        while let Some(child) = self.find_in(&self.nodes[current].children, query) {
-            current = child;
-        }
-        Some(self.nodes[current].scope)
-    }
-
-    fn find_in(&self, list: &[usize], query: TextRange) -> Option<usize> {
-        let pos = list.partition_point(|&idx| self.nodes[idx].range.start() <= query.start());
-        let candidate = *list.get(pos.checked_sub(1)?)?;
-        self.nodes[candidate]
-            .range
-            .contains_range(query)
-            .then_some(candidate)
-    }
+/// The scope of each expression of `body`.
+pub(super) fn expression_scopes<'db>(
+    body: &BodyWithSourceMap<'db>,
+    body_base: TextSize,
+) -> RangeTree<ScopeIdx<'db>> {
+    let mut scopes: Vec<_> = body
+        .source_map
+        .expr_sources()
+        .filter_map(|(ptr, expr)| {
+            let &scope = body.scopes.expr_scopes.get(expr)?;
+            Some((*expr, ptr.file_range(body_base), scope))
+        })
+        .collect();
+    // Lowering allocates an expression after the ones it holds, and two can
+    // have one range.
+    scopes.sort_unstable_by_key(|&(expr, _, _)| Reverse(expr));
+    RangeTree::new(
+        scopes
+            .into_iter()
+            .map(|(_, range, scope)| (range, scope))
+            .collect(),
+    )
 }
 
 /// The identifiers spelled `name` in `range` of `root` that stand alone,

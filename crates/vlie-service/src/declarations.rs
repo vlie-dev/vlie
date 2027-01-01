@@ -17,7 +17,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
-use vlie_def::{Name, SymbolUnit, symbol_units, unit_files};
+use vlie_def::{SymbolUnit, symbol_units, unit_files};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::{DeclarationPart, walk_declarations};
 use vlie_salsa::{Db, SourceFile};
@@ -27,8 +27,6 @@ use xxhash_rust::xxh3::Xxh3;
 use crate::portable::portable;
 
 pub(crate) mod each;
-
-pub use each::FILE_SCOPE;
 
 /// A file's declaration hash.
 #[derive(
@@ -69,7 +67,7 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
 
 /// The hash of each declaration of `file`, by its simple name, by the token
 /// rule of [`file_declaration_hash`], and last the hash of what belongs to no
-/// declaration, under the name [`FILE_SCOPE`]. The list changes exactly when
+/// declaration, under the name [`each::FILE_SCOPE`]. The list changes exactly when
 /// the file's hash does.
 ///
 /// - A type's hash covers its members' declarations, because an implementor
@@ -81,32 +79,25 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
 ///
 /// A constructor has the name of its class, and an unnamed companion object
 /// `Companion`. A declaration recovered without a name has an empty one.
-/// The per-declaration hashes and per-type header hashes of `file`, cached in
-/// a bounded LRU memo for the dependent search.
+///
+/// Each type has the hash of its header alone as well. The dependent search
+/// reads both.
 #[salsa::tracked(lru = 128, returns(clone))]
-pub(crate) fn declaration_hashes_with_headers(
-    db: &dyn Db,
-    file: SourceFile,
-) -> each::HashedDeclarations {
+pub(crate) fn declaration_hashes(db: &dyn Db, file: SourceFile) -> each::HashedDeclarations {
     let root = vlie_parser::queries::diet_cst(db, file).cst();
     let tree = vlie_def::queries::item_tree(db, file);
     each::hash_each_with_headers(&root, tree, file.language(db))
 }
 
-#[salsa::tracked(lru = 128, returns(clone))]
-pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, DeclarationHash)]> {
-    declaration_hashes_with_headers(db, file).hashes
-}
-
-/// Keep at most `cap` files' [`declaration_hashes`] and header hashes.
+/// Keep at most `cap` files' [`declaration_hashes`].
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     declaration_hashes::set_lru_capacity(db, cap);
-    declaration_hashes_with_headers::set_lru_capacity(db, cap);
 }
 
-/// The declaration hash of `text` of the file at `path` read as `language`, parsed outside any
-/// database, as [`file_declaration_hash`] gives it for a file holding the
-/// text: for comparing a file's saved text with the buffer an editor holds.
+/// The declaration hash of `text` of the file at `path` read as `language`,
+/// parsed outside any database, as [`file_declaration_hash`] gives it for a
+/// file holding the text: for comparing a file's saved text with the buffer
+/// an editor holds.
 pub fn declaration_hash_of_text(
     path: &str,
     text: &str,

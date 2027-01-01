@@ -12,53 +12,51 @@
 //! locality and how the name matches the typed prefix, less a deprecation or
 //! `Object` penalty. A type that isn't imported carries the import edit.
 
-use std::sync::Arc;
-
 use rowan::{TextRange, TextSize};
-use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_common::{Language, SyntaxKind};
-use vlie_def::{ImportItem, MemberDeclKind, MemberItem, TypeRef};
-use vlie_hir::{DefKind, MemberId};
+use vlie_common::Language;
+use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::significant_token_before;
-use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId};
-use vlie_types::{Type, TypeKind};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
+use vlie_types::Type;
 
 use crate::access::Access;
-
-use crate::implementation::{all_supertypes, class_of};
-use crate::importable::{classpath_type_is_nameable, workspace_type_is_importable};
-use crate::navigation::{NavTarget, def_target, file_package, type_decl};
-use crate::render::{param_text, parameters, type_ref_text};
+use crate::navigation::NavTarget;
 use crate::symbol::SymbolId;
 
 mod callables;
+mod context;
 mod cursor;
+mod cursor_token;
+mod expected;
 mod implicit;
+mod imports;
+mod items;
 mod library_types;
 mod members;
 mod named_arguments;
 mod names;
 mod overrides;
 mod postfix;
+mod ranking;
 mod receiver;
+mod request;
 mod syntax;
 mod top_level;
+mod types;
 mod unlowered;
 
 pub use self::overrides::{OverrideInsertion, override_insertion};
+pub(crate) use self::receiver::member_classes;
 
 use self::cursor::CursorSyntax;
-use self::library_types::{Wanted, library_types};
-use self::members::members as collect_members;
-use self::names::{
-    JAVA_KEYWORDS, JAVA_STATEMENT_KEYWORDS, KOTLIN_KEYWORDS, KOTLIN_STATEMENT_KEYWORDS, names,
-    still_declaring,
-};
-use self::receiver::{
-    Receiver, Value, named_type, receiver_before, receiver_class, receiver_value, type_qualifier,
-};
+use self::cursor_token::{CursorToken, cursor_token, doc_tags, typed_prefix};
+use self::imports::Imports;
+use self::items::{member_item, method_snippet, schema_items, simple_item};
+use self::members::members;
+use self::ranking::name_score;
+use self::receiver::declared_class;
+use self::request::{Request, Typed};
 
 /// What a completion item inserts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -142,103 +140,12 @@ pub struct Completions {
     pub incomplete: bool,
 }
 
-/// The most items a list holds (REQ-1347).
-const LIMIT: usize = 100;
-
-/// What a deprecated candidate loses.
-const DEPRECATED_PENALTY: i32 = 50;
-
-/// The most candidates a list is chosen from (REQ-1347).
-const GATHERED: usize = 1_000;
-
-/// How near a name is to the cursor where a plain name is completed
-/// (REQ-8775). A nearer group ranks above every candidate of a farther one,
-/// whatever the numeric bonuses of its members.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Locality {
-    /// A keyword, or a local or parameter in scope.
-    Scope,
-    /// A member of an enclosing class, or a member type the cursor sees
-    /// without an import.
-    Member,
-    /// A type the file names without an import: its own, its package's, an
-    /// imported one or an implicit one.
-    Near,
-    /// A type that needs an import or a qualified name.
-    Remote,
-}
-
-impl Locality {
-    /// The score a candidate of this group gains. The bands are wider than
-    /// the spread of every other bonus and penalty, and the score is what
-    /// orders the list, so the group holds wherever the list is sorted again.
-    const fn band(self) -> i32 {
-        match self {
-            Locality::Scope => 3_000,
-            Locality::Member => 2_000,
-            Locality::Near => 1_000,
-            Locality::Remote => 0,
-        }
-    }
-
-    /// The group of the type `item` that `types` offers: one that carries an
-    /// import, or the qualified name its import would clash on, is remote.
-    fn of_type(item: &CompletionItem) -> Locality {
-        if item.import.is_some() || item.insert.is_some() {
-            Locality::Remote
-        } else {
-            Locality::Near
-        }
-    }
-
-    /// Move `item` into this group.
-    fn place(self, mut item: CompletionItem) -> CompletionItem {
-        item.score += self.band();
-        item
-    }
-}
-
-/// Where the cursor is.
-enum Context<'db> {
-    /// After `receiver.` or `receiver?.`, or after `Type.` for statics and
-    /// member types.
-    Members {
-        /// The receiver's class, which a type parameter or a function type
-        /// has none of.
-        owner: Option<TypeId<'db>>,
-        statics: bool,
-        value: Option<Value<'db>>,
-    },
-    /// After `Type.` where only a type can go: in a type, or after `new`.
-    MemberTypes { owner: TypeId<'db> },
-    /// After `array.`, in Java.
-    ArrayMembers,
-    /// After `value.` where the value's type is unknown, which nothing can
-    /// follow that completion could name (REQ-9330).
-    Untyped,
-    /// After `receiver::`, with the value extensions are read for.
-    MethodReference {
-        owner: Option<TypeId<'db>>,
-        value: Option<Value<'db>>,
-    },
-    /// After a Kotlin `::` with no qualifier.
-    CallableReference,
-    /// After `@`.
-    Annotation,
-    /// In an import, after the qualifier written so far.
-    Import { qualifier: String },
-    /// Where only a type can go.
-    Type,
-    /// Anywhere else.
-    Name,
-}
-
-mod expected;
-
+/// What the candidates of one request are gathered for.
 struct Site<'db> {
     access: Access<'db>,
-    offset: TextSize,
     expected: Option<Type<'db>>,
+    /// The members whose match with `expected` the ranking tells.
+    untyped: expected::Untyped<'db>,
 }
 
 /// One inline suggestion: the text that replaces `replace`.
@@ -250,24 +157,12 @@ pub struct InlineSuggestion {
     pub text: String,
 }
 
-/// The inline suggestion at `offset` in `file`: the candidate completion
-/// ranks first (REQ-9836), as plain text. Nothing is suggested before a
-/// prefix is typed, because a suggestion at every stop of the cursor
-/// would cover the code being read; when the top two candidates tie,
-/// because the first is then no better a guess than the second; or when
-/// the first needs an import, which accepting inline text doesn't add.
-pub fn inline_completion(
-    db: &dyn Db,
-    file: SourceFile,
-    offset: TextSize,
-) -> Option<InlineSuggestion> {
-    inline_suggestion(completion(db, file, offset))
-}
-
-/// The inline suggestion `found` gives, under the rules of
-/// [`inline_completion`]. A caller that re-ranks `found` first, such as the
-/// language server adding session recency, suggests the candidate its own
-/// list ranks first.
+/// The inline suggestion `found` gives: the candidate it ranks first
+/// (REQ-9836), as plain text. Nothing is suggested before a prefix is typed,
+/// because a suggestion at every stop of the cursor would cover the code being
+/// read; when the top two candidates tie, because the first is then no better
+/// a guess than the second; or when the first needs an import, which accepting
+/// inline text doesn't add.
 pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
     if found.replace.is_empty() {
         return None;
@@ -321,12 +216,17 @@ fn guarded(db: &dyn Db, offset: TextSize, work: impl FnOnce() -> Completions) ->
                 None => {}
             }
             tracing::warn!("completion panicked and answered an empty list");
-            Completions {
-                items: Vec::new(),
-                replace: TextRange::empty(offset),
-                incomplete: true,
-            }
+            nothing(offset, true)
         }
+    }
+}
+
+/// No candidate at `offset`.
+fn nothing(offset: TextSize, incomplete: bool) -> Completions {
+    Completions {
+        items: Vec::new(),
+        replace: TextRange::empty(offset),
+        incomplete,
     }
 }
 
@@ -334,34 +234,20 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     #[cfg(test)]
     tests::inject_panic();
     let level = db.availability();
-    let partial = level < AvailabilityLevel::FullSemantic;
     if level == AvailabilityLevel::Lexical {
-        return Completions {
-            items: Vec::new(),
-            replace: TextRange::empty(offset),
-            incomplete: true,
-        };
+        return nothing(offset, true);
     }
-    let source = file.content(db);
-    if !source.is_char_boundary(usize::from(offset)) {
-        return Completions {
-            items: Vec::new(),
-            replace: TextRange::empty(offset),
-            incomplete: partial,
-        };
+    let partial = level < AvailabilityLevel::FullSemantic;
+    if !file.content(db).is_char_boundary(usize::from(offset)) {
+        return nothing(offset, partial);
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let kotlin = file.language(db) != Language::Java;
-    match cursor_token(&root, offset, kotlin) {
+    let lexed = vlie_parser::queries::lexed(db, file);
+    match cursor_token(&root, offset, &lexed) {
         CursorToken::Code => {}
-        CursorToken::Text => {
-            return Completions {
-                items: Vec::new(),
-                replace: TextRange::empty(offset),
-                incomplete: partial,
-            };
-        }
+        CursorToken::Text => return nothing(offset, partial),
         CursorToken::Tag {
             typed,
             replace,
@@ -376,1501 +262,30 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     let (prefix, replace) = typed_prefix(&root, offset);
     let before = significant_token_before(&root, replace.start());
     if partial {
-        return syntax::syntax_candidates(&root, before.as_ref(), kotlin, &prefix, replace);
+        return syntax::syntax_candidates(db, &root, before.as_ref(), kotlin, &prefix, replace);
     }
-    let cursor = CursorSyntax::new(
-        &root,
-        &parse,
-        &vlie_parser::queries::lexed(db, file),
-        replace,
-    );
-    let context = if cursor.context_anchor().is_some_and(|anchor| {
-        anchor.parent_ancestors().any(|node| {
-            matches!(node.kind(), SyntaxKind::PARAM | SyntaxKind::KT_PARAM)
-                && node.children().any(|child| {
-                    if !child.text_range().contains_range(anchor.text_range()) {
-                        return false;
-                    }
-                    let written = if kotlin {
-                        vlie_def::kotlin_type_ref(&child)
-                    } else {
-                        vlie_def::java_type_ref(&child)
-                    };
-                    !matches!(written, TypeRef::Error)
-                })
-        })
-    }) {
-        Context::Type
-    } else {
-        let original = context(db, file, before.as_ref(), replace.start());
-        if matches!(original, Context::Untyped | Context::Name) {
-            let recovered = context(db, file, cursor.before.as_ref(), replace.start());
-            if matches!(recovered, Context::Name) {
-                original
-            } else {
-                recovered
-            }
-        } else {
-            original
-        }
-    };
-    let access = Access::at(db, file, &root, replace.start());
-    let expected = expected::expected_type(&access, &root, replace.start())
-        .or_else(|| expected::expected_from_cursor(&access, &cursor, replace.start()));
-    let site = Site {
-        access,
-        expected,
-        offset: replace.start(),
-    };
-    let expected_symbol = expected
-        .and_then(|ty| class_of(db, ty))
-        .and_then(|tid| SymbolId::of_in(db, site.access.view.declared(), &DefKind::Type(tid)));
-    let lowered = prefix.to_lowercase();
-    let matches_prefix =
-        |name: &str| prefix.is_empty() || name_score(name, &prefix, &lowered).is_some();
-    // The top-level Kotlin candidates whose declarations the ranking has yet
-    // to read, and the cursor their receivers are judged at.
-    let mut pending = top_level::Pending::default();
-    let mut cursor_at = None;
-    let overridable = matches!(context, Context::Name | Context::Type | Context::Untyped)
-        .then(|| overrides::override_position(&root, replace.start(), kotlin))
-        .flatten();
-    let mut gathered: Vec<CompletionItem> = match &context {
-        // Only a declaration goes after `override`.
-        _ if kotlin && let Some(position) = &overridable => {
-            let mut found = overrides::items(&site, position, replace);
-            if !position.declares() {
-                found.extend(
-                    ["fun", "val", "var"]
-                        .map(|k| simple_item(k.to_owned(), CompletionKind::Keyword)),
-                );
-            }
-            found
-        }
-        Context::Members {
-            owner: Some(owner),
-            statics: true,
-            value,
-        } => {
-            let mut found = members(&site, *owner, Some(true));
-            found.extend(member_types(&site.access, *owner));
-            if kotlin {
-                let func = value.as_ref().and_then(|value| value.func);
-                found.extend(callables::object_members(&site, *owner, func, &prefix));
-            }
-            found
-        }
-        Context::Members { owner, value, .. } => {
-            callables::value_members(&site, *owner, value.as_ref(), Some(false), &prefix)
-        }
-        Context::MemberTypes { owner } => member_types(&site.access, *owner),
-        Context::ArrayMembers => array_members(&site),
-        Context::Untyped => Vec::new(),
-        Context::MethodReference { owner, value } => {
-            let found = callables::value_members(&site, *owner, value.as_ref(), None, &prefix);
-            callables::references_only(found, kotlin)
-        }
-        Context::CallableReference => {
-            callables::callable_references(&site, &root, replace.start(), &prefix)
-        }
-        Context::Annotation => annotation_types(db, file, kotlin, &prefix),
-        Context::Import { qualifier } => imports(db, qualifier),
-        Context::Type => {
-            let in_scope = enclosing_member_types(&site.access);
-            let wanted = Wanted {
-                score: &|name| name_score(name, &prefix, &lowered),
-                expected: expected_symbol.as_ref(),
-                named: &names_of(&in_scope),
-            };
-            let mut found = types(db, file, kotlin, &wanted, |_| true);
-            found.extend(in_scope);
-            let wanted = top_level::Wanted::TypeAliases;
-            found.extend(top_level::candidates(&site, wanted, &matches_prefix).0);
-            found
-        }
-        Context::Name => {
-            let found = names(&site, &root, replace.start(), &prefix);
-            pending = found.pending;
-            cursor_at = found.cursor;
-            found.items
-        }
-    };
-    if !kotlin && let Some(position) = &overridable {
-        let stubs = overrides::items(&site, position, replace);
-        // A member start takes no expression, so the stub stands for the
-        // member of its name.
-        let names: FxHashSet<SmolStr> = stubs.iter().map(|i| i.label.clone()).collect();
-        gathered.retain(|i| i.kind != CompletionKind::Method || !names.contains(&i.label));
-        gathered.extend(stubs.into_iter().map(|item| Locality::Member.place(item)));
-    }
-    if kotlin && matches!(context, Context::Name | Context::Type) {
-        gathered.extend(
-            named_arguments::items(&site.access, &root, replace)
-                .into_iter()
-                .map(|item| Locality::Scope.place(item)),
-        );
-    }
-    gathered.retain(|item| matches_prefix(&item.label));
-    // Unset until the server's first background collection ends, and then
-    // the counts of this request's own revision (ADR-0452).
-    let stats = db.completion_stats().map(|s| s.counts(db).clone());
-    let receiver = match &context {
-        Context::Members { owner, .. } | Context::MethodReference { owner, .. } => *owner,
-        Context::MemberTypes { owner } => Some(*owner),
-        _ => None,
-    }
-    .and_then(|owner| crate::symbol::type_index_key(db, site.access.view.declared(), owner));
-    let expected_key = expected_symbol.as_ref().map(SymbolId::index_key);
-    for item in &mut gathered {
-        item.score += name_score(&item.label, &prefix, &lowered).unwrap_or(0);
-        if item.deprecated {
-            item.score -= DEPRECATED_PENALTY;
-        }
-        if matches!(context, Context::Type)
-            && let Some(expected) = expected
-        {
-            item.score +=
-                expected::type_name_match(&site.access, item, expected, expected_symbol.as_ref());
-        }
-        if let (Some(stats), Some(symbol)) = (&stats, &item.symbol) {
-            let key = symbol.index_key();
-            item.score += usage_points(stats, receiver.as_ref(), expected_key.as_ref(), &key);
-        }
-    }
-    // The statement keywords a statement start requires stay whatever the
-    // cap cuts (REQ-9318), in their rank among the rest.
-    let start =
-        matches!(context, Context::Name) && statement_start(before.as_ref(), replace.start());
-    let (mut required, ranked) = rank_candidates(gathered, start, kotlin);
-    // The postfix templates rank after every member, and stay whatever the
-    // cap cuts (REQ-9340).
-    if let (
-        Context::Members {
-            owner,
-            statics: false,
-            value,
-        },
-        Some(dot),
-    ) = (&context, before.as_ref())
-        && kotlin
-        && dot.text() == "."
-        && let Some(receiver) = receiver_before(dot)
-        && receiver.kind() != SyntaxKind::KT_SUPER_EXPR
-        && let Some(owner) = owner.or_else(|| {
-            let ty = value.as_ref()?.ty;
-            receiver::member_classes(db, site.access.view, ty)
-                .first()
-                .copied()
-        })
-    {
-        let subject = postfix::Subject {
-            owner,
-            // A receiver with no inferred type may be null, so `if` and
-            // `for` wait for a known type.
-            nullable: receiver::receiver_admits_null(db, file, &receiver).unwrap_or(true),
-        };
-        required.extend(postfix::items(
-            &site,
-            source,
-            dot,
-            &receiver,
-            &subject,
-            replace.start(),
-            |label| name_score(label, &prefix, &lowered).is_some(),
-        ));
-    }
-    let room = LIMIT - required.len();
-    let annotations = matches!(context, Context::Annotation);
-    // A classpath type the file can't name, or after `@` one that isn't an
-    // annotation, is dropped here, in rank order and only until the list is
-    // full, because asking decodes its stub. After `@` with no prefix most
-    // classpath candidates aren't annotations, so the walk also stops after
-    // `2 * LIMIT` drops and leaves the rest to the next keystroke.
-    let mut kept = Vec::with_capacity(LIMIT + 1);
-    let mut dropped = 0;
-    let mut cut_short = false;
-    for item in ranked {
-        if kept.len() > room {
-            break;
-        }
-        if dropped == 2 * LIMIT {
-            cut_short = true;
-            break;
-        }
-        let library_type = item.target.is_none()
-            && matches!(
-                item.kind,
-                CompletionKind::Class | CompletionKind::Interface | CompletionKind::Enum
-            );
-        if library_type
-            && let Some(fqn) = &item.detail
-            && (!classpath_type_is_nameable(db, file, fqn)
-                || annotations && !classpath_type_is_annotation(db, fqn))
-        {
-            dropped += 1;
-            continue;
-        }
-        let unread = item.symbol.is_none();
-        let Some(mut item) = pending.resolve(&site, cursor_at.as_ref(), item) else {
-            dropped += 1;
-            continue;
-        };
-        // What only the declaration tells ranks the item from here on.
-        if unread && let Some(symbol) = &item.symbol {
-            if item.deprecated {
-                item.score -= DEPRECATED_PENALTY;
-            }
-            if let Some(stats) = &stats {
-                let key = symbol.index_key();
-                item.score += usage_points(stats, receiver.as_ref(), expected_key.as_ref(), &key);
-            }
-        }
-        kept.push(item);
-    }
-    let incomplete = cut_short || kept.len() > room;
-    if kotlin {
-        kept.iter_mut().for_each(quote_name);
-    }
-    Completions {
-        items: capped(kept, required),
-        replace,
-        incomplete,
-    }
-}
-
-/// Have `item` insert its name in backticks when Kotlin reads it as a name
-/// only so: a function named by a sentence, or a Java member named `in`.
-fn quote_name(item: &mut CompletionItem) {
-    if item.kind == CompletionKind::Keyword || item.insert.is_some() {
-        return;
-    }
-    let Some(quoted) = crate::rename::kotlin_quoted(&item.label) else {
-        return;
-    };
-    if let Some(arguments) = item
-        .snippet
-        .as_deref()
-        .and_then(|snippet| snippet.strip_prefix(item.label.as_str()))
-    {
-        item.snippet = Some(format!("{quoted}{arguments}"));
-    }
-    item.insert = Some(quoted);
-}
-
-/// Rank distinct candidates, keep the best `GATHERED` of them whatever order
-/// they were gathered in (REQ-1347), and reserve matching statement keywords
-/// before the result cap or classpath checks drop lower-ranked items
-/// (REQ-9318).
-fn rank_candidates(
-    mut gathered: Vec<CompletionItem>,
-    statement_start: bool,
-    kotlin: bool,
-) -> (Vec<CompletionItem>, Vec<CompletionItem>) {
-    let mut seen = FxHashSet::default();
-    gathered.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
-    gathered.retain(|i| seen.insert((i.label.clone(), i.kind, i.detail.clone(), i.import.clone())));
-    if !statement_start {
-        gathered.truncate(GATHERED);
-        return (Vec::new(), gathered);
-    }
-    let keywords = if kotlin {
-        KOTLIN_STATEMENT_KEYWORDS
-    } else {
-        JAVA_STATEMENT_KEYWORDS
-    };
-    let (required, mut rest): (Vec<_>, Vec<_>) = gathered
-        .into_iter()
-        .partition(|i| i.kind == CompletionKind::Keyword && keywords.contains(&i.label.as_str()));
-    rest.truncate(GATHERED - required.len());
-    (required, rest)
-}
-
-/// Restore the reserved items, the statement keywords of a statement start
-/// and the postfix templates, in rank order within the result limit.
-fn capped(mut items: Vec<CompletionItem>, required: Vec<CompletionItem>) -> Vec<CompletionItem> {
-    let by_rank = |a: &CompletionItem, b: &CompletionItem| {
-        b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label))
-    };
-    // Reading a candidate's declaration can lower or raise its score.
-    items.sort_by(by_rank);
-    items.truncate(LIMIT - required.len());
-    if !required.is_empty() {
-        items.extend(required);
-        items.sort_by(by_rank);
-    }
-    items
-}
-
-/// Where the cursor is, as far as the syntax tree alone tells, from the
-/// token `before` typed last.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Position {
-    /// In an import directive, where only types and packages go (REQ-1353).
-    Import,
-    /// After `.`, `?.` or `::`, where the qualifier decides what follows.
-    Qualified,
-    /// After `@`.
-    Annotation,
-    /// Where only a type can go.
-    Type,
-    /// Anywhere else.
-    Name,
-}
-
-fn position(before: Option<&SyntaxToken>) -> Position {
-    let Some(before) = before else {
-        return Position::Name;
-    };
-    let in_import = before.parent_ancestors().any(|n| {
-        matches!(
-            n.kind(),
-            SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
-        )
-    });
-    if in_import {
-        return Position::Import;
-    }
-    match before.text() {
-        "." | "?." | "::" => Position::Qualified,
-        "@" => Position::Annotation,
-        "new" | "extends" | "implements" | "throws" | "instanceof" | "is" | "as" | "as?" => {
-            Position::Type
-        }
-        ":" if before.parent().is_some_and(|p| {
-            matches!(
-                p.kind(),
-                SyntaxKind::KT_PARAM | SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_FUN_DECL
-            )
-        }) =>
-        {
-            Position::Type
-        }
-        _ => Position::Name,
-    }
-}
-
-/// Whether the cursor, after the token `before`, starts a statement: right
-/// after a block's `{`, a case label, a statement header's `)`, `else` or
-/// `do`, or after a statement of a block that ends there, with `;` or `}` in
-/// Java and with a line break in Kotlin.
-fn statement_start(before: Option<&SyntaxToken>, at: TextSize) -> bool {
-    let Some(before) = before else {
-        return false;
-    };
-    let holds_statements = |n: &SyntaxNode| {
-        matches!(
-            n.kind(),
-            SyntaxKind::BLOCK | SyntaxKind::KT_BLOCK | SyntaxKind::SWITCH_CASE
-        )
-    };
-    let parent = before.parent();
-    let opens = match before.text() {
-        "{" | ":" => parent.as_ref().is_some_and(holds_statements),
-        "->" => parent.is_some_and(|p| p.kind() == SyntaxKind::SWITCH_RULE),
-        ")" | "else" | "do" => parent.is_some_and(|p| {
-            matches!(
-                p.kind(),
-                SyntaxKind::IF_STMT
-                    | SyntaxKind::WHILE_STMT
-                    | SyntaxKind::FOR_STMT
-                    | SyntaxKind::FOR_EACH_STMT
-                    | SyntaxKind::DO_WHILE_STMT
-            )
-        }),
-        _ => false,
-    };
-    if opens {
-        return true;
-    }
-    let end = before.text_range().end();
-    let ends_statement = before
-        .parent_ancestors()
-        .take_while(|n| n.text_range().end() == end)
-        .any(|n| n.parent().is_some_and(|p| holds_statements(&p)));
-    if !ends_statement {
-        return false;
-    }
-    if matches!(before.text(), ";" | "}") {
-        return true;
-    }
-    // A Kotlin statement ends at a line break.
-    std::iter::successors(before.next_token(), SyntaxToken::next_token)
-        .take_while(|t| t.text_range().start() < at)
-        .any(|t| t.kind() == SyntaxKind::NEWLINE)
-}
-
-/// The annotation types an `@` can name, matching `prefix` (REQ-9332): the
-/// workspace's by their declaration, and the classpath types the file names
-/// without an import, `java.lang`'s and the imported ones, by their stubs,
-/// checked here whatever their number, so the ranking's walk never drops one
-/// of them for its budget. A classpath type that needs an import is left to
-/// that walk, which decodes stubs only until the list is full.
-fn annotation_types(
-    db: &dyn Db,
-    file: SourceFile,
-    kotlin: bool,
-    prefix: &str,
-) -> Vec<CompletionItem> {
-    let lowered = prefix.to_lowercase();
-    let wanted = Wanted {
-        score: &|name| name_score(name, prefix, &lowered),
-        expected: None,
-        named: &FxHashSet::default(),
-    };
-    let mut found = types(db, file, kotlin, &wanted, |k| {
-        k == crate::structure::SymbolKind::Annotation
-    });
-    found.retain(|item| {
-        let in_scope = item.target.is_none() && item.import.is_none() && item.insert.is_none();
-        !in_scope
-            || item.detail.as_deref().is_some_and(|fqn| {
-                classpath_type_is_annotation(db, fqn) && classpath_type_is_nameable(db, file, fqn)
-            })
-    });
-    found
-}
-
-/// Whether the classpath class `fqn` is an annotation interface. It decodes
-/// the class's stub, so it is asked only of the candidates a list keeps.
-fn classpath_type_is_annotation(db: &dyn Db, fqn: &str) -> bool {
-    let (package, name) = fqn.rsplit_once('.').unwrap_or(("", fqn));
-    vlie_def::classpath_type_id(db, package, name).is_some_and(|tid| {
-        vlie_def::type_decl(db, tid).kind(db) == vlie_def::DeclKind::AnnotationDecl
-    })
-}
-
-/// The points a candidate's project usage gives (SPC-0300): from the first
-/// count that applies, the receiver's member count in a member access, else
-/// the count for the expected class, else the overall count, `n` uses give
-/// `min(25, round(8 * ln(1 + n)))`, enough to reorder candidates of one
-/// locality and never enough to outrank a type match.
-fn usage_points(
-    stats: &vlie_salsa::UsageCounts,
-    receiver: Option<&SmolStr>,
-    expected: Option<&SmolStr>,
-    key: &SmolStr,
-) -> i32 {
-    let by = |table: &FxHashMap<(SmolStr, SmolStr), u32>, class: Option<&SmolStr>| {
-        class.and_then(|c| table.get(&(c.clone(), key.clone())).copied())
-    };
-    let count = by(&stats.by_receiver, receiver)
-        .or_else(|| by(&stats.by_expected, expected))
-        .or_else(|| stats.overall.get(key).copied())
-        .unwrap_or(0);
-    let points = (8.0 * f64::from(count).ln_1p()).round();
-    points.min(25.0) as i32
-}
-
-/// Whether `token` is a word token whose prefix before the cursor can be a
-/// typed name or member prefix: an identifier, an alphabetic/underscore
-/// keyword, or a boolean/null literal (`true`, `false`, `null`).
-fn is_word_token(token: &SyntaxToken) -> bool {
-    token.kind() == SyntaxKind::IDENT
-        || ((token.kind().is_keyword()
-            || matches!(
-                token.kind(),
-                SyntaxKind::BOOL_LITERAL | SyntaxKind::NULL_LITERAL
-            ))
-            && token.text().chars().all(|c| c.is_alphabetic() || c == '_'))
-}
-
-/// The word characters before the cursor and their range.
-fn typed_prefix(root: &SyntaxNode, offset: TextSize) -> (String, TextRange) {
-    match vlie_parser::positioning::token_at_offset(root, offset).left_biased() {
-        Some(token) if is_word_token(&token) && token.text_range().start() < offset => {
-            let start = token.text_range().start();
-            let length = usize::from(offset - start);
-            (
-                token.text()[..length].trim_start_matches('`').to_owned(),
-                TextRange::new(start, offset),
-            )
-        }
-        _ => (String::new(), TextRange::empty(offset)),
-    }
-}
-
-/// What the token holding the cursor makes of it.
-enum CursorToken {
-    /// Code, whose context the tokens before the cursor give.
-    Code,
-    /// Text the user writes, a string or a comment, where no name completes
-    /// (REQ-9314).
-    Text,
-    /// A block or inline Javadoc tag, excluding the opening punctuation.
-    Tag {
-        typed: String,
-        replace: TextRange,
-        tags: &'static [&'static str],
-    },
-}
-
-/// The block tags of the JDK 25 documentation comment specification, the
-/// tags a doc comment's line can start with.
-const BLOCK_TAGS: &[&str] = &[
-    "author",
-    "deprecated",
-    "exception",
-    "hidden",
-    "param",
-    "provides",
-    "return",
-    "see",
-    "serial",
-    "serialData",
-    "serialField",
-    "since",
-    "spec",
-    "throws",
-    "uses",
-    "version",
-];
-
-/// Reads the token that holds `offset`: one that starts before the cursor
-/// and ends after it, or ends at it while still open, such as a line comment
-/// or a string missing its closing quote. A cursor at a token's start is
-/// before it, so the token ending there is the one asked about.
-fn cursor_token(root: &SyntaxNode, offset: TextSize, kotlin: bool) -> CursorToken {
-    for token in vlie_parser::positioning::token_at_offset(root, offset) {
-        let range = token.text_range();
-        if range.start() >= offset || (range.end() == offset && !open_at_end(&token)) {
-            continue;
-        }
-        return match token.kind() {
-            SyntaxKind::STRING_LITERAL
-            | SyntaxKind::TEXT_BLOCK
-            | SyntaxKind::CHAR_LITERAL
-            | SyntaxKind::STRING_TEMPLATE_START
-            | SyntaxKind::STRING_TEMPLATE_PART
-            | SyntaxKind::STRING_TEMPLATE_END
-            | SyntaxKind::LINE_COMMENT
-            | SyntaxKind::BLOCK_COMMENT => CursorToken::Text,
-            // KDoc tags aren't offered, so a Kotlin doc comment is text.
-            SyntaxKind::DOC_COMMENT if kotlin => CursorToken::Text,
-            SyntaxKind::DOC_COMMENT => doc_tag(&token, offset).unwrap_or(CursorToken::Text),
-            _ => CursorToken::Code,
-        };
-    }
-    CursorToken::Code
-}
-
-/// Whether a cursor at the end of `token` is still inside it: a line comment
-/// runs to the line's end, a Kotlin string's opening quote or text part is
-/// followed by more of the string, and a block comment or a literal missing
-/// its closing delimiter holds the text typed after it.
-fn open_at_end(token: &SyntaxToken) -> bool {
-    let text = token.text();
-    let closed_by = |quote: &str, shortest: usize| {
-        let Some(body) = text.strip_suffix(quote) else {
-            return false;
-        };
-        let escapes = body.chars().rev().take_while(|c| *c == '\\').count();
-        text.len() >= shortest && escapes % 2 == 0
-    };
-    match token.kind() {
-        SyntaxKind::LINE_COMMENT
-        | SyntaxKind::STRING_TEMPLATE_START
-        | SyntaxKind::STRING_TEMPLATE_PART => true,
-        SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT => !closed_by("*/", 4),
-        SyntaxKind::STRING_LITERAL => !closed_by("\"", 2),
-        SyntaxKind::CHAR_LITERAL => !closed_by("'", 2),
-        SyntaxKind::TEXT_BLOCK => !closed_by("\"\"\"", 6),
-        _ => false,
-    }
-}
-
-const INLINE_TAGS: &[&str] = &[
-    "code",
-    "docRoot",
-    "index",
-    "inheritDoc",
-    "link",
-    "linkplain",
-    "literal",
-    "return",
-    "snippet",
-    "summary",
-    "systemProperty",
-    "value",
-];
-
-fn doc_tag(comment: &SyntaxToken, offset: TextSize) -> Option<CursorToken> {
-    let before = comment
-        .text()
-        .get(..usize::from(offset - comment.text_range().start()))?;
-    let (start, typed) = before.rsplit_once('@')?;
-    if !typed.chars().all(|c| c.is_ascii_alphabetic()) {
-        return None;
-    }
-    let tags = if start.ends_with('{') {
-        INLINE_TAGS
-    } else {
-        let line = match start.rfind(['\n', '\r']) {
-            Some(end) => &start[end + 1..],
-            None => start.strip_prefix("/**")?,
-        };
-        if !line.trim_start().trim_start_matches('*').trim().is_empty() {
-            return None;
-        }
-        BLOCK_TAGS
-    };
-    let replace = TextRange::new(offset - TextSize::of(typed), offset);
-    Some(CursorToken::Tag {
-        typed: typed.to_owned(),
-        replace,
-        tags,
-    })
-}
-
-fn doc_tags(typed: &str, replace: TextRange, tags: &[&str]) -> Completions {
-    let lowered = typed.to_lowercase();
-    let mut items: Vec<CompletionItem> = tags
-        .iter()
-        .filter_map(|tag| {
-            let score = name_score(tag, typed, &lowered)?;
-            Some(CompletionItem {
-                score,
-                ..simple_item((*tag).to_owned(), CompletionKind::Keyword)
-            })
-        })
-        .collect();
-    items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
-    Completions {
-        items,
-        replace,
-        incomplete: false,
-    }
-}
-
-fn context<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    before: Option<&SyntaxToken>,
-    at: TextSize,
-) -> Context<'db> {
-    let Some(before) = before else {
-        return Context::Name;
-    };
-    let in_import = before.parent_ancestors().any(|n| {
-        matches!(
-            n.kind(),
-            SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
-        )
-    });
-    if in_import {
-        let import = before.parent_ancestors().find(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
-            )
-        });
-        let qualifier: Vec<String> = import
-            .into_iter()
-            .flat_map(|n| crate::navigation::name_segments(&n))
-            .filter(|t| t.text_range().end() <= before.text_range().end())
-            .map(|t| t.text().to_owned())
-            .collect();
-        return Context::Import {
-            qualifier: qualifier.join("."),
-        };
-    }
-    match before.text() {
-        "." | "?." | "::" => {
-            if let Some(qualifier) = type_qualifier(before) {
-                // `java.util.` in a type position is a package qualifier.
-                return named_type(db, file, &qualifier)
-                    .map_or(Context::Type, |owner| Context::MemberTypes { owner });
-            }
-            let kotlin = file.language(db) != Language::Java;
-            let Some(receiver) = receiver_before(before) else {
-                return if kotlin && callables::unqualified_reference(before) {
-                    Context::CallableReference
-                } else {
-                    Context::Untyped
-                };
-            };
-            let value = |owner| {
-                let mut value = receiver_value(db, file, &receiver, owner)?;
-                if before.text() == "?."
-                    && value.ty.nullability(db) == vlie_types::Nullability::Nullable
-                {
-                    value.ty = Type::new(
-                        db,
-                        value.ty.kind(db).clone(),
-                        vlie_types::Nullability::NotNull,
-                    );
-                }
-                Some(value)
-            };
-            let of_value = |owner| {
-                if before.text() == "::" {
-                    Context::MethodReference {
-                        owner,
-                        value: value(owner),
-                    }
-                } else {
-                    Context::Members {
-                        owner,
-                        statics: false,
-                        value: value(owner),
-                    }
-                }
-            };
-            match (receiver_class(db, file, &receiver, kotlin), before.text()) {
-                (None, _) => Context::Untyped,
-                (Some(Receiver::Package), _) => Context::Type,
-                (Some(Receiver::Array), "::") => {
-                    vlie_def::resolve_type_id(db, "java.lang", "Object").map_or(
-                        Context::Untyped,
-                        |owner| Context::MethodReference {
-                            owner: Some(owner),
-                            value: None,
-                        },
-                    )
-                }
-                (Some(Receiver::Array), _) => Context::ArrayMembers,
-                (Some(Receiver::Type(owner)), "::") => Context::MethodReference {
-                    owner: Some(owner),
-                    value: value(Some(owner)),
-                },
-                (Some(Receiver::Type(owner)), _) => Context::Members {
-                    owner: Some(owner),
-                    statics: true,
-                    value: value(Some(owner)),
-                },
-                (Some(Receiver::Value(owner)), _) => of_value(Some(owner)),
-                (Some(Receiver::Classless), _) => of_value(None),
-            }
-        }
-        "@" => Context::Annotation,
-        "new" | "extends" | "implements" | "throws" | "instanceof" | "is" | "as" | "as?" => {
-            Context::Type
-        }
-        ":" if before.parent().is_some_and(|p| {
-            matches!(
-                p.kind(),
-                SyntaxKind::KT_PARAM | SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_FUN_DECL
-            )
-        }) =>
-        {
-            Context::Type
-        }
-        _ => {
-            let _ = at;
-            Context::Name
-        }
-    }
-}
-
-fn members<'db>(
-    site: &Site<'db>,
-    owner: TypeId<'db>,
-    statics: Option<bool>,
-) -> Vec<CompletionItem> {
-    let db = site.access.db;
-    let file = site.access.file;
-    let kotlin = file.language(db) != Language::Java;
-    collect_members(db, file, owner, statics, kotlin, site.offset)
-}
-
-/// The member types of `owner` and its supertypes the cursor can reach
-/// (REQ-9322): a private one inside its own top-level class only, and a
-/// package-private one inside its own package only, as for members.
-fn member_types<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec<CompletionItem> {
-    let db = access.db;
-    let view = access.view;
-    let mut out = Vec::new();
-    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
-    for (depth, tid) in std::iter::once(owner)
-        .chain(all_supertypes(db, view, owner))
-        .enumerate()
-    {
-        for name in declared_member_type_names(db, tid) {
-            if !seen.insert(name.clone()) {
-                continue;
-            }
-            let Some(nested) = vlie_def::declared_nested_type_id(db, tid, &name) else {
-                continue;
-            };
-            let decl = type_decl(db, view, nested);
-            let fqn = nested.fqn(db);
-            if !access.visible(tid, decl.visibility(db), None) {
-                continue;
-            }
-            let kind = match decl.kind(db) {
-                vlie_def::DeclKind::Interface
-                | vlie_def::DeclKind::AnnotationDecl
-                | vlie_def::DeclKind::FunInterface => CompletionKind::Interface,
-                vlie_def::DeclKind::Enum => CompletionKind::Enum,
-                _ => CompletionKind::Class,
-            };
-            let symbol = DefKind::Type(nested);
-            let dotted = std::iter::once(fqn.package.as_str())
-                .filter(|p| !p.is_empty())
-                .chain(fqn.class_path.iter().map(SmolStr::as_str))
-                .collect::<Vec<_>>()
-                .join(".");
-            out.push(CompletionItem {
-                detail: Some(dotted),
-                target: def_target(db, &symbol),
-                symbol: SymbolId::of_in(db, view.declared(), &symbol),
-                score: if depth == 0 { 40 } else { 35 },
-                ..simple_item(name.to_string(), kind)
-            });
-        }
-    }
-    out
-}
-
-/// The simple names of the member types `tid` itself declares: from its
-/// item tree for a source class, and from the classpath index for a class
-/// file.
-fn declared_member_type_names(db: &dyn Db, tid: TypeId<'_>) -> Vec<SmolStr> {
-    let fqn = tid.fqn(db);
-    match tid.origin(db) {
-        DeclOrigin::Source(file) => {
-            let Some(source) = db.lookup_file(file) else {
-                return Vec::new();
-            };
-            let tree = vlie_def::queries::item_tree(db, source);
-            vlie_def::class_item_for_fqn(tree, &fqn)
-                .into_iter()
-                .flat_map(|class| class.members.iter())
-                .filter_map(|member| match member {
-                    MemberItem::Nested(nested) => {
-                        nested.name.as_ref().map(|n| SmolStr::new(n.as_str()))
-                    }
-                    _ => None,
-                })
-                .collect()
-        }
-        DeclOrigin::Bytecode => {
-            let classes = fqn.class_path.join("$");
-            let binary = if fqn.package.is_empty() {
-                classes
-            } else {
-                format!("{}.{classes}", fqn.package)
-            };
-            classpath_member_types(db)
-                .get(binary.as_str())
-                .cloned()
-                .unwrap_or_default()
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// The members of an array (JLS 10.7): `length`, `clone()`, and the
-/// instance members of `Object`, whose own `clone()` the array's replaces.
-fn array_members(site: &Site<'_>) -> Vec<CompletionItem> {
-    let db = site.access.db;
-    let mut out = vec![
-        CompletionItem {
-            detail: Some("int".to_owned()),
-            score: 40
-                + expected::type_match(
-                    &site.access,
-                    Some(Type::new_primitive(db, vlie_types::PrimitiveType::Int)),
-                    site.expected,
-                ),
-            ..simple_item("length".to_owned(), CompletionKind::Field)
-        },
-        CompletionItem {
-            snippet: Some("clone()".to_owned()),
-            score: 40,
-            ..simple_item("clone".to_owned(), CompletionKind::Method)
-        },
-    ];
-    if let Some(object) = vlie_def::resolve_type_id(db, "java.lang", "Object") {
-        out.extend(
-            members(site, object, Some(false))
-                .into_iter()
-                .filter(|item| item.label != "clone"),
-        );
-    }
-    out
-}
-
-/// The completion item of one member, with its signature as detail and a
-/// snippet for a method.
-fn member_item<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    member: MemberId<'db>,
-    kotlin: bool,
-) -> Option<CompletionItem> {
-    let decl = type_decl(db, view, member.owner);
-    let found = decl.member(db, member.index)?;
-    let (kind, detail, snippet) = match found.kind {
-        MemberDeclKind::Method { .. } => {
-            let params = parameters(db, view, member);
-            let shown: Vec<String> = params
-                .iter()
-                .map(|(name, ty)| param_text(name.as_deref(), ty, kotlin))
-                .collect();
-            let snippet = method_snippet(found.name.as_str(), &params, kotlin);
-            let kind = if decl.is_kotlin_file_facade(db) {
-                CompletionKind::Function
-            } else {
-                CompletionKind::Method
-            };
-            let returns = return_type(db, view, member).map(|t| type_ref_text(&t, kotlin));
-            let detail = match returns {
-                Some(r) if kotlin => format!("({}): {r}", shown.join(", ")),
-                Some(r) => format!("{r} ({})", shown.join(", ")),
-                None => format!("({})", shown.join(", ")),
-            };
-            (kind, Some(detail), Some(snippet))
-        }
-        MemberDeclKind::Field { .. } => (
-            CompletionKind::Field,
-            field_type(db, view, member).map(|t| type_ref_text(&t, kotlin)),
-            None,
-        ),
-        MemberDeclKind::Property { .. } => (
-            CompletionKind::Property,
-            field_type(db, view, member).map(|t| type_ref_text(&t, kotlin)),
-            None,
-        ),
-        MemberDeclKind::EnumConstant => (CompletionKind::EnumMember, None, None),
-        MemberDeclKind::Constructor { .. } => return None,
-    };
-    // The item leads to the declaration the member stands for, a Kotlin
-    // property for its Java getter (ADR-0679).
-    let symbol = crate::symbol::declared_symbol(
+    let cursor = CursorSyntax::new(&root, &parse, &lexed, replace);
+    Request::new(
         db,
-        view,
-        &crate::symbol::member_symbol(member.owner, &found),
-    );
-    let target = def_target(db, &symbol);
-    let id = SymbolId::of_in(db, view.declared(), &symbol);
-    Some(CompletionItem {
-        label: found.name.as_str().into(),
-        kind,
-        detail,
-        snippet,
-        import: None,
-        insert: None,
-        deprecated: found
-            .annotations
-            .iter()
-            .any(|a| a.simple_name_is("Deprecated")),
-        target,
-        symbol: id,
-        remove: None,
-        stub: None,
-        score: 0,
-    })
-}
-
-/// `name(${1:a}, ${2:b})$0`, or `name()` with no parameters. A parameter
-/// no name is known for shows its type, which says more than a number.
-fn method_snippet(name: &str, params: &[(Option<String>, TypeRef)], kotlin: bool) -> String {
-    if params.is_empty() {
-        return format!("{name}()");
-    }
-    let stops: Vec<String> = params
-        .iter()
-        .enumerate()
-        .map(|(i, (param, ty))| {
-            let placeholder = param
-                .clone()
-                .unwrap_or_else(|| crate::render::source_type_text(ty, kotlin));
-            format!(
-                "${{{}:{}}}",
-                i + 1,
-                placeholder.replace(['$', '}', '\\'], "")
-            )
-        })
-        .collect();
-    format!("{name}({})$0", stops.join(", "))
-}
-
-/// A source method's declared return type, or a library one's.
-fn return_type<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    member: MemberId<'db>,
-) -> Option<TypeRef> {
-    match source_member(db, view, member) {
-        Some(MemberItem::Method(f)) => f.return_type,
-        Some(_) => None,
-        None => type_decl(db, view, member.owner).member_type_ref(db, member.index),
-    }
-}
-
-/// A source field's or property's declared type, or a library one's.
-fn field_type<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    member: MemberId<'db>,
-) -> Option<TypeRef> {
-    match source_member(db, view, member) {
-        Some(MemberItem::Field(f)) => Some(f.type_ref),
-        Some(MemberItem::Property(p)) => p.type_ref,
-        Some(_) => None,
-        None => type_decl(db, view, member.owner).member_type_ref(db, member.index),
-    }
-}
-
-/// A source member as `view`, whose members its index counts, declares it.
-fn source_member(
-    db: &dyn Db,
-    view: vlie_def::ClassViewKey<'_>,
-    member: MemberId<'_>,
-) -> Option<MemberItem> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return None;
-    };
-    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
-    if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
-        return class.members.get(member.index as usize).cloned();
-    }
-    // A Kotlin file facade's members are the file's top-level declarations.
-    if !type_decl(db, view, member.owner).is_kotlin_file_facade(db) {
-        return None;
-    }
-    match tree.items.get(member.index as usize)? {
-        vlie_def::Item::Function(f) => Some(MemberItem::Method(f.clone())),
-        vlie_def::Item::Property(p) => Some(MemberItem::Property(p.clone())),
-        _ => None,
-    }
-}
-
-/// The types a type position can name: the file's own and same-package
-/// types, the imported ones, and every other workspace and classpath type
-/// with the import it needs, as far as `wanted` asks for it and the ranking
-/// can keep it.
-fn types(
-    db: &dyn Db,
-    file: SourceFile,
-    kotlin: bool,
-    wanted: &Wanted<'_>,
-    keep: impl Fn(crate::structure::SymbolKind) -> bool,
-) -> Vec<CompletionItem> {
-    let package = file_package(db, file);
-    let imports = Imports::of(db, file);
-    let here = file.file_id(db);
-    // The packages every file of its language imports.
-    let implicit: &[&str] = if kotlin {
-        vlie_salsa::target_platform_of(db, file.file_id(db)).kotlin_imports()
-    } else {
-        &["java.lang"]
-    };
-    let mut out = Vec::new();
-    for symbol in crate::workspace_symbols::workspace_types(db) {
-        if !keep(symbol.kind) || (wanted.score)(&symbol.name).is_none() {
-            continue;
-        }
-        let Some(symbol_file) = db.lookup_file(symbol.file) else {
-            continue;
-        };
-        let symbol_package = file_package(db, symbol_file);
-        let top_level = symbol.container == symbol_package;
-        let fqn: SmolStr = if symbol.container.is_empty() {
-            symbol.name.clone()
-        } else {
-            format!("{}.{}", symbol.container, symbol.name).into()
-        };
-        if wanted.named.contains(fqn.as_str()) {
-            continue;
-        }
-        let (score, import, insert) = if symbol.file == here {
-            (40, None, None)
-        } else if top_level && symbol_package == package {
-            if imports.clashes(&symbol.name, &fqn) {
-                imports.offer(&symbol.name, &fqn)
-            } else {
-                (20, None, None)
-            }
-        } else if imports.names(&fqn) {
-            (30, None, None)
-        } else if top_level
-            // A member type of another file is imported by its qualified
-            // name (REQ-9334).
-            || workspace_type_is_importable(db, file, symbol, &symbol_package)
-        {
-            imports.offer(&symbol.name, &fqn)
-        } else {
-            continue;
-        };
-        out.push(CompletionItem {
-            label: symbol.name.clone(),
-            kind: type_kind(symbol.kind),
-            detail: Some(fqn.to_string()),
-            snippet: None,
-            import,
-            insert,
-            deprecated: symbol.deprecated,
-            target: Some(NavTarget {
-                file: symbol.file,
-                full_range: symbol.range,
-                focus_range: symbol.selection_range,
-            }),
-            symbol: Some(SymbolId {
-                key: type_key(&symbol_package, &fqn),
-                archive: None,
-                usage: None,
-            }),
-            remove: None,
-            stub: None,
-            score,
-        });
-    }
-    // Telling a classpath annotation apart needs its stub, so the ranking
-    // asks only of the candidates it keeps (REQ-9320).
-    out.extend(library_types(
-        db, file, &package, &imports, implicit, wanted,
-    ));
-    out
-}
-
-/// Enclosing and inherited member types need no import: the member types of
-/// each class around the cursor, the innermost first.
-fn enclosing_member_types(access: &Access<'_>) -> Vec<CompletionItem> {
-    let mut in_scope = Vec::new();
-    for (depth, &tid) in access.classes.iter().enumerate() {
-        for mut item in member_types(access, tid) {
-            item.score -= 5 * i32::try_from(depth).unwrap_or(0);
-            in_scope.push(item);
-        }
-    }
-    in_scope
-}
-
-/// The qualified names of the member types `in_scope`, which stand for the
-/// types of those names.
-fn names_of(in_scope: &[CompletionItem]) -> FxHashSet<&str> {
-    in_scope
-        .iter()
-        .filter_map(|item| item.detail.as_deref())
-        .collect()
-}
-
-/// The `SymbolId` key of the type `fqn` names in `package`: its binary
-/// name, with `/` between packages and `$` before a nested type.
-fn type_key(package: &str, fqn: &str) -> SmolStr {
-    let nested = fqn
-        .strip_prefix(package)
-        .map_or(fqn, |rest| rest.trim_start_matches('.'));
-    let classes = nested.replace('.', "$");
-    if package.is_empty() {
-        classes.into()
-    } else {
-        format!("{}/{classes}", package.replace('.', "/")).into()
-    }
-}
-
-fn type_kind(kind: crate::structure::SymbolKind) -> CompletionKind {
-    use crate::structure::SymbolKind as S;
-    match kind {
-        S::Interface | S::Annotation => CompletionKind::Interface,
-        S::Enum => CompletionKind::Enum,
-        _ => CompletionKind::Class,
-    }
-}
-
-/// The simple names of the member types each classpath class declares, by
-/// the declaring class's binary name, `p.Outer$Inner` for a nested one. An
-/// anonymous or local class, whose binary name goes on with a digit after
-/// `$`, is no member type.
-#[salsa::tracked(returns(clone))]
-pub(crate) fn classpath_member_types(db: &dyn Db) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>> {
-    let Some(classpath) = db.classpath() else {
-        return Arc::default();
-    };
-    let index = vlie_stubs::classpath_class_index(db, classpath);
-    let mut out: FxHashMap<SmolStr, Vec<SmolStr>> = FxHashMap::default();
-    for fqn in index.classes() {
-        let Some((outer, simple)) = fqn.rsplit_once('$') else {
-            continue;
-        };
-        if simple.is_empty() || simple.starts_with(|c: char| c.is_ascii_digit()) {
-            continue;
-        }
-        out.entry(SmolStr::new(outer))
-            .or_default()
-            .push(SmolStr::new(simple));
-    }
-    for names in out.values_mut() {
-        names.sort_unstable();
-    }
-    Arc::new(out)
-}
-
-/// The packages and types an import can name after `qualifier`.
-fn imports(db: &dyn Db, qualifier: &str) -> Vec<CompletionItem> {
-    let mut out = Vec::new();
-    let mut seen = FxHashSet::default();
-    let under = |name: &str| -> Option<String> {
-        let rest = if qualifier.is_empty() {
-            name
-        } else {
-            name.strip_prefix(qualifier)?.strip_prefix('.')?
-        };
-        (!rest.is_empty()).then(|| rest.split('.').next().unwrap_or(rest).to_owned())
-    };
-    if let Some(classpath) = db.classpath() {
-        let index = vlie_stubs::classpath_class_index(db, classpath);
-        for package in index.packages() {
-            if let Some(next) = under(package)
-                && seen.insert(next.clone())
-            {
-                out.push(simple_item(next, CompletionKind::Module));
-            }
-        }
-        for fqn in index.classes().filter(|f| !f.contains('$')) {
-            if let Some(next) = under(fqn)
-                && !fqn[qualifier.len()..].trim_start_matches('.').contains('.')
-                && seen.insert(next.clone())
-            {
-                // The qualified name lets the ranking drop a class the file
-                // can't name.
-                out.push(CompletionItem {
-                    detail: Some(fqn.to_owned()),
-                    ..simple_item(next, CompletionKind::Class)
-                });
-            }
-        }
-    }
-    for symbol in crate::workspace_symbols::workspace_types(db) {
-        let fqn = format!("{}.{}", symbol.container, symbol.name);
-        if let Some(next) = under(&fqn)
-            && seen.insert(next.clone())
-        {
-            let kind = if fqn[qualifier.len()..].trim_start_matches('.').contains('.') {
-                CompletionKind::Module
-            } else {
-                type_kind(symbol.kind)
-            };
-            out.push(simple_item(next, kind));
-        }
-    }
-    out
-}
-
-/// The compiler-generated column properties of a typed schema receiver.
-fn schema_items<'db>(site: &Site<'db>, receiver: Type<'db>) -> Vec<CompletionItem> {
-    let db = site.access.db;
-    if !vlie_infer::dataframe_enabled(db, site.access.file.file_id(db)) {
-        return Vec::new();
-    }
-    vlie_infer::schema_properties(db, site.access.view, receiver)
-        .into_iter()
-        .map(|(member, name, ty)| {
-            let mut item = simple_item(name.to_string(), CompletionKind::Property);
-            item.detail = Some(
-                vlie_infer::TypePrinter::new(db)
-                    .with_kotlin_style(true)
-                    .display_type(ty),
-            );
-            item.target = def_target(db, &DefKind::Property(member));
-            item
-        })
-        .collect()
-}
-
-fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
-    CompletionItem {
-        label: label.into(),
-        kind,
-        detail: None,
-        snippet: None,
-        import: None,
-        insert: None,
-        deprecated: false,
-        target: None,
-        symbol: None,
-        remove: None,
-        stub: None,
-        score: 0,
-    }
-}
-
-/// The file's imports, to tell an imported type from one to import and
-/// from a clash.
-struct Imports {
-    /// The qualified names imported, by simple name, so asking about each
-    /// type of a classpath doesn't walk them all.
-    named: FxHashMap<SmolStr, Vec<String>>,
-    stars: Vec<String>,
-    /// The names imports give under an alias, with the alias.
-    aliases: Vec<(String, SmolStr)>,
-}
-
-impl Imports {
-    fn of(db: &dyn Db, file: SourceFile) -> Imports {
-        let tree = vlie_def::queries::item_tree(db, file);
-        let dotted = |path: &[vlie_def::Name]| {
-            path.iter()
-                .map(|n| n.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-        };
-        let mut named: FxHashMap<SmolStr, Vec<String>> = FxHashMap::default();
-        let mut name = |fqn: String| {
-            named
-                .entry(SmolStr::new(simple_name(&fqn)))
-                .or_default()
-                .push(fqn);
-        };
-        let mut stars = Vec::new();
-        let mut aliases = Vec::new();
-        for import in tree.imports.iter() {
-            match import {
-                ImportItem::Named {
-                    path,
-                    alias: Some(alias),
-                    ..
-                } => {
-                    aliases.push((dotted(path), alias.as_str().into()));
-                    name(dotted(path));
-                }
-                ImportItem::Named { path, .. } => name(dotted(path)),
-                ImportItem::Star { path, .. } => stars.push(dotted(path)),
-                _ => {}
-            }
-        }
-        Imports {
-            named,
-            stars,
-            aliases,
-        }
-    }
-
-    /// The alias an import gives `fqn`, which the file then calls it by.
-    fn alias(&self, fqn: &str) -> Option<&SmolStr> {
-        self.aliases
-            .iter()
-            .find_map(|(name, alias)| (name == fqn).then_some(alias))
-    }
-
-    /// The packages the imports name something of.
-    fn packages(&self) -> impl Iterator<Item = SmolStr> + '_ {
-        let named = self
-            .named
-            .values()
-            .flatten()
-            .map(|name| name.rsplit_once('.').map_or("", |(package, _)| package));
-        named
-            .chain(self.stars.iter().map(String::as_str))
-            .map(SmolStr::new)
-    }
-
-    /// Whether an import already brings `fqn` into scope.
-    fn names(&self, fqn: &str) -> bool {
-        self.named
-            .get(simple_name(fqn))
-            .is_some_and(|named| named.iter().any(|n| n == fqn))
-            || fqn
-                .rsplit_once('.')
-                .is_some_and(|(package, _)| self.stars.iter().any(|s| s == package))
-    }
-
-    /// Whether another import already holds the simple name of `fqn`, which
-    /// the file then can't use for `fqn`.
-    fn clashes(&self, simple: &str, fqn: &str) -> bool {
-        self.named
-            .get(simple)
-            .is_some_and(|named| named.iter().any(|n| n != fqn))
-    }
-
-    /// The score, import and inserted text for a type that needs an import:
-    /// the import, or the qualified name when another import already holds
-    /// the simple name (REQ-1349).
-    fn offer(&self, simple: &str, fqn: &str) -> (i32, Option<SmolStr>, Option<String>) {
-        if self.clashes(simple, fqn) {
-            (5, None, Some(fqn.to_owned()))
-        } else {
-            (5, Some(fqn.into()), None)
-        }
-    }
-}
-
-/// The last segment of the qualified name `fqn`.
-fn simple_name(fqn: &str) -> &str {
-    fqn.rsplit_once('.').map_or(fqn, |(_, simple)| simple)
-}
-
-/// How `name` matches the typed prefix, as SPC-0300 scores it, or `None`
-/// when it doesn't match at all.
-fn name_score(name: &str, prefix: &str, lowered: &str) -> Option<i32> {
-    if prefix.is_empty() {
-        return Some(0);
-    }
-    if name == prefix {
-        return Some(30);
-    }
-    if name.starts_with(prefix) {
-        return Some(22);
-    }
-    // Most of a classpath's names don't match, so an ASCII name is ruled out
-    // before anything is allocated: the letters of every match below are in
-    // the name in order.
-    if name.is_ascii() && lowered.is_ascii() {
-        let mut bytes = name.bytes();
-        let in_order = |c: u8| bytes.any(|b| b.eq_ignore_ascii_case(&c));
-        if !lowered.bytes().all(in_order) {
-            return None;
-        }
-    }
-    let lower = name.to_lowercase();
-    if lower.starts_with(lowered) {
-        return Some(20);
-    }
-    if crate::workspace_symbols::camel_case_matches(name, prefix) {
-        return Some(10);
-    }
-    let mut chars = lower.chars();
-    lowered.chars().all(|c| chars.any(|h| h == c)).then_some(5)
-}
-
-fn in_scope(node: &SyntaxNode, at: TextSize) -> bool {
-    let scope = node.ancestors().skip(1).find(|n| {
-        matches!(
-            n.kind(),
-            SyntaxKind::BLOCK
-                | SyntaxKind::KT_BLOCK
-                | SyntaxKind::METHOD_DECL
-                | SyntaxKind::CONSTRUCTOR_DECL
-                | SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::LAMBDA_EXPR
-                | SyntaxKind::KT_LAMBDA_EXPR
-                | SyntaxKind::FOR_STMT
-                | SyntaxKind::FOR_EACH_STMT
-                | SyntaxKind::KT_FOR_STMT
-                | SyntaxKind::CATCH_CLAUSE
-        )
-    });
-    scope.is_some_and(|s| s.text_range().contains(at))
-}
-
-fn declared_class<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    declaration: &SyntaxNode,
-) -> Option<TypeId<'db>> {
-    let child = declaration.children().find(|child| {
-        matches!(
-            child.kind(),
-            SyntaxKind::CLASS_TYPE | SyntaxKind::KT_USER_TYPE
-        )
-    })?;
-    let segments = crate::navigation::name_segments(&child);
-    let enclosing = segments
-        .first()
-        .map(crate::navigation::enclosing_class_path)
-        .unwrap_or_default();
-    let tid = crate::navigation::resolve_segments(db, file, &segments, &enclosing)?;
-    (!tid.is(db, vlie_salsa::WellKnownType::KotlinBoolean)).then_some(tid)
+        file,
+        &root,
+        before,
+        &cursor,
+        Typed::new(prefix, replace),
+    )
+    .completions()
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::sync::Arc;
 
     use vlie_salsa::TestDb;
 
+    use super::ranking::{GATHERED, LIMIT, rank_candidates};
     use super::*;
+    use crate::implementation::class_of;
 
     thread_local! {
         static PANIC_IN_GATHER: Cell<bool> = const { Cell::new(false) };
@@ -2055,7 +470,7 @@ mod tests {
             assert_eq!(found.replace, replace, "{language:?}");
             assert_eq!(labels(&found), ["getCount"], "{language:?}");
             assert_eq!(
-                inline_completion(db.db(), file, offset),
+                inline_suggestion(completion(db.db(), file, offset)),
                 Some(InlineSuggestion {
                     replace,
                     text: "getCount".to_owned()
@@ -2187,14 +602,19 @@ mod tests {
             let at = end_of(text, "= coun");
             let empty = completion(db.db(), file, at);
             assert!(empty.items.is_empty() && empty.incomplete && empty.replace.is_empty());
-            assert!(inline_completion(db.db(), file, at).is_none());
+            assert!(inline_suggestion(completion(db.db(), file, at)).is_none());
             *logs.lock() = Some(Vec::new());
             for level in [OpenFilesParsed, FullyParsed] {
                 db.set_availability(level);
                 let found = completion(db.db(), file, at);
                 assert!(found.incomplete);
                 assert_eq!(labels(&found), ["count"]);
-                assert_eq!(inline_completion(db.db(), file, at).unwrap().text, "count");
+                assert_eq!(
+                    inline_suggestion(completion(db.db(), file, at))
+                        .unwrap()
+                        .text,
+                    "count"
+                );
                 let all = completion(db.db(), file, end_of(text, "x = "));
                 for name in ["Box", "arg", "count", "return"] {
                     assert!(labels(&all).contains(&name), "{name}: {all:?}");
@@ -2248,6 +668,28 @@ mod tests {
                 assert!(names.contains(&local), "{level:?} {names:?}");
                 assert!(!names.contains(&other), "{level:?} {names:?}");
             }
+        }
+    }
+
+    /// A member of an anonymous class is in scope in that class's body only.
+    #[test]
+    fn early_completion_keeps_anonymous_members_in_their_class() {
+        for (language, text) in [
+            (
+                Language::Java,
+                "class C { void f() { var o = new Object() { int hiddenField; void hiddenCall() {} }; h } }",
+            ),
+            (
+                Language::Kotlin,
+                "fun f() { val o = object { val hiddenField = 1; fun hiddenCall() {} }; h }",
+            ),
+        ] {
+            let mut db = TestDb::at_availability(vlie_salsa::AvailabilityLevel::OpenFilesParsed);
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(text, "; h"));
+            let names = labels(&found);
+            assert!(!names.iter().any(|n| n.starts_with("hidden")), "{names:?}");
         }
     }
 
@@ -2335,7 +777,7 @@ mod tests {
     /// a typed prefix, and none without a prefix or when the top two tie,
     /// in Java and Kotlin.
     #[test]
-    fn inline_completion_suggests_the_first_candidate_after_a_prefix() {
+    fn inline_suggestion_is_the_first_candidate_after_a_prefix() {
         let cases = [
             (
                 true,
@@ -2366,15 +808,16 @@ mod tests {
             let file = add(&mut db, text);
             let tie = add(&mut db, tied);
             db.seal_workspace();
-            let suggested = inline_completion(db.db(), file, end_of(text, typed)).map(|s| s.text);
+            let suggested =
+                inline_suggestion(completion(db.db(), file, end_of(text, typed))).map(|s| s.text);
             assert_eq!(suggested.as_deref(), Some("counter"), "java {java}");
             assert_eq!(
-                inline_completion(db.db(), file, end_of(text, empty)),
+                inline_suggestion(completion(db.db(), file, end_of(text, empty))),
                 None,
                 "java {java}"
             );
             assert_eq!(
-                inline_completion(db.db(), tie, end_of(tied, tied_at)),
+                inline_suggestion(completion(db.db(), tie, end_of(tied, tied_at))),
                 None,
                 "java {java}"
             );
@@ -2598,7 +1041,7 @@ mod tests {
 
     #[test]
     fn nameless_kotlin_snippet_omits_platform_markers() {
-        let ty = TypeRef::named([], vlie_def::Name::new("String"));
+        let ty = vlie_def::TypeRef::named([], vlie_def::Name::new("String"));
         assert_eq!(
             method_snippet("put", &[(None, ty)], true),
             "put(${1:String})$0"
@@ -2797,7 +1240,8 @@ mod tests {
         let file = db.add_java(text).0;
         let _jar = classpath_of(&mut db, &REMOTE_TYPES);
         db.seal_workspace();
-        let this = SymbolId::of_classpath_name(db.db(), "x.This").unwrap();
+        let this = SymbolId::of_classpath_name_in(db.db(), vlie_def::ClassViewKey::POOL, "x.This")
+            .unwrap();
         let mut counts = vlie_salsa::UsageCounts::default();
         counts.overall.insert(this.index_key(), 100_000);
         let stats = vlie_salsa::CompletionStats::new(db.db(), Arc::new(counts));
@@ -3212,6 +1656,16 @@ mod tests {
     /// REQ-9314: a cursor inside a block comment that isn't a doc comment
     /// gets no item, and one just after the comment gets the names again.
     #[test]
+    fn a_backslash_before_the_end_of_a_comment_escapes_nothing() {
+        let text = "class A { int size; void f() { /* C:\\*/ } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "*/"));
+        assert!(labels(&found).contains(&"size"), "{:?}", labels(&found));
+    }
+
+    #[test]
     fn nothing_is_offered_inside_a_block_comment() {
         let text = "class A { int count;\n    void f() {\n        /* co */ co\n    }\n}\n";
         let mut db = TestDb::new();
@@ -3305,6 +1759,34 @@ mod tests {
             names.contains(&"if") && names.contains(&"return"),
             "{names:?}"
         );
+    }
+
+    /// REQ-9318: the body after a Kotlin statement's header, `else`, `do` or
+    /// a `when` arrow starts a statement, as it does in Java.
+    #[test]
+    fn a_kotlin_statement_body_keeps_the_statement_keywords() {
+        let members: String = (0..150).map(|n| format!("fun a{n:03}() {{}}\n")).collect();
+        for body in [
+            "if (b) ",
+            "if (b) {} else ",
+            "while (b) ",
+            "for (i in 0..1) ",
+            "do ",
+            "when (b) { true -> ",
+            "g { ",
+            "g { x -> ",
+        ] {
+            let text = format!("class A {{\n{members}fun f(b: Boolean) {{ {body}\n}} }}");
+            let mut db = TestDb::new();
+            let file = db.add_kotlin(&text).0;
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(&text, body));
+            let names = labels(&found);
+            assert!(found.incomplete, "the cap applies: {names:?}");
+            for keyword in ["return", "while", "throw"] {
+                assert!(names.contains(&keyword), "{body}: {names:?}");
+            }
+        }
     }
 
     /// REQ-9320: after `@` a JDK annotation type is offered, and a JDK class
@@ -4060,9 +2542,52 @@ class A {
         assert!(!names.contains(&"Nullable"), "with a JDK: {names:?}");
         assert_eq!(found.replace, TextRange::empty(at));
     }
+
+    /// REQ-8773: the detail of a method shows a parameter that takes any
+    /// number of arguments as its language declares it, not as an array.
+    #[test]
+    fn a_variadic_parameter_shows_as_declared() {
+        let java = "class J { static void many(int n, String... rest) {} \
+                    void f() { man; J.man; } }";
+        let kotlin = "fun many(n: Int, vararg rest: Int) {}\n\
+                      class K { fun many(vararg own: Int) {} }\n\
+                      fun f(k: K) { man; k.man; J.man; many(res) }";
+        let mut db = TestDb::new();
+        let java_file = db.add_java(java).0;
+        let kotlin_file = db.add_kotlin(kotlin).0;
+        db.seal_workspace();
+        let detail = |file, text: &str, needle: &str, label: &str| {
+            let found = completion(db.db(), file, end_of(text, needle));
+            let item = found.items.into_iter().find(|i| i.label == label);
+            item.unwrap_or_else(|| panic!("no {label} after {needle}"))
+                .detail
+                .unwrap()
+        };
+        let many = "(int n, String... rest)";
+        assert_eq!(detail(java_file, java, "{ man", "many"), many);
+        assert_eq!(detail(java_file, java, "J.man", "many"), many);
+        let own = detail(kotlin_file, kotlin, "k.man", "many");
+        assert!(own.starts_with("(vararg own: Int)"), "{own}");
+        let top = detail(kotlin_file, kotlin, "{ man", "many");
+        assert!(top.starts_with("(n: Int, vararg rest: Int)"), "{top}");
+        let from_java = detail(kotlin_file, kotlin, "J.man", "many");
+        assert!(from_java.contains("vararg rest: String"), "{from_java}");
+        let named = detail(kotlin_file, kotlin, "many(res", "rest =");
+        assert_eq!(named, "vararg rest: Int");
+    }
 }
 
 #[cfg(test)]
+mod cursor_token_tests;
+#[cfg(test)]
+mod expected_tests;
+#[cfg(test)]
 mod library_types_tests;
 #[cfg(test)]
+mod postfix_tests;
+#[cfg(test)]
 mod top_level_tests;
+#[cfg(test)]
+mod types_tests;
+#[cfg(test)]
+mod unclosed_tests;

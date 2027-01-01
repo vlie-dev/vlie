@@ -9,6 +9,7 @@ use gen_lsp_types::{
     SignatureInformation,
 };
 
+use crate::capabilities::Negotiated;
 use crate::document::Document;
 use crate::executor::on_document;
 use crate::router::Router;
@@ -54,21 +55,6 @@ fn markdown(value: String) -> MarkupContent {
     }
 }
 
-/// The active parameter for one overload, including the last vararg
-/// parameter when additional arguments belong to it (REQ-9878).
-fn active_parameter(
-    index: usize,
-    count: usize,
-    variadic: bool,
-    null_active: bool,
-) -> Option<ActiveParameter> {
-    if count == 0 || (index >= count && !variadic) {
-        return null_active.then_some(ActiveParameter::Null);
-    }
-    let active = u32::try_from(index.min(count - 1)).ok()?;
-    Some(ActiveParameter::Int(active))
-}
-
 /// Register the hover and signature help handlers.
 pub fn register(router: &mut Router<ServerState>) {
     router.request::<HoverRequest, _>(|state, params| {
@@ -106,10 +92,7 @@ pub fn register(router: &mut Router<ServerState>) {
 
     router.request::<SignatureHelpRequest, _>(|state, params| {
         let at = params.text_document_position_params;
-        let negotiated = state.client.filter().negotiated();
-        let null_active = negotiated.signature_null_active_parameter;
-        let per_signature = negotiated.signature_active_parameter;
-        let offsets = negotiated.signature_label_offsets;
+        let negotiated = state.client.filter().negotiated().clone();
         on_document::<SignatureHelpRequest, _, _>(
             state,
             &at.text_document.uri,
@@ -119,55 +102,72 @@ pub fn register(router: &mut Router<ServerState>) {
                 // read-only, so it has no call to help with.
                 let file = document.workspace()?;
                 let help = vlie_service::signature_help(db, file, text.offset(at.position))?;
-                let active = |signature: &vlie_service::signature::Signature| {
-                    active_parameter(
-                        help.active_parameter,
-                        signature.parameters.len(),
-                        signature.variadic,
-                        null_active,
-                    )
-                };
-                let global_active = if per_signature {
-                    None
-                } else {
-                    help.signatures
-                        .get(help.active_signature)
-                        .or_else(|| help.signatures.first())
-                        .and_then(active)
-                };
-                let signatures = help
-                    .signatures
-                    .into_iter()
-                    .map(|signature| {
-                        let active_parameter = if per_signature {
-                            active(&signature)
-                        } else {
-                            None
-                        };
-                        let parameters =
-                            parameters(&signature.label, &signature.parameters, offsets);
-                        SignatureInformation {
-                            label: signature.label,
-                            documentation: signature
-                                .documentation
-                                .map(|d| Documentation::MarkupContent(markdown(d))),
-                            parameters: Some(parameters),
-                            active_parameter,
-                        }
-                    })
-                    .collect();
-                Some(SignatureHelp {
-                    signatures,
-                    active_signature: u32::try_from(help.active_signature).ok(),
-                    active_parameter: global_active,
-                })
+                Some(signature_help(help, &negotiated))
             },
         )
     });
 }
 
+/// `help` as a client with the capabilities `negotiated` reads it.
+fn signature_help(help: vlie_service::SignatureHelp, negotiated: &Negotiated) -> SignatureHelp {
+    let per_signature = negotiated.signature_active_parameter;
+    let null_active = negotiated.signature_null_active_parameter;
+    let offsets = negotiated.signature_label_offsets;
+    // A client that reads each signature's own needs no other.
+    let global_active = if per_signature {
+        None
+    } else {
+        help.signatures
+            .get(help.active_signature)
+            .or_else(|| help.signatures.first())
+            .and_then(|signature| active_parameter(signature, null_active))
+    };
+    let signatures = help
+        .signatures
+        .into_iter()
+        .map(|signature| {
+            let active_parameter = if per_signature {
+                active_parameter(&signature, null_active)
+            } else {
+                None
+            };
+            let parameters = parameters(&signature.label, &signature.parameters, offsets);
+            SignatureInformation {
+                label: signature.label,
+                documentation: signature
+                    .documentation
+                    .map(|d| Documentation::MarkupContent(markdown(d))),
+                parameters: Some(parameters),
+                active_parameter,
+            }
+        })
+        .collect();
+    SignatureHelp {
+        signatures,
+        active_signature: u32::try_from(help.active_signature).ok(),
+        active_parameter: global_active,
+    }
+}
+
+/// The active parameter for one overload, including the last vararg
+/// parameter when additional arguments belong to it (REQ-9878). The service
+/// maps the argument at the cursor to it. Where no parameter takes that
+/// argument none is active, which `null` says to a client that takes it.
+fn active_parameter(
+    signature: &vlie_service::Signature,
+    null_active: bool,
+) -> Option<ActiveParameter> {
+    let Some(index) = signature.active_parameter else {
+        return null_active.then_some(ActiveParameter::Null);
+    };
+    let active = u32::try_from(index).ok()?;
+    Some(ActiveParameter::Int(active))
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -185,5 +185,39 @@ mod tests {
             plain[0].label,
             ParameterInformationLabel::String("é😀: Int".into())
         );
+    }
+
+    /// REQ-8777, REQ-9878: each overload marks the parameter it passes the
+    /// argument at the cursor to, for a client that declares
+    /// `activeParameterSupport`; any other gets the active overload's alone.
+    #[test]
+    fn each_overload_marks_its_own_active_parameter() {
+        let text = "fun g(a: Int, b: Int) {}\nfun g(b: Int, a: Int, c: Int) {}\nfun g() {}\n\
+                    fun f() { g(b = 1, a = 2) }\n";
+        let mut db = vlie_salsa::TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let at = u32::try_from(text.find("1, a").unwrap()).unwrap();
+        let help = vlie_service::signature_help(db.db(), file, at.into()).unwrap();
+        for (support, each, active) in [
+            (
+                json!({"activeParameterSupport": true}),
+                [json!(1), json!(0), json!(null)],
+                json!(null),
+            ),
+            (json!({}), [json!(null), json!(null), json!(null)], json!(1)),
+        ] {
+            let capabilities = json!({"textDocument": {"signatureHelp": {
+                "signatureInformation": support
+            }}});
+            let negotiated = Negotiated::of(&capabilities);
+            let shown = signature_help(help.clone(), &negotiated);
+            let shown = serde_json::to_value(shown).unwrap();
+            assert_eq!(shown["activeSignature"], json!(0), "{shown}");
+            let found =
+                [0, 1, 2].map(|index| shown["signatures"][index]["activeParameter"].clone());
+            assert_eq!(found, each, "{shown}");
+            assert_eq!(shown["activeParameter"], active, "{shown}");
+        }
     }
 }

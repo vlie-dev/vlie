@@ -18,8 +18,10 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_salsa::{CompletionStats, Db, SourceFile};
 
-use super::{CompletionItem, CompletionKind, GATHERED, Imports};
-use crate::importable::{ClasspathType, classpath_types};
+use super::imports::{Imports, Offer};
+use super::ranking::GATHERED;
+use super::{CompletionItem, CompletionKind};
+use crate::importable::{ClasspathType, cancellable, classpath_types};
 use crate::symbol::SymbolId;
 
 /// What a list of types is asked for.
@@ -31,9 +33,6 @@ pub(super) struct Wanted<'a> {
     /// The qualified names other candidates stand for already.
     pub(super) named: &'a FxHashSet<&'a str>,
 }
-
-/// The score, import and inserted text of an item.
-type Offer = (i32, Option<SmolStr>, Option<String>);
 
 /// The classpath types `wanted` asks for that can rank among the best
 /// [`GATHERED`], in the order of [`classpath_types`]. `package` is the
@@ -61,8 +60,8 @@ pub(super) fn library_types(
     };
     let mut kept: Vec<usize> = Vec::new();
     let mut others: Vec<(Reverse<i32>, usize)> = Vec::new();
-    for (at, ty) in types.iter().enumerate() {
-        let Some(score) = (wanted.score)(&ty.simple) else {
+    for (at, ty) in cancellable(db, types.iter()).enumerate() {
+        let Some(score) = (wanted.score)(imports.alias(&ty.fqn).unwrap_or(&ty.simple)) else {
             continue;
         };
         if wanted.named.contains(ty.fqn.as_str()) {
@@ -82,14 +81,14 @@ pub(super) fn library_types(
     kept.extend(others.into_iter().map(|(_, at)| at));
     kept.sort_unstable();
     kept.into_iter()
-        .map(|at| {
+        .filter_map(|at| {
             let ty = &types[at];
-            let (score, import, insert) = near(ty, package, imports, implicit).map_or_else(
-                || imports.offer(&ty.simple, &ty.fqn),
-                |score| -> Offer { (score, None, None) },
-            );
-            CompletionItem {
-                label: ty.simple.clone(),
+            let (score, import, insert): Offer = match near(ty, package, imports, implicit) {
+                Some(score) => (score, None, None),
+                None => imports.offer(&ty.package, &ty.simple, &ty.fqn)?,
+            };
+            Some(CompletionItem {
+                label: imports.alias(&ty.fqn).unwrap_or(&ty.simple).clone(),
                 kind: CompletionKind::Class,
                 detail: Some(ty.fqn.to_string()),
                 snippet: None,
@@ -101,16 +100,18 @@ pub(super) fn library_types(
                 remove: None,
                 stub: None,
                 score,
-            }
+            })
         })
         .collect()
 }
 
 /// The score of a type the file names without an import: one of its own
 /// package, an imported one or an implicit one, unless another import holds
-/// the simple name.
+/// the simple name. One imported under an alias goes by the alias alone.
 fn near(ty: &ClasspathType, package: &str, imports: &Imports, implicit: &[&str]) -> Option<i32> {
-    if imports.clashes(&ty.simple, &ty.fqn) {
+    if imports.alias(&ty.fqn).is_some() {
+        Some(30)
+    } else if imports.clashes(&ty.simple, &ty.fqn) {
         None
     } else if ty.is_top_level() && ty.package == package {
         Some(20)

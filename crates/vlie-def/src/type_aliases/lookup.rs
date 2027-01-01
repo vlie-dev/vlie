@@ -157,13 +157,13 @@ impl<'db> QualifiedLookup<'db> {
 ///    import renames is only in scope under its new name.
 ///
 /// For a qualified name (`qualifier` non-empty), looks for the leading segment
-/// in the same scopes. Each class it denotes in one scope is followed through
-/// the remaining segments: visible member classes (`nested_type_in`) and, on
-/// the last segment, visible member classes or declared member aliases
-/// (`declared_type_alias`). A scope where no class has the whole path leaves it
-/// to the next one, and one where several have it is ambiguous. A typealias
-/// qualifies no nested classifier. If no scope has the path, resolves it from
-/// the root package.
+/// in the same scopes, where no type parameter answers. Each class it denotes
+/// in one scope is followed through the remaining segments: visible member
+/// classes (`nested_type_in`) and, on the last segment, visible member classes
+/// or declared member aliases (`declared_type_alias`). A scope where no class
+/// has the whole path leaves it to the next one, and one where several have it
+/// is ambiguous. A typealias qualifies no nested classifier. If no scope has
+/// the path, resolves it from the root package.
 pub fn lookup_kotlin_classifier<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
@@ -453,8 +453,12 @@ fn lookup_qualified<'db>(
     };
     // Each scope answers for the whole name: a class of the head's name that
     // has no such member leaves it to the next scope.
+    let head_scope = ClassifierScope {
+        type_parameters: scope.type_parameters.for_qualifier(),
+        ..scope
+    };
     let in_enclosing =
-        lookup_enclosing_simple_inner(db, scope, head.as_str(), include_inaccessible);
+        lookup_enclosing_simple_inner(db, head_scope, head.as_str(), include_inaccessible);
     if let Some(found) = member_path(db, view, site, in_enclosing, rest, name.as_str()) {
         return found;
     }

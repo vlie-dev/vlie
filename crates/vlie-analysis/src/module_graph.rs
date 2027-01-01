@@ -54,11 +54,10 @@ pub(crate) use diagnostics::set_memo_capacity;
 use module_path::ModulePath;
 pub(crate) use module_path::option_modules;
 use placement_checks::placement;
-pub(crate) use syntax::file_package;
 use syntax::{
-    directive_has_modifier, directive_operand_segments, directive_operands, module_name,
-    nameref_ident, split_operands,
+    directive_has_modifier, directive_operands, module_name, nameref_ident, split_operands,
 };
+pub(crate) use syntax::{directive_operand_segments, file_package};
 use warnings::{visible_outside_package, warning_runs};
 
 /// A required module and its transitive-readability flag.

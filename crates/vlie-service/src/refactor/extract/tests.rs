@@ -4,6 +4,9 @@
 use super::*;
 use vlie_salsa::TestDb;
 
+mod constants;
+mod movement;
+
 fn range(text: &str, expression: &str) -> TextRange {
     TextRange::at(
         (text.find(expression).unwrap() as u32).into(),

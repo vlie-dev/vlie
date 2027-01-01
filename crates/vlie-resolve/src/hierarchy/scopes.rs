@@ -181,10 +181,13 @@ enum ScopeName<'db> {
     Missing,
 }
 
+/// What `head` names among the local classes of `func`'s body in scope at
+/// `at` and, when `parameters` includes them, `func`'s type parameters.
 fn body_scope_name<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     at: Option<rowan::TextSize>,
+    parameters: TypeParameterScope,
     head: &str,
 ) -> ScopeName<'db> {
     let body = &function_body(db, func).body;
@@ -212,6 +215,9 @@ fn body_scope_name<'db>(
         .and_then(|i| local_class_type_id(db, body, func, i));
     if let Some(local) = local {
         return ScopeName::Class(local);
+    }
+    if !parameters.includes() {
+        return ScopeName::Missing;
     }
     if func.inner_class(db).is_some() {
         if let Some((class, member_index)) = vlie_hir::inner_method_member(db, func)
@@ -346,6 +352,7 @@ fn class_in_scopes_bounded<'db>(
             first_binding(
                 written
                     .type_parameters
+                    .at_head(ty)
                     .classes(db, view, written.enclosing)
                     .map(|(class, parameters)| {
                         class_scope_name(
@@ -371,10 +378,11 @@ fn class_in_scopes_bounded<'db>(
 fn declaring_body_scope_name<'db>(
     db: &'db dyn Db,
     class: TypeId<'db>,
+    parameters: TypeParameterScope,
     head: &str,
 ) -> ScopeName<'db> {
     declaring_body_scope(db, class).map_or(ScopeName::Missing, |(func, at)| {
-        body_scope_name(db, func, at, head)
+        body_scope_name(db, func, at, parameters, head)
     })
 }
 
@@ -401,7 +409,8 @@ fn body_class_captures_outer(db: &dyn Db, class: TypeId<'_>, is_kotlin: bool) ->
 }
 
 /// The name within enclosing classes, including the captured local type
-/// declarations in the bodies that create those classes.
+/// declarations in the bodies that create those classes. `innermost` is the
+/// type parameter scope the name is written in.
 #[expect(
     clippy::too_many_arguments,
     reason = "internal body-scope walk threading alias arguments and depth"
@@ -410,13 +419,14 @@ fn body_class_scope_name<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
     enclosing: &[TypeId<'db>],
+    innermost: TypeParameterScope,
     head: &str,
     head_args: &[TypeRef],
     header: Option<TypeId<'db>>,
     depth: usize,
     resolve_arg: &dyn Fn(&TypeRef, usize) -> Option<TypeId<'db>>,
 ) -> ScopeName<'db> {
-    let mut parameters = TypeParameterScope::for_file(db, imports.file());
+    let mut parameters = innermost;
     let view = imports.view(db);
     let is_kotlin = imports.language().is_kotlin();
     for &class in enclosing {
@@ -434,7 +444,7 @@ fn body_class_scope_name<'db>(
             ScopeName::Missing => {}
             found => return found,
         }
-        match declaring_body_scope_name(db, class, head) {
+        match declaring_body_scope_name(db, class, innermost, head) {
             ScopeName::Missing => {}
             found => return found,
         }
@@ -486,6 +496,7 @@ fn class_in_body_bounded<'db>(
         own_parameters: &own_names,
         ..TypeScope::in_classes(db, scope.file(), enclosing)
     };
+    let parameters = written.type_parameters.at_head(ty);
     let resolve_arg = |arg: &TypeRef, next_depth: usize| {
         class_in_body_bounded(db, scope, owner, enclosing, own_params, arg, next_depth)
     };
@@ -496,11 +507,12 @@ fn class_in_body_bounded<'db>(
         written,
         ty,
         depth,
-        |head| match declaring_body_scope_name(db, owner, head) {
+        |head| match declaring_body_scope_name(db, owner, parameters, head) {
             ScopeName::Missing => body_class_scope_name(
                 db,
                 imports,
                 enclosing,
+                parameters,
                 head,
                 head_args,
                 Some(owner),
@@ -562,6 +574,8 @@ fn class_in_expression_bounded<'db>(
             remaining_params = remaining_params.without_capture();
         }
     }
+    let written = TypeScope::in_classes(db, fim.file, &enclosing);
+    let parameters = written.type_parameters.at_head(ty);
     let resolve_arg = |arg: &TypeRef, next_depth: usize| {
         class_in_expression_bounded(db, fim, func, at, arg, next_depth)
     };
@@ -569,14 +583,15 @@ fn class_in_expression_bounded<'db>(
     resolve_from_head(
         db,
         imports,
-        TypeScope::in_classes(db, fim.file, &enclosing),
+        written,
         ty,
         depth,
-        |head| match body_scope_name(db, func, at, head) {
+        |head| match body_scope_name(db, func, at, parameters, head) {
             ScopeName::Missing => body_class_scope_name(
                 db,
                 imports,
                 body_classes,
+                parameters,
                 head,
                 head_args,
                 None,
@@ -585,8 +600,8 @@ fn class_in_expression_bounded<'db>(
             ),
             found => found,
         },
-        // The source-class lookup also follows member types through type
-        // parameter bounds, as in `T.Nested`, preserving any capture
+        // The source-class lookup also follows a Java name through the
+        // bounds of a type variable, as in `T.Nested`, preserving any capture
         // boundary cleared by non-`inner` local nested classes above.
         || {
             crate::receivers::resolve_type_ref_to_id_in_class_scope_with_params(

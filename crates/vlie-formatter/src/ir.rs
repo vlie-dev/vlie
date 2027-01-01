@@ -33,8 +33,6 @@ pub enum LineMode {
 /// A Biome-style document IR node consumed by the language-agnostic printer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FormatElement {
-    /// Static punctuation or keyword text not tied to a single source range.
-    StaticText(&'static str),
     /// Token or comment text copied from the source tree with its original byte
     /// range for source-map tracking.
     SourceText {
@@ -96,11 +94,6 @@ pub enum FormatElement {
 
 // Pin IR node size so formatting trees stay compact in memory.
 const _: () = assert!(size_of::<FormatElement>() <= 48);
-
-/// Builds a [`FormatElement::StaticText`].
-pub const fn static_text(text: &'static str) -> FormatElement {
-    FormatElement::StaticText(text)
-}
 
 /// Builds a [`FormatElement::SourceText`].
 pub fn source_text(text: impl Into<SmolStr>, range: TextRange) -> FormatElement {

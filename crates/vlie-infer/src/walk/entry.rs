@@ -5,6 +5,7 @@ use rustc_hash::FxHashMap;
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
+use crate::ChangedSignatures;
 use crate::context::{Expected, InferenceContext, ReturnExpectation, resolve_type_ref_with_owner};
 
 use super::expr::infer_expr;
@@ -135,6 +136,13 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
     use vlie_def::{MemberItem, TypeRef};
     if !matches!(ctx.fim().language, vlie_common::Language::Java) {
         return ReturnExpectation::Unknown;
+    }
+    if let Some(result) = ChangedSignatures::body_result(ctx) {
+        return if crate::kotlin_view::is_unit(ctx.db, ctx.view, result) {
+            ReturnExpectation::Void
+        } else {
+            ReturnExpectation::Value(result)
+        };
     }
     let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
         return ReturnExpectation::Unknown;
@@ -593,6 +601,18 @@ fn is_kotlin_block_body<'db>(ctx: &InferenceContext<'db>, body: vlie_hir::ExprId
         .is_some_and(|ptr| ptr.kind() == vlie_common::SyntaxKind::KT_BLOCK)
 }
 
+/// [`lookup_param_types`] with the types that a signature change gives the
+/// parameters.
+fn changed_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
+    let mut types = lookup_param_types(ctx);
+    for (position, ty) in types.iter_mut().enumerate() {
+        if let InferTy::Resolved(declared) = ty {
+            *declared = ChangedSignatures::body_parameter(ctx, position, *declared);
+        }
+    }
+    types
+}
+
 /// The type the Kotlin function or getter under inference declares for its
 /// result, which its expression body and each `return` meet. A Unit-valued
 /// expression body gives nested calls a real contextual target; a block
@@ -609,10 +629,13 @@ fn kotlin_result_target<'db>(
             super::property::signature_type(ctx, property, property.type_ref.as_ref()?)
         }
         Some(_) => return None,
-        None => {
-            let written = written_result_type(ctx)?;
-            super::resolve::resolve_type_ref_in_body_scope(ctx, &written, None)
-        }
+        None => match ChangedSignatures::body_result(ctx) {
+            Some(result) => result,
+            None => {
+                let written = written_result_type(ctx)?;
+                super::resolve::resolve_type_ref_in_body_scope(ctx, &written, None)
+            }
+        },
     };
     let block = ctx
         .bwsm
@@ -622,6 +645,23 @@ fn kotlin_result_target<'db>(
     (!declared.has_error(ctx.db)
         && (!block || !crate::kotlin_view::is_unit(ctx.db, ctx.view, declared)))
     .then_some(declared)
+}
+
+/// The type the walked body gives its Kotlin function or property, which
+/// writes none. `None` for a body that decides no type.
+pub(crate) fn omitted_result_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    let body = ctx.bwsm.body.body_expr?;
+    if super::flow::is_java(ctx) || is_kotlin_block_body(ctx, body) {
+        return None;
+    }
+    let property = super::property::property_under_inference(ctx);
+    if kotlin_result_is_written(ctx, property.as_ref()) {
+        return None;
+    }
+    match ctx.expr_ty(body) {
+        InferTy::Resolved(ty) => Some(ty),
+        _ => None,
+    }
 }
 
 /// The result type the Kotlin function under inference writes.
@@ -661,8 +701,13 @@ pub(super) fn kotlin_written_return_ty<'db>(ctx: &InferenceContext<'db>) -> Opti
     if super::flow::is_java(ctx) {
         return None;
     }
-    let tr = written_result_type(ctx)?;
-    let ty = super::resolve::resolve_type_ref_in_body_scope(ctx, &tr, None);
+    let ty = match ChangedSignatures::body_result(ctx) {
+        Some(result) => result,
+        None => {
+            let tr = written_result_type(ctx)?;
+            super::resolve::resolve_type_ref_in_body_scope(ctx, &tr, None)
+        }
+    };
     if !crate::kotlin_view::type_is_known_for_comparison(ctx.db, ty) || ty.has_infer_var(ctx.db) {
         return None;
     }
@@ -773,7 +818,7 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let (params, sig_param_types) = if accessor {
         (Vec::new(), Vec::new())
     } else {
-        (ctx.bwsm.body.params.to_vec(), lookup_param_types(ctx))
+        (ctx.bwsm.body.params.to_vec(), changed_param_types(ctx))
     };
     for (pat_id, sig_ty) in params.iter().zip(sig_param_types.iter()) {
         infer_pat(ctx, *pat_id, sig_ty.clone());

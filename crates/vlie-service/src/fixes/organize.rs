@@ -3,6 +3,7 @@
 
 //! The text a file's organize-imports action gives (`REQ-9931`).
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
@@ -44,7 +45,7 @@ pub(super) fn missing_imports(
     names.sort_by(|a, b| a.args.first().cmp(&b.args.first()));
     names.dedup_by(|a, b| a.args.first() == b.args.first());
     let mut add = Vec::new();
-    let mut resolved = Vec::new();
+    let mut resolved = FxHashSet::default();
     for diagnostic in names {
         let Some(name) = diagnostic.args.first() else {
             continue;
@@ -57,7 +58,7 @@ pub(super) fn missing_imports(
             continue;
         }
         add.push(candidate.fqn.clone());
-        resolved.push(name.clone());
+        resolved.insert(name);
     }
     let complete = shown
         .iter()

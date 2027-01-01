@@ -51,8 +51,8 @@ enum MappingMode {
 }
 
 /// Effective Kotlin value parameters for `name`, including default flags
-/// inherited from overridden source or bytecode methods and parameter names
-/// inherited from mapped Kotlin builtins, plus whether the
+/// inherited from overridden source or bytecode methods and the parameter names
+/// that a Java method takes from the Kotlin function it overrides, plus whether the
 /// candidate's `vararg` formal type stores the element type (`true`) or an
 /// array type (`false`).
 pub(in crate::walk) fn effective_kotlin_parameters<'db>(
@@ -100,10 +100,12 @@ pub(in crate::walk) fn effective_kotlin_parameters<'db>(
     Some((params, vararg_is_element))
 }
 
-/// Merge default-value flags from overridden supertype methods. A Java
-/// override of a mapped Kotlin builtin member also takes that member's Kotlin
-/// parameter names, as `ArrayList.add` takes `index` and `element` from
-/// `MutableList.add`. Other Java methods still have no Kotlin parameter names.
+/// Merge default-value flags from overridden supertype methods. A Java method
+/// that overrides a Kotlin function also takes that function's parameter
+/// names, as `ArrayList.add` takes `index` and `element` from
+/// `MutableList.add`. It has none where two functions it overrides, neither of
+/// which overrides the other, give different ones. Other Java methods have no
+/// Kotlin parameter names.
 fn merge_inherited_parameters<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -147,17 +149,14 @@ fn merge_inherited_parameters<'db>(
     let site = crate::walk::resolve::identity_class_type(ctx, owner);
     let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
     let java = crate::walk::call::owner_is_java(ctx, owner);
-    let platform = ctx.view.target_platform(ctx.db);
+    // The class whose function gave the names.
+    let mut named_by: Option<TypeId<'db>> = None;
 
     for &super_ty in supers.iter() {
         ctx.db.unwind_if_revision_cancelled();
         let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db) else {
             continue;
         };
-        let fqn = base.fqn_ref(ctx.db);
-        let mapped_builtin = java
-            && vlie_def::is_kotlin_builtin(fqn)
-            && vlie_def::is_kotlin_mapped_type(ctx.db, platform, *base);
         for anc_index in crate::walk::call::declared_methods_named(ctx, *base, method_name.as_str())
         {
             let anc_name = ResolvedName::Member {
@@ -170,7 +169,7 @@ fn merge_inherited_parameters<'db>(
                 continue;
             };
             if anc_params.len() != params.len()
-                || (!mapped_builtin && !anc_params.iter().any(|p| p.has_default))
+                || (!java && !anc_params.iter().any(|p| p.has_default))
             {
                 continue;
             }
@@ -204,16 +203,43 @@ fn merge_inherited_parameters<'db>(
             if same_override {
                 for (param, anc_param) in params.iter_mut().zip(&anc_params) {
                     param.has_default |= anc_param.has_default;
-                    if mapped_builtin && param.name.is_empty() {
-                        param.name = anc_param.name.clone();
-                    }
                 }
-                if params.iter().all(|p| p.has_default) {
-                    return;
+                if !java {
+                    if params.iter().all(|p| p.has_default) {
+                        return;
+                    }
+                    continue;
+                }
+                match named_by {
+                    None => {
+                        for (param, anc_param) in params.iter_mut().zip(&anc_params) {
+                            param.name = anc_param.name.clone();
+                        }
+                        named_by = Some(*base);
+                    }
+                    Some(class) if !is_subclass(ctx, class, *base) => {
+                        for (param, anc_param) in params.iter_mut().zip(&anc_params) {
+                            if param.name != anc_param.name {
+                                param.name = SmolStr::default();
+                            }
+                        }
+                    }
+                    Some(_) => {}
                 }
             }
         }
     }
+}
+
+/// Whether `class` inherits from `base`.
+fn is_subclass<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>, base: TypeId<'db>) -> bool {
+    let site = crate::walk::resolve::identity_class_type(ctx, class);
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site)
+        .iter()
+        .any(|ty| match ty.kind(ctx.db) {
+            TypeKind::Applied { base: found, .. } => *found == base,
+            _ => false,
+        })
 }
 
 /// Map a Kotlin candidate's formals into call-site argument order for

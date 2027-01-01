@@ -82,7 +82,7 @@ fn completion_ranks_by_usage_once_the_counts_are_set() {
     };
     assert_eq!(labels(&db), ["alpha", "beta"]);
 
-    let counts = usage_counts(&db);
+    let counts = usage_counts_for(&db, |_| true);
     assert_eq!(
         counts
             .by_receiver
@@ -145,7 +145,7 @@ fn an_operator_counts_as_no_written_name() {
     let text = "package p\nclass V { operator fun plus(o: V) = o }\n\
                 fun f(a: V) { a + a\n a + a\n a.plus(a) }";
     let count = |db: &VlieDatabase| {
-        usage_counts(db)
+        usage_counts_for(db, |_| true)
             .overall
             .iter()
             .find(|(name, _)| name.starts_with("p/V#plus"))

@@ -114,7 +114,6 @@ Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
 
 | Variant              | Semantics                                                                                                                                                                                |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StaticText`         | Static keyword or punctuation text independent of source offsets                                                                                                                         |
 | `SourceText`         | Source token or comment text paired with its original byte `TextRange` for source-map emission                                                                                           |
 | `Space`              | Single ASCII space suppressed before line breaks                                                                                                                                         |
 | `Line(LineMode)`     | `Soft` (empty flat / newline broken), `SoftOrSpace` (space flat / newline broken), `Hard`, or `Empty`                                                                                    |
@@ -177,8 +176,8 @@ limits:
 `Comments::from_root` walks the CST token stream once, records where the
 tokens stand, and uses token ancestry to attach each `LINE_COMMENT`,
 `BLOCK_COMMENT`, and `DOC_COMMENT` outside verbatim subtrees. Comments
-can be leading, trailing (`LineSuffix` for end-of-line comments, inline
-`SameLine`, or `OwnLine`), or dangling in empty containers (`{}`, `()`,
+can be leading, trailing (`LineSuffix` for end-of-line comments,
+`Inline`, or `OwnLine`), or dangling in empty containers (`{}`, `()`,
 `[]`, `<>`, or comment-only files) (`REQ-1421`, `REQ-8203`). Each empty
 delimiter pair anchors its own run of dangling comments to its closing
 token, even when multiple pairs share a node.
@@ -350,10 +349,10 @@ import edits (SPC-0350). `tx.format` formats the staged source through
 `vlie_service::formatting::format_text`, using the same resolved
 options, and returns it in the merged edit set. Generated code-action
 edits (quick fixes, add-import, organize imports, Fix all, and
-completion imports) normalize with the same resolved settings:
-`vlie-lsp` resolves them for the target file and passes them to
-`compute_fix` and `import_transaction`, which keep formatting
-configuration file reads in `vlie-lsp`.
+completion imports) follow the same resolved settings: `vlie-lsp`
+resolves them for the target file and passes them to `compute_fix` and
+`import_transaction`, which keep formatting configuration file reads in
+`vlie-lsp`.
 
 Whole-document formatting applies the three common whitespace settings
 after canonical layout. All default to true. False

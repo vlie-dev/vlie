@@ -8,7 +8,9 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, TextReplacement, TypeName};
+use vlie_parser::positioning::token_at_offset;
 
+use crate::cursor_scope::NamePlace;
 use crate::fixes::{FixData, FixProvider, QuickFixContext};
 
 /// Rewrite the theme 54 library calls the analysis reports.
@@ -47,7 +49,9 @@ impl FixProvider for ReplaceText {
             return Vec::new();
         };
         let (db, file) = context.file();
-        let (text, import) = spell(context, replacement);
+        let Some((text, import)) = spell(context, replacement) else {
+            return Vec::new();
+        };
         let content = file.content(db);
         let text = separated(content, replacement.range, text);
         vec![(
@@ -63,13 +67,25 @@ impl FixProvider for ReplaceText {
 }
 
 /// The text of `replacement` with each type it names spelled as the file can
-/// resolve it, and the type to import: a type that another declaration or
-/// import of the file binds to its simple name is written in full, any other
-/// is written by its simple name and imported when it needs an import.
+/// resolve it, and the type an import has to bind: a type whose simple name
+/// means something else in the file or at the place is written in full, any
+/// other by its simple name. The type is named also where the file imports it
+/// already, so a batch that removes unused imports keeps that one. `None` where
+/// neither spelling names the type.
 fn spell(
     context: &mut QuickFixContext<'_>,
     replacement: &TextReplacement,
-) -> (String, Option<SmolStr>) {
+) -> Option<(String, Option<SmolStr>)> {
+    let (db, file) = context.file();
+    let root = context.root().clone();
+    let token = token_at_offset(&root, replacement.range.start()).right_biased()?;
+    let place = NamePlace {
+        db,
+        file,
+        map: &vlie_resolve::file_import_map(db, file),
+        root: &root,
+        token: &token,
+    };
     let mut text = replacement.text.to_string();
     let mut import = None;
     let mut names: Vec<&TypeName> = replacement.names.iter().collect();
@@ -77,17 +93,22 @@ fn spell(
     for name in names {
         let simple = name.fqn.rsplit('.').next().unwrap_or(&name.fqn);
         let bound_elsewhere = context.declares_type(simple)
-            || context.imports().conflicting(simple, &name.fqn).is_some();
+            || context.imports().conflicting(simple, &name.fqn).is_some()
+            || !place.leaves_name_to(simple, &name.fqn);
         if bound_elsewhere {
+            let package = name.fqn.split('.').next().unwrap_or(&name.fqn);
+            if !place.names_package(package, false) {
+                return None;
+            }
             let at = name.at as usize;
             if text.get(at..at + simple.len()) == Some(simple) {
                 text.replace_range(at..at + simple.len(), &name.fqn);
             }
-        } else if name.import && !context.imports().imports_type(&name.fqn) {
+        } else if name.import {
             import = Some(name.fqn.clone());
         }
     }
-    (text, import)
+    Some((text, import))
 }
 
 /// `text` with a space on each side that would otherwise join it to an

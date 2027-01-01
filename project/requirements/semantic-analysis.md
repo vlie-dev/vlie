@@ -658,7 +658,8 @@ available.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/completion/types_tests.rs,
+  crates/vlie-service/src/completion.rs]
 
 When a completion item for a type that is not imported is committed,
 completion MUST insert the import.
@@ -681,8 +682,8 @@ project.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/text_search.rs,
-  crates/vlie-service/src/workspace_symbols.rs,
+- tests: [crates/vlie-service/src/workspace_symbols.rs,
+  crates/vlie-service/src/text_search/tests.rs,
   crates/vlie-resolve/tests/it/source_callables.rs]
 
 When a file changes, the symbol index MUST update only the entries of

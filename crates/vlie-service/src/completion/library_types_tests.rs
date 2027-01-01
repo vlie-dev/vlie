@@ -3,10 +3,16 @@
 
 //! Which types of a long classpath reach a completion list (SPC-0300).
 
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
 use salsa::Setter;
 use vlie_salsa::{CompletionStats, TestDb, UsageCounts};
 
+use super::library_types::Wanted;
+use super::ranking::GATHERED;
 use super::tests::{classpath_of, end_of, labels};
+use super::types::types;
 use super::*;
 
 /// More types than the ranking gathers, then the `late` ones, which follow
@@ -165,7 +171,9 @@ fn a_late_expected_type_is_listed() {
         let file = add(&mut db, kotlin, text);
         let _jar = long_classpath(&mut db, &["ZedzOther", "ZedzWanted"]);
         db.seal_workspace();
-        let expected = SymbolId::of_classpath_name(db.db(), "z.ZedzWanted").unwrap();
+        let expected =
+            SymbolId::of_classpath_name_in(db.db(), vlie_def::ClassViewKey::POOL, "z.ZedzWanted")
+                .unwrap();
 
         assert_eq!(made(&db, file, kotlin, None).len(), GATHERED, "{kotlin}");
         let made = made(&db, file, kotlin, Some(&expected));

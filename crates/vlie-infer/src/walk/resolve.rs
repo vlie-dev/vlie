@@ -786,20 +786,47 @@ fn file_declares_enum_constant_named<'db>(ctx: &InferenceContext<'db>, name: &st
 }
 
 /// The `TypeId` a bare, unqualified `name` resolves to as a **type** (source or
-/// classpath), if any. A bare type name in value position is a static-access
-/// receiver (`System.out`, `Outer.Inner`), so resolving it lets member and
-/// nested-type access proceed on a real owner. Also the use-site fallback a
-/// bare Kotlin constructor-call callee (`Foo(...)`) needs: `resolve_name_in_body`
-/// never surfaces `ResolvedName::Type` for `Namespace::Value` (a class name is
-/// not itself a value), so `infer_call_combine` re-resolves the callee as a type
-/// once ordinary value resolution comes up empty (see its call site). `at`
-/// is where the name is written; see [`local_class_type_id`].
+/// classpath), if any, where a type is written. `at` is where the name is
+/// written; see [`local_class_type_id`]. A name in an expression or before a
+/// dot is [`resolve_qualifier_as_type_id`]'s.
 pub(super) fn resolve_name_as_type_id<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    match body_scope_type_name(ctx, name, at) {
+    resolve_name_as_type_id_in(ctx, type_parameters(ctx), name, at)
+}
+
+/// [`resolve_name_as_type_id`] for a name in an expression or before a dot. A
+/// bare type name in value position is a static-access receiver (`System.out`,
+/// `Outer.Inner`), so resolving it lets member and nested-type access proceed
+/// on a real owner. Also the use-site fallback a bare Kotlin constructor-call
+/// callee (`Foo(...)`) needs: `resolve_name_in_body` never surfaces
+/// `ResolvedName::Type` for `Namespace::Value` (a class name is not itself a
+/// value), so `infer_call_combine` re-resolves the callee as a type once
+/// ordinary value resolution comes up empty (see its call site). A Kotlin type
+/// parameter is no candidate there and hides no class of its name
+/// ([`vlie_def::TypeParameterScope::for_qualifier`]).
+pub(super) fn resolve_qualifier_as_type_id<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    resolve_name_as_type_id_in(ctx, type_parameters(ctx).for_qualifier(), name, at)
+}
+
+/// The type parameters a simple name written as a type in the body sees.
+fn type_parameters(ctx: &InferenceContext<'_>) -> vlie_def::TypeParameterScope {
+    vlie_def::TypeParameterScope::for_file(ctx.db, ctx.fim().file)
+}
+
+fn resolve_name_as_type_id_in<'db>(
+    ctx: &InferenceContext<'db>,
+    parameters: vlie_def::TypeParameterScope,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    match body_scope_type_name_in(ctx, parameters, name, at, false) {
         Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
         Some(crate::context::BodyTypeName::TypeVariable { .. }) => None,
         None => {
@@ -809,7 +836,7 @@ pub(super) fn resolve_name_as_type_id<'db>(
     }
 }
 
-/// Like [`resolve_name_as_type_id`], for Kotlin constructor-call and
+/// Like [`resolve_qualifier_as_type_id`], for Kotlin constructor-call and
 /// constructor-reference position: skips any typealias whose `@SinceKotlin`
 /// requirement exceeds the file's effective Kotlin API version.
 pub(super) fn resolve_callable_name_as_type_id<'db>(
@@ -820,7 +847,8 @@ pub(super) fn resolve_callable_name_as_type_id<'db>(
     if super::flow::is_java(ctx) {
         return resolve_name_as_type_id(ctx, name, at);
     }
-    match body_scope_type_name_impl(ctx, name, at, true) {
+    let parameters = type_parameters(ctx).for_qualifier();
+    match body_scope_type_name_in(ctx, parameters, name, at, true) {
         Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
         Some(crate::context::BodyTypeName::TypeVariable { .. }) => None,
         None => vlie_resolve::resolve_callable_type_name(ctx.db, ctx.fim(), ctx.fim().file, name),
@@ -856,11 +884,15 @@ fn body_scope_type_name<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<crate::context::BodyTypeName<'db>> {
-    body_scope_type_name_impl(ctx, name, at, false)
+    body_scope_type_name_in(ctx, type_parameters(ctx), name, at, false)
 }
 
-fn body_scope_type_name_impl<'db>(
+/// [`body_scope_type_name`] where `parameters` tells whether a type variable
+/// answers, and `check_typealias_api` whether a typealias newer than the
+/// file's Kotlin API version is passed.
+fn body_scope_type_name_in<'db>(
     ctx: &InferenceContext<'db>,
+    parameters: vlie_def::TypeParameterScope,
     name: &str,
     at: Option<rowan::TextSize>,
     check_typealias_api: bool,
@@ -882,17 +914,24 @@ fn body_scope_type_name_impl<'db>(
     // member type of the class around it. The scopes a body adds come first,
     // each local class and each class around the body in the order javac
     // meets them: `Local.ONE` names a local enum's constant.
-    if let Some(found) =
-        crate::supertypes::body_scope_name(ctx.db, ctx.view, ctx.func, &ctx.bwsm.body, name, at)
-    {
+    if let Some(found) = crate::supertypes::body_scope_name(
+        ctx.db,
+        ctx.view,
+        ctx.func,
+        &ctx.bwsm.body,
+        parameters,
+        name,
+        at,
+    ) {
         return Some(found);
     }
     let kotlin_api = (check_typealias_api && !super::flow::is_java(ctx))
         .then(|| vlie_salsa::kotlin_api_version(ctx.db, ctx.fim().file));
     for class in vlie_resolve::enclosing_type_ids(ctx.db, ctx.func) {
-        if let Some(index) = vlie_hir::class_type_params(ctx.db, ctx.view, class)
-            .iter()
-            .position(|tp| tp.name.as_str() == name)
+        if parameters.includes()
+            && let Some(index) = vlie_hir::class_type_params(ctx.db, ctx.view, class)
+                .iter()
+                .position(|tp| tp.name.as_str() == name)
         {
             return match crate::supertypes::declared_nested_type_in(ctx.db, ctx.view, class, name) {
                 Some(tid) => Some(BodyTypeName::Class(tid)),
@@ -972,15 +1011,15 @@ fn name_resolves_as_type<'db>(
     resolve_read_name_as_type_id(ctx, name, at).is_some()
 }
 
-/// [`resolve_name_as_type_id`] for a name that is read as a value or stands
-/// before a dot. Where a Kotlin name denotes several classifiers of one scope,
-/// it reads the only one that has a value.
+/// [`resolve_qualifier_as_type_id`] for a name that is read. Where a Kotlin
+/// name denotes several classifiers of one scope, it reads the only one that
+/// has a value.
 fn resolve_read_name_as_type_id<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    resolve_name_as_type_id(ctx, name, at).or_else(|| {
+    resolve_qualifier_as_type_id(ctx, name, at).or_else(|| {
         denotes_several_classifiers(ctx, name, at)
             .then(|| vlie_def::value_of_ambiguous_classifier(ctx.db, ctx.fim().file, name))
             .flatten()
@@ -994,8 +1033,9 @@ fn denotes_several_classifiers<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> bool {
+    let parameters = type_parameters(ctx).for_qualifier();
     !super::flow::is_java(ctx)
-        && body_scope_type_name(ctx, name, at).is_none()
+        && body_scope_type_name_in(ctx, parameters, name, at, false).is_none()
         && vlie_def::classifier_in_declaration_scope(
             ctx.db,
             vlie_def::TypeScope::in_classes(ctx.db, ctx.fim().file, &[]),
@@ -3763,8 +3803,15 @@ pub(super) fn local_class_type_id<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    match crate::supertypes::body_scope_name(ctx.db, ctx.view, ctx.func, &ctx.bwsm.body, name, at)?
-    {
+    match crate::supertypes::body_scope_name(
+        ctx.db,
+        ctx.view,
+        ctx.func,
+        &ctx.bwsm.body,
+        type_parameters(ctx),
+        name,
+        at,
+    )? {
         crate::context::BodyTypeName::Class(tid) => Some(tid),
         crate::context::BodyTypeName::TypeVariable { .. } => None,
     }
@@ -4220,7 +4267,7 @@ fn resolve_type_ref_in_body_scope_depth<'db>(
     } = type_ref
         && let [first, rest @ ..] = &qualifier[..]
         && let Some(head) = local_class_type_id(ctx, first.as_str(), at)
-            .or_else(|| resolve_name_as_type_id(ctx, first.as_str(), at))
+            .or_else(|| resolve_qualifier_as_type_id(ctx, first.as_str(), at))
         && let Some(tid) = rest
             .iter()
             .map(|s| s.as_str())
@@ -4375,8 +4422,8 @@ pub(super) fn body_class_signature_type_name<'db>(
 }
 
 /// The type `type_ref`, written in the body at `at`, stands for when it names
-/// a typealias of a class around the body. A local class and a type
-/// parameter of the function shadow it.
+/// a typealias of a class around the body. A local class shadows it, and so
+/// does a type parameter of the function, which qualifies no name.
 fn member_alias_in_body<'db>(
     ctx: &InferenceContext<'db>,
     type_ref: &vlie_def::TypeRef,
@@ -4399,10 +4446,11 @@ fn member_alias_in_body<'db>(
         return None;
     }
     let head = vlie_def::TypeRef::named([], head.clone());
-    let shadowed = matches!(
-        resolve_via_method_type_param_scope(ctx, &head).kind(ctx.db),
-        TypeKind::TypeParam { .. }
-    );
+    let shadowed = qualifier.is_empty()
+        && matches!(
+            resolve_via_method_type_param_scope(ctx, &head).kind(ctx.db),
+            TypeKind::TypeParam { .. }
+        );
     (!shadowed).then_some(aliased)
 }
 
@@ -7425,10 +7473,11 @@ enum KtQualifier {
 /// Classify a bare Kotlin name that resolved to nothing and heads a dotted access
 /// (`com.example.Foo`, `nonexistent.member`). Reconstructs the dotted-qualifier
 /// segments from the CST and resolves the prefix left-to-right: a leading segment
-/// that names an in-scope type or type parameter, or a prefix that names a real
-/// package or type, makes the whole qualifier resolved; the first segment that is
-/// neither a package nor a type is a genuinely unresolved reference. A name that is
-/// not a dotted-access receiver is `NotQualifier`.
+/// that names an in-scope type, or a prefix that names a real package or type,
+/// makes the whole qualifier resolved; the first segment that is neither a package
+/// nor a type is a genuinely unresolved reference. A leading type parameter is no
+/// qualifier and is reported as one (K09016), so it leaves nothing to report here.
+/// A name that is not a dotted-access receiver is `NotQualifier`.
 fn kotlin_classify_qualifier<'db>(
     ctx: &mut InferenceContext<'db>,
     base_expr: ExprId<'db>,
@@ -7453,9 +7502,7 @@ fn kotlin_classify_qualifier<'db>(
             // `resolve_name_as_type_id`/`report_inaccessible_type` fallback rather
             // than reported here too — reporting it here as well would double the
             // diagnostic for the same root cause.
-            if type_params.contains(seg.as_str())
-                || name_resolves_as_type(ctx, seg, Some(range.start()))
-            {
+            if name_resolves_as_type(ctx, seg, Some(range.start())) {
                 return KtQualifier::Resolved;
             }
             if denotes_several_classifiers(ctx, seg, Some(range.start())) {
@@ -7483,6 +7530,9 @@ fn kotlin_classify_qualifier<'db>(
         if vlie_def::package_exists(ctx.db, ctx.fim().language, &joined) {
             pkg = joined;
             continue;
+        }
+        if pkg.is_empty() && type_params.contains(seg.as_str()) {
+            return KtQualifier::Resolved;
         }
         return KtQualifier::UnresolvedSegment(seg.clone(), *range);
     }

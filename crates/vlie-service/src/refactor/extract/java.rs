@@ -3,19 +3,46 @@
 
 use vlie_common::JavaVersion;
 use vlie_parser::{
-    AstNode,
+    AstNode, SyntaxNode,
     ast::java::{Expr, make},
 };
 use vlie_salsa::{Db, SourceFile};
-use vlie_types::Type;
+use vlie_types::{Type, TypeKind};
 
 use super::{Declaration, Selection};
 use crate::refactor::types::{Scope, Slot, TypeSyntax, Unrepresentable, type_node};
+
+mod constants;
+pub(super) use constants::Constants;
+use constants::Narrowing;
+#[cfg(test)]
+pub(super) use constants::SEARCHES;
 
 /// Whether the name can bind a local at this release.
 pub(super) fn valid_name(db: &dyn Db, file: SourceFile, name: &str) -> bool {
     let release = vlie_salsa::resolve_target_versions(db, file.file_id(db)).java;
     make::Identifier::new(name, release, make::NameContext::Ordinary).is_ok()
+}
+
+/// The type of a variable that takes the value of `node`, where `ty` is the
+/// type the expression has alone.
+pub(super) fn narrowed_type<'db>(
+    db: &'db dyn Db,
+    constants: &Constants<'db>,
+    node: &SyntaxNode,
+    ty: Type<'db>,
+) -> Type<'db> {
+    match constants.narrowing(node) {
+        Some(Narrowing::To(narrow)) => {
+            Type::new(db, TypeKind::Primitive(narrow), ty.nullability(db))
+        }
+        _ => ty,
+    }
+}
+
+/// Whether the variable that takes the value of `node` has to be a constant.
+pub(super) fn stays_constant(constants: &Constants<'_>, node: &SyntaxNode) -> bool {
+    matches!(constants.narrowing(node), Some(Narrowing::Constant))
 }
 
 /// Build a Java local from the selected expression and its inferred type.

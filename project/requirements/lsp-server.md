@@ -1374,8 +1374,9 @@ LSP 3.18 sections:
 - tests: [crates/vlie-analysis/src/documentation.rs,
   crates/vlie-service/src/structure/links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
-  crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/multiplatform_tests.rs,
+  crates/vlie-service/src/hover/tests.rs,
+  crates/vlie-service/src/hover/documentation/tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration
@@ -1498,8 +1499,8 @@ LSP 3.18 sections:
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-service/src/implementation/tests.rs,
   crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/implementation.rs,
   crates/vlie-infer/src/subtypes/tests.rs]
 
 `typeHierarchy/subtypes` MUST list every direct subtype of the item
@@ -1537,6 +1538,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/vlie-service/src/navigation.rs,
   crates/vlie-service/src/moniker.rs,
+  crates/vlie-service/src/moniker/compiled_tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/moniker` MUST return, for the declaration at or referenced
@@ -1808,6 +1810,8 @@ LSP 3.18 sections:
   crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
   crates/vlie-script/tests/it/edits.rs,
   crates/vlie-service/src/file_moves.rs,
+  crates/vlie-service/src/file_moves/effects_tests.rs,
+  crates/vlie-service/src/file_moves/joined_tests.rs,
   crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server.rs,
@@ -1972,6 +1976,8 @@ LSP 3.18 sections:
   crates/vlie-service/src/library.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/library/copy_tests.rs,
+  crates/vlie-service/src/library/name_tests.rs,
+  crates/vlie-service/src/library/source_tests.rs,
   crates/vlie-lsp/src/uri.rs, crates/vlie-lsp/tests/it/session.rs]
 
 When the client supports `workspace/textDocumentContent`, a location the
@@ -2047,8 +2053,10 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/constructor_calls.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/assist.rs,
+  crates/vlie-lsp/tests/it/constructor_calls.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/signature_help.rs]
 
 When the cursor is past the last parameter of a signature with no
 variable-arity parameter, `textDocument/signatureHelp` MUST mark no
@@ -2742,6 +2750,7 @@ LSP 3.18 sections:
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlied/src/fmt/organize.rs,
   crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/imports/comment_tests.rs,
   crates/vlie-service/src/fixes/layout_tests.rs,
   crates/vlie-lsp/src/actions.rs,
   crates/vlie-service/src/imports/rewrite_tests.rs]
@@ -2772,7 +2781,10 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs,
   crates/vlie-service/src/fixes/layout_tests.rs,
+  crates/vlie-service/src/fixes/batch_tests.rs,
+  crates/vlie-service/src/fixes/batch_import_tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 The LSP server MUST offer a `source.fixAll` code action for a Java,

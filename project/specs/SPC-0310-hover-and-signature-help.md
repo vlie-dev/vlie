@@ -2,7 +2,7 @@
 id: SPC-0310
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-31
 states:
   [
     REQ-1365,
@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                      |
-| Owning crates / modules | `crates/vlie-service/src/render.rs`, `crates/vlie-service/src/hover.rs`, `crates/vlie-service/src/signature.rs`, `crates/vlie-service/src/library.rs`, `crates/vlie-lsp/src/assist.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/capabilities.rs` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                        |
+| Owning crates / modules | `crates/vlie-service/src/render.rs`, `crates/vlie-service/src/hover.rs`, `crates/vlie-service/src/hover/`, `crates/vlie-service/src/signature.rs`, `crates/vlie-service/src/library.rs`, `crates/vlie-lsp/src/assist.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
 startup and use inference and library types at `FullSemantic`.
@@ -74,7 +74,6 @@ responses:
   syntax, which `vlie hover` prints as text (SPC-0750)
 - `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>`
   (reused by `completionItem/resolve` in `SPC-0300`)
-- `doc_to_markdown(raw: &str) -> String`
 - `signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<SignatureHelp>`
   (`crates/vlie-service/src/signature.rs`)
 
@@ -121,10 +120,9 @@ named classes, including Kotlin companion methods. `this` selects the
 innermost class. At `FullyParsed`, a call with no local match also
 searches workspace files visible by package or import, once per source
 path. A receiver that needs expression inference gets no speculative
-overloads. The active Kotlin argument name restricts eligible overloads
-and identifies the parameter. Among candidates, signature help prefers a
-matching arity and falls back to one that accepts all arguments. The
-full behavior below applies at `FullSemantic`.
+overloads. The arguments select the active overload and parameter by the
+same rules as below. The rest of the behavior below applies at
+`FullSemantic`.
 
 ### Hover
 
@@ -161,13 +159,16 @@ full behavior below applies at `FullSemantic`.
   extracts `header_text` when the declaration and hovered file share a
   language, keeping modifiers, type, name, and parameters while
   stripping annotations and comments, collapsing whitespace, and
-  stopping at the body or a non-parameter `=` except in a type alias,
-  whose right-hand side is part of its declaration. Cross-language
-  declarations use the shared renderer. Java hover reads the resolved
-  JVM member in its caller view, including the projected facade index,
-  inferred return type, receiver parameter, and accessor name.
-  Declaration navigation and documentation use the corresponding source
-  declaration.
+  stopping at the body, a property's accessor or delegate, or a
+  non-parameter `=` except in a type alias, whose right-hand side is
+  part of its declaration. A space stays before a callable's type
+  parameters and a function type. Of a Java declaration of several
+  fields the header is that of the one named, without the others.
+  Cross-language declarations use the shared renderer. Java hover reads
+  the resolved JVM member in its caller view, including the projected
+  facade index, inferred return type, receiver parameter, and accessor
+  name. Declaration navigation and documentation use the corresponding
+  source declaration.
 - **Library declarations (`Type`, `TypeAlias`, `Function`, `Field`,
   `Property`, `Constructor`)**: synthesizes a signature from `TypeDecl`
   and the active `ClassViewKey` in the hovered file's language
@@ -219,10 +220,9 @@ full behavior below applies at `FullSemantic`.
   type. Kotlin top-level declarations show their package as the
   container.
 - When a workspace or library declaration has a doc comment, a
-  horizontal rule (`---`) followed by the CommonMark output of
-  `doc_to_markdown`.
+  horizontal rule (`---`) followed by the comment as CommonMark.
 
-### Doc comment conversion (`doc_to_markdown`)
+### Doc comment conversion (`hover/documentation.rs`)
 
 `doc_comment(db, file, ast_id) -> Option<Arc<str>>` is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
@@ -251,26 +251,71 @@ one is absent, hover renders without resolved documentation links. A
 `///` comment's lines lose exactly their leading `///` and their common
 indentation, and keep their Markdown and HTML as written; its inline and
 block tags convert as below, except inside a fenced or indented code
-block or a code span, where `@` lines and `{@...}` stay text.
-`doc_to_markdown` strips `/**`, `*/`, and leading `*` markers and
-converts Javadoc/KDoc to CommonMark (`REQ-8768`):
+block or a code span, where `@` lines and `{@...}` stay text. A
+`/** ... */` comment loses its frame: `/**` and the `*`s that adjoin it,
+on each later line the leading `*`s and one space, and the closing `*`s
+and `/`. A `*` that starts the text of the first line is text. Javadoc
+and KDoc convert to CommonMark (`REQ-8768`):
 
 | Input                                                    | CommonMark output                                                            |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `{@code x}`, `{@literal x}`                              | `` `x` `` (balancing nested braces)                                          |
+| `{@code x}`, `{@literal x}`                              | `` `x` `` as written (balancing nested braces)                               |
 | `{@link Ref label}`, `{@linkplain Ref label}`            | `` `label` `` (or `` `Ref` `` with `#` replaced by `.`)                      |
+| `{@return x}`, `{@summary x}`                            | `Returns x.`, `x`                                                            |
+| `{@snippet attributes : code}`                           | Fenced code block                                                            |
+| Another inline tag; an inline tag without a value        | Its value as code; the tag as written, as code                               |
 | `<p>`, `<br>`                                            | Paragraph break (`\n\n`)                                                     |
 | `<pre>...</pre>`                                         | Fenced code block                                                            |
 | `<code>`, `<tt>`, `<b>`/`<strong>`, `<i>`/`<em>`, `<li>` | Inline code, bold, italic, or list item (`- `); other HTML tags are stripped |
+| `<!-- ... -->`                                           | Nothing                                                                      |
 | `@receiver desc`                                         | `**Receiver** desc`                                                          |
-| `@param name desc` / KDoc `@param [name] desc`           | `**Parameters**` bulleted entry ``- `name` desc``                            |
+| `@param name desc` / KDoc `@param[name] desc`            | `**Parameters**` bulleted entry ``- `name` desc``                            |
 | `@return desc` / `@returns desc`                         | `**Returns** desc`                                                           |
 | `@throws Type desc` / `@exception Type desc`             | `**Throws**` bulleted entry ``- `Type` desc``                                |
 | `@see Ref`                                               | `**See also**` bulleted entry `- Ref`                                        |
-| `@property name desc` / `@property [name] desc`          | `**Properties**` bulleted entry ``- `name` desc``                            |
+| `@property name desc` / `@property[name] desc`           | `**Properties**` bulleted entry ``- `name` desc``                            |
 | `@constructor desc`                                      | `**Constructor** desc`                                                       |
 | `@sample Ref`                                            | `**Samples**` bulleted entry `- Ref`                                         |
 | `@suppress desc`                                         | `**Suppress** desc`                                                          |
+
+The text of a block tag converts as the description does. The lines of
+each of its paragraphs join into one, and a list entry's later lines are
+indented into it. A space can stand between a KDoc tag and its `[name]`.
+
+- **Code**: in `<code>`, `<tt>`, `<pre>` and a link's label, HTML tags
+  are stripped, entities are decoded and an inline tag is its text. A
+  code span or fence has more backticks than the longest run in its
+  text. In KDoc a fenced or indented block and a code span stay as
+  written.
+- **Tags**: a line starts a block tag when it starts with `@` and a
+  letter, outside Markdown code and outside a part of the text that can
+  hold such a line: an inline tag, a `<pre>`, `<code>` or `<tt>` element
+  with its end tag, an HTML comment, a code span, and a fence that is
+  closed. So the `@Override` of an example in `<pre>` is code, with and
+  without `{@code}` around it. The javadoc tool ends the element at such
+  a line and drops the rest of the example as an unknown tag; Vlie shows
+  what the author wrote.
+- **Code spans**: in KDoc and in `///` comments a code span ends in its
+  paragraph, on any of its lines. Backticks have no meaning in a Javadoc
+  `/** ... */` comment, so there only two runs on one line, or a fence,
+  hold code.
+- **Preformatted blocks**: in KDoc and in `///` comments the lines from
+  one that starts with `<pre>` to one with `</pre>` are an HTML block,
+  in which blank lines, indentation and fences mean nothing.
+- **Unfinished markup**: an inline tag without its closing brace, an
+  HTML tag without its `>`, a comment without its `-->`, a name in angle
+  brackets that is no HTML element, as in `Map<K, V>`, and a lone `@` or
+  `<` are text. A `<` before a name is escaped, so a client doesn't read
+  it as HTML. A `<pre>` without an end tag takes the text up to the next
+  `<pre>`, block tag or end of the comment, and hides no block tag that
+  follows it. An unclosed fence hides those after it, as in Markdown,
+  except in a `/** ... */` Javadoc comment.
+
+`hover/documentation/regions.rs` finds what closes what in one pass
+before the text is split into lines or converted. The conversion then
+reads the text from start to end, looks only into the part it reads, and
+never returns to text it has passed. The time of both grows with the
+comment's length, for unfinished markup too.
 
 Unrecognized block tags (such as `@since` and `@deprecated`) are
 omitted.
@@ -279,28 +324,22 @@ omitted.
 
 Hover, each signature help overload, completion resolve, and inlay hint
 tooltips share `library::library_documentation`. The service selects the
-class copy in the request's view and uses its class file's `SourceFile`
-attribute to locate the source file under its package, with a top-level
-class filename fallback when that attribute is absent. The source
-archive is the build model's attachment, a sibling `-sources.jar`, or
-the JDK's `lib/src.zip` with its module prefix when present. If the
-direct path does not hold the declaration, a bounded Salsa query indexes
-source entries by filename. The service checks each matching filename's
-package header and declaration identity, including source roots such as
-`commonMain`, `jvmMain`, and generated source directories. It accepts a
-unique matching declaration. This locates Kotlin file facade
-declarations and multiple classes in one source file. A bounded Salsa
-query caches the declaration tree and rendered comments per source
-archive entry. The caches read the classpath input and retain owned
-declaration data and Markdown. They store no documentation in class
-stubs or the persistent stub store. Java methods and constructors match
-by name and arity, disambiguating overloads by erased parameter types
-through type-use annotations. Kotlin functions and constructors match
-source value parameters using metadata, including extension receivers,
-function types, definitely non-null types and type aliases. Kotlin
-properties match their name and receiver, and JVM property accessors use
-the corresponding property's documentation. Fields match by name.
-Ambiguous or absent declarations and missing or unreadable archives omit
+class copy in the request's view and asks `Sources::shown` for the file
+that the document of its top-level class shows (`SPC-0280`), so the
+documentation is always that of the text the class opens. The files at
+the expected places are looked up by name; only a class whose file is in
+none of them costs a look at every name of the archive. A bounded Salsa
+query caches the declaration tree and rendered comments per top-level
+class. The cache reads the classpath input and retains owned declaration
+data and Markdown. No documentation is stored in class stubs or the
+persistent stub store. Java methods and constructors match by name and
+arity, disambiguating overloads by erased parameter types through
+type-use annotations. Kotlin functions and constructors match source
+value parameters using metadata, including extension receivers, function
+types, definitely non-null types and type aliases. Kotlin properties
+match their name and receiver, and JVM property accessors use the
+corresponding property's documentation. Fields match by name. Ambiguous
+or absent declarations and missing or unreadable archives omit
 documentation.
 
 ### Signature help
@@ -309,14 +348,36 @@ documentation.
   `AvailabilityLevel::OpenFilesParsed` with
   `triggerCharacters: ["(", ","]` and `retriggerCharacters: [","]`
   (`REQ-1370`). Library documents return `null`.
-- **Call and parameter detection**:
-- Finds the innermost `ARG_LIST` or `KT_VALUE_ARG_LIST` whose `(` ends
-  at or before `offset` and whose `)` (if present) starts at or after
-  `offset`, so in `outer(inner(|))` the active call is `inner`.
-- Counts top-level commas in that argument list before `offset` for the
-  positional `active_parameter`, and uses
-  `active_parameter.max(commas.len)` as `last_argument` to include
-  arguments after the cursor.
+- **Call detection (`signature/arguments.rs`)**: takes the token before
+  `offset`, blanks and comments aside, and finds the innermost
+  `ARG_LIST` or `KT_VALUE_ARG_LIST` around it whose own `(` ends at or
+  before `offset` and whose own `)`, if present, starts at or after
+  `offset`. So in `outer(inner(|))` the active call is `inner`, and in
+  an unclosed `outer(inner(1)|` it is `outer`. The arguments of an enum
+  constant and of an annotation in Kotlin, those a class header or an
+  object expression passes to a superclass, and those of `this(...)` and
+  `super(...)` are a constructor's.
+- **Parameter detection (`REQ-8777`)**: commas at the list's own level
+  separate the places of the list. `vlie_def::map_each_kotlin_argument`,
+  the mapper inference checks a complete call with, passes each place to
+  a parameter of the overload, whichever parameters are still without an
+  argument: a Kotlin named argument to the one it names, backticks
+  aside, and any other to the next one by position, which stays the same
+  one for a `vararg`. An argument has no parameter when its name is
+  unknown or its parameter already has an argument, when it is beyond
+  the last one, or when it has no name and follows one that stands out
+  of its parameter's position. A Java method has the parameter names and
+  the defaults of the Kotlin function it overrides, a mapped builtin's
+  included (`vlie_infer::kotlin_value_parameters`), and its label shows
+  those names. Kotlin names no other parameter of a Java method and none
+  of a function type. A default that an override inherits counts as its
+  own. A Kotlin lambda written after the parentheses, with a label or
+  annotations or without, is passed to the last parameter, and no
+  argument without a name in the parentheses is. An empty place that
+  another one follows counts as an argument without a name.
+  `Signature.active_parameter` is the parameter of that overload that
+  the argument at the cursor, or the one an empty place is waiting for,
+  is passed to, and `None` where no parameter takes it.
 - **Overload lookup and active signature**:
 - Resolves the enclosing call expression, the one a `?.` wraps and a
   Kotlin lambda written after the parentheses included, via
@@ -325,17 +386,23 @@ documentation.
   created class, or of an anonymous class's supertype. A Kotlin call
   without a receiver that resolves to nothing and names no method or
   function, such as a constructor call still missing arguments, lists
-  the constructors of the class it names. The candidates are collected
-  in `signature/candidates.rs`.
+  the constructors of the class it names, and so does one written on a
+  package or an outer class, `p.Outer.Inner(1, )`, and a Java
+  `this(...)` or `super(...)`. The candidates are collected in
+  `signature/candidates.rs`. Only the bodies around the call are lowered
+  (`cursor_scope::bodies_around`).
 - The receiver class and its supertypes supply accessible methods of the
   same name. An array receiver has the methods of the array class, not
-  of its element, and a Java type name before the dot takes static
-  methods only. Signature help substitutes inherited type arguments
-  before comparing erased signatures and keeps the closest override. A
-  call inference resolves to no method, such as `xs.add()` with no
-  argument typed yet, lists the methods of its name on the receiver or,
-  without one, on the classes around the call: in Java the innermost
-  class that has one, in Kotlin all of them.
+  of its element. A type name before the dot takes static methods only,
+  except that in Kotlin the name of an `object` is a value and that of a
+  class with a companion object is the companion. A class that a body
+  declares, a local or an anonymous one, has its members from
+  `vlie_hir::local_or_anon_members`. Signature help substitutes
+  inherited type arguments before comparing erased signatures and keeps
+  the closest override. A call inference resolves to no method, such as
+  `xs.add()` with no argument typed yet, lists the methods of its name
+  on the receiver or, without one, on the classes around the call: in
+  Java the innermost class that has one, in Kotlin all of them.
 - After the methods, a Kotlin call without a receiver lists the
   top-level functions of its name in scope that are no extension, and a
   call on a value the extensions in scope that take it. Both come from
@@ -354,6 +421,26 @@ documentation.
   takes no `Pair<Int, Boolean>`. An extension whose receiver type is
   unresolved takes any value. A receiver of unknown type lists no
   extension.
+- Before the methods, a Kotlin call lists what else its name stands for
+  (`signature/values.rs`), a local function or a value that the call's
+  scope or inference finds:
+  - a function a body declares, by its written parameters.
+  - a local, parameter, property or field of a function type, by the
+    type's parameters, with the names the declaration, or the typealias
+    it names, writes in the type (`b(Int, s: String)`). A parameter
+    whose type doesn't resolve has the type written there, and `<error>`
+    where neither writes one, as for a value declared by another one. A
+    function type's receiver is the first parameter, unless the call is
+    written on it or takes it from the scope. A call of the type's own
+    `invoke`, which a call of any other expression is too, lists that
+    function alone.
+  - any other value, by the `invoke` operators of its class and the
+    `invoke` operator extensions in scope
+    (`vlie_infer::operator_functions`). A call that writes `.invoke`
+    itself lists the functions without the modifier too. Those of the
+    object or the companion object that a class's name stands for come
+    after the constructors.
+- Before inference, no local function or value is listed.
 - A Kotlin call of the value of a Java getter's property,
   `r.callback(1)` (`REQ-9917`), shows no signature: the getter it
   resolves to doesn't take the arguments.
@@ -368,14 +455,34 @@ documentation.
   non-matching overloads fails when the user intends another overload.
   Overload list ordering is unspecified (declaration order, not ranked
   by match score).
-- Selects the resolved overload if it accepts `last_argument`. Otherwise
-  it prefers an exact argument count or a compatible variadic signature,
-  then the first overload that accepts `last_argument`, then index `0`
-  (`REQ-1369`).
-- **Kotlin named arguments**: after choosing `active_signature`,
-  `argument_name` checks whether the active `KT_VALUE_ARG` begins with
-  `IDENT =`; if so, `active_parameter` switches to the matching
-  parameter index on the active signature (`REQ-8777`).
+- An overload takes the call when it has a parameter for each argument,
+  those after the cursor included. Empty parentheses are no argument. An
+  empty place after the last comma is one in Java, and in Kotlin only
+  with the cursor in it. Where no overload takes the call with that
+  place, those that take it without the place do. Among the overloads
+  that take the call the active one is the resolved one, or else the
+  first with the best fit: before a lambda after the parentheses, one
+  whose last parameter takes a function (a function type, a functional
+  interface, a type parameter or `Any`) comes before one whose type is
+  unknown, and that before any other; then one with an argument for each
+  parameter, except one that takes any number, comes before one that
+  leaves only parameters with defaults, and that before one that misses
+  a required one. Where no overload takes the call, the active one is
+  the first with the parameter the argument at the cursor names, then
+  index `0` (`REQ-1369`). Before inference a function type is known only
+  where the declaration writes it.
+- A Kotlin annotation lists the constructors of the class its name
+  denotes at the annotation, the whole name read as navigation reads it
+  (`navigation::qualified_symbol`, `SPC-0280`): qualified or nested,
+  through an import alias or a type alias, with a use-site target, in a
+  `@[...]` group, or on a type. An annotation of a class is outside the
+  scope of that class. A class that Java declares as an annotation has
+  no constructor. In Kotlin, one signature shows its elements as
+  parameters, `value` first and the others as declared, for an
+  annotation and for a call that creates one
+  (`signature/annotations.rs`). A `value` of an array type is a `vararg`
+  of its elements. An argument without a name is passed to `value`
+  alone. No element is null, and one of the type `Class` is a `KClass`.
 - **Instantiated signatures (`REQ-8778`, `signature/instantiate.rs`)**:
   each overload's parameter and return types are written with type
   arguments in place of type parameters, keeping the declared form of
@@ -396,6 +503,9 @@ documentation.
     `listOf<Int>().map(` shows `transform: (Int) -> R` in the extension
     signature. A Java call still missing arguments has no solution and
     keeps the method's parameters.
+  - A Kotlin local function's parameters take the call's written type
+    arguments. Without them they keep their names, as inference solves
+    none for a call of a local function.
 - **Kotlin library parameters**: a Kotlin caller reads a compiled Kotlin
   function's name, parameters and parameter names from its metadata,
   which lists neither the extension receiver nor the continuation of the
@@ -419,24 +529,27 @@ documentation.
   without a name renders as its type: its type, never `argN`.
 - **LSP encoding (`crates/vlie-lsp/src/assist.rs`)**:
 - Source overload labels use `<name>(<params>)` when the declaration and
-  caller share a language. Library and cross-language overload labels
-  use the shared declaration renderer, including parameter types and
-  return types, with documentation from the corresponding method or
-  constructor. Parameter byte ranges are recorded as the renderer writes
-  the label. The resolved parameter modifiers or bytecode vararg flag
-  determine `Signature.variadic`.
+  caller share a language. A parameter that takes any number of
+  arguments is written `vararg xs: Int` in Kotlin and `int... xs` in
+  Java. Library and cross-language overload labels use the shared
+  declaration renderer, including parameter types and return types, with
+  documentation from the corresponding method or constructor. Parameter
+  byte ranges are recorded as the renderer writes the label.
+  `Signature.variadic` says whether the last parameter takes any number
+  of arguments, from its declaration's modifiers, its Kotlin metadata or
+  its class file's flag (`render::vararg_parameter`).
 - Emits parameter labels as `(start, end)` UTF-16 offsets within the
   signature label when `labelOffsetSupport` is negotiated, or substrings
   otherwise. These offsets are independent of document position
   encoding, as specified by LSP `ParameterInformation.label`. The
   converter counts UTF-16 units in parameter order, making one pass over
   the relevant portions of the signature.
-- Populates per-signature `SignatureInformation.active_parameter` only
-  when the client declares
-  `signatureInformation.activeParameterSupport`. Otherwise the active
-  overload's parameter is sent through the top-level
-  `SignatureHelp.active_parameter`. When
-  `active_parameter >= parameters.len` and `!signature.variadic`, emits
+- For a client that declares `activeParameterSupport`, each
+  `SignatureInformation` has the active parameter of its own overload,
+  since a named argument can have another place in each, and the
+  top-level `SignatureHelp.active_parameter` is `None`. Any other client
+  gets the active overload's at the top level and none in a signature.
+  Where `Signature.active_parameter` is `None`, emits
   `ActiveParameter::Null` if the client declares
   `noActiveParameterSupport`, or omits `active_parameter` otherwise
   (`REQ-9878`).

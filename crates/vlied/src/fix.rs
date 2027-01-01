@@ -184,6 +184,8 @@ pub enum FixError {
     Config(vlie_project::ConfigError),
     /// Failed to compute the fix transaction (exit 2).
     Compute(vlie_service::transaction::TransactionError),
+    /// The fix edits a generated, library or decompiled file (exit 2).
+    Admit(vlie_service::transaction::AdmitError),
     /// Failed to convert the transaction for preview or writing (exit 2).
     Convert(ConvertError),
     /// Atomic writer refused or failed to write (exit 2).
@@ -199,6 +201,12 @@ impl From<vlie_project::ConfigError> for FixError {
 impl From<vlie_service::transaction::TransactionError> for FixError {
     fn from(err: vlie_service::transaction::TransactionError) -> Self {
         Self::Compute(err)
+    }
+}
+
+impl From<vlie_service::transaction::AdmitError> for FixError {
+    fn from(err: vlie_service::transaction::AdmitError) -> Self {
+        Self::Admit(err)
     }
 }
 
@@ -219,6 +227,7 @@ impl std::error::Error for FixError {
         match self {
             FixError::Config(err) => Some(err),
             FixError::Compute(err) => Some(err),
+            FixError::Admit(err) => Some(err),
             FixError::Convert(err) => Some(err),
             FixError::Write(err) => Some(err),
             FixError::FileNotFound { .. }
@@ -238,6 +247,7 @@ impl FixError {
             | FixError::CappedAnalysis { .. }
             | FixError::Config(_)
             | FixError::Compute(_)
+            | FixError::Admit(_)
             | FixError::Convert(_)
             | FixError::Write(_) => 2,
         }
@@ -312,6 +322,7 @@ impl fmt::Display for FixError {
             }
             FixError::Config(err) => write!(f, "{err}"),
             FixError::Compute(err) => write!(f, "failed to compute fix: {err}"),
+            FixError::Admit(err) => write!(f, "{err}"),
             FixError::Convert(err) => write!(f, "failed to prepare fix edit: {err}"),
             FixError::Write(err) => write!(f, "{err}"),
         }
@@ -409,6 +420,7 @@ pub fn run_fix(
             let diff = render_unified_diff(&loaded.db, &tx, Some(&loaded.project_root))?;
             return Ok(FixOutcome::Preview { diff });
         }
+        vlie_service::transaction::admit(&loaded.db, &tx)?;
         let batch = to_write_batch_with_reader(&loaded.db, &tx, &loaded.vfs.disk_reader())?;
         let write_opts = WriteOptions {
             allow_dirty: request.allow_dirty,

@@ -11,7 +11,7 @@ use std::num::NonZeroU16;
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_resolve::ImportTarget;
+use vlie_resolve::{FileImportMap, ImportTarget};
 use vlie_salsa::{Db, SourceFile};
 
 use super::resolution::{
@@ -50,14 +50,15 @@ pub(crate) fn organized_edit(
         .collect();
     let configured =
         layout.on_demand_threshold.is_some() || layout.static_on_demand_threshold.is_some();
-    // A block with a comment between imports is not rewritten, so it takes
+    // A block that holds more than its imports is not rewritten, so it takes
     // only the added imports.
-    if changes.thresholds && configured && !block.commented && !file.language(db).is_kotlin() {
+    if changes.thresholds && configured && !block.interleaved && !file.language(db).is_kotlin() {
+        let removed: FxHashSet<usize> = changes.remove.iter().copied().collect();
         let written = declarations(block);
         let mut decls: Vec<Decl> = written
             .iter()
             .enumerate()
-            .filter(|(i, _)| !changes.remove.contains(i))
+            .filter(|(i, _)| !removed.contains(i))
             .map(|(_, decl)| decl.clone())
             .collect();
         decls.append(&mut add);
@@ -66,7 +67,7 @@ pub(crate) fn organized_edit(
         apply_thresholds(db, file, &mut decls, changes.add, layout);
         let wanted: FxHashSet<&Decl> = decls.iter().collect();
         remove = (0..written.len())
-            .filter(|&i| changes.remove.contains(&i) || !wanted.contains(&written[i]))
+            .filter(|&i| removed.contains(&i) || !wanted.contains(&written[i]))
             .collect();
         let had: FxHashSet<&Decl> = written.iter().collect();
         add = decls
@@ -99,6 +100,7 @@ fn apply_thresholds(
     );
     // Every expansion comes first: an on-demand import that goes can be what
     // kept a collapse from being safe, which a second run would then make.
+    let mut map = map_of(db, file, decls);
     for step in [Step::Expand, Step::Collapse] {
         for (group, threshold) in [
             (ImportGroup::Type, layout.on_demand_threshold),
@@ -124,16 +126,16 @@ fn apply_thresholds(
                     used: &used,
                 };
                 let candidate = match step {
-                    Step::Expand => pass.expanded(decls),
-                    Step::Collapse => pass.collapsed(decls),
+                    Step::Expand => pass.expanded(decls, &map),
+                    Step::Collapse => pass.collapsed(decls, &map),
                 };
                 let Some(candidate) = candidate else {
                     continue;
                 };
-                let before = map_of(db, file, decls);
                 let after = map_of(db, file, &candidate);
-                if same_meaning(db, &names, &before, &after) {
+                if same_meaning(db, &names, &map, &after) {
                     *decls = candidate;
+                    map = after;
                 }
             }
         }
@@ -148,8 +150,8 @@ enum Step {
 }
 
 /// The threshold of one package's or type's imports.
-struct Pass<'a> {
-    db: &'a dyn Db,
+struct Pass<'a, 'db> {
+    db: &'db dyn Db,
     file: SourceFile,
     group: ImportGroup,
     qualifier: &'a str,
@@ -157,7 +159,7 @@ struct Pass<'a> {
     used: &'a FxHashSet<SmolStr>,
 }
 
-impl Pass<'_> {
+impl<'db> Pass<'_, 'db> {
     /// The single imports and the on-demand import of this qualifier in
     /// `decls`, and the names of the singles the file uses.
     fn imports<'d>(&self, decls: &'d [Decl]) -> Imports<'d> {
@@ -179,18 +181,18 @@ impl Pass<'_> {
         }
     }
 
-    /// `decls` with this qualifier's on-demand import spelled out, or `None`
-    /// when it has none or supplies enough to stay.
-    fn expanded(&self, decls: &[Decl]) -> Option<Vec<Decl>> {
+    /// `decls`, whose import map is `map`, with this qualifier's on-demand
+    /// import spelled out, or `None` when it has none or supplies enough to
+    /// stay.
+    fn expanded(&self, decls: &[Decl], map: &FileImportMap<'db>) -> Option<Vec<Decl>> {
         let imports = self.imports(decls);
         let wildcard = imports.wildcard?;
         let supplier = Supplier::new(self.db, self.file, wildcard)?;
-        let full = map_of(self.db, self.file, decls);
         let mut supplied: Vec<&str> = self
             .used
             .iter()
             .map(SmolStr::as_str)
-            .filter(|name| supplier.supplies(self.db, &full, name))
+            .filter(|name| supplier.supplies(self.db, map, name))
             .collect();
         supplied.sort_unstable();
         let mut all = imports.used;
@@ -208,16 +210,15 @@ impl Pass<'_> {
         Some(out)
     }
 
-    /// `decls` with this qualifier's single imports replaced by `.*`, or
-    /// `None` when there are too few of them.
-    fn collapsed(&self, decls: &[Decl]) -> Option<Vec<Decl>> {
+    /// `decls`, whose import map is `map`, with this qualifier's single
+    /// imports replaced by `.*`, or `None` when there are too few of them.
+    fn collapsed(&self, decls: &[Decl], map: &FileImportMap<'db>) -> Option<Vec<Decl>> {
         let imports = self.imports(decls);
         if imports.used.len() < usize::from(self.threshold.get()) {
             return None;
         }
         // An import that resolves nothing says nothing about what `.*`
         // would bring in.
-        let map = map_of(self.db, self.file, decls);
         let resolves = |name: &str| {
             map.explicit.get(name).is_some_and(|targets| {
                 targets

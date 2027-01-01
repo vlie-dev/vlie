@@ -12,13 +12,13 @@ use vlie_parser::positioning::significant_range;
 
 use super::call::{Argument, Call, is_lambda};
 use super::edits::Edits;
-use super::effects::{Effects, Evaluation, strip_parens};
+use super::effects::{Effects, Evaluation, results, strip_parens, tokens};
 use super::{Refusal, is_expression};
 use crate::signature::Call as Resolution;
 
 /// Insert the value of `argument` of `call`, whose evaluation has `effects`,
-/// as a statement of its own. `removed` are the arguments that leave the call
-/// with it.
+/// as a statement of its own. `unboxes` says whether the call unboxes the
+/// value, and `removed` are the arguments that leave the call with it.
 ///
 /// # Errors
 ///
@@ -30,10 +30,11 @@ pub(in crate::refactor) fn hoist(
     call: &Call,
     argument: &Argument,
     effects: Effects,
+    unboxes: bool,
     removed: &[&Argument],
 ) -> Result<(), Refusal> {
     let kotlin = call.node.kind() == KT_CALL_EXPR;
-    let value = statement_of(evaluation, argument, kotlin)?;
+    let value = statement_of(evaluation, argument, unboxes)?;
     let mut before = evaluation.of_callee(&call.callee);
     for earlier in &call.arguments {
         if earlier.value == argument.value {
@@ -44,11 +45,12 @@ pub(in crate::refactor) fn hoist(
         }
     }
     let statement = enclosing_statement(evaluation, &call.node, &mut before)?;
-    if effects.order_matters(before) {
-        return Err(Refusal::EvaluationOrder);
-    }
     let source = evaluation.file.content(evaluation.db);
     let range = significant_range(evaluation.root, value.text_range());
+    let earlier = tokens(&statement).take_while(|token| token.text_range().end() <= range.start());
+    if effects.order_matters(before) || evaluation.relies_on(&value, before, earlier) {
+        return Err(Refusal::EvaluationOrder);
+    }
     let at = significant_range(evaluation.root, statement.text_range()).start();
     let text = edits.text(source, range);
     let line = source[..usize::from(at)]
@@ -63,10 +65,8 @@ pub(in crate::refactor) fn hoist(
         } else {
             " ".to_owned()
         }
-    } else if source.contains("\r\n") {
-        format!("\r\n{line}")
     } else {
-        format!("\n{line}")
+        format!("{}{line}", vlie_formatter::line_ending(source))
     };
     edits.insert(at, &format!("{text}{end}{separator}"));
     Ok(())
@@ -81,11 +81,20 @@ pub(in crate::refactor) fn spread(value: &SyntaxNode) -> Option<SyntaxNode> {
 
 /// The expression that keeps what evaluating `argument` does, where the
 /// language lets it stand as a statement.
-fn statement_of(
+///
+/// # Errors
+///
+/// [`Refusal::NoStatement`] for another value, and for one that the call
+/// `unboxes`: a statement leaves the value unused.
+pub(in crate::refactor) fn statement_of(
     evaluation: &Evaluation<'_>,
     argument: &Argument,
-    kotlin: bool,
+    unboxes: bool,
 ) -> Result<SyntaxNode, Refusal> {
+    if unboxes {
+        return Err(Refusal::NoStatement);
+    }
+    let kotlin = evaluation.file.language(evaluation.db).is_kotlin();
     let value = spread(&argument.value).unwrap_or_else(|| argument.value.clone());
     // `x instanceof A a` declares `a` for the code after it.
     if value
@@ -112,21 +121,18 @@ fn statement_of(
     stands.then_some(value).ok_or(Refusal::NoStatement)
 }
 
-/// Whether a Kotlin call that gives `value` its result has a type argument
-/// that only the parameter's type decides, as in `take(emptyList())`.
-fn infers_from_parameter(evaluation: &Evaluation<'_>, value: &SyntaxNode) -> bool {
-    let mut results = vec![value.clone()];
-    while let Some(node) = results.pop() {
-        match node.kind() {
-            KT_PAREN_EXPR => results.extend(node.first_child()),
-            KT_ELVIS_EXPR => results.extend(node.children()),
-            KT_IF_EXPR => results.extend(node.children().skip(1)),
-            KT_BLOCK => results.extend(node.last_child()),
-            KT_CALL_EXPR if leaves_type_open(evaluation, &node) => return true,
-            _ => {}
-        }
-    }
-    false
+/// Whether an expression that gives the Kotlin `value` its result takes a type
+/// that only the parameter decides, as in `take(emptyList())`.
+pub(in crate::refactor) fn infers_from_parameter(
+    evaluation: &Evaluation<'_>,
+    value: &SyntaxNode,
+) -> bool {
+    results(value).iter().any(|result| match result.kind() {
+        // The parameter can give the lambda its own parameters.
+        KT_LAMBDA_EXPR => true,
+        KT_CALL_EXPR => leaves_type_open(evaluation, result),
+        _ => false,
+    })
 }
 
 fn leaves_type_open(evaluation: &Evaluation<'_>, call: &SyntaxNode) -> bool {

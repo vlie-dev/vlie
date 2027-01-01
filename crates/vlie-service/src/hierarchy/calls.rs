@@ -3,16 +3,15 @@
 
 //! Incoming and outgoing call hierarchy queries (REQ-9847, REQ-9848).
 
-use std::cmp::Reverse;
-
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::Db;
 
 use crate::navigation::{declared_here, def_target, header_name};
+use crate::range_tree::RangeTree;
 use crate::references::{file_references, find_references_in};
 
 use super::{HierarchyItem, callable_item_in, is_call, is_callable};
@@ -53,7 +52,7 @@ pub fn incoming_calls_in<'db>(
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
-        let mut decl_tree: Option<DeclTree> = None;
+        let mut declarations: Option<RangeTree<SyntaxNode>> = None;
         let caller_view = crate::navigation::symbol_view(db, source);
         for (i, reference) in group.iter().enumerate() {
             if i.is_multiple_of(1024) {
@@ -62,12 +61,20 @@ pub fn incoming_calls_in<'db>(
             if !is_call(symbol, reference.kind) {
                 continue;
             }
-            let tree = decl_tree.get_or_insert_with(|| {
+            let declarations = declarations.get_or_insert_with(|| {
                 let parse = vlie_parser::queries::expanded_cst(db, source);
                 let root = SyntaxNode::new_root(parse.green().clone());
-                DeclTree::new(vlie_def::declaration_nodes(&root, source.language(db)))
+                RangeTree::new(
+                    vlie_def::declaration_nodes(&root, source.language(db))
+                        .into_iter()
+                        .map(|node| (node.text_range(), node))
+                        .collect(),
+                )
             });
-            let Some(caller) = tree.enclosing_declaration(db, source, reference.range) else {
+            let caller = declarations
+                .enclosing(reference.range)
+                .find_map(|node| declared_here(db, source, &header_name(node)?));
+            let Some(caller) = caller else {
                 continue;
             };
             if let Some(&index) = by_caller.get(&caller) {
@@ -85,87 +92,6 @@ pub fn incoming_calls_in<'db>(
         }
     }
     calls
-}
-
-/// Containment tree over one file's declaration nodes, built once in
-/// O(D log D) so each reference finds its enclosing declaration in O(log D).
-struct DeclTree {
-    nodes: Vec<DeclNode>,
-    roots: Vec<usize>,
-}
-
-struct DeclNode {
-    node: SyntaxNode,
-    range: TextRange,
-    parent: Option<usize>,
-    children: Vec<usize>,
-}
-
-impl DeclTree {
-    fn new(mut decl_nodes: Vec<SyntaxNode>) -> Self {
-        decl_nodes.sort_by_key(|n| {
-            let range = n.text_range();
-            (range.start(), Reverse(range.end()))
-        });
-        let mut nodes: Vec<DeclNode> = Vec::with_capacity(decl_nodes.len());
-        let mut roots: Vec<usize> = Vec::new();
-        let mut stack: Vec<usize> = Vec::new();
-        for node in decl_nodes {
-            let range = node.text_range();
-            while let Some(&top) = stack.last() {
-                if nodes[top].range.contains_range(range) {
-                    break;
-                }
-                stack.pop();
-            }
-            let parent = stack.last().copied();
-            let index = nodes.len();
-            nodes.push(DeclNode {
-                node,
-                range,
-                parent,
-                children: Vec::new(),
-            });
-            if let Some(parent) = parent {
-                nodes[parent].children.push(index);
-            } else {
-                roots.push(index);
-            }
-            stack.push(index);
-        }
-        Self { nodes, roots }
-    }
-
-    fn enclosing_declaration<'db>(
-        &self,
-        db: &'db dyn Db,
-        file: SourceFile,
-        range: TextRange,
-    ) -> Option<DefKind<'db>> {
-        let mut current = self.find_in(&self.roots, range)?;
-        while let Some(child) = self.find_in(&self.nodes[current].children, range) {
-            current = child;
-        }
-        let mut cursor = Some(current);
-        while let Some(index) = cursor {
-            if let Some(name) = header_name(&self.nodes[index].node)
-                && let Some(declared) = declared_here(db, file, &name)
-            {
-                return Some(declared);
-            }
-            cursor = self.nodes[index].parent;
-        }
-        None
-    }
-
-    fn find_in(&self, list: &[usize], query: TextRange) -> Option<usize> {
-        let pos = list.partition_point(|&idx| self.nodes[idx].range.start() <= query.start());
-        let candidate = *list.get(pos.checked_sub(1)?)?;
-        self.nodes[candidate]
-            .range
-            .contains_range(query)
-            .then_some(candidate)
-    }
 }
 
 /// The calls `symbol`'s declaration makes, grouped by callee, in source

@@ -33,6 +33,8 @@
 //!   the synthesized `finally`) are counted toward the try's thrown set for
 //!   J23003.
 
+mod argument;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
@@ -43,6 +45,8 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::SubtypeChecker;
 use crate::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner};
+
+pub(super) use argument::argument_exceptions;
 
 /// The JDK hierarchy anchors + a reusable subtype checker.
 struct Anchors<'db> {

@@ -2,7 +2,7 @@
 id: SPC-0470
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2026-12-31
 states:
   [
     REQ-1830,
@@ -116,6 +116,11 @@ aligned token snapshot is available.
 `parse_java`, `parse_java_at`, `parse_java_module`, `parse_kotlin`,
 `parse_kotlin_script` and `parse_text` take a string: each lexes it and
 runs the same parser entry that takes a finished lex.
+
+`text_error_count` counts the errors that the lexer and a full parse
+report in a string, and `file_error_count` those of a file. The parser
+reports none where the lexer reported a fault, so an edit is checked
+against the sum (`SPC-0350`).
 
 Its default is `lru = 128`, scaled by
 `max(128, 8 * threads) * max(scale, 1)`. An evicted value is lexed again
@@ -309,13 +314,12 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for
   unified cross-stage aggregation and suppression. Every `vlie-lsp`
   diagnostic target carries a `vlie_service::diagnostics::Demand`
-  (`Open`, `Requested`, or `PriorReport`) from a `DiagnosticScope`, and
-  `vlie_service::diagnostics::compute_file_diagnostics` answers only the
-  lexer and diet-parse findings, never calling the full-CST queries, for
-  a file the scope does not admit (`SPC-0220`). Unopened files receive
-  no full-CST structural diagnostics unless explicitly requested.
-  Background indexing, including workspace scans, persisted-index loads,
-  and usage collection, never runs either query, so
+  (`Open`, `Requested`, or `PriorReport`). A file that no request names
+  gets it from a `DiagnosticScope`, and one the scope does not admit is
+  no target (`SPC-0220`). Unopened files receive no full-CST structural
+  diagnostics unless explicitly requested. Background indexing,
+  including workspace scans, persisted-index loads, and usage
+  collection, never runs either query, so
   `vlie_parser::counters::SYNTAX_CHECK_FILES` stays zero until a file is
   opened or requested.
 

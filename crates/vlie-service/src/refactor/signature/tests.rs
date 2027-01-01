@@ -4,9 +4,17 @@
 //! Unit tests for Java change signature: override family resolution, clash
 //! checks, option parsing/validation, and provider integration.
 
+mod callers;
+mod defaults;
 mod edge_cases;
+mod imports;
+mod names;
+mod overloads;
+mod own_calls;
 mod rewrites;
 mod safety;
+mod thrown;
+mod types;
 
 use std::collections::BTreeMap;
 
@@ -15,6 +23,7 @@ use vlie_common::{Language, Severity};
 use vlie_gold::GoldWriter;
 use vlie_salsa::{AvailabilityLevel, ClasspathInput, TestDb};
 
+use super::options::{ParameterChange, SideEffectPolicy};
 use super::*;
 use crate::fixes::{FixData, FixProvider, compute_fix};
 use crate::formatting::FormatOptions;
@@ -54,7 +63,7 @@ pub(super) fn find_symbol<'db>(
 }
 
 /// Applies `options` to the symbol at `needle` in file 0, verifies zero new
-/// error diagnostics across every workspace file (`REQ-9802`), and returns the
+/// error diagnostics across every workspace file, and returns the
 /// combined post-edit file texts.
 pub(super) fn apply_and_verify(
     name: &str,
@@ -94,6 +103,65 @@ pub(super) fn apply_and_verify(
         render_workspace(&writer)
     );
     Ok(render_workspace(&writer))
+}
+
+/// The option texts of one change by their keys.
+pub(super) type Answers<'a> = &'a [(&'a str, &'a str)];
+
+/// [`apply_and_verify`] for option texts.
+pub(super) fn apply_answers(
+    name: &str,
+    source: &str,
+    needle: &str,
+    answers: Answers<'_>,
+) -> Result<String, TransactionError> {
+    let options = {
+        let writer = workspace(name, source);
+        let db = writer.test_db().db();
+        let (file, symbol) = find_symbol(&writer, needle);
+        let family = override_family(db, symbol_view(db, file), symbol)?;
+        let current = read_current_signature(db, primary_member(&family, symbol).unwrap()).unwrap();
+        let answers = answers
+            .iter()
+            .map(|(key, text)| (SmolStr::new(key), SmolStr::new(text)))
+            .collect();
+        ChangeSignatureOptions::from_answers(&current, &answers)?
+    };
+    apply_and_verify(name, source, needle, &options)
+}
+
+/// Checks that `answers` leave every text of `expected` in the workspace.
+pub(super) fn assert_changes(
+    name: &str,
+    source: &str,
+    needle: &str,
+    answers: Answers<'_>,
+    expected: &[&str],
+) {
+    let text = apply_answers(name, source, needle, answers)
+        .unwrap_or_else(|error| panic!("{answers:?} on {source}: {error}"));
+    for part in expected {
+        assert!(
+            text.contains(part),
+            "missing `{part}` after {answers:?}:\n{text}"
+        );
+    }
+}
+
+/// Checks that `answers` are refused with a message that has `reason`.
+pub(super) fn assert_refuses(
+    name: &str,
+    source: &str,
+    needle: &str,
+    answers: Answers<'_>,
+    reason: &str,
+) {
+    match apply_answers(name, source, needle, answers) {
+        Err(error @ TransactionError::Refused(_)) => {
+            assert!(error.to_string().contains(reason), "{answers:?}: {error}");
+        }
+        other => panic!("{answers:?} on {source}: {other:?}"),
+    }
 }
 
 fn collect_error_multiset(writer: &GoldWriter) -> BTreeMap<String, usize> {

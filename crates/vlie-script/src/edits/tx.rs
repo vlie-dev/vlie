@@ -170,9 +170,8 @@ impl TransactionValue {
             })?;
             // Scripts stage edits to the physical file, identified by its
             // declaring view.
-            for edit in &mut tx.file_edits {
-                edit.file = vlie_salsa::declaring_file(db, edit.file);
-            }
+            tx.file_edits
+                .map_files(|file| vlie_salsa::declaring_file(db, file));
             Ok(tx)
         })
     }

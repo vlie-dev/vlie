@@ -127,6 +127,36 @@ fn jdk_src_zip_documents_a_platform_method() {
     check(&db, file, text, "put", "Platform docs.");
 }
 
+/// A JDK 8 keeps `src.zip` beside its `jre` directory, laid out by package.
+#[test]
+fn a_jdk_8_src_zip_documents_a_platform_method() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path().join("jre/lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    let jar = lib.join("rt.jar");
+    archive(
+        &jar,
+        "p/Box.class",
+        &crate::test_jar::nameless_box_class("Platform.java"),
+    );
+    let source = crate::test_jar::BOX_SOURCE.replace(
+        "public abstract void put",
+        "/** Platform docs. */ public abstract void put",
+    );
+    archive(
+        &dir.path().join("src.zip"),
+        "p/Platform.java",
+        source.as_bytes(),
+    );
+    let text = "import p.Box; class U { void f(Box box) { box.put(\"k\", 1); } }";
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let cp = ClasspathInput::new(db.db(), vec![JarEntry::new(jar, [8; 16])].into());
+    db.db_mut().set_classpath(cp);
+    check(&db, file, text, "put", "Platform docs.");
+}
+
 #[test]
 fn kotlin_facade_reads_source_file_and_attachment_changes() {
     let dir = tempfile::tempdir().unwrap();
@@ -400,19 +430,5 @@ fn kotlin_source_metadata_matches_overloads_constructors_and_properties() {
         )
         .unwrap();
         assert!(completion.contains(expected), "{completion}");
-    }
-}
-
-#[test]
-fn kdoc_block_tags_have_sections() {
-    let raw = "/** Description.\n * @property [value] Stored value.\n * @constructor Creates it.\n * @sample example\n * @suppress Internal details.\n */";
-    let rendered = crate::hover::doc_to_markdown(raw);
-    for expected in [
-        "**Properties**\n- `value` Stored value.",
-        "**Constructor** Creates it.",
-        "**Samples**\n- example",
-        "**Suppress** Internal details.",
-    ] {
-        assert!(rendered.contains(expected), "{rendered}");
     }
 }

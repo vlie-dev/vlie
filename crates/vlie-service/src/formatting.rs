@@ -16,6 +16,7 @@ use vlie_salsa::Db;
 
 pub use vlie_formatter::imports::ImportLayout;
 pub use vlie_formatter::{FormatError, FormatOptions, IndentStyle, TextEdit};
+pub(crate) use vlie_formatter::{line_ending, with_line_ending};
 
 use crate::document::SyntaxDocument;
 
@@ -98,7 +99,7 @@ pub fn format_ranges(
 /// Normalizes a generated code-action replacement through `vlie-formatter`
 /// scoped to the inserted/replaced span so generated edits follow the
 /// formatter's spacing and indentation without touching unrelated lines
-/// (`SPC-0370`, `SPC-0340`).
+/// (`SPC-0370`, `SPC-0340`). The lines end as those of `new_text` do.
 pub(crate) fn normalize_generated_edit(
     source: &str,
     range: TextRange,
@@ -125,9 +126,6 @@ pub(crate) fn normalize_generated_edit(
     patched.push_str(&new_text);
     patched.push_str(suffix);
 
-    if language != Language::Java && !language.is_kotlin() {
-        return (range, new_text);
-    }
     let root = vlie_parser::parse_text("", &patched, language, ParseMode::Full).cst();
     let Some(patched_end) = TextSize::try_from(start + new_text.len()).ok() else {
         return (range, new_text);
@@ -147,14 +145,12 @@ pub(crate) fn normalize_generated_edit(
     }
     let rel_start = usize::from(norm.range.start() - patched_range.start());
     let rel_end = usize::from(norm.range.end() - patched_range.start());
-    if rel_end > new_text.len()
-        || !new_text.is_char_boundary(rel_start)
-        || !new_text.is_char_boundary(rel_end)
-    {
+    if !new_text.is_char_boundary(rel_start) || !new_text.is_char_boundary(rel_end) {
         return (range, new_text);
     }
+    let formatted = with_line_ending(norm.new_text, line_ending(&new_text));
     let mut normalized = new_text;
-    normalized.replace_range(rel_start..rel_end, &norm.new_text);
+    normalized.replace_range(rel_start..rel_end, &formatted);
     (range, normalized)
 }
 

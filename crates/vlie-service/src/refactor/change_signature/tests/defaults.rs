@@ -31,11 +31,11 @@ fn move_and_remove_from_java_overloads() {
     no_new_diagnostics(source, &after);
 }
 
-fn added(source: &str, parameter: &str) -> Result<String, TransactionError> {
+pub(super) fn added(source: &str, parameter: &str) -> Result<String, TransactionError> {
     added_at("a.kt", source, None, parameter)
 }
 
-fn added_at(
+pub(super) fn added_at(
     name: &str,
     source: &str,
     index: Option<usize>,
@@ -60,7 +60,7 @@ fn added_at(
 }
 
 /// Compare the diagnostics of the two languages after applying the edits.
-fn no_new_diagnostics(before: &str, after: &str) {
+pub(super) fn no_new_diagnostics(before: &str, after: &str) {
     let diagnostics = |source: &str| {
         let writer = workspace("a.kt", source);
         let db = writer.test_db().db();
@@ -354,6 +354,8 @@ fn invalid_added_parameters_have_matching_refusals() {
         ("b = 7", Refusal::SyntaxError),
         ("b: Int", Refusal::MissingDefault),
         ("vararg b: Int = 7", Refusal::SyntaxError),
+        ("val b: Int = 7", Refusal::SyntaxError),
+        ("b: Int = b", Refusal::DefaultDependency),
     ] {
         assert_eq!(
             added(source, parameter),
@@ -380,4 +382,96 @@ fn added_default_can_steal_a_java_overload_call() {
             "f".into()
         )))
     );
+}
+
+/// Kotlin rejects a default that reads its own parameter or a later one.
+#[test]
+fn an_added_default_reads_only_the_parameters_before_it() {
+    let source = "class A(val a: Int)\nfun f(a: Int) {}\nfun g() { f(a = 1) }";
+    for value in ["a", "\"$a\".length", "run { a }"] {
+        assert_eq!(
+            added_at("a.kt", source, Some(0), &format!("b: Int = {value}")),
+            Err(TransactionError::Refused(Refusal::DefaultDependency)),
+            "{value}"
+        );
+    }
+    let after = added_at("a.kt", source, Some(0), "b: Int = A(a = 2).a").unwrap();
+    assert_eq!(
+        after,
+        source.replace("f(a: Int)", "f(b: Int = A(a = 2).a, a: Int)")
+    );
+    let after = added_at("a.kt", source, Some(1), "b: Int = a").unwrap();
+    assert_eq!(after, source.replace("f(a: Int)", "f(a: Int, b: Int = a)"));
+}
+
+/// Every name in the type has to resolve where the function is declared.
+#[test]
+fn an_added_parameter_has_a_type_the_declaration_can_name() {
+    let file = |function: &str| {
+        format!(
+            "package p
+import q.Far as Near
+{function}
+class Box<T>
+typealias Name = Box<Int>
+typealias Many<X> = Box<Box<X>>
+// file: q/Far.kt
+package q
+class Far
+class Hidden"
+        )
+    };
+    let member = file("class Outer<C> {\n    class Nested\n    fun <T> f(a: Int) {}\n}");
+    let top_level = file("fun <T> f(a: Int) {}\nclass Outer { class Nested }");
+    for ty in [
+        "Missing",
+        "Box<Missing>",
+        "Missing?",
+        "(Missing) -> Int",
+        "() -> Missing",
+        "Hidden",
+        "q.Missing",
+        "Outer.Missing",
+        "Many<Missing>",
+        "U",
+    ] {
+        for source in [&member, &top_level] {
+            assert_eq!(
+                added_at("a.kt", source, None, &format!("b: {ty} = TODO()")),
+                Err(TransactionError::Refused(Refusal::UnrepresentableType)),
+                "{ty}"
+            );
+        }
+    }
+    for ty in [
+        "Int",
+        "String?",
+        "T",
+        "Box<T>",
+        "Box<*>",
+        "Many<T>",
+        "Outer.Nested",
+        "Near",
+        "q.Hidden",
+        "Name",
+        "(T, Int) -> Unit",
+        "suspend Near.() -> Box<T>?",
+    ] {
+        for source in [&member, &top_level] {
+            let parameter = format!("b: {ty} = TODO()");
+            let after = added_at("a.kt", source, None, &parameter);
+            let expected = source.replace("f(a: Int)", &format!("f(a: Int, {parameter})"));
+            assert_eq!(after, Ok(expected), "{ty}");
+        }
+    }
+    // Only a member sees what its class declares.
+    for ty in ["C", "Box<out C>", "Nested"] {
+        let parameter = format!("b: {ty} = TODO()");
+        assert!(added_at("a.kt", &member, None, &parameter).is_ok(), "{ty}");
+        assert_eq!(
+            added_at("a.kt", &top_level, None, &parameter),
+            Err(TransactionError::Refused(Refusal::UnrepresentableType)),
+            "{ty}"
+        );
+    }
 }

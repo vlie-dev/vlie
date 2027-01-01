@@ -63,6 +63,10 @@ pub(super) struct SourceEnhanceEnv<'a, 'db> {
 }
 
 impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
+    fn resolved(&self, ann: &Annotation) -> Option<ResolvedQualifier> {
+        resolve_java_annotation(self.ctx.db, self.ctx.view, self.owner_fim, ann)
+    }
+
     /// A Java parameter can carry its own qualifier defaults. In FIR,
     /// enhanceValueParameter merges these into the callable defaults for
     /// that parameter alone.
@@ -78,7 +82,8 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         }
         let mut defaults = self.defaults.clone();
         super::source_scopes::apply_scope_annotations(
-            self.ctx,
+            self.ctx.db,
+            self.ctx.view,
             self.owner_fim,
             annotations,
             &mut defaults,
@@ -151,7 +156,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         let mut element_forwarded_anns: Vec<Annotation> = Vec::new();
         if is_array_ref {
             for ann in decl_anns {
-                if let Some(resolved) = resolve_java_annotation(self.ctx, self.owner_fim, ann) {
+                if let Some(resolved) = self.resolved(ann) {
                     if is_jspecify_fqn(&resolved.fqn)
                         || resolved.fqn.starts_with("org.jetbrains.annotations.")
                     {
@@ -330,7 +335,7 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
         let mut explicit: Option<ResolvedQualifier> = None;
         let mut mutability_fqn = None;
         for ann in own_anns {
-            let Some(q) = resolve_java_annotation(self.ctx, self.owner_fim, ann) else {
+            let Some(q) = self.resolved(ann) else {
                 continue;
             };
             let Some(n) = q.nullability else {

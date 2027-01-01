@@ -13,8 +13,9 @@ use vlie_salsa::{Db, SourceFile};
 use super::{SemanticToken, TokenType, classes, locals, modifier};
 use crate::structure::SymbolKind;
 
-/// Classify the name at `range` of the tree `root` as the outline declares
-/// it.
+/// Classify what `range` of the tree `root` names as the outline declares it:
+/// one token, or each name of a module's dotted name, whose dots, comments
+/// and line breaks are no part of a name.
 pub(super) fn declare(
     tokens: &mut FxHashMap<TextRange, SemanticToken>,
     root: &SyntaxNode,
@@ -30,14 +31,20 @@ pub(super) fn declare(
     if is_definition(root, range) {
         modifiers |= modifier::DEFINITION;
     }
-    tokens.insert(
-        range,
-        SemanticToken {
+    let first = token_at_offset(root, range.start()).right_biased();
+    let names = std::iter::successors(first, SyntaxToken::next_token)
+        .take_while(|token| token.text_range().start() < range.end())
+        .filter(|token| token.text_range() == range || token.kind() == SyntaxKind::IDENT);
+    for range in names.map(|token| token.text_range()) {
+        tokens.insert(
             range,
-            kind,
-            modifiers,
-        },
-    );
+            SemanticToken {
+                range,
+                kind,
+                modifiers,
+            },
+        );
+    }
 }
 
 /// Adds to the token of each declared name at `names` of `file` what its

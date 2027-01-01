@@ -211,7 +211,7 @@ the sole safeguard.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/transaction.rs]
+- tests: [tests/it/fix_cli.rs, crates/vlie-service/src/transaction.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library,
 decompiled, or generated file, regardless of which operation produced
@@ -393,7 +393,8 @@ validating them, validation MUST reject the whole transaction with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [crates/vlie-service/src/transaction.rs,
+  crates/vlie-service/tests/it/sweep.rs]
 
 When applying a transaction's edits would leave a file with syntax
 errors, validation MUST reject the whole transaction with
@@ -420,13 +421,20 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/fixes/options_tests.rs,
+  crates/vlie-service/src/refactor/change_signature/tests/default_values.rs,
   crates/vlie-service/src/transaction/placeholder.rs,
   crates/vlie-service/src/refactor/types/tests.rs,
   crates/vlie-service/src/refactor/extract/tests.rs,
+  crates/vlie-service/src/refactor/extract/tests/constants.rs,
+  crates/vlie-service/src/refactor/extract/tests/movement.rs,
   crates/vlie-service/src/refactor/change_signature/tests/refusals.rs,
   crates/vlie-service/src/refactor/change_signature/tests/defaults.rs,
   crates/vlie-service/src/refactor/signature/tests.rs,
+  crates/vlie-service/src/refactor/signature/tests/callers.rs,
+  crates/vlie-service/src/refactor/signature/tests/defaults.rs,
   crates/vlie-service/src/refactor/signature/tests/rewrites.rs,
+  crates/vlie-service/src/refactor/signature/tests/thrown.rs,
+  crates/vlie-service/src/refactor/signature/tests/types.rs,
   crates/vlie-lsp/tests/it/session/refactor_options.rs,
   tests/it/refactor_cli.rs]
 
@@ -448,8 +456,10 @@ A refactoring MUST produce the same edits given the same semantic state.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/splice.rs,
+- tests: [crates/vlie-service/src/imports/comment_tests.rs,
+  crates/vlie-service/tests/it/splice.rs,
   crates/vlie-service/src/refactor/extract/tests.rs,
+  crates/vlie-service/src/refactor/signature/tests/callers.rs,
   crates/vlie-service/src/refactor/change_signature/tests/layout.rs,
   crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
 
@@ -474,7 +484,8 @@ to edit, rename MUST fail with `NotRenamable`.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs,
+- tests: [crates/vlie-service/src/rename/java_name_tests.rs,
+  crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
 
 When the new name is not a legal identifier in the declaration's
@@ -487,7 +498,8 @@ take any name Kotlin can write in backticks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/src/rename/member_identity_tests.rs,
+  crates/vlie-service/src/rename/tests.rs]
 
 When the new name already exists in a scope that contains a reference,
 rename MUST fail with `Conflict` naming the colliding declaration.
@@ -509,8 +521,10 @@ names commonly override library contracts.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
+- tests: [crates/vlie-service/src/rename/java_name_tests.rs,
+  crates/vlie-service/tests/it/sweep.rs,
   crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/rename/member_identity_tests.rs,
   crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
 
 Rename MUST replace the declaration name and every reference that find
@@ -593,18 +607,20 @@ includes lowercase names from both source files and the classpath.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes.rs,
+  crates/vlie-service/src/fixes/harness/qualify.rs,
   crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/imports.rs,
+  crates/vlie-service/src/imports/tests.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/quick_fixes.rs]
 
 When a candidate's simple name conflicts with a different explicit type
 import, a Kotlin import alias or a top-level type declared in the file,
 the server MUST offer to qualify the unresolved use with the candidate's
-fully qualified name instead of adding the import.
+fully qualified name instead of adding the import, wherever that name
+resolves to the candidate at the use.
 
 ## REQ-1467
 
@@ -648,8 +664,19 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/harness.rs,
+- tests: [crates/vlie-service/src/fixes/batch_import_tests.rs,
+  crates/vlie-service/src/fixes/harness.rs,
+  crates/vlie-service/src/fixes/harness/qualify.rs,
   crates/vlie-service/src/refactor/signature/tests.rs,
+  crates/vlie-service/src/refactor/signature/tests/callers.rs,
+  crates/vlie-service/src/refactor/signature/tests/defaults.rs,
+  crates/vlie-service/src/refactor/signature/tests/imports.rs,
+  crates/vlie-service/src/refactor/signature/tests/names.rs,
+  crates/vlie-service/src/refactor/signature/tests/overloads.rs,
+  crates/vlie-service/src/refactor/signature/tests/own_calls.rs,
+  crates/vlie-testsuite/tests/it/library_call_fixes.rs,
+  crates/vlie-service/src/refactor/signature/tests/types.rs,
+  crates/vlie-service/src/refactor/signature/tests/thrown.rs,
   crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
@@ -662,6 +689,7 @@ edited file with no error-level diagnostic it didn't have before.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/refactor/signature/tests/defaults.rs,
   crates/vlie-service/src/add_override.rs]
 
 A CodeAction, of kind `quickfix` or any other, whose result uses a
@@ -718,7 +746,8 @@ this baseline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/harness.rs]
+- tests: [crates/vlie-service/src/fixes/harness/qualify.rs,
+  crates/vlie-service/src/fixes/harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
 offered for.

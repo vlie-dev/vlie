@@ -3,9 +3,12 @@
 
 //! Import-aliased uses of symbols in Kotlin files.
 
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
-use vlie_hir::DefKind;
-use vlie_salsa::Db;
+use vlie_def::{ClassItem, ImportItem, Item, ItemTree, MemberItem, TypeAliasItem, TypeRef};
+use vlie_hir::{DefKind, Expr};
+use vlie_salsa::{Db, TypeId};
 
 use super::{NameRole, Spellings, name_token, resolutions};
 
@@ -76,6 +79,125 @@ pub fn aliased_uses(
                 aliases
                     .iter()
                     .filter_map(|alias| name_token(&node, alias, NameRole::Use))
+                    .map(|token| token.text_range()),
+            );
+        }
+    }
+    uses.sort_by_key(|range| range.start());
+    uses.dedup();
+    uses
+}
+
+/// The names of the typealiases in the workspace that can stand for `class`,
+/// through others and import aliases too. Names alone decide, so one of a
+/// typealias of another class of the same name is among them.
+pub fn typealias_names(db: &dyn Db, class: TypeId<'_>) -> Vec<SmolStr> {
+    let (Some(workspace), Some(own)) = (db.workspace(), class.fqn_ref(db).class_path.last()) else {
+        return Vec::new();
+    };
+    // Each other name with the one that it stands for.
+    let mut pairs: Vec<(SmolStr, SmolStr)> = Vec::new();
+    for &file in workspace.files(db).iter() {
+        db.unwind_if_revision_cancelled();
+        let kotlin = |file: &vlie_salsa::SourceFile| file.language(db).is_kotlin();
+        let Some(file) = db.lookup_file(file).filter(kotlin) else {
+            continue;
+        };
+        let tree = vlie_def::queries::item_tree(db, file);
+        pairs.extend(tree.imports.iter().filter_map(|import| match import {
+            ImportItem::Named {
+                path,
+                alias: Some(alias),
+            } => Some((alias.as_str().into(), path.last()?.as_str().into())),
+            _ => None,
+        }));
+        pairs.extend(typealiases(tree).into_iter().filter_map(|alias| {
+            match alias.aliased_type.unannotated() {
+                TypeRef::Named { name, .. } => {
+                    Some((alias.name.as_str().into(), name.as_str().into()))
+                }
+                _ => None,
+            }
+        }));
+    }
+    let mut seen = FxHashSet::from_iter([own.clone()]);
+    let mut names = Vec::new();
+    let mut pending = vec![own.clone()];
+    while let Some(name) = pending.pop() {
+        for (alias, _) in pairs.iter().filter(|(_, aliased)| *aliased == name) {
+            if seen.insert(alias.clone()) {
+                names.push(alias.clone());
+                pending.push(alias.clone());
+            }
+        }
+    }
+    names
+}
+
+/// The typealiases that a file declares, those in its classes too.
+fn typealiases(tree: &ItemTree) -> Vec<&TypeAliasItem> {
+    let mut found = Vec::new();
+    let mut classes: Vec<&ClassItem> = Vec::new();
+    for item in tree.items.iter() {
+        match item {
+            Item::TypeAlias(alias) => found.push(alias),
+            Item::Class(class) => classes.push(class),
+            _ => {}
+        }
+    }
+    while let Some(class) = classes.pop() {
+        for member in class.members.iter() {
+            match member {
+                MemberItem::TypeAlias(alias) => found.push(alias),
+                MemberItem::Nested(class) => classes.push(class),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// The calls and callable references in the Kotlin `file` that name the
+/// constructor `symbol` by one of `names`, those that [`typealias_names`]
+/// gives for its class.
+pub fn typealiased_uses(
+    db: &dyn Db,
+    file: vlie_salsa::SourceFile,
+    symbol: &DefKind<'_>,
+    names: &[SmolStr],
+) -> Vec<rowan::TextRange> {
+    if !file.language(db).is_kotlin() {
+        return Vec::new();
+    }
+    let view = crate::navigation::view_of(db, file);
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let mut uses = Vec::new();
+    for func in crate::navigation::file_bodies(db, file) {
+        db.unwind_if_revision_cancelled();
+        let body = vlie_hir::function_body(db, func);
+        let body_base = vlie_hir::body_base_offset(db, func);
+        for (ptr, &expr) in body.source_map.expr_sources() {
+            let (Expr::Call { method_name, .. } | Expr::MethodRef { method_name, .. }) =
+                &body.body.exprs[expr]
+            else {
+                continue;
+            };
+            if !names.contains(method_name) {
+                continue;
+            }
+            let inference = vlie_infer::inference(db, func);
+            if !resolutions(db, view, &body.body, &inference, expr).contains(symbol) {
+                continue;
+            }
+            let written = Spellings {
+                own: method_name.clone(),
+                projected: Vec::new(),
+                properties: Vec::new(),
+                library_name: None,
+            };
+            uses.extend(
+                ptr.node_in_file(&root, body_base)
+                    .and_then(|node| name_token(&node, &written, NameRole::Use))
                     .map(|token| token.text_range()),
             );
         }

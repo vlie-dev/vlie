@@ -515,6 +515,45 @@ fn expand_static_import_refuses_a_shadowed_full_name() {
     );
 }
 
+/// A type parameter in scope takes the first segment of the full name, also
+/// where it is annotated or out of a static member's reach, and one of
+/// another method takes nothing.
+#[test]
+fn expand_static_import_sees_type_parameters() {
+    let title = "Qualify the uses of 'twice'";
+    let main = |class: &str| format!("package m;\n\nimport static s.Util.twice;\n\n{class}\n");
+    for class in [
+        "class Main<s> { int f(int Util) { return twice(1); } }",
+        "class Main<@Deprecated s> { int f(int Util) { return twice(1); } }",
+        "class Main<s> { static int f(int Util) { return twice(1); } }",
+        "class Main<s> { static class N { int f(int Util) { return twice(1); } } }",
+        "class Main { <s> int f(int Util) { return twice(1); } }",
+    ] {
+        let after = Workspace::new(&main(class), &[UTIL]).rewritten("twice(", title);
+        assert_eq!(after, None, "{class}");
+    }
+    for (class, call) in [
+        (
+            "class Main { <s> void g() {} int f(int Util) { return twice(1); } }",
+            "return s.Util.twice(1);",
+        ),
+        (
+            "class Main<Util> { int f() { return twice(1); } }",
+            "return s.Util.twice(1);",
+        ),
+        (
+            "class Main { int f() { class Util {} return twice(1); } }",
+            "return s.Util.twice(1);",
+        ),
+    ] {
+        let after = Workspace::new(&main(class), &[UTIL])
+            .rewritten("twice(", title)
+            .unwrap();
+        assert!(after.contains(call), "{after}");
+        assert_clean(&after, &[UTIL]);
+    }
+}
+
 /// An inherited field named as the type takes the simple name.
 #[test]
 fn expand_static_import_sees_inherited_fields() {

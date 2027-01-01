@@ -513,10 +513,56 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   receives one text document edit using the ordinary versioned
   conversion and client URI mapping. A package move refuses a top-level
   class name already declared in the destination package in the file's
-  compilation view. Type and package renames run in
-  `workspace/willRenameFiles` rather than `workspace/didRenameFiles`
-  plus `workspace/applyEdit` because post-move edits land as a separate
-  undo step and race the user's next edit.
+  compilation view, and two moved files that declare one class name in
+  the destination where either compilation sees the other. A class whose
+  file leaves the destination in the same request doesn't hold its name,
+  so two files of one name can swap their packages. It also refuses a
+  move:
+  - That leaves Java code in a named package using a class of the
+    default package, which Java can't import (JLS 7.5).
+  - That parts a use from a declaration with package access (JLS 6.6.1),
+    whichever of the two moves: a type, a member, a constructor called
+    with `super(...)` or by leaving it out, or a method that a class of
+    the file overrides, a local or an anonymous one included. A
+    protected declaration can part from a use only where a subclass has
+    access to it (JLS 6.6.2).
+  - That brings a declaration into reach which changes what code means
+    or keeps it from compiling, whichever of the two moves. A method of
+    a subclass, a Kotlin or a local one included, or the accessor of a
+    Kotlin property, would override or hide a package-private method, or
+    has its erasure (JLS 8.4.8). The parameters are compared by the
+    override relation of `SPC-0280`, and a type that doesn't resolve
+    counts as a match. Only a `static` method that hides a `static` one
+    with the same primitive or `void` result, and whose `throws` clause
+    adds no checked exception (JLS 8.4.8.3), is accepted, and any Kotlin
+    member beside a `static` one. A call could mean an overload or a
+    constructor that its arguments fit. Or a class would inherit a
+    package-private member with a name that code in the class uses for a
+    declaration around it, or for a Java local that it captures (JLS
+    6.4.1).
+  - That gives a package a name which a file there, or one with a
+    wildcard import of the package, takes from another wildcard import
+    or from a package that every file sees: a class, or a Kotlin
+    property or function with as many parameters.
+  - Of a file of a named module into the default package.
+  - Of a package's last file into a package that the module already
+    exports or opens, to modules that don't include those of the
+    directive for the old package.
+
+  A move has no limit on its size, because an edit of a part of it would
+  leave code that doesn't compile. Each pass over the moved files, the
+  names they declare and the files of the workspace stops when the
+  revision is cancelled, and then answers nothing. Where a file goes is
+  looked up by its physical path, not searched in the list of moves.
+
+  A refused move answers no edit, and the server says why through
+  `window/showMessage`, or in the client's log where the client doesn't
+  declare it. A rerun that succeeds says nothing. Type and package
+  renames run in `workspace/willRenameFiles` rather than
+  `workspace/didRenameFiles` plus `workspace/applyEdit` because
+  post-move edits land as a separate undo step and race the user's next
+  edit.
+
 - Renaming a `.java` or `.kt` file whose top-level type matches the old
   file stem renames that type and all references via
   `vlie_service::rename`. Renaming a `.kt` file without `@file:JvmName`
@@ -530,17 +576,35 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   between its imports in place), adds imports when same-package or
   package-wildcard access no longer brings a declaration into scope, and
   rewrites old-package qualifiers at references to moved declarations
-  (`vlie_service::file_moves`). The edit covers top-level types and
-  Kotlin top-level functions and properties. Each function overload
-  contributes its own references, and a single import brings the moved
-  overloads of that name into scope. A moved file also gains imports for
-  declarations it used from its original package that stay there. A
-  short Kotlin string-template reference counts as unqualified access,
-  and so does an operator that calls a moved extension function. The
-  qualifier matcher reads package name tokens across trivia and accepts
-  backticks around Kotlin identifiers. When a new package declaration
-  and an import edit share a starting offset, one edit writes the
-  package declaration before the imports. The editor performs the move.
+  (`vlie_service::file_moves`). A wildcard import of a package that the
+  move leaves without a file in it or below it, in the workspace and on
+  the classpath, is removed. A Kotlin use qualified by the old package
+  gains an import when its declaration moves to the default package. The
+  edit covers top-level types and Kotlin top-level functions, properties
+  and type aliases. The package declaration and the imports that it adds
+  end their lines as the file does. Each function overload contributes
+  its own references, and a single import brings the moved overloads of
+  that name into scope. A moved file also gains imports for declarations
+  it used from its original package that stay there. A short Kotlin
+  string-template reference counts as unqualified access, and so does an
+  operator that calls a moved extension function. The qualifier matcher
+  reads package name tokens across trivia and accepts backticks around
+  Kotlin identifiers. When a new package declaration and an import edit
+  share a starting offset, one edit writes the package declaration
+  before the imports. The editor performs the move.
+- In a `module-info.java` the types that `uses` and `provides` name take
+  their new package. The `exports` and `opens` of a package that the
+  move leaves without a file in the module go to the packages its files
+  move to, one directive for each, with the same target modules; a
+  directive goes away where another gives the new package to those
+  modules. A package that keeps a file keeps its directives, and the new
+  package gets none.
+- A Javadoc or KDoc link to a moved declaration, or in a moved file to
+  one that stays, keeps its target. A name with its package takes the
+  new one. A simple name gains the package unless the file's own package
+  or an import, one the move adds included, gives it that name, because
+  an import that only a comment uses is an unused one. In Java, a link
+  from a named package to a class of the default package stays as it is.
 - **`workspace/willDeleteFiles` (`REQ-9869`)**: Always returns `None`.
 - **`workspace/didCreateFiles`, `didRenameFiles`, `didDeleteFiles`
   (`REQ-9868`)**: Feed the entire notification through the same
@@ -564,7 +628,7 @@ dialogs or re-entrant `CreateFile` loops on file creation:
 
 | Source                                                   | Behavior                                                              |
 | -------------------------------------------------------- | --------------------------------------------------------------------- |
-| Rename refuses the renamed type                          | `willRenameFiles` returns `None`; the file move proceeds              |
+| Rename or package move is refused                        | `willRenameFiles` returns `None`, says why; the file move proceeds    |
 | New directory implies no valid package                   | `willRenameFiles` returns `None`; the move proceeds                   |
 | Client lacks `applyEdit` and `create` resource operation | New files receive no starting text edit                               |
 | Client lacks `workspace/configuration`                   | Settings read from `didChangeConfiguration` notification payload only |

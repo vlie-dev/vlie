@@ -87,7 +87,8 @@ impl RefactoringTransaction {
         let root = SyntaxNode::new_root(parse.green().clone());
         let original = source.content(db);
 
-        let changes = changes(&root, splices).ok_or(TransactionError::StaleContent(file))?;
+        let changes =
+            changes(&root, original, splices).ok_or(TransactionError::StaleContent(file))?;
         let changes = ordered(file, original, changes)?;
 
         let mut tree = root;
@@ -256,13 +257,14 @@ fn ordered(
     Ok(out)
 }
 
-/// `splices` as changes to the tree at `root`, or `None` when an old node is
-/// not part of it.
-fn changes(root: &SyntaxNode, splices: &[Splice]) -> Option<Vec<Change>> {
+/// `splices` as changes to the tree at `root`, whose text is `text`, or
+/// `None` when an old node is not part of it.
+fn changes(root: &SyntaxNode, text: &str, splices: &[Splice]) -> Option<Vec<Change>> {
     let owned = |node: &SyntaxNode| {
-        node.ancestors()
-            .last()
-            .is_some_and(|top| *top.green() == *root.green())
+        node.ancestors().last().is_some_and(|top| {
+            let (top, root) = (top.green(), root.green());
+            std::ptr::eq(top, root) || top == root
+        })
     };
     let mut deleted = Vec::new();
     for splice in splices {
@@ -308,7 +310,7 @@ fn changes(root: &SyntaxNode, splices: &[Splice]) -> Option<Vec<Change>> {
                 // A comment right after the new node would read as its trailing
                 // comment, so the line break comes with the node.
                 if at < start {
-                    new.extend(line_break(&root.text().to_string(), at));
+                    new.extend(line_break(text, at));
                 }
                 change(&parent, TextRange::empty(at), new, None)
             }
@@ -593,7 +595,7 @@ fn comma() -> GreenElement {
 
 /// A line break with the indentation of the line holding `offset`.
 fn line_break(text: &str, offset: TextSize) -> Vec<GreenElement> {
-    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let eol = vlie_formatter::line_ending(text);
     let line = &text[..usize::from(offset)];
     let line = line.rsplit('\n').next().unwrap_or_default();
     let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];

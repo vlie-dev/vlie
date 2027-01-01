@@ -7,17 +7,21 @@
 use std::path::{Component, Path};
 
 use rustc_hash::FxHashSet;
-use vlie_common::Language;
+use vlie_common::{FileId, Language};
+use vlie_parser::queries::text_error_count;
 use vlie_salsa::Db;
 
-use super::{RefactoringTransaction, TransactionError, syntax_errors};
+use super::{RefactoringTransaction, TransactionError};
 
 /// Validate every create and move target in `tx`, rejecting malformed paths,
 /// syntax errors in created files, invalid extensions, and destination
-/// collisions against existing workspace files or sibling operations.
+/// collisions against existing workspace files or sibling operations, and a
+/// move of one of the `deleted` files. The path of a moved file is free to
+/// that file, which can so change the case of its name.
 pub(super) fn validate(
     tx: &RefactoringTransaction,
     db: &dyn Db,
+    deleted: &FxHashSet<FileId>,
     syntax: bool,
 ) -> Result<(), TransactionError> {
     let mut occupied = FxHashSet::default();
@@ -47,7 +51,7 @@ pub(super) fn validate(
                 !matches!(
                     lang,
                     Language::Java | Language::Kotlin | Language::KotlinScript
-                ) || syntax && syntax_errors(path, text, lang) > 0
+                ) || syntax && text_error_count(path, text, lang) > 0
             })
         {
             return Err(TransactionError::InvalidTarget(path.clone()));
@@ -70,13 +74,15 @@ pub(super) fn validate(
             || old_ext != new_ext
             || old_name == Some(name.as_str())
             || !moved.insert(*file)
-            || tx.deletes.contains(file)
+            || deleted.contains(file)
         {
             return Err(TransactionError::InvalidTarget(name.clone()));
         }
         let destination = with_file_name(source_path.as_str(), name)
             .ok_or_else(|| TransactionError::InvalidTarget(name.clone()))?;
-        reserve(&destination)?;
+        if target_identity(&destination) != target_identity(source_path.as_str()) {
+            reserve(&destination)?;
+        }
     }
     Ok(())
 }
@@ -215,6 +221,11 @@ mod tests {
         let mut ok_tx = RefactoringTransaction::new("rename");
         ok_tx.move_file(id, "Renamed.java");
         assert!(ok_tx.validate(db.db()).is_ok());
+
+        // A name that differs in case alone is the file's own path.
+        let mut recased = RefactoringTransaction::new("recase");
+        recased.move_file(id, "RenameME.java");
+        assert!(recased.validate(db.db()).is_ok());
 
         // Creating a file via an ordinary Windows path that aliases a verbatim
         // workspace file is rejected as a collision.

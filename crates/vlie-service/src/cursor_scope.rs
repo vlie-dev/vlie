@@ -5,9 +5,11 @@
 //! name resolution what is visible there instead of judging each binding of
 //! the file against the syntax tree around the cursor.
 
+mod meaning;
 mod owners;
 
-pub(crate) use owners::{bodies_at, set_memo_capacity};
+pub(crate) use meaning::NamePlace;
+pub(crate) use owners::{bodies_around, bodies_at, set_memo_capacity};
 
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -16,7 +18,7 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use vlie_common::SyntaxKind;
 use vlie_hir::{BodyWithSourceMap, Expr, FunctionLoc, ScopeIdx, ScopeKind};
-use vlie_parser::SyntaxNode;
+use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 
 /// The body of `file` the cursor at `at` sits in and the scope of that body
@@ -37,7 +39,8 @@ pub(crate) struct CursorScope<'db> {
 /// as in a class body between members.
 ///
 /// The cursor sits in the innermost expression whose range holds it, its end
-/// included, as the end of a name being typed is. Between nodes, use the
+/// included, as the end of a name being typed is. A body or a block without
+/// its closing brace holds everything after it. Between nodes, use the
 /// scope before the next node opens its own scopes, or the scope left open
 /// after the last node (JLS 6.3, 6.3.2 and Kotlin statement scopes).
 pub(crate) fn cursor_scope<'db>(
@@ -50,6 +53,12 @@ pub(crate) fn cursor_scope<'db>(
     let mut best: Option<(TextRange, CursorScope<'db>)> = None;
     let token = vlie_parser::positioning::token_at_offset(root, gap.start()).left_biased()?;
     let site = token.parent()?;
+    let unclosed: Vec<TextRange> = unclosed_around(&token)
+        .map(|node| node.text_range())
+        .collect();
+    let holds = |range: TextRange| {
+        holds(range, at) || unclosed.iter().any(|open| range.contains_range(*open))
+    };
     for func in bodies_at(db, file, &site) {
         if func.owner(db) == vlie_hir::BodyOwner::ClassInit
             && token.kind() != SyntaxKind::EQ
@@ -60,7 +69,7 @@ pub(crate) fn cursor_scope<'db>(
                         | SyntaxKind::KT_INIT_BLOCK
                         | SyntaxKind::KT_CLASS_PARAM
                         | SyntaxKind::KT_DELEGATION_SPECIFIER
-                ) && holds(node.text_range(), at)
+                ) && holds(node.text_range())
             })
         {
             continue;
@@ -73,14 +82,14 @@ pub(crate) fn cursor_scope<'db>(
             .and_then(|root| body.source_map.expr_source(root))
             .and_then(Option::as_ref)
             .map(|ptr| ptr.file_range(body_base));
-        if root_range.is_some_and(|range| !holds(range, at)) {
+        if root_range.is_some_and(|range| !holds(range)) {
             continue;
         }
         let innermost = body
             .source_map
             .expr_sources()
             .filter(|(ptr, expr)| {
-                holds(ptr.file_range(body_base), at)
+                holds(ptr.file_range(body_base))
                     && (ptr.file_range(body_base).start() < gap.start()
                         || Some(**expr) == body.body.body_expr)
             })
@@ -104,6 +113,21 @@ pub(crate) fn cursor_scope<'db>(
         best = Some((range, CursorScope { func, body, scope }));
     }
     best.map(|(_, found)| found)
+}
+
+/// The nodes around `last` that end with it though their `{` has no `}`. What
+/// is typed after `last` is still in each of them.
+pub(crate) fn unclosed_around(last: &SyntaxToken) -> impl Iterator<Item = SyntaxNode> {
+    let end = last.text_range().end();
+    last.parent_ancestors()
+        .take_while(move |node| node.text_range().end() == end)
+        .filter(|node| {
+            let has = |kind| {
+                node.children_with_tokens()
+                    .any(|child| child.as_token().is_some_and(|token| token.kind() == kind))
+            };
+            has(SyntaxKind::L_BRACE) && !has(SyntaxKind::R_BRACE)
+        })
 }
 
 /// Whether `range` holds the cursor at `at`, its end included.

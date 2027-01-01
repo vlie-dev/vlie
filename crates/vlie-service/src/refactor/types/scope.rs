@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use rowan::TextSize;
 use smol_str::SmolStr;
+use vlie_analysis::body_classes::is_class_body;
 use vlie_common::SyntaxKind;
 use vlie_def::{ClassViewKey, MemberItem, Name, TypeRef, Visibility};
 use vlie_parser::SyntaxNode;
@@ -594,13 +595,6 @@ pub(super) fn is_unresolved(db: &dyn Db, class: TypeId<'_>) -> bool {
 pub(super) fn is_anonymous(db: &dyn Db, ty: &TypeKind<'_>) -> bool {
     matches!(ty, TypeKind::Applied { base, .. }
         if matches!(base.origin_ref(db), DeclOrigin::Anonymous { .. }))
-}
-
-fn is_class_body(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY | SyntaxKind::KT_CLASS_BODY
-    )
 }
 
 /// Whether `node` is a type declaration named `name`.

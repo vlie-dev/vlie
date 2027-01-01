@@ -50,6 +50,7 @@ pub use local_anon_lookup::{
     local_or_anon_member_type, local_or_anon_members, local_or_anon_methods,
     method_type_param_owner, method_type_param_owner_in_view,
 };
+pub use lower::{DetachedBody, lower_detached_java_expression, lower_detached_kotlin_function};
 pub use lower::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,
     function_declaration_node, inner_field_item, inner_member_item, inner_method_info,

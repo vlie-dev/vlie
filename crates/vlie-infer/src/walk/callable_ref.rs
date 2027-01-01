@@ -12,6 +12,7 @@
 //! its input types.
 
 mod candidates;
+mod changed;
 mod declarations;
 mod matching;
 mod target;
@@ -34,9 +35,8 @@ use self::matching::{
     MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
     select_matched, standalone_params, target_checker,
 };
-use self::target::{
-    ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of, peel_alias,
-};
+use self::target::{ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of};
+pub(super) use self::target::{function_parameters, peel_alias};
 
 /// How a Kotlin callable reference matches a candidate parameter's target type.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

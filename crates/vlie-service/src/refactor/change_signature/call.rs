@@ -8,9 +8,9 @@ use vlie_common::SyntaxKind::*;
 use vlie_def::{KotlinValueParam, LastArgument, Modifiers};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 
-use super::Refusal;
 use super::declaration::Declaration;
 use super::effects::Evaluation;
+use super::{Change, Refusal};
 
 /// One call.
 pub(in crate::refactor) struct Call {
@@ -183,20 +183,18 @@ pub(super) fn kotlin_parameters(declaration: &Declaration<'_>) -> Vec<KotlinValu
         .collect()
 }
 
-pub(super) fn parameters_after_add(
+/// The parameters `declaration` has once `change` is made.
+pub(super) fn parameters_after(
     declaration: &Declaration<'_>,
-    added: &super::defaults::AddedParameter,
+    change: Change<'_>,
 ) -> Vec<KotlinValueParam> {
-    let mut parameters = kotlin_parameters(declaration);
-    parameters.insert(
-        added.index,
+    change.apply(0, kotlin_parameters(declaration), |added| {
         KotlinValueParam {
             name: added.name.clone(),
             has_default: true,
             is_vararg: false,
-        },
-    );
-    parameters
+        }
+    })
 }
 
 pub(in crate::refactor) fn java_call(name: SyntaxNode) -> Option<Call> {
@@ -314,15 +312,19 @@ pub(in crate::refactor) fn label(argument: &SyntaxNode) -> Option<(SmolStr, Synt
         .children_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
         .any(|token| token.kind() == EQ);
-    (equals && name.kind() == KT_NAME_REF).then(|| {
-        let text = name.text().to_string();
-        (vlie_parser::identifier_name(text.trim()).into(), name)
-    })
+    if !equals || name.kind() != KT_NAME_REF {
+        return None;
+    }
+    // The node also holds the comments before the name.
+    let token = name
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|token| !token.kind().is_trivia())?;
+    Some((vlie_parser::identifier_name(token.text()).into(), name))
 }
 
-/// Whether `node` can follow the parentheses of a call: a lambda with the
+/// Whether `node` can follow the parentheses of a call: a lambda, with the
 /// labels and annotations before it.
-/// Whether `node` is a lambda, with a label or annotations or without.
 pub(in crate::refactor) fn is_lambda(node: &SyntaxNode) -> bool {
     match node.kind() {
         KT_LAMBDA_EXPR => true,

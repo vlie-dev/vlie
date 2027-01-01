@@ -24,6 +24,8 @@ mod number;
 mod operator;
 mod string;
 
+pub(crate) use operator::java_keyword;
+
 /// Returns true if the character is illegal between tokens in Java source.
 ///
 /// These are the control characters JLS 3.6 doesn't make white space: the
@@ -200,7 +202,7 @@ impl<'a> JavaIncrementalLexer<'a> {
         // Keyword classification: if we got IDENT, check decoded text for keywords.
         if token_kind == SyntaxKind::IDENT {
             let text = self.cursor.token_decoded_text();
-            if let Some(kw) = operator::java_keyword(&text) {
+            if let Some(kw) = java_keyword(&text) {
                 token_kind = kw;
             }
         }

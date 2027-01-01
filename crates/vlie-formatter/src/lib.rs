@@ -450,6 +450,25 @@ fn format_with_comments(
     Ok(printer::print(&doc, options))
 }
 
+/// What ends the lines of `source`: a carriage return and a line feed where
+/// one of its lines ends so, else a line feed.
+pub fn line_ending(source: &str) -> &'static str {
+    if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
+/// `text` with each of its lines ended by `ending`.
+pub fn with_line_ending(text: String, ending: &str) -> String {
+    if ending == "\n" {
+        text
+    } else {
+        text.replace("\r\n", "\n").replace('\n', ending)
+    }
+}
+
 /// Parses and formats raw Java or Kotlin source text outside Salsa.
 ///
 /// # Errors

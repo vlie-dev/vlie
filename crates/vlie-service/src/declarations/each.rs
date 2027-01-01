@@ -26,7 +26,7 @@ pub(crate) use spellings::SpellingContext;
 /// The name [`super::declaration_hashes`] gives what belongs to no
 /// declaration, such as an import that only bodies use. No identifier can
 /// spell it.
-pub const FILE_SCOPE: &str = "<file>";
+pub(crate) const FILE_SCOPE: &str = "<file>";
 
 /// One declaration the source of a file writes.
 pub(crate) struct Declared<'t> {
@@ -192,6 +192,14 @@ impl<'t> Declared<'t> {
         }
     }
 
+    /// The enum that declares this constant, whose constants all spell one
+    /// set of names.
+    pub(crate) fn constant_of(&self) -> Option<FileAstId> {
+        matches!(self.item, DeclaredItem::EnumConstant)
+            .then(|| self.owner())?
+            .map(|owner| owner.ast_id)
+    }
+
     fn owner(&self) -> Option<&'t ClassItem> {
         self.owners.last().copied()
     }
@@ -223,7 +231,7 @@ impl<'t> Declared<'t> {
             DeclaredItem::Type(class) => {
                 add(&class.type_params);
                 self.owner()
-                    .is_some_and(|parent| class_sees_enclosing_type_params(class, parent, language))
+                    .is_some_and(|parent| sees_type_params_of(class, parent, language))
             }
             _ => return scopes,
         };
@@ -237,7 +245,7 @@ impl<'t> Declared<'t> {
             add(&current.type_params);
             if index > 0 {
                 let parent = self.owners[index - 1];
-                if !class_sees_enclosing_type_params(current, parent, language) {
+                if !sees_type_params_of(current, parent, language) {
                     break;
                 }
             }
@@ -351,7 +359,7 @@ impl<'t> Declared<'t> {
 
 /// Whether `nested` declared directly in `parent` can see `parent`'s type
 /// parameters.
-fn class_sees_enclosing_type_params(
+pub(crate) fn sees_type_params_of(
     nested: &ClassItem,
     parent: &ClassItem,
     language: Language,

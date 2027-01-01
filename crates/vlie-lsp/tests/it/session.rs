@@ -3753,9 +3753,16 @@ async fn completion_resolve_honors_the_import_capability() {
 }
 
 /// A malformed lazy import must not resolve successfully without its edit.
+/// No language can write the name `:`, and only Kotlin the name `(`, in
+/// backticks.
 #[tokio::test]
 async fn completion_resolve_reports_a_refused_import() {
-    for (name, text) in [("A.java", "class A {}\n"), ("A.kt", "class A\n")] {
+    for (name, text, import, added) in [
+        ("A.java", "class A {}\n", "p.:", None),
+        ("A.kt", "class A\n", "p.:", None),
+        ("A.java", "class A {}\n", "p.(", None),
+        ("A.kt", "class A\n", "p.(", Some("import p.`(`\n\n")),
+    ] {
         let caps = json!({"textDocument": {"completion": {"completionItem": {
             "resolveSupport": {"properties": ["additionalTextEdits"]}
         }}}});
@@ -3766,7 +3773,7 @@ async fn completion_resolve_reports_a_refused_import() {
             vlie_lsp::resolve::ResolveItem::Completion {
                 symbol: None,
                 local: None,
-                import: Some("p.(".to_owned()),
+                import: Some(import.to_owned()),
             },
         );
         let answer = client
@@ -3776,7 +3783,12 @@ async fn completion_resolve_reports_a_refused_import() {
                 json!({"label": "Helper", "data": data}),
             )
             .await;
-        assert_eq!(answer["error"]["code"], -32803, "{name}: {answer}");
+        if let Some(added) = added {
+            let edits = &answer["result"]["additionalTextEdits"];
+            assert_eq!(edits[0]["newText"], added, "{name}: {answer}");
+        } else {
+            assert_eq!(answer["error"]["code"], -32803, "{name}: {answer}");
+        }
     }
 }
 

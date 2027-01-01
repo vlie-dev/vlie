@@ -117,11 +117,9 @@ impl List {
             .map(|&comma| (comma.start(), Some(comma)))
             .chain(std::iter::once((close, None)));
         for (start, (end, comma)) in starts.zip(ends) {
-            let region: Vec<&Piece> = pieces
-                .iter()
-                .filter(|p| p.range.start() >= start && p.range.end() <= end)
-                .collect();
-            list.region(start, &region, comma);
+            let first = pieces.partition_point(|p| p.range.start() < start);
+            let last = pieces.partition_point(|p| p.range.end() <= end);
+            list.region(start, pieces.get(first..last).unwrap_or_default(), comma);
         }
         let end = list.items.last().map_or(open, Item::end);
         if pieces
@@ -136,7 +134,7 @@ impl List {
 
     /// Read the tokens between two separators: the previous item's note, then
     /// one item, unless the list ends in a comma or is empty.
-    fn region(&mut self, start: TextSize, region: &[&Piece], comma: Option<TextRange>) {
+    fn region(&mut self, start: TextSize, region: &[Piece], comma: Option<TextRange>) {
         let (note, ends_line) = line_rest(region);
         let note = note.map(|end| TextRange::new(start, end));
         match self.items.last_mut() {
@@ -147,7 +145,7 @@ impl List {
             None => self.open_note = note.is_some(),
         }
         let after = note.map_or(start, TextRange::end);
-        let written = |p: &&&Piece| {
+        let written = |p: &&Piece| {
             p.range.start() >= after && !matches!(p.kind, PieceKind::Space | PieceKind::Newline)
         };
         let Some(code) = region.iter().rposition(|p| p.kind == PieceKind::Code) else {
@@ -171,12 +169,8 @@ impl List {
             ends_line: false,
         };
         if comma.is_none() {
-            let rest: Vec<&Piece> = region
-                .iter()
-                .copied()
-                .filter(|p| p.range.start() >= last.end())
-                .collect();
-            let (note, ends_line) = line_rest(&rest);
+            let rest = region.partition_point(|p| p.range.start() < last.end());
+            let (note, ends_line) = line_rest(&region[rest..]);
             item.note = note.map(|end| TextRange::new(last.end(), end));
             item.ends_line = ends_line;
         }
@@ -253,7 +247,7 @@ impl List {
 
 /// The end of the comments that `pieces` start with and that end their line,
 /// and whether the line ends there at all.
-fn line_rest(pieces: &[&Piece]) -> (Option<TextSize>, bool) {
+fn line_rest(pieces: &[Piece]) -> (Option<TextSize>, bool) {
     let mut end = None;
     for piece in pieces {
         match piece.kind {

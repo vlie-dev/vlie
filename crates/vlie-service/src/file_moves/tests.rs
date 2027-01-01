@@ -171,6 +171,16 @@ fn moved_texts_in(
     files: &[(&str, &str)],
     moves: &[(usize, Option<&str>, Option<&str>)],
 ) -> Vec<String> {
+    try_moved_texts_in(layout, lang, files, moves).unwrap()
+}
+
+/// [`moved_texts_in`], or why the move is refused.
+pub(super) fn try_moved_texts_in(
+    layout: ImportLayout,
+    lang: Language,
+    files: &[(&str, &str)],
+    moves: &[(usize, Option<&str>, Option<&str>)],
+) -> Result<Vec<String>, RenameError> {
     let mut db = TestDb::new();
     let sources: Vec<SourceFile> = files
         .iter()
@@ -193,8 +203,8 @@ fn moved_texts_in(
             stem: stem.map(SmolStr::from),
         })
         .collect();
-    let moved = moved_files(db.db(), &moves, &|_| layout).unwrap();
-    applied(&db, &moved, &sources)
+    let moved = moved_files(db.db(), &moves, &|_| layout)?;
+    Ok(applied(&db, &moved, &sources))
 }
 
 /// REQ-9866: Kotlin declarations and their overloads follow a package move.
@@ -269,15 +279,15 @@ fn a_qualified_name_into_the_default_package_drops_its_qualifier() {
         &[
             ("src/p/A.java", "package p;\n\npublic class A {}\n"),
             (
-                "src/q/U.java",
-                "package q;\n\nclass U { String s = \"é\"; p.A a; Object b = \"Café\"+new p.A(); }\n",
+                "src/U.java",
+                "class U { String s = \"é\"; p.A a; Object b = \"Café\"+new p.A(); }\n",
             ),
         ],
         &[(0, Some(""), None)],
     );
     assert_eq!(
         java[1],
-        "package q;\n\nclass U { String s = \"é\"; A a; Object b = \"Café\"+new A(); }\n"
+        "class U { String s = \"é\"; A a; Object b = \"Café\"+new A(); }\n"
     );
     // `€` is three bytes, so the qualifier's length back from `A` falls
     // inside it.
@@ -695,10 +705,7 @@ fn kotlin_qualified_callable_matches_package_tokens() {
         "package q\n\nfun use() {\n    r\n        .size = r /* qualifier */.make()\n}\n"
     );
     assert_eq!(result[2], "package q\n\nimport r.make\n\nval x = make()\n");
-    assert_eq!(
-        result[3],
-        "package q\n\nimport `in`.*\nimport r.size\n\nval x = size\n"
-    );
+    assert_eq!(result[3], "package q\n\nimport r.size\n\nval x = size\n");
 }
 
 /// REQ-9866: a qualified Kotlin callable moving to the default package becomes an import.
@@ -762,5 +769,143 @@ fn kotlin_operator_uses_gain_imports() {
     assert_eq!(
         result[1],
         "package p\n\nimport r.get\nimport r.plus\n\nclass V\nfun use(a: V) = (a + a)[1]\n"
+    );
+}
+
+/// Java can't name a class of the default package from a named one (JLS 7.5),
+/// so a move that would need it is refused, whichever of the two moves.
+#[test]
+fn a_move_that_hides_a_java_type_in_the_default_package_is_refused() {
+    let refused = |files: &[(&str, &str)], package: &str| {
+        let layout = ImportLayout::default();
+        let moves = [(0, Some(package), None)];
+        try_moved_texts_in(layout, Language::Java, files, &moves).unwrap_err()
+    };
+    for user in [
+        "package q;\n\nclass U { p.A a; }\n",
+        "package q;\n\nimport p.A;\n\nclass U { A a; }\n",
+        "package q;\n\nimport p.*;\n\nclass U { A a; }\n",
+    ] {
+        let files = [
+            ("src/p/A.java", "package p;\n\npublic class A {}\n"),
+            ("src/q/U.java", user),
+        ];
+        let error = refused(&files, "");
+        assert!(
+            matches!(error, RenameError::NotRenamable { .. }),
+            "{user}: {error}"
+        );
+    }
+    let files = [
+        ("src/U.java", "public class U { A a; }\n"),
+        ("src/A.java", "public class A {}\n"),
+    ];
+    assert!(matches!(
+        refused(&files, "r"),
+        RenameError::NotRenamable { .. }
+    ));
+}
+
+/// Kotlin imports a class of the default package by its name alone.
+#[test]
+fn a_qualified_kotlin_type_moved_to_the_default_package_gains_an_import() {
+    let texts = moved_texts(
+        Language::Kotlin,
+        &[
+            ("src/p/A.kt", "package p\n\nclass A\n"),
+            ("src/q/U.kt", "package q\n\nclass U(val a: p.A)\n"),
+        ],
+        &[(0, Some(""), None)],
+    );
+    assert_eq!(texts[1], "package q\n\nimport A\n\nclass U(val a: A)\n");
+}
+
+/// Neither javac nor kotlinc accepts a wildcard import of a package with
+/// nothing in it.
+#[test]
+fn a_wildcard_import_of_an_emptied_package_goes() {
+    let java = |other: (&str, &str)| {
+        moved_texts(
+            Language::Java,
+            &[
+                ("src/p/A.java", "package p;\n\npublic class A {}\n"),
+                (
+                    "src/q/U.java",
+                    "package q;\n\nimport p.*;\n\nclass U { A a; }\n",
+                ),
+                other,
+            ],
+            &[(0, Some("r"), None)],
+        )
+        .swap_remove(1)
+    };
+    let emptied = "package q;\n\nimport r.A;\n\nclass U { A a; }\n";
+    let kept = "package q;\n\nimport p.*;\nimport r.A;\n\nclass U { A a; }\n";
+    assert_eq!(java(("src/s/B.java", "package s;\n")), emptied);
+    assert_eq!(java(("src/p/B.java", "package p;\nclass B {}\n")), kept);
+    assert_eq!(java(("src/p/x/B.java", "package p.x;\nclass B {}\n")), kept);
+    let kotlin = moved_texts(
+        Language::Kotlin,
+        &[
+            ("src/p/A.kt", "package p\n\nclass A\n"),
+            (
+                "src/q/U.kt",
+                "package q\n\nimport p.*\n\nclass U(val a: A)\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(kotlin[1], "package q\n\nimport r.A\n\nclass U(val a: A)\n");
+}
+
+/// REQ-9866: a type alias follows its file as a class does, and a moved file
+/// imports the alias it leaves behind.
+#[test]
+fn a_kotlin_type_alias_follows_its_file() {
+    let moved = moved_texts(
+        Language::Kotlin,
+        &[
+            ("src/p/A.kt", "package p\n\ntypealias Id = Int\n"),
+            ("src/p/B.kt", "package p\n\nval x: Id = 1\n"),
+            (
+                "src/q/C.kt",
+                "package q\n\nimport p.*\n\nval x: Id = 1\nval y: p.Id = 1\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(moved[1], "package p\n\nimport r.Id\n\nval x: Id = 1\n");
+    assert_eq!(
+        moved[2],
+        "package q\n\nimport p.*\nimport r.Id\n\nval x: Id = 1\nval y: r.Id = 1\n"
+    );
+    let left = moved_texts(
+        Language::Kotlin,
+        &[
+            ("src/p/A.kt", "package p\n\nclass A(val x: Id)\n"),
+            ("src/p/B.kt", "package p\n\ntypealias Id = Int\n"),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(left[0], "package r\n\nimport p.Id\n\nclass A(val x: Id)\n");
+}
+
+/// Two files of one request can't bring one class name into one package.
+#[test]
+fn moves_that_declare_one_class_twice_are_refused() {
+    let result = try_moved_texts_in(
+        ImportLayout::default(),
+        Language::Java,
+        &[
+            ("src/p/A.java", "package p;\n\npublic class A {}\n"),
+            ("src/q/A.java", "package q;\n\npublic class A {}\n"),
+        ],
+        &[(0, Some("r"), None), (1, Some("r"), None)],
+    );
+    assert_eq!(
+        result,
+        Err(RenameError::Conflict {
+            conflicting_with: "r.A".into()
+        })
     );
 }

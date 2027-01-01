@@ -213,13 +213,6 @@ impl<'a> Printer<'a> {
 
     fn step(&mut self, cmd: Command<'a>, stack: &mut Vec<StackItem<'a>>) {
         match cmd.element {
-            FormatElement::StaticText(text) => {
-                if !text.is_empty() {
-                    self.flush_pending();
-                    self.seam.part();
-                    self.write_raw(text);
-                }
-            }
             FormatElement::SourceText { text, range } | FormatElement::Verbatim { text, range } => {
                 if !text.is_empty() {
                     if self.pending_newlines > 0 || self.pending_space {
@@ -467,9 +460,7 @@ impl<'a> Printer<'a> {
         loop {
             while let Some((in_candidate, cmd)) = self.measure_buf.pop() {
                 match cmd.element {
-                    FormatElement::StaticText(_)
-                    | FormatElement::SourceText { .. }
-                    | FormatElement::Verbatim { .. } => {
+                    FormatElement::SourceText { .. } | FormatElement::Verbatim { .. } => {
                         let (text, joined) = measured_text(cmd.element, &mut seam);
                         col += usize::from(joined);
                         if let Some((first, _)) = text.split_once('\n') {
@@ -655,9 +646,7 @@ impl<'a> Printer<'a> {
                 StackItem::Element(cmd) => cmd,
             };
             let (text, joined) = match cmd.element {
-                FormatElement::StaticText(_)
-                | FormatElement::SourceText { .. }
-                | FormatElement::Verbatim { .. } => {
+                FormatElement::SourceText { .. } | FormatElement::Verbatim { .. } => {
                     if pending_space || line_start {
                         seam.part();
                     }
@@ -777,7 +766,6 @@ impl<'a> Printer<'a> {
                 FormatElement::Line(LineMode::Hard | LineMode::Empty)
                 | FormatElement::LineSuffix { inline: false, .. }
                 | FormatElement::Group { expand: true, .. } => breaks = true,
-                FormatElement::StaticText(text) => breaks = text.contains('\n'),
                 FormatElement::SourceText { text, .. } | FormatElement::Verbatim { text, .. } => {
                     breaks = text.contains('\n');
                 }
@@ -834,10 +822,6 @@ fn measured_text<'a>(element: &'a FormatElement, seam: &mut Seam<'a>) -> (&'a st
             if !text.is_empty() =>
         {
             (text, seam.joins(text, *range))
-        }
-        FormatElement::StaticText(text) => {
-            seam.part();
-            (text, false)
         }
         _ => ("", false),
     }

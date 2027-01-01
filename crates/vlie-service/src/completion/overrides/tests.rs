@@ -268,9 +268,164 @@ fn kotlin_overrides_a_java_method() {
         signatures(&found),
         [
             "override fun area(sides: IntArray, scale: Int?): Any",
-            "override fun equals(o: Any): Boolean",
+            "override fun equals(o: Any?): Boolean",
             "override fun toString(): String",
         ]
+    );
+}
+
+/// The signatures of the stubs offered where the Kotlin file `text` writes
+/// `|`, with a JDK and the Kotlin standard library on the classpath; `None`
+/// where the machine lacks one.
+fn kotlin_library_signatures(text: &str) -> Option<Vec<String>> {
+    let image = vlie_stubs::detect_jdk().path()?.to_path_buf();
+    let stdlib = vlie_stubs::detect_kotlin_stdlib()?;
+    let mut db = TestDb::new();
+    let jars = vec![
+        vlie_salsa::JarEntry::new(image, [0x71; 16]),
+        vlie_salsa::JarEntry::new(stdlib, [0x72; 16]),
+    ];
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars.into());
+    db.db_mut().set_classpath(classpath);
+    let offset = TextSize::of(&text[..text.find('|').unwrap()]);
+    let file = db.add_kotlin(&text.replace('|', "")).0;
+    db.seal_workspace();
+    let found = completion(db.db(), file, offset);
+    Some(signatures(&found).into_iter().map(str::to_owned).collect())
+}
+
+/// The accessors of a compiled Kotlin property are no functions to Kotlin,
+/// which overrides the property alone.
+#[test]
+fn kotlin_offers_a_compiled_property_without_its_accessors() {
+    for (supertype, property, accessors) in [
+        (
+            "Lazy<String>",
+            "override val value: String",
+            vec!["getValue"],
+        ),
+        (
+            "kotlin.coroutines.Continuation<String>",
+            "override val context: kotlin.coroutines.CoroutineContext",
+            vec!["getContext"],
+        ),
+        (
+            "Map<String, Int>",
+            "override val keys: Set<String>",
+            vec!["getEntries", "getKeys", "getSize", "getValues", "obj"],
+        ),
+    ] {
+        let text = format!("class C : {supertype} {{\n    override |\n}}\n");
+        let Some(found) = kotlin_library_signatures(&text) else {
+            return;
+        };
+        assert!(found.iter().any(|s| s == property), "{found:#?}");
+        for accessor in accessors {
+            assert!(!found.iter().any(|s| s.contains(accessor)), "{found:#?}");
+        }
+    }
+}
+
+/// Kotlin declares the members of the collections a Java class extends: a
+/// property for `size()`, an element for the `Object` that Java looks up,
+/// and `removeAt` for `remove(int)`.
+#[test]
+fn kotlin_overrides_the_members_of_a_java_collection() {
+    for (supertype, expected, hidden) in [
+        (
+            "java.util.concurrent.BlockingQueue<String>",
+            vec![
+                "override val size: Int",
+                "override fun remove(element: String): Boolean",
+                "override fun contains(element: String): Boolean",
+                "override fun containsAll(elements: Collection<String>): Boolean",
+                "override fun add(element: String): Boolean",
+                "override fun iterator(): MutableIterator<String>",
+                "override fun remove(): String",
+            ],
+            vec!["size()", "o: Any", "Collection<*>"],
+        ),
+        (
+            "java.util.LinkedHashMap<String, Int>()",
+            vec![
+                "override val size: Int",
+                "override val keys: MutableSet<String>",
+                "override val entries: MutableSet<MutableMap.MutableEntry<String, Int>>",
+                "override fun get(key: String): Int?",
+                "override fun put(key: String, value: Int): Int?",
+                "override fun remove(key: String): Int?",
+                "override fun containsValue(value: Int): Boolean",
+            ],
+            vec!["size()", "keySet", "entrySet", "key: Any", "values()"],
+        ),
+        (
+            "java.util.ArrayList<String>()",
+            vec![
+                "override val size: Int",
+                "override fun removeAt(index: Int): String",
+                "override fun remove(element: String): Boolean",
+                "override fun indexOf(element: String): Int",
+            ],
+            vec!["size()", "remove(index", "o: Any)"],
+        ),
+        (
+            "java.util.concurrent.ConcurrentSkipListMap<String, Int>()",
+            vec!["override val keys: java.util.NavigableSet<String>"],
+            vec!["keySet", "MutableSet<String>"],
+        ),
+    ] {
+        let text = format!("class C : {supertype} {{\n    override |\n}}\n");
+        let Some(found) = kotlin_library_signatures(&text) else {
+            return;
+        };
+        for signature in expected {
+            assert!(
+                found.iter().any(|s| s == signature),
+                "{signature} in {found:#?}"
+            );
+        }
+        for name in hidden {
+            assert!(
+                !found.iter().any(|s| s.contains(name)),
+                "{name} in {found:#?}"
+            );
+        }
+    }
+}
+
+/// A property that Kotlin sees in a Java method follows the keyword that is
+/// written, and a member the class overrides isn't offered again.
+#[test]
+fn kotlin_offers_a_java_collection_member_once_and_where_it_fits() {
+    let queue = |body: &str| {
+        kotlin_library_signatures(&format!(
+            "abstract class C : java.util.concurrent.BlockingQueue<String> {{\n{body}\n}}\n"
+        ))
+    };
+    let (Some(property), Some(function), Some(own)) = (
+        queue("    override val |"),
+        queue("    override fun |"),
+        queue(
+            "    override val size: Int get() = 0\n    \
+             override fun remove(element: String): Boolean = true\n    override |",
+        ),
+    ) else {
+        return;
+    };
+    assert_eq!(property, ["override val size: Int"]);
+    assert!(
+        !function.iter().any(|s| s.contains("size")),
+        "{function:#?}"
+    );
+    assert!(!own.iter().any(|s| s.contains("size")), "{own:#?}");
+    assert!(
+        !own.iter()
+            .any(|s| s.starts_with("override fun remove(element")),
+        "{own:#?}"
+    );
+    assert!(
+        own.iter().any(|s| s == "override fun remove(): String"),
+        "{own:#?}"
     );
 }
 
@@ -306,6 +461,37 @@ fn kotlin_named_arguments_skip_passed_parameters() {
     let overloads =
         "class C { fun g(a: Int) {}\n fun g(b: String, c: Int) {}\n fun f() { this.g(|) } }\n";
     assert_eq!(named(Language::Kotlin, overloads), ["a = ", "b = ", "c = "]);
+}
+
+/// A Java method offers the names of the Kotlin function it overrides, and one
+/// that overrides none offers no names.
+#[test]
+fn named_arguments_of_a_java_override_are_those_of_the_kotlin_function() {
+    for (call, expected) in [
+        ("Sub().f(|)", vec!["first =", "second ="]),
+        ("Sub().f(first = 1, |)", vec!["second ="]),
+        ("Sub().own(|)", vec![]),
+    ] {
+        let mut db = TestDb::new();
+        db.add_kotlin("open class Base { open fun f(first: Int, second: Int) {} }");
+        db.add_java(
+            "public class Sub extends Base { public void f(int x, int y) {} \
+             public void own(int z) {} }",
+        );
+        let text = format!("fun use() {{ {call} }}");
+        let at = u32::try_from(text.find('|').unwrap()).unwrap();
+        let file = db.add_kotlin(&text.replacen('|', "", 1)).0;
+        db.seal_workspace();
+        let found = completion(db.db(), file, at.into());
+        let mut names: Vec<_> = found
+            .items
+            .iter()
+            .map(|item| item.label.as_str())
+            .filter(|label| label.ends_with(" ="))
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, expected, "{call}");
+    }
 }
 
 /// Arguments bind to parameters as the compiler binds them: the ones after
@@ -490,6 +676,24 @@ fn kotlin_offers_the_members_of_an_interface_written_first() {
                 "override val name: String",
             ],
             "{supertypes}"
+        );
+    }
+}
+
+/// REQ-8774: what a string or a value before the member spells is no part of
+/// its declaration.
+#[test]
+fn kotlin_override_follows_a_value_that_looks_like_a_declaration() {
+    for value in ["\"(\"", "\"}\"", "\"${1}\"", "actual"] {
+        let text = format!(
+            "class A(actual: Int) : Base<Token>() {{\n    val s = {value}\n    override kep|\n}}\n"
+        );
+        assert_eq!(
+            accept(Language::Kotlin, &[KOTLIN_BASE], &text, "kept"),
+            text.replace(
+                "override kep|",
+                "override fun kept() {\n        super.kept()\n    }"
+            ),
         );
     }
 }

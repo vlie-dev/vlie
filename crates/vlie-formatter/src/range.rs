@@ -208,7 +208,7 @@ pub fn line_indentation(
         }
         let printed = format_node_with_source(&probe_root, &probed, language, options).ok()?;
         let out_offset = map_start_offset(&printed.source_map, line_start_ts)?;
-        return Some(indent_of_line_at(&printed.code, usize::from(out_offset)));
+        return Some(indent_at(&printed.code, usize::from(out_offset)).to_owned());
     }
 
     // Non-empty line: format the document and inspect the indentation of the
@@ -216,7 +216,7 @@ pub fn line_indentation(
     let first_non_ws = TextSize::try_from(line_start + indent_len).ok()?;
     let printed = format_node_with_source(root, source, language, options).ok()?;
     let out_offset = map_start_offset(&printed.source_map, first_non_ws)?;
-    Some(indent_of_line_at(&printed.code, usize::from(out_offset)))
+    Some(indent_at(&printed.code, usize::from(out_offset)).to_owned())
 }
 
 /// What a range request formats.
@@ -409,12 +409,11 @@ fn leading_indent_line_start(text: &str, offset: usize) -> Option<usize> {
         .then_some(line_start)
 }
 
-fn indent_of_line_at(text: &str, offset: usize) -> String {
-    let clamped = offset.min(text.len());
-    let line_start = text[..clamped].rfind('\n').map_or(0, |at| at + 1);
-    let line = &text[line_start..];
-    let indent_len = line.len() - line.trim_start_matches([' ', '\t']).len();
-    line[..indent_len].to_owned()
+/// The leading spaces and tabs of the line holding `offset`.
+pub(crate) fn indent_at(text: &str, offset: usize) -> &str {
+    let line = text[..offset].rfind('\n').map_or(0, |at| at + 1);
+    let rest = &text[line..];
+    &rest[..rest.len() - rest.trim_start_matches([' ', '\t']).len()]
 }
 
 fn inside_error_node(root: &SyntaxNode, offset: TextSize) -> bool {

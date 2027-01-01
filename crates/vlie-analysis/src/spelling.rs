@@ -17,7 +17,7 @@ mod aliases;
 #[cfg(test)]
 mod tests;
 
-pub use aliases::aliased_uses;
+pub use aliases::{aliased_uses, typealias_names, typealiased_uses};
 
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;

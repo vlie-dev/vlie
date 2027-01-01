@@ -161,7 +161,9 @@ fn navigation_across_library_copies() {
         Some(id.clone())
     );
     assert_eq!(
-        crate::usages::usage_counts(db).overall.get(&id.index_key()),
+        crate::usages::usage_counts_for(db, |_| true)
+            .overall
+            .get(&id.index_key()),
         Some(&2)
     );
     assert_eq!(

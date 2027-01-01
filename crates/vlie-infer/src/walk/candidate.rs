@@ -13,11 +13,12 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_def::TypeRef;
-use vlie_hir::FunctionLoc;
+use vlie_hir::{FunctionLoc, MemberId};
 use vlie_resolve::{FileImportMap, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
+use crate::ChangedSignatures;
 use crate::context::{
     InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_owner,
     resolve_type_ref_with_type_params,
@@ -434,6 +435,33 @@ impl<'db> Candidate<'db> {
             None => Declared::top_level(ctx, file, index, true)?,
         };
         Some(Self::from_declared(ctx, name, Site::Declared, declared))
+    }
+
+    /// The method that `overload` adds, as a call at `site` reads it.
+    pub(super) fn new_overload(
+        ctx: &InferenceContext<'db>,
+        overload: &crate::NewOverload<'db>,
+        site: Site<'db>,
+    ) -> Option<Self> {
+        let member = overload.member;
+        let name = ResolvedName::Member {
+            owner: member.owner,
+            member_index: member.index,
+        };
+        let mut declared = Declared::member(ctx, member.owner, member.index, None)?;
+        let last = overload.parameters.len().saturating_sub(1);
+        declared.varargs = overload.variadic;
+        declared.params = overload
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, &ty)| {
+                parameter_seen_by_caller(ctx, member, ty, overload.variadic && index == last)
+            })
+            .collect();
+        let mut candidate = Self::from_declared(ctx, &name, site, declared);
+        candidate.accessible |= overload.access_changes;
+        Some(candidate)
     }
 
     fn from_declared(
@@ -880,6 +908,13 @@ impl<'db> Declared<'db> {
             extension_receiver,
             |signature, method_owner, resolve, result| {
                 let mut declared = Self::finish(ctx, signature, method_owner, resolve, result);
+                declared.change_parameters(
+                    ctx,
+                    MemberId {
+                        owner,
+                        index: member_index,
+                    },
+                );
                 if !super::flow::is_java(ctx) && !signature.constructor {
                     let name = ResolvedName::Member {
                         owner,
@@ -1082,6 +1117,15 @@ impl<'db> Declared<'db> {
                 .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db))),
             None => CandidateResult::declared(ctx.unit_type()),
         };
+        let member = MemberId {
+            owner,
+            index: member_index,
+        };
+        let result = ChangedSignatures::of_method(ctx, member)
+            .and_then(|changed| changed.result)
+            .map_or(result, |ty| {
+                CandidateResult::declared(ChangedSignatures::seen_by_caller(ctx, member, ty))
+            });
         Some(build(&signature, method_owner, &resolve, result))
     }
 
@@ -1286,6 +1330,21 @@ impl<'db> Declared<'db> {
         Some(Self::finish(ctx, &signature, own_owner, &resolve, result))
     }
 
+    /// Gives the parameters of `member` the types that a signature change
+    /// gives them.
+    fn change_parameters(&mut self, ctx: &InferenceContext<'db>, member: MemberId<'db>) {
+        let Some(changed) = ChangedSignatures::of_method(ctx, member) else {
+            return;
+        };
+        self.varargs = changed.variadic.unwrap_or(self.varargs);
+        let last = self.params.len().saturating_sub(1);
+        for (index, (param, new)) in self.params.iter_mut().zip(&changed.parameters).enumerate() {
+            if let Some(ty) = *new {
+                *param = parameter_seen_by_caller(ctx, member, ty, self.varargs && index == last);
+            }
+        }
+    }
+
     /// The declaration of `signature`, its types resolved by `resolve`.
     fn finish(
         ctx: &InferenceContext<'db>,
@@ -1342,25 +1401,34 @@ impl<'db> Declared<'db> {
     }
 }
 
+/// `ty`, a parameter type that a signature change gives `member`, as a call
+/// reads it, `variadic` for the array of a variable-arity one.
+fn parameter_seen_by_caller<'db>(
+    ctx: &InferenceContext<'db>,
+    member: MemberId<'db>,
+    ty: Type<'db>,
+    variadic: bool,
+) -> Type<'db> {
+    let ty = ChangedSignatures::seen_by_caller(ctx, member, ty);
+    if variadic {
+        crate::kotlin_view::vararg_array(ctx.db, ctx.view, ty)
+    } else {
+        ty
+    }
+}
+
 /// The inferred result of a source method, with its declaring function.
 pub(super) fn expression_body_result<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<CandidateResult<'db>> {
-    // A function of an object expression or local class is a body of the
-    // calling file's.
-    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
-        let callee = vlie_hir::inner_member_function(ctx.db, owner, member_index)?;
-        let sf = ctx.db.lookup_file(callee.file(ctx.db))?;
-        return Some(CandidateResult::inferred(ctx, sf, callee));
-    }
-    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
-        return None;
+    let member = vlie_hir::MemberId {
+        owner,
+        index: member_index,
     };
-    let sf = ctx.db.lookup_file(file)?;
-    let loc = vlie_def::locate_class_path(ctx.declarations(sf), &owner.fqn(ctx.db).class_path)?;
-    let callee = ctx.declared_member_function(sf, &loc, member_index);
+    let callee = crate::member_function(ctx.db, ctx.view, member)?;
+    let sf = ctx.db.lookup_file(callee.file(ctx.db))?;
     Some(CandidateResult::inferred(ctx, sf, callee))
 }
 

@@ -85,6 +85,25 @@ pub fn declaration_node_at(
         .find(|node| node.kind() == kind && node.text_range() == range)
 }
 
+/// The declarator of the Java field at `index` of `declarations`, a file's
+/// declaration nodes or their [`declaration_spans`], where `node` is the
+/// field's declaration. The fields of one declaration share its node and
+/// take neighboring ids. `None` where `node` declares no field.
+pub fn field_declarator<T: PartialEq>(
+    node: &SyntaxNode,
+    declarations: &[T],
+    index: usize,
+) -> Option<SyntaxNode> {
+    if node.kind() != SyntaxKind::FIELD_DECL {
+        return None;
+    }
+    let own = declarations.get(index)?;
+    let before = declarations[..index].iter().rev().take_while(|d| *d == own);
+    node.children()
+        .filter(|child| child.kind() == SyntaxKind::DECLARATOR)
+        .nth(before.count())
+}
+
 /// The declaration whose own name `token` is, with its location, which names
 /// the file that declares `file`'s contents as every declaration's does.
 pub fn declaration_named(
@@ -157,7 +176,7 @@ pub(super) fn body_class_member_declared_here<'db>(
     };
     let in_class_body = matches!(
         body.kind(),
-        SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
+        SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY | SyntaxKind::KT_CLASS_BODY
     );
     let in_local_header =
         declaration.kind() == SyntaxKind::KT_CLASS_PARAM && is_type_declaration(body.kind());
@@ -426,6 +445,7 @@ pub fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
                         | SyntaxKind::PARAM_LIST
                         | SyntaxKind::KT_PARAM_LIST
                         | SyntaxKind::KT_CLASS_PARAM_LIST
+                        | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
                 ) {
                     walk.skip_subtree();
                 }
@@ -442,6 +462,27 @@ pub fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The word `context` and the names of the parameters after it name no
+    /// declaration.
+    #[test]
+    fn a_declaration_with_context_parameters_has_its_own_name() {
+        let text = "class C {\ncontext(a: String) fun put() {}\n\
+                    context(a: String) val size: Int get() = 1 }";
+        let (db, file) = vlie_salsa::TestDb::single_kotlin(text);
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let names: Vec<_> = root
+            .descendants()
+            .filter(|node| {
+                matches!(
+                    node.kind(),
+                    SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
+                )
+            })
+            .filter_map(|node| Some(header_name(&node)?.text().to_owned()))
+            .collect();
+        assert_eq!(names, ["put", "size"]);
+    }
 
     #[test]
     fn declaration_node_at_returns_none_for_out_of_bounds_range() {

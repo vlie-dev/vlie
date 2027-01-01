@@ -114,7 +114,7 @@ pub struct OutlineIndex;
 
 impl PerFileIndex for OutlineIndex {
     const TABLE: Table = Table::Symbols;
-    const FORMAT_VERSION: u32 = 2;
+    const FORMAT_VERSION: u32 = 3;
     type Value = FileSymbols;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {

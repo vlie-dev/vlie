@@ -7,17 +7,18 @@
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::JavaVersion;
-use vlie_def::{Modifiers, TypeRef};
+use vlie_def::TypeRef;
+use vlie_parser::ast::java::make::NameContext;
 use vlie_salsa::Db;
-use vlie_types::Type;
+use vlie_types::{Type, TypeKind};
 
-use super::calls::OldParamsMeta;
+use super::after::After;
 use super::clash::{ParamSource, ResolvedParam, ResolvedReturn, ResolvedSignature};
-use super::default_expr::{ResolvedDefault, is_checked_exception};
+use super::default_expr::{ResolvedDefault, applied, is_checked_exception};
 use super::family::{FamilyMember, member_constructor_item, member_function_item};
 use super::options::{
-    ChangeSignatureOptions, CurrentSignature, ParameterChange, check_java_identifier,
-    parse_java_type,
+    ChangeSignatureOptions, CurrentSignature, OPT_PARAMETERS, OPT_RETURN_TYPE, OPT_THROWS,
+    ParameterChange, check_java_identifier, parse_java_type,
 };
 use crate::refactor::change_signature::Refusal;
 
@@ -33,61 +34,51 @@ pub(super) fn resolve_signature<'db>(
     let (new_name, name_changed) = resolve_name(current, options, release)?;
     let old_is_void = !current.is_constructor && current.return_type.as_deref() == Some("void");
     let old_return_type = resolve_old_return_type(db, &fim, primary, old_is_void);
-    let return_type =
-        resolve_return_type(db, &fim, primary, current, options).map_err(|err| match err {
-            Refusal::InvalidOption(reason) => Refusal::InvalidOption(format_smolstr!(
-                "`{}`: {reason}",
-                super::options::OPT_RETURN_TYPE
-            )),
-            other => other,
-        })?;
+    let return_type = resolve_return_type(db, &fim, primary, current, options)
+        .map_err(|err| under(OPT_RETURN_TYPE, err))?;
     let access = options.access.filter(|&a| a != current.access);
 
-    let old_item_params = existing_item_type_refs(db, primary);
-    let old_param_types: Vec<Option<Type<'db>>> = old_item_params
+    let old_param_varargs: Vec<bool> = current.params.iter().map(|p| p.is_vararg).collect();
+    let old_param_types: Vec<Option<Type<'db>>> = existing_item_type_refs(db, primary)
         .iter()
-        .map(|tr| {
-            vlie_infer::resolve_member_type_ref(db, &fim, primary.owner, primary.member.index, tr)
+        .zip(&old_param_varargs)
+        .map(|(written, &is_vararg)| {
+            let (owner, index) = (primary.owner, primary.member.index);
+            let ty = vlie_infer::resolve_member_type_ref(db, &fim, owner, index, written)?;
+            // The declaration of `T...` has the type `T[]`.
+            match ty.kind(db) {
+                TypeKind::Array(element) if is_vararg => Some(*element),
+                _ => Some(ty),
+            }
         })
         .collect();
-    let old_param_varargs: Vec<bool> = current.params.iter().map(|p| p.is_vararg).collect();
 
-    let params_res = resolve_params(
-        db,
-        &fim,
-        primary,
-        current,
-        options,
-        &old_item_params,
-        release,
-    )
-    .map_err(|err| match err {
-        Refusal::InvalidOption(reason) => Refusal::InvalidOption(format_smolstr!(
-            "`{}`: {reason}",
-            super::options::OPT_PARAMETERS
-        )),
-        other => other,
-    })?;
-    let (throws, added_checked_exceptions) = resolve_throws(db, &fim, primary, current, options)
-        .map_err(|err| match err {
-            Refusal::InvalidOption(reason) => Refusal::InvalidOption(format_smolstr!(
-                "`{}`: {reason}",
-                super::options::OPT_THROWS
-            )),
-            other => other,
-        })?;
+    let params = resolve_params(db, &fim, primary, current, options, release)
+        .map_err(|err| under(OPT_PARAMETERS, err))?;
+    let kept_in_place = params.len() == current.params.len()
+        && params.iter().enumerate().all(
+            |(index, param)| matches!(param.source, ParamSource::Existing(old) if old == index),
+        );
+    let call_args_changed = !kept_in_place || params.iter().any(|param| param.vararg_changed);
+    let param_types_changed = params.len() != current.params.len()
+        || params
+            .iter()
+            .any(|param| param.type_changed || param.vararg_changed);
+    let params_changed =
+        call_args_changed || param_types_changed || params.iter().any(|param| param.name_changed);
+    let throws = resolve_throws(db, &fim, primary, current, options)
+        .map_err(|err| under(OPT_THROWS, err))?;
 
     if !name_changed
         && return_type.is_none()
         && access.is_none()
-        && !params_res.params_changed
-        && throws.is_none()
+        && !params_changed
+        && throws.declared.is_none()
     {
         return Err(Refusal::NoChange);
     }
 
-    let shape_changed =
-        params_res.call_args_changed || params_res.param_types_changed || return_type.is_some();
+    let shape_changed = call_args_changed || param_types_changed || return_type.is_some();
 
     Ok(ResolvedSignature {
         primary_file: primary.file.file_id(db),
@@ -103,18 +94,31 @@ pub(super) fn resolve_signature<'db>(
         old_is_void,
         access,
         old_param_count: current.params.len(),
+        old_param_names: current.params.iter().map(|p| p.name.clone()).collect(),
         old_param_types,
         old_param_varargs,
-        params: params_res.params,
-        params_changed: params_res.params_changed,
-        call_args_changed: params_res.call_args_changed,
-        param_types_changed: params_res.param_types_changed,
+        params,
+        params_changed,
+        call_args_changed,
+        param_types_changed,
         shape_changed,
-        throws,
-        added_checked_exceptions,
+        throws: throws.declared,
+        added_checked_exceptions: throws.added_checked,
+        removed_checked_exceptions: throws.removed_checked,
         keep_delegating_overload: options.keep_delegating_overload,
         side_effect_policy: options.side_effect_policy,
+        after: After::default(),
     })
+}
+
+/// `refusal` with the option `key` that it is about.
+fn under(key: &str, refusal: Refusal) -> Refusal {
+    match refusal {
+        Refusal::InvalidOption(reason) => {
+            Refusal::InvalidOption(format_smolstr!("`{key}`: {reason}"))
+        }
+        other => other,
+    }
 }
 
 fn resolve_name(
@@ -129,11 +133,7 @@ fn resolve_name(
                     "cannot rename a constructor via change signature",
                 )));
             }
-            let _ = check_java_identifier(
-                name,
-                release,
-                vlie_parser::ast::java::make::NameContext::Ordinary,
-            )?;
+            check_java_identifier(name, release, NameContext::Ordinary)?;
             Ok((name.clone(), true))
         }
         _ => Ok((current.name.clone(), false)),
@@ -180,65 +180,50 @@ fn resolve_return_type<'db>(
         Refusal::InvalidOption(format_smolstr!("invalid return type `{trimmed}`"))
     })?;
     let semantic = resolve_type_in_member(db, fim, primary, &type_ref, trimmed)?;
-    Ok(Some(ResolvedReturn::Type { semantic, type_ref }))
+    Ok(Some(ResolvedReturn::Type(semantic)))
 }
 
-struct ResolvedParamsResult<'db> {
-    params: Vec<ResolvedParam<'db>>,
-    params_changed: bool,
-    call_args_changed: bool,
-    param_types_changed: bool,
-}
-
+/// Reads the new parameter list, or the old one where the options have none.
 fn resolve_params<'db>(
     db: &'db dyn Db,
     fim: &vlie_resolve::FileImportMap<'db>,
     primary: &FamilyMember<'db>,
     current: &CurrentSignature,
     options: &ChangeSignatureOptions,
-    old_item_params: &[TypeRef],
     release: JavaVersion,
-) -> Result<ResolvedParamsResult<'db>, Refusal> {
-    let Some(changes) = &options.parameters else {
-        let params = current
-            .params
-            .iter()
-            .enumerate()
-            .map(|(i, orig)| ResolvedParam {
-                source: ParamSource::Existing(i),
-                name: orig.name.clone(),
-                semantic_type: None,
-                type_ref: old_item_params.get(i).cloned().unwrap_or(TypeRef::Error),
-                is_vararg: orig.is_vararg,
-                type_changed: false,
-                vararg_changed: false,
-                name_changed: false,
+) -> Result<Vec<ResolvedParam<'db>>, Refusal> {
+    let kept: Vec<ParameterChange>;
+    let changes = if let Some(changes) = &options.parameters {
+        changes
+    } else {
+        kept = (0..current.params.len())
+            .map(|old_index| ParameterChange::Existing {
+                old_index,
+                new_type: None,
+                new_name: None,
+                is_vararg: None,
             })
             .collect();
-        return Ok(ResolvedParamsResult {
-            params,
-            params_changed: false,
-            call_args_changed: false,
-            param_types_changed: false,
-        });
+        &kept
     };
-
+    let in_member = |raw: &str| {
+        let (written, _) = parse_java_type(raw).ok_or_else(|| {
+            Refusal::InvalidOption(format_smolstr!("invalid parameter type `{raw}`"))
+        })?;
+        resolve_type_in_member(db, fim, primary, &written, raw)
+    };
     let mut seen_old: FxHashSet<usize> = FxHashSet::default();
     let mut seen_names: FxHashSet<SmolStr> = FxHashSet::default();
     let mut resolved = Vec::with_capacity(changes.len());
-    let mut params_changed = false;
-    let mut call_args_changed = false;
-    let mut param_types_changed = false;
-
-    for (new_idx, change) in changes.iter().enumerate() {
-        match change {
+    for change in changes {
+        let param = match change {
             ParameterChange::Existing {
                 old_index,
                 new_type,
                 new_name,
                 is_vararg,
             } => {
-                let orig = current.params.get(*old_index).ok_or_else(|| {
+                let old = current.params.get(*old_index).ok_or_else(|| {
                     Refusal::InvalidOption(format_smolstr!(
                         "parameter index #{old_index} out of range"
                     ))
@@ -248,59 +233,22 @@ fn resolve_params<'db>(
                         "duplicate parameter index #{old_index}"
                     )));
                 }
-                let final_name = new_name.clone().unwrap_or_else(|| orig.name.clone());
-                let name_changed = final_name != orig.name;
-                if name_changed {
-                    let _ = check_java_identifier(
-                        &final_name,
-                        release,
-                        vlie_parser::ast::java::make::NameContext::Ordinary,
-                    )?;
-                    params_changed = true;
-                }
-                if !seen_names.insert(final_name.clone()) {
-                    return Err(Refusal::InvalidOption(format_smolstr!(
-                        "duplicate parameter name `{final_name}`"
-                    )));
-                }
-                let final_vararg = is_vararg.unwrap_or(orig.is_vararg);
-                let vararg_changed = final_vararg != orig.is_vararg;
-                if vararg_changed {
-                    params_changed = true;
-                    call_args_changed = true;
-                    param_types_changed = true;
-                }
-                if *old_index != new_idx {
-                    params_changed = true;
-                    call_args_changed = true;
-                }
-                let (type_ref, semantic_type, type_changed) = if let Some(raw) =
-                    new_type.as_deref().filter(|t| *t != orig.ty.as_str())
-                {
-                    let (tr, _) = parse_java_type(raw).ok_or_else(|| {
-                        Refusal::InvalidOption(format_smolstr!("invalid parameter type `{raw}`"))
-                    })?;
-                    let sem = resolve_type_in_member(db, fim, primary, &tr, raw)?;
-                    params_changed = true;
-                    param_types_changed = true;
-                    (tr, Some(sem), true)
-                } else {
-                    let tr = old_item_params
-                        .get(*old_index)
-                        .cloned()
-                        .unwrap_or(TypeRef::Error);
-                    (tr, None, false)
-                };
-                resolved.push(ResolvedParam {
+                let name = new_name.clone().unwrap_or_else(|| old.name.clone());
+                let is_vararg = is_vararg.unwrap_or(old.is_vararg);
+                let semantic_type = new_type
+                    .as_deref()
+                    .filter(|raw| *raw != old.ty.as_str())
+                    .map(in_member)
+                    .transpose()?;
+                ResolvedParam {
                     source: ParamSource::Existing(*old_index),
-                    name: final_name,
+                    name_changed: name != old.name,
+                    name,
+                    type_changed: semantic_type.is_some(),
                     semantic_type,
-                    type_ref,
-                    is_vararg: final_vararg,
-                    type_changed,
-                    vararg_changed,
-                    name_changed,
-                });
+                    vararg_changed: is_vararg != old.is_vararg,
+                    is_vararg,
+                }
             }
             ParameterChange::Added {
                 ty,
@@ -308,74 +256,59 @@ fn resolve_params<'db>(
                 default_value,
                 is_vararg,
             } => {
-                let _ = check_java_identifier(
-                    name,
-                    release,
-                    vlie_parser::ast::java::make::NameContext::Ordinary,
-                )?;
-                if !seen_names.insert(name.clone()) {
-                    return Err(Refusal::InvalidOption(format_smolstr!(
-                        "duplicate parameter name `{name}`"
-                    )));
-                }
-                let (tr, _) = parse_java_type(ty).ok_or_else(|| {
-                    Refusal::InvalidOption(format_smolstr!("invalid parameter type `{ty}`"))
-                })?;
-                let sem = resolve_type_in_member(db, fim, primary, &tr, ty)?;
+                let semantic = in_member(ty)?;
                 let default = if *is_vararg && default_value.trim().is_empty() {
                     None
                 } else {
-                    Some(ResolvedDefault::parse_and_check(
+                    Some(Box::new(ResolvedDefault::parse_and_check(
                         db,
                         primary,
                         default_value,
-                        Some(sem),
-                    )?)
+                        semantic,
+                    )?))
                 };
-                params_changed = true;
-                call_args_changed = true;
-                param_types_changed = true;
-                resolved.push(ResolvedParam {
+                ResolvedParam {
                     source: ParamSource::Added { default },
                     name: name.clone(),
-                    semantic_type: Some(sem),
-                    type_ref: tr,
+                    semantic_type: Some(semantic),
                     is_vararg: *is_vararg,
                     type_changed: true,
                     vararg_changed: false,
-                    name_changed: false,
-                });
+                    name_changed: true,
+                }
             }
+        };
+        if param.name_changed {
+            check_java_identifier(&param.name, release, NameContext::Ordinary)?;
         }
-    }
-
-    if seen_old.len() != current.params.len() {
-        params_changed = true;
-        call_args_changed = true;
-        param_types_changed = true;
+        if !seen_names.insert(param.name.clone()) {
+            return Err(Refusal::InvalidOption(format_smolstr!(
+                "duplicate parameter name `{}`",
+                param.name
+            )));
+        }
+        resolved.push(param);
     }
     if resolved
         .iter()
         .take(resolved.len().saturating_sub(1))
-        .any(|p| p.is_vararg)
+        .any(|param| param.is_vararg)
     {
         return Err(Refusal::InvalidOption(SmolStr::new_static(
             "varargs parameter must be the last parameter",
         )));
     }
-
-    Ok(ResolvedParamsResult {
-        params: resolved,
-        params_changed,
-        call_args_changed,
-        param_types_changed,
-    })
+    Ok(resolved)
 }
 
-type ResolvedThrows<'db> = (
-    Option<Vec<(Type<'db>, TypeRef, SmolStr)>>,
-    Vec<(Type<'db>, SmolStr)>,
-);
+/// A `throws` clause as the change asks for it.
+#[derive(Default)]
+struct ResolvedThrows<'db> {
+    /// The new clause, or `None` where it stays.
+    declared: Option<Vec<Type<'db>>>,
+    added_checked: Vec<(Type<'db>, SmolStr)>,
+    removed_checked: Vec<Type<'db>>,
+}
 
 fn resolve_throws<'db>(
     db: &'db dyn Db,
@@ -384,38 +317,58 @@ fn resolve_throws<'db>(
     current: &CurrentSignature,
     options: &ChangeSignatureOptions,
 ) -> Result<ResolvedThrows<'db>, Refusal> {
-    let Some(list) = &options.throws else {
-        return Ok((None, Vec::new()));
+    let Some(list) = options
+        .throws
+        .as_ref()
+        .filter(|list| **list != current.throws)
+    else {
+        return Ok(ResolvedThrows::default());
     };
-    if list == &current.throws {
-        return Ok((None, Vec::new()));
-    }
-    let old_throws: Vec<Type<'db>> = current
+    let old: Vec<Type<'db>> = current
         .throws
         .iter()
         .filter_map(|raw| {
-            let (tr, _) = parse_java_type(raw)?;
-            vlie_infer::resolve_member_type_ref(db, fim, primary.owner, primary.member.index, &tr)
+            let (written, _) = parse_java_type(raw)?;
+            vlie_infer::resolve_member_type_ref(
+                db,
+                fim,
+                primary.owner,
+                primary.member.index,
+                &written,
+            )
         })
         .collect();
-    let mut checker = vlie_infer::SubtypeChecker::new(db, primary.view);
-    let mut resolved = Vec::with_capacity(list.len());
-    let mut added_checked = Vec::new();
-
+    let extends = |sub, sup| super::exceptions::extends(db, primary.view, sub, sup);
+    let throwable = vlie_def::resolve_type_id_in_view(db, primary.view, "java.lang", "Throwable")
+        .map(|class| applied(db, class));
+    let mut resolved = ResolvedThrows::default();
+    let mut declared = Vec::with_capacity(list.len());
     for raw in list {
-        let (tr, _) = parse_java_type(raw).ok_or_else(|| {
+        let (written, _) = parse_java_type(raw).ok_or_else(|| {
             Refusal::InvalidOption(format_smolstr!("invalid exception type `{raw}`"))
         })?;
-        let sem = resolve_type_in_member(db, fim, primary, &tr, raw)?;
-        let already_covered = old_throws
-            .iter()
-            .any(|&old_ty| checker.is_subtype(sem, old_ty));
-        if !already_covered && is_checked_exception(db, primary.view, sem) {
-            added_checked.push((sem, raw.clone()));
+        let ty = resolve_type_in_member(db, fim, primary, &written, raw)?;
+        // A type variable's bound is an exception, or the code has an error.
+        let class = matches!(ty.kind(db), TypeKind::Applied { .. });
+        if class && throwable.is_some_and(|throwable| !extends(ty, throwable)) {
+            return Err(Refusal::InvalidOption(format_smolstr!(
+                "`{raw}` is no exception; name a subclass of `Throwable`"
+            )));
         }
-        resolved.push((sem, tr, raw.clone()));
+        if is_checked_exception(db, primary.view, ty) && !old.iter().any(|&old| extends(ty, old)) {
+            resolved.added_checked.push((ty, raw.clone()));
+        }
+        declared.push(ty);
     }
-    Ok((Some(resolved), added_checked))
+    resolved.removed_checked = old
+        .into_iter()
+        .filter(|&old| {
+            is_checked_exception(db, primary.view, old)
+                && !declared.iter().any(|&new| extends(old, new))
+        })
+        .collect();
+    resolved.declared = Some(declared);
+    Ok(resolved)
 }
 
 fn resolve_type_in_member<'db>(
@@ -440,51 +393,5 @@ fn existing_item_type_refs(db: &dyn Db, entry: &FamilyMember<'_>) -> Vec<TypeRef
         member_function_item(db, entry.member)
             .map(|f| f.params.into_iter().map(|p| p.type_ref).collect())
             .unwrap_or_default()
-    }
-}
-
-pub(super) fn build_old_params_meta<'db>(
-    db: &'db dyn Db,
-    entry: &FamilyMember<'db>,
-    current: &CurrentSignature,
-) -> OldParamsMeta<'db> {
-    let fim = vlie_resolve::file_import_map(db, entry.file);
-    let type_refs = existing_item_type_refs(db, entry);
-    let (is_vararg, is_primitive): (Vec<bool>, Vec<bool>) = if entry.is_constructor {
-        let params = member_constructor_item(db, entry.member)
-            .map(|c| c.params)
-            .unwrap_or_default();
-        params
-            .iter()
-            .map(|p| {
-                let vararg = p.modifiers.contains(Modifiers::VARARG);
-                let prim = !vararg && matches!(p.type_ref.unannotated(), TypeRef::Primitive(_));
-                (vararg, prim)
-            })
-            .unzip()
-    } else {
-        let params = member_function_item(db, entry.member)
-            .map(|f| f.params)
-            .unwrap_or_default();
-        params
-            .iter()
-            .map(|p| {
-                let vararg = p.modifiers.contains(Modifiers::VARARG);
-                let prim = !vararg && matches!(p.type_ref.unannotated(), TypeRef::Primitive(_));
-                (vararg, prim)
-            })
-            .unzip()
-    };
-    let types = type_refs
-        .iter()
-        .map(|tr| {
-            vlie_infer::resolve_member_type_ref(db, &fim, entry.owner, entry.member.index, tr)
-        })
-        .collect();
-    OldParamsMeta {
-        names: current.params.iter().map(|p| p.name.clone()).collect(),
-        is_vararg,
-        is_primitive,
-        types,
     }
 }

@@ -3070,6 +3070,36 @@ fn kotlin_unsafe_call_on_nullable_param_emits_once() {
     );
 }
 
+/// A type parameter hides no typealias that a class of its name declares: a
+/// name before a dot denotes no type parameter.
+#[test]
+fn a_kotlin_type_parameter_hides_no_member_alias_of_a_class() {
+    let source = "class Outer {
+             typealias Maybe<T> = T?
+             fun <PARAMETER, V : Text> f() {
+                 class Local { val length: Int = 1 }
+                 val a: Outer.Maybe<ARGUMENT> = null
+                 val unsafe = a.length
+             }
+         }
+         open class Text { val length: Int = 1 }";
+    for parameter in ["T", "Outer"] {
+        for argument in ["Text", "Local", "V"] {
+            let source = source
+                .replace("PARAMETER", parameter)
+                .replace("ARGUMENT", argument);
+            let (mut db, file) = TestDb::single_kotlin(&source);
+            db.seal_workspace();
+            let found = infer_diagnostics_at(db.db(), file, 0, 1);
+            assert_eq!(
+                found,
+                [vlie_common::DiagnosticKind::KUnsafeCall],
+                "{parameter} {argument}"
+            );
+        }
+    }
+}
+
 #[test]
 fn kotlin_for_in_over_nullable_does_not_double_report_unsafe_call() {
     // `for (x in xs)` desugars to synthetic `xs.iterator()` / `.next()` calls, each
@@ -8280,4 +8310,57 @@ fn pcla_synthetic_iterator_joins_body_constraints() {
     );
     let infer = crate::inference(db.db(), func);
     assert!(infer.diagnostics.is_empty(), "{:?}", infer.diagnostics);
+}
+
+/// Tests REQ-6105, REQ-6106: a Java method that overrides a Kotlin function
+/// takes that function's parameter names and defaults, and no others.
+#[test]
+fn java_override_takes_the_kotlin_functions_parameter_names() {
+    use vlie_common::DiagnosticKind::{KNamedArgumentsNotAllowed, KUnknownNamedArgument};
+
+    for (call, expected) in [
+        ("Sub().f(b = 1, a = 2)", None),
+        ("Sub().f(1)", None),
+        ("Deep().f(a = 1, b = 2)", None),
+        ("Sub().g(a = 1)", None),
+        ("Same().h(p = 1)", None),
+        ("Sub().f(x = 1, y = 2)", Some(KUnknownNamedArgument)),
+        ("Deep().f(v = 1, w = 2)", Some(KUnknownNamedArgument)),
+        ("Sub().own(q = 1)", Some(KNamedArgumentsNotAllowed)),
+        // Neither function overrides the other, and their names differ.
+        ("Both().h(p = 1)", Some(KNamedArgumentsNotAllowed)),
+        ("Both().h(q = 1)", Some(KNamedArgumentsNotAllowed)),
+        ("Both().h(1)", None),
+    ] {
+        let (mut db, sf) = TestDb::single_kotlin(&format!(
+            "fun use() {{ {call} }}
+             open class Base {{ open fun f(a: Int, b: Int = 1) {{}}; open fun g(a: Int) {{}} }}
+             interface One {{ fun h(p: Int) }}
+             interface Two {{ fun h(q: Int) }}
+             interface Three {{ fun h(p: Int) }}"
+        ));
+        db.add_java(
+            "public class Sub extends Base { public void f(int x, int y) {} \
+             public void g(String s) {} public void own(int q) {} }",
+        );
+        db.add_java("public class Deep extends Sub { public void f(int v, int w) {} }");
+        db.add_java("public class Both implements One, Two { public void h(int x) {} }");
+        db.add_java("public class Same implements One, Three { public void h(int x) {} }");
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(0),
+            0,
+        );
+        let kinds: Vec<_> = crate::inference(db.db(), func)
+            .diagnostics
+            .iter()
+            .map(|d| d.kind)
+            .collect();
+        match expected {
+            None => assert!(kinds.is_empty(), "{call}: {kinds:?}"),
+            Some(kind) => assert!(kinds.contains(&kind), "{call}: {kinds:?}"),
+        }
+    }
 }

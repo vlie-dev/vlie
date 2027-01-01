@@ -500,3 +500,29 @@ fn kotlin_compiled_kotlin_internal_and_private_class_imports_respect_metadata_vi
         "same-package Java star import must see compiled Kotlin top-level private class as JVM package-private"
     );
 }
+
+/// A Kotlin import of one segment names what the root package declares,
+/// and reports a name it doesn't.
+#[test]
+fn a_kotlin_import_names_a_declaration_of_the_root_package() {
+    let mut db = TestDb::new();
+    db.add_kotlin("class Root\ntypealias Alias = Root\nfun act() {}\nval item = 1\n");
+    let (user, _) = db.add_kotlin(
+        "package q\nimport Root\nimport Alias\nimport act\nimport item\n\
+         import act as run\nimport missing\n",
+    );
+    db.seal_workspace();
+    let map = file_import_map(db.db(), user);
+    for name in ["Root", "Alias", "act", "item", "run"] {
+        assert_eq!(map.explicit.get(name).map(|t| t.len()), Some(1), "{name}");
+    }
+    let reported: Vec<_> = map
+        .diagnostics
+        .iter()
+        .map(|d| (d.kind, d.args.first().map(|a| a.as_str())))
+        .collect();
+    assert_eq!(
+        reported,
+        [(DiagnosticKind::KUnresolvedImport, Some("missing"))]
+    );
+}

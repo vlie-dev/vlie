@@ -7,7 +7,7 @@
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::{SmolStr, format_smolstr};
+use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::Item;
 use vlie_hir::{DefKind, FunctionLoc, MemberId};
@@ -16,14 +16,17 @@ use vlie_parser::positioning::significant_token_before;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::CompletionCandidateKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
-use vlie_types::{Type, TypeKind};
+use vlie_types::TypeKind;
 
+use super::expected::score_member;
+use super::items::parameter_texts;
 use super::names::locals;
 use super::receiver::{Value, member_classes};
 use super::{CompletionItem, CompletionKind, Imports, Site, members, method_snippet, name_score};
 use crate::callables::{CallableLookup, CallableTarget, KotlinCallable, kotlin_callables};
+use crate::importable::qualified;
 use crate::navigation::{def_target, file_package, type_decl};
-use crate::render::{param_text, type_ref_text};
+use crate::render::type_ref_text;
 use crate::symbol::SymbolId;
 
 /// The rank of a declaration the file already sees.
@@ -76,31 +79,16 @@ impl<'a> Scope<'a> {
         let seen = found.package == self.package
             || self.imports.names(&fqn)
             || self.implicit.contains(&found.package.as_str());
-        (found.name.clone(), (!seen).then(|| quoted(&fqn)))
+        (
+            found.name.clone(),
+            (!seen).then(|| crate::rename::kotlin_path(&fqn).into()),
+        )
     }
-}
-
-pub(super) fn qualified(package: &str, name: &str) -> SmolStr {
-    if package.is_empty() {
-        name.into()
-    } else {
-        format_smolstr!("{package}.{name}")
-    }
-}
-
-/// `fqn` as an import directive writes it, each name Kotlin reads only in
-/// backticks in them.
-pub(super) fn quoted(fqn: &str) -> SmolStr {
-    let segments: Vec<String> = fqn
-        .split('.')
-        .map(|name| crate::rename::kotlin_quoted(name).unwrap_or_else(|| name.to_owned()))
-        .collect();
-    segments.join(".").into()
 }
 
 /// The top-level extensions that the value `receiver` can call and whose
 /// name matches `typed`, with the import each one needs.
-fn extensions(site: &Site<'_>, receiver: &Value<'_>, typed: &str) -> Vec<Extension> {
+fn extensions<'db>(site: &Site<'db>, receiver: &Value<'db>, typed: &str) -> Vec<Extension> {
     let (db, file) = (site.access.db, site.access.file);
     let Some(func) = receiver.func else {
         return Vec::new();
@@ -134,7 +122,8 @@ fn extensions(site: &Site<'_>, receiver: &Value<'_>, typed: &str) -> Vec<Extensi
             };
             let (mut item, parameters) = item(site, member, kind, name)?;
             item.import = import;
-            item.score += score + expected_match(site, member);
+            item.score += score;
+            score_member(site, &mut item, member);
             Some(Extension { item, parameters })
         })
         .collect()
@@ -170,16 +159,11 @@ pub(super) fn references(site: &Site<'_>, typed: &str) -> Vec<CompletionItem> {
             };
             let (mut item, _) = item(site, member, kind, name)?;
             item.snippet = None;
-            item.score += IN_SCOPE + expected_match(site, member);
+            item.score += IN_SCOPE;
+            score_member(site, &mut item, member);
             Some(item)
         })
         .collect()
-}
-
-fn expected_match<'db>(site: &Site<'db>, member: MemberId<'db>) -> i32 {
-    site.expected.map_or(0, |expected: Type<'db>| {
-        super::expected::member_match(&site.access, member, expected)
-    })
 }
 
 /// The item of the top-level declaration `member`, which the file calls
@@ -213,15 +197,11 @@ fn item<'db>(
     let (kind, detail, snippet, symbol) = match kind {
         ExtensionKind::Function => {
             let (_, params) = crate::signature::call_parameters(db, view, member, true);
-            let shown: Vec<String> = params
-                .iter()
-                .map(|(name, ty)| param_text(name.as_deref(), ty, true))
-                .collect();
             parameters = params
                 .iter()
                 .map(|(_, ty)| type_ref_text(ty, true))
                 .collect();
-            let shown = shown.join(", ");
+            let shown = parameter_texts(db, view, member, &params, true).join(", ");
             let detail = match declared_type() {
                 Some(returns) => format!("({shown}): {returns}"),
                 None => format!("({shown})"),
