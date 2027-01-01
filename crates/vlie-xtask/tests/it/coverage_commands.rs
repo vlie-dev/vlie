@@ -230,6 +230,14 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     assert!(log.contains("--package new --test it -- --list"), "{log}");
     assert!(log.contains("--test layers -- --skip /java/"), "{log}");
 
+    // The build that fills the cache builds every crate and runs no test.
+    succeeded(&coverage(&root, fake, &["build"])?)?;
+    let log = fs::read_to_string(fake.join("log"))?;
+    for krate in ["new", "vlie", "vlie-testsuite"] {
+        let built = format!("--package {krate} --filterset none()");
+        assert!(log.contains(&built), "{log}");
+    }
+
     // A plan of another commit measures and merges nothing.
     git(&root, &["commit", "--quiet", "--allow-empty", "-m", "two"])?;
     let args = [

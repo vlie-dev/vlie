@@ -16,6 +16,7 @@ use super::model::{Files, Measured, Part};
 use super::plan::{Job, Plan, Suite, Work, fixtures};
 use super::source::Counted;
 use crate::verify::TESTSUITE;
+use crate::verify::graph::WorkspaceGraph;
 use crate::workspace::workspace_root;
 
 /// The nextest profile of the unit tests.
@@ -53,6 +54,21 @@ pub(super) fn run(args: &MeasureArgs) -> Result<()> {
     }
 }
 
+/// Builds what the unit jobs build and runs no test, so that a run on `main`
+/// can fill their compiler cache.
+pub(super) fn build() -> Result<()> {
+    let root = workspace_root()?;
+    for krate in &WorkspaceGraph::load(&root)?.all_packages {
+        println!("::group::{krate}");
+        let mut command = nextest(&root, krate);
+        command.args(["--filterset", "none()"]);
+        let built = succeed(command, "cargo llvm-cov nextest");
+        println!("::endgroup::");
+        built.with_context(|| format!("building the unit tests of {krate}"))?;
+    }
+    Ok(())
+}
+
 pub(super) fn read_plan(path: &Path) -> Result<Plan> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -71,6 +87,16 @@ fn succeed(mut command: Command, what: &str) -> Result<()> {
         .with_context(|| format!("running {what}"))?;
     ensure!(status.success(), "{what} failed");
     Ok(())
+}
+
+/// The instrumented build of the unit tests of `krate` and the run of those
+/// that the caller selects. Every target is built, so a unit test finds the
+/// programs of its crate.
+fn nextest(root: &Path, krate: &str) -> Command {
+    let mut command = llvm_cov(root);
+    command.args(["nextest", "--locked", "--no-report", "--profile"]);
+    command.args([PROFILE, "--no-tests=pass", "--package", krate]);
+    command
 }
 
 /// Removes what earlier runs of this job measured, so a part holds its own
@@ -200,11 +226,8 @@ fn unit(
         if junit.is_file() {
             std::fs::remove_file(&junit).context("removing the earlier test results")?;
         }
-        // Every target is built, so a unit test finds the programs of its
-        // crate, and the tests of the libraries and binaries run alone.
-        let mut command = llvm_cov(root);
-        command.args(["nextest", "--locked", "--no-report", "--profile"]);
-        command.args([PROFILE, "--no-tests=pass", "--package", krate]);
+        // The tests of the libraries and binaries run alone.
+        let mut command = nextest(root, krate);
         command.args(["--filterset", "kind(lib) | kind(bin)"]);
         let passed = succeed(command, "cargo llvm-cov nextest");
         println!("::endgroup::");

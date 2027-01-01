@@ -513,6 +513,40 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
     Ok(())
 }
 
+/// A pull request restores the instrumented objects that a push to `main`
+/// built, as the unit jobs build them.
+#[test]
+fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
+    let coverage = jobs(COVERAGE)?;
+    let (cache, measure) = (&coverage["cache"], &coverage["measure"]);
+    assert_eq!(cache["if"], "inputs.fill-cache");
+    assert!(cache["needs"].is_null(), "it waits for no job");
+    assert_eq!(cache["env"], measure["env"]);
+    let restore = using(cache, "actions/cache/restore@")?;
+    let save = using(cache, "actions/cache/save@")?;
+    let build = running(cache, "ci:coverage build")?;
+    let all = steps(cache)?;
+    let position = |found: &Value| all.iter().position(|step| step == found);
+    assert!(position(restore) < position(build) && position(build) < position(save));
+    // The key that a unit job restores, whose matrix names its kind.
+    let measured = text(
+        &using(measure, "actions/cache/restore@")?["with"],
+        "restore-keys",
+    );
+    assert_eq!(
+        text(&restore["with"], "restore-keys"),
+        measured.replace("${{ matrix.kind }}", "unit")
+    );
+    assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
+
+    let ci = jobs(".github/workflows/ci.yml")?;
+    assert_eq!(
+        ci["coverage"]["with"]["fill-cache"],
+        "${{ github.event_name == 'push' && needs.changes.outputs.warm == 'true' }}"
+    );
+    Ok(())
+}
+
 #[test]
 fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
     let mut uncached = called_workflows("nightly")?;

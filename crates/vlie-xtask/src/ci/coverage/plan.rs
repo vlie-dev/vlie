@@ -89,7 +89,7 @@ pub(super) struct Job {
     /// The tools to install from `tests/toolchains/sync`.
     pub(super) sync: String,
     pub(super) tools: BTreeSet<TestTool>,
-    /// The job whose compiler cache `main` keeps for its kind.
+    /// The job whose compiler cache `main` keeps for the gold runners.
     #[serde(rename = "save-cache")]
     pub(super) save_cache: bool,
 }
@@ -267,13 +267,13 @@ pub(super) fn make(
     if changed.is_none() {
         jobs.extend(gold_jobs(root)?);
     }
-    // One cache for the unit tests and one for the gold runners.
-    let first = |gold: bool| {
-        jobs.iter()
-            .position(|job| matches!(job.work, Work::Gold { .. }) == gold)
-    };
-    for index in [first(false), first(true)].into_iter().flatten() {
-        jobs[index].save_cache = true;
+    // Every gold job builds the same runners, so one of them saves their cache.
+    // A unit job builds its own crates alone, so a push to `main` fills theirs.
+    let gold = jobs
+        .iter_mut()
+        .find(|job| matches!(job.work, Work::Gold { .. }));
+    if let Some(job) = gold {
+        job.save_cache = true;
     }
     Ok(Plan {
         commit,
@@ -364,8 +364,13 @@ mod tests {
                 crates: vec!["new".to_owned(), "vlie".to_owned()]
             }
         );
-        let saving: Vec<_> = plan.jobs.iter().filter(|job| job.save_cache).collect();
-        assert_eq!(saving.len(), 2);
+        let saving: Vec<_> = plan
+            .jobs
+            .iter()
+            .filter(|job| job.save_cache)
+            .map(|job| job.name.as_str())
+            .collect();
+        assert_eq!(saving, ["gold-diagnostics-java-1-of-1"]);
 
         let changed = ["new".to_owned()].into();
         let plan = make(root, &graph, Some(&changed), commit()).expect("a plan");

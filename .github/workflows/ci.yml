@@ -185,6 +185,7 @@ jobs:
       mode: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
       reuse: ${{ github.event_name == 'push' }}
       keep: ${{ github.event_name == 'push' && 'coverage-main' || '' }}
+      fill-cache: ${{ github.event_name == 'push' && needs.changes.outputs.warm == 'true' }}
 
   grammars:
     name: Grammars
