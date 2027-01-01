@@ -8,16 +8,16 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A recursive hierarchy lookup recovers and an edit replaces the provisional answer. | incremental recomputation | REQ-6216 | `tests/it/hierarchy.rs::qualified_supertype_cycle_recovers_and_revalidates` |
-//! | Editing an import changes the superclass answer. | incremental recomputation | REQ-6216 | `tests/it/hierarchy.rs::editing_imports_revalidates_resolved_superclass` |
-//! | Editing body-class imports, inherited members, completeness, and ambiguity revalidates the hierarchy and body lookups. | incremental recomputation | REQ-6216 | `tests/it/body_hierarchy.rs::resolved_nested_types_and_completeness_revalidate_across_salsa_edits` |
-//! | Files that import each other's static members keep the supertypes their headers name. | incremental recomputation | REQ-6216 | `tests/it/hierarchy.rs::files_importing_static_members_of_each_other_keep_their_superclasses` |
+//! | A recursive hierarchy lookup recovers and an edit replaces the provisional answer. | incremental recomputation | REQ-6216 | `tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs::qualified_supertype_cycle_recovers_and_revalidates` |
+//! | Editing an import changes the superclass answer. | incremental recomputation | REQ-6216 | `tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs::editing_imports_revalidates_resolved_superclass` |
+//! | Editing body-class imports, inherited members, completeness, and ambiguity revalidates the hierarchy and body lookups. | incremental recomputation | REQ-6216 | `tests/crates/vlie-name-resolution-tests/tests/it/body_hierarchy.rs::resolved_nested_types_and_completeness_revalidate_across_salsa_edits` |
+//! | Files that import each other's static members keep the supertypes their headers name. | incremental recomputation | REQ-6216 | `tests/crates/vlie-name-resolution-tests/tests/it/hierarchy.rs::files_importing_static_members_of_each_other_keep_their_superclasses` |
 //! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `tests/crates/vlie-name-resolution-tests/tests/it/import_map_api.rs::hierarchy_queries_read_bytecode_superclass_and_member_types` |
-//! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `tests/it/internal_names.rs::internal_names_follow_the_owning_compilation` |
-//! | Cyclic supertypes and companion hierarchies terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/it/name_lookup.rs::cyclic_supertypes_and_companions_terminate_safely` |
-//! | Out-of-bounds `first_implicit` on a mutated `FileImportMap` never panics in name or type lookup. | error path that no source file can reach | REQ-2536 | `tests/it/name_lookup.rs::malformed_first_implicit_beyond_on_demand_len_does_not_panic` |
-//! | Same-package classpath types, binary nested star imports, and qualified binary paths resolve. | bytecode decoding | REQ-2508 | `tests/it/name_lookup.rs::bytecode_same_package_nested_type_and_qualified_path` |
-//! | Overriding a bytecode method shadows only the matching erased signature and keeps sibling overloads. | bytecode decoding | REQ-2522 | `tests/it/member_closure_erasure.rs::member_closure_shadows_bytecode_override_while_keeping_sibling_overload` |
+//! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `tests/crates/vlie-name-resolution-tests/tests/it/internal_names.rs::internal_names_follow_the_owning_compilation` |
+//! | Cyclic supertypes and companion hierarchies terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs::cyclic_supertypes_and_companions_terminate_safely` |
+//! | Out-of-bounds `first_implicit` on a mutated `FileImportMap` never panics in name or type lookup. | error path that no source file can reach | REQ-2536 | `tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs::malformed_first_implicit_beyond_on_demand_len_does_not_panic` |
+//! | Same-package classpath types, binary nested star imports, and qualified binary paths resolve. | bytecode decoding | REQ-2508 | `tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs::bytecode_same_package_nested_type_and_qualified_path` |
+//! | Overriding a bytecode method shadows only the matching erased signature and keeps sibling overloads. | bytecode decoding | REQ-2522 | `tests/crates/vlie-name-resolution-tests/tests/it/member_closure_erasure.rs::member_closure_shadows_bytecode_override_while_keeping_sibling_overload` |
 
 pub mod convention;
 pub mod counters;

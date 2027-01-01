@@ -907,7 +907,7 @@ location holds.
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
-  crates/analysis/vlie-analysis-modules/src/module_graph/placement_tests.rs,
+  tests/crates/vlie-analysis-tests/tests/it/module_source_paths.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_placement.rs]
 
 When a compilation that no module source path places is given a source

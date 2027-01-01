@@ -38,7 +38,7 @@ unsupported or incomplete initializers without inferred facts.
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
   crates/frontend/vlie-class-file/src/nullability.rs,
   tests/crates/vlie-analysis-tests/tests/it/java_nullability.rs,
-  crates/frontend/vlie-declaration-index/src/decl_provider/tests/bytecode.rs,
+  tests/crates/vlie-declaration-tests/tests/it/bytecode_bound_variables.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_provider/bytecode.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt]

@@ -13,7 +13,7 @@ revised: 2026-12-27
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
+  [tests/crates/vlie-ide-tests/tests/it/parameter_edits/defaults.rs,
   tests/crates/vlie-ide-tests/tests/it/parameter_edits/defaults.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs]
 

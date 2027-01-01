@@ -2055,7 +2055,7 @@ static field initializer and a static nested class, so
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs,
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
@@ -2148,7 +2148,7 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs]
 
@@ -2168,7 +2168,7 @@ path lacks a known module membership.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,

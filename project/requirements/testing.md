@@ -1027,7 +1027,7 @@ with the fixture suite as rules and diagnostics evolve.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
   tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,

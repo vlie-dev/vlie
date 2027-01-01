@@ -64,7 +64,7 @@ null pointer exception.
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability_checks.rs,
   tests/crates/vlie-inference-tests/tests/restored/java_nullability.rs,
-  crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs]
 
 The analyzer MUST recognize nullability annotations from the

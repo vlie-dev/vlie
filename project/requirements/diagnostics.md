@@ -33,7 +33,7 @@ and carry a `> **Reserved.**` note giving the reason it is deferred.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 Diagnostic codes MUST be defined in
@@ -193,7 +193,7 @@ diagnostic.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-for-file.kt,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
   tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs]
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
 
 When a containing declaration carries `@Suppress("code")` in Kotlin or
 `@SuppressWarnings("code")` in Java, the service layer MUST NOT report a
@@ -216,7 +216,7 @@ Vlie diagnostics.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjection_suppressed-by-comment.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_suppressed_by_foreign_names.kt,
   tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs]
 
 When the line immediately before a diagnostic's line holds a
@@ -462,7 +462,7 @@ reports, independent of the stage that detects it.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs]
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
 
 Each diagnostic's code, name, message, category, default level, default
 state and suppression names MUST be defined in exactly one place in the
@@ -475,7 +475,7 @@ source.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs]
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
 
 The identifier a user writes in configuration or suppression for a
 diagnostic MUST stay the same when the diagnostic's default level or
@@ -488,7 +488,7 @@ theme changes.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs]
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs]
 
 Each diagnostic MUST declare its language, its default level, whether it
 is on by default, whether a user may change its level, and the compiler
@@ -729,7 +729,7 @@ in every consumer.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation_mixed_tab_and_space_indent.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
   tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_constants_negative.java,
@@ -1098,7 +1098,7 @@ NOT default to error severity.
 - revised: 2026-12-19
 - verification: static
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+  tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 A diagnostic’s category MUST match its code’s original `MM` unless its

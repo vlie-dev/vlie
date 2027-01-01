@@ -1437,7 +1437,7 @@ LSP 3.18 sections:
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/documentation_markup_work_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -1769,7 +1769,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 `textDocument/prepareRename` MUST return the identifier's range and
@@ -1884,7 +1884,7 @@ LSP 3.18 sections:
   crates/ide/vlie-ide-rename/src/file_moves.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves/physical_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves/effects_tests.rs,
-  crates/ide/vlie-ide-rename/src/file_moves/joined_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/file_move_work_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves/joined_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
@@ -2055,11 +2055,11 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   crates/ide/vlie-ide-declaration-rendering/src/library.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/library_rendering_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/name_tests.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/source_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/library_rendering_contract/names.rs,
+  tests/crates/vlie-ide-tests/tests/it/library_rendering_contract/source_scan.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -2376,7 +2376,7 @@ the user wait for the workspace to load gives them nothing in return.
 - tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/layers/semantic/java/ReferencesToKotlin.java,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 Find references on a Kotlin declaration MUST include every Java use of
@@ -2776,7 +2776,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/constructor_calls.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
@@ -3360,7 +3360,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,

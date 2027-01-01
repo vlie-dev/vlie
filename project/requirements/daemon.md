@@ -370,7 +370,7 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/base/vlie-store/src/tests.rs,
+- tests: [tests/crates/vlie-store-tests/tests/it/store_internals_contract.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-store-tests/tests/it/processes.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]

@@ -24,7 +24,7 @@ the facts it needs, never from a dedicated lint pass or query.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs]
 
 Diagnostic configuration MUST resolve a code's severity from the
@@ -190,7 +190,7 @@ every declaration's comment whatever its access.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -248,7 +248,7 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - revised: 2026-12-28
 - verification: judgement
 - verifier: person
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   tests/crates/vlie-analysis-tests/tests/split_regression.rs,
   tests/crates/vlie-analysis-tests/tests/it/source_comment_suppressions.rs,
   crates/analysis/vlie-analysis-suppression/src/suppression/xml.rs,

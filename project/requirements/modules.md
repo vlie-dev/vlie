@@ -24,7 +24,7 @@ Building the module graph MUST NOT resolve symbols; it reads only each
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 The readability relation MUST hold from every module to itself and from
@@ -37,7 +37,7 @@ every module to `java.base`.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 The readability query MUST terminate on a `requires` graph that contains
@@ -68,7 +68,7 @@ exist.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs]
 
 A file interned at workspace bootstrap and a file created later through

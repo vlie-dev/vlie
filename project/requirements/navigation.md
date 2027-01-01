@@ -128,7 +128,7 @@ exists, even when the file is edited.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests:
-  [crates/analysis/vlie-analysis-references/src/references/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/reference_ordering.rs,
   tests/crates/vlie-analysis-tests/tests/it/reference_index.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs]
 
@@ -197,7 +197,7 @@ its getter name, and its setter name.
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]
@@ -316,7 +316,7 @@ server.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  crates/ide/vlie-ide-completion/src/completion/library_types_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/completion_library_ranking_contract.rs]
 
 Completion MUST return at most 100 candidates, chosen by score from at
 most 1,000 gathered candidates. The gathered candidates are the best
@@ -711,7 +711,7 @@ rebuilt, leaving library symbol indexes untouched.
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_member_identity.rs,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs]

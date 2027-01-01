@@ -32,10 +32,10 @@
 //! | Generated Kotlin programs keep their tokens, comments and tree. | a property over generated input | REQ-1420, REQ-1421 | `tests/it/properties.rs::kotlin_formatting_is_idempotent_and_preserves_comments` |
 //! | A comment at any Java token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/it/properties.rs::a_comment_at_any_java_token_boundary_survives` |
 //! | A comment at any Kotlin token boundary stays, in order. | a property over generated input | REQ-1421, REQ-8203 | `tests/it/properties.rs::a_comment_at_any_kotlin_token_boundary_survives` |
-//! | A comment attaches to its nearest meaningful node. | a pure data structure or algorithm | REQ-8203 | `comments::tests::comments_attach_to_what_they_describe` |
-//! | An inline comment before closing punctuation belongs to what the punctuation closes. | a pure data structure or algorithm | REQ-8203 | `comments::tests::inline_comments_attach_inside_their_punctuation` |
-//! | A comment inside a verbatim region is never attached. | a pure data structure or algorithm | REQ-1422 | `comments::tests::comments_inside_verbatim_regions_stay_unattached` |
-//! | A node's trimmed range holds no trivia. | a pure data structure or algorithm | REQ-8203 | `comments::tests::trimmed_ranges_hold_no_trivia` |
+//! | A comment attaches to its nearest meaningful node. | a pure data structure or algorithm | REQ-8203 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::comments_attach_to_what_they_describe` |
+//! | An inline comment before closing punctuation belongs to what the punctuation closes. | a pure data structure or algorithm | REQ-8203 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::inline_comments_attach_inside_their_punctuation` |
+//! | A comment inside a verbatim region is never attached. | a pure data structure or algorithm | REQ-1422 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::comments_inside_verbatim_regions_stay_unattached` |
+//! | A node's trimmed range holds no trivia. | a pure data structure or algorithm | REQ-8203 | `tests/crates/vlie-formatter-tests/tests/it/comment_attachment.rs::trimmed_ranges_hold_no_trivia` |
 //! | A Java `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/it/properties.rs::java_error_regions_are_preserved_verbatim` |
 //! | A Kotlin `ERROR` region prints byte-identical. | a property over generated input | REQ-1422 | `tests/it/properties.rs::kotlin_error_regions_are_preserved_verbatim` |
 //! | An unfinished Java file loses nothing. | a property over generated input | REQ-1421, REQ-1422 | `tests/it/properties.rs::an_unfinished_java_file_keeps_its_code` |

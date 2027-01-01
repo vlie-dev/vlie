@@ -169,7 +169,7 @@ file's ItemTree.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_textual_occurrences_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 Rename MUST edit the declaration and every reference across files,
@@ -263,7 +263,7 @@ Hovering a local variable MUST show its inferred type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
+  [tests/crates/vlie-ide-tests/tests/it/documentation_markup_work_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
 
@@ -278,7 +278,7 @@ comment, rendering `@param` and `@return` tags.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
+  [tests/crates/vlie-ide-tests/tests/it/documentation_markup_work_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
 
@@ -395,7 +395,7 @@ named arguments.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  crates/ide/vlie-ide-completion/src/completion/expected_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/completion_inference_work_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_expected.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_top_level.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
@@ -481,7 +481,7 @@ arguments may be left out.
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
-  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/library_rendering_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs]
 
 A library method's or constructor's parameter names, shown by

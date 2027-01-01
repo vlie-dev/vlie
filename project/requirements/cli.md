@@ -480,7 +480,7 @@ without an extra round trip to discover available fixes.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-git/src/git_scope/tests.rs,
+- tests: [tests/crates/vlie-workspace-git-tests/tests/it/git_scope_command_recovery.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/git_scope.rs,
   tests/crates/vlie-ide-tests/tests/it/core_each_declaration.rs,
   tests/crates/vlie-ide-tests/tests/it/core_dependents.rs,
@@ -1193,7 +1193,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   tests/crates/vlied-tests/tests/it/script.rs,
   tests/crates/vlied-tests/tests/it/transaction_engine.rs,
   crates/base/vlie-core/src/path.rs,
-  crates/workspace/vlie-workspace-writes/src/write/tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_write_recovery_contract.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
   tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs,

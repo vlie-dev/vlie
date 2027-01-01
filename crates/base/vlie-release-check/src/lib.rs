@@ -13,7 +13,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | A release lookup selects the latest version in each channel and shares the daily result without duplicate notices. | a pure data structure or algorithm | REQ-0797 | `tests/crates/vlie-release-check-tests/tests/it/release.rs::release_notice_uses_channel_and_is_once_per_version` |
-//! | User and environment opt-outs prevent release lookups. | configuration, project-model or command-line parsing | REQ-0797 | `release::tests::release_notice_opt_outs_are_absolute` |
+//! | User and environment opt-outs prevent release lookups. | configuration, project-model or command-line parsing | REQ-0797 | `tests/crates/vlie-release-check-tests/tests/it/release_notice_policy.rs::release_notice_opt_outs_are_absolute` |
 
 /// Release check policy and transport.
 pub mod release;

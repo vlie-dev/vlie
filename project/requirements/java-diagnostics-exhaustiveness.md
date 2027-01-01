@@ -76,7 +76,7 @@ PatternDominated.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/analysis/vlie-cfg-queries/src/exhaustiveness/java/tests.rs,
+  [tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_unresolved_selector_negative.java,

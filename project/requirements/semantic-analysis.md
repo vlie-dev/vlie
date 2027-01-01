@@ -602,7 +602,7 @@ regardless of configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
   crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -768,7 +768,7 @@ loops, `catch` clauses, try resources, `when` branches, and blocks.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCall_java-annotation-family-nullability.kt,
-  crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs]
 
 The type system MUST normalize `org.jetbrains.annotations`, JSR-305,
@@ -1180,7 +1180,7 @@ check narrows regardless of unrelated assignments in the loop.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/frontend/vlie-declaration-index/src/source_nullability/tests.rs,
+  [tests/crates/vlie-declaration-tests/tests/it/source_nullability_candidates.rs,
   tests/crates/vlie-declaration-tests/tests/it/source_nullability.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_adoption.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs,
@@ -1509,12 +1509,12 @@ from that source.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  crates/frontend/vlie-extension-declarations/src/extensions/tests.rs,
+  tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs,
   crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
   tests/crates/vlie-ide-tests/tests/it/dataframe.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
-  crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/ext_contracts/starlark_plugin.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
@@ -1883,7 +1883,7 @@ report identical diagnostics.
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+  [tests/crates/vlie-analysis-tests/tests/it/module_path_resolution.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
@@ -1968,7 +1968,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/crates/vlie-type-tests/tests/type_kind_model.rs,
   crates/analysis/vlie-analysis-modules/src/module_graph/sites.rs,
-  crates/analysis/vlie-cfg-queries/src/exhaustiveness/java/tests.rs,
+  tests/crates/vlie-cfg-tests/tests/it/java_switch_coverage_bounds.rs,
   tests/crates/vlie-cfg-tests/tests/it/flow_jumps.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,

@@ -511,7 +511,7 @@ open file appear in it.
   tests/crates/vlie-parser-tests/tests/it/query_api/token_cache.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
-  crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 The Java and Kotlin parsing pipelines MUST wire the incremental token
@@ -598,7 +598,7 @@ the failure silently.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 Incremental relexing of a language other than Java or Kotlin MUST return

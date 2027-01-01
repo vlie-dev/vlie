@@ -248,7 +248,7 @@ Kotlin), so a keyword of one language never matches in the other.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When the incremental re-lex path of `TokenCache` fails, `TokenCache`
@@ -261,7 +261,7 @@ stream.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit touches a string, text-block, or template token,
@@ -273,7 +273,7 @@ When an edit touches a string, text-block, or template token,
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit touches more than half of the cached tokens,
@@ -285,7 +285,7 @@ When an edit touches more than half of the cached tokens,
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 `TokenCache::edit` MUST return `Trivial` only when a re-lex of the
@@ -441,7 +441,7 @@ source and `corpus check` reports no round-trip failure.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/token_cache.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/trivia_edit.rs,
@@ -456,7 +456,7 @@ comments), the lexer MUST NOT re-lex the whole file.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit shifts token boundaries outside the edited range and
@@ -472,7 +472,7 @@ cache MUST fall back to a full re-lex.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session/changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
-  crates/syntax/vlie-lexing/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/syntax_contracts/lex_checkpoints.rs,
   tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When several edits arrive for one file together, the lexer MUST coalesce

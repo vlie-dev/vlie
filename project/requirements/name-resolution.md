@@ -879,7 +879,7 @@ imports.
   comparison scenario
 - tests: [crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
-  crates/ide/vlie-ide-completion/src/completion/cursor_token_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/completion_cursor_token_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_cursor.rs]
 
 When the cursor is inside a string literal, a text block, a character
