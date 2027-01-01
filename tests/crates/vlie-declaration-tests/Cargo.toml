@@ -33,6 +33,7 @@ vlie-workspace-type-index = { path = "../../../crates/frontend/vlie-workspace-ty
 vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
+vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }

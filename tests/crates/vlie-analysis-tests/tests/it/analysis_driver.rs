@@ -438,3 +438,75 @@ fn a_costed_batch_warms_the_shared_queries_before_it_measures_a_body() {
         );
     }
 }
+
+fn delivered_order(db: &TestDb, units: &[SourceFile], schedule: &Schedule) -> Vec<usize> {
+    let mut delivered = Vec::new();
+    diagnostics_for_streaming(db.db(), units, schedule, Jobs::Serial, |index, report| {
+        assert!(report.unit == units[index]);
+        delivered.push(index);
+    })
+    .unwrap();
+    delivered
+}
+
+#[test]
+fn given_schedule_computes_in_source_order() {
+    let (db, units) = files(&["class A {}", "class B {}"]);
+    assert_eq!(delivered_order(&db, &units, &Schedule::Given), [0, 1]);
+}
+
+#[test]
+fn priority_schedule_puts_named_units_first() {
+    let (db, units) = files(&["class A {}", "class B {}", "class C {}"]);
+    let schedule = Schedule::PriorityFirst(vec![units[2], units[0]]);
+    assert_eq!(delivered_order(&db, &units, &schedule), [2, 0, 1]);
+}
+
+/// An editor's open-file list is not filtered against the batch, and may
+/// name the same file twice. Either would corrupt the result if the
+/// schedule produced anything other than a permutation.
+#[test]
+fn priority_schedule_ignores_unknown_and_repeated_units() {
+    let (mut db, units) = files(&["class A {}", "class B {}"]);
+    let absent = db.add_java("class Elsewhere {}").0;
+    let schedule = Schedule::PriorityFirst(vec![units[1], absent, units[1]]);
+    assert_eq!(delivered_order(&db, &units, &schedule), [1, 0]);
+}
+
+mod cost_order {
+    use std::time::Duration;
+    use vlie_analysis::driver::{CostKey, CostLedger, order_by_cost};
+    use vlie_salsa::TestDb;
+
+    const fn ns(nanos: u64) -> Option<Duration> {
+        Some(Duration::from_nanos(nanos))
+    }
+
+    struct Fixed(Vec<Option<Duration>>);
+
+    impl CostLedger for Fixed {
+        fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>> {
+            assert_eq!(keys.len(), self.0.len());
+            self.0.clone()
+        }
+        fn record(&self, _: &[(CostKey, Duration)]) {}
+    }
+
+    /// Files are ordered by recalled cost, and unseen files by their size at the
+    /// recalled rate.
+    #[test]
+    fn files_are_ordered_across_a_batch_by_recalled_then_predicted_cost() {
+        let mut db = TestDb::new();
+        let small = db.add_java("class A {}").0;
+        let big = db
+            .add_java("class B { int f() { return 1 + 2 + 3 + 4; } }")
+            .0;
+        let slow = db.add_java("class C {}").0;
+        let units = [small, big, slow];
+        // `big` is the largest file but recalled as nearly free, and `slow`
+        // is tiny but recalled as slow; the unseen `small` is priced between
+        // them by the rate those two imply.
+        let ledger = Fixed(vec![None, ns(1), ns(1_000_000_000)]);
+        assert_eq!(order_by_cost(db.db(), &units, &ledger), [2, 0, 1]);
+    }
+}

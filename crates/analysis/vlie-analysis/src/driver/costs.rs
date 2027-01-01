@@ -144,8 +144,6 @@ impl CostLedger for MemoryCosts {
 
 #[cfg(test)]
 mod tests {
-    use vlie_salsa::TestDb;
-
     use super::*;
 
     const fn ns(nanos: u64) -> Option<Duration> {
@@ -176,33 +174,5 @@ mod tests {
     fn a_slow_small_item_outranks_a_fast_large_one() {
         let costs = priorities(&[2, 50], &[ns(9_000), ns(100)]);
         assert!(costs[0] > costs[1]);
-    }
-
-    struct Fixed(Vec<Option<Duration>>);
-
-    impl CostLedger for Fixed {
-        fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>> {
-            assert_eq!(keys.len(), self.0.len());
-            self.0.clone()
-        }
-        fn record(&self, _: &[(CostKey, Duration)]) {}
-    }
-
-    /// Files are ordered by recalled cost, and unseen files by their size at the
-    /// recalled rate.
-    #[test]
-    fn files_are_ordered_across_a_batch_by_recalled_then_predicted_cost() {
-        let mut db = TestDb::new();
-        let small = db.add_java("class A {}").0;
-        let big = db
-            .add_java("class B { int f() { return 1 + 2 + 3 + 4; } }")
-            .0;
-        let slow = db.add_java("class C {}").0;
-        let units = [small, big, slow];
-        // `big` is the largest file but recalled as nearly free, and `slow`
-        // is tiny but recalled as slow; the unseen `small` is priced between
-        // them by the rate those two imply.
-        let ledger = Fixed(vec![None, ns(1), ns(1_000_000_000)]);
-        assert_eq!(order_by_cost(db.db(), &units, &ledger), [2, 0, 1]);
     }
 }

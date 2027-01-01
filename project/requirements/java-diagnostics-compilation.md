@@ -600,8 +600,7 @@ processor on the stack.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/analysis/vlie-analysis-compilation/src/external.rs,
-  tests/crates/vlie-analysis-tests/tests/it/external_diagnostics.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/external_diagnostics.rs]
 
 A captured diagnostic with a position MUST be reported only while its
 file's text hashes to the hash the sync recorded for it, through a query

@@ -32,16 +32,6 @@ impl<'a> ValueClasses<'a> {
         Self::with_resolver_inner(db, file, tree, vlie_declaration_index::declaration_resolver::class_named)
     }
 
-    #[cfg(test)]
-    pub(super) fn with_resolver(
-        db: &'a dyn Db,
-        file: SourceFile,
-        tree: &ItemTree,
-        resolve: ClassResolver,
-    ) -> Self {
-        Self::with_resolver_inner(db, file, tree, resolve)
-    }
-
     fn with_resolver_inner(
         db: &'a dyn Db,
         file: SourceFile,

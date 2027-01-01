@@ -729,30 +729,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn given_schedule_computes_in_source_order() {
-        let (_db, units) = files(&["class A {}", "class B {}"]);
-        assert_eq!(Schedule::Given.order(&units), vec![0, 1]);
-    }
-
-    #[test]
-    fn priority_schedule_puts_named_units_first() {
-        let (_db, units) = files(&["class A {}", "class B {}", "class C {}"]);
-        let schedule = Schedule::PriorityFirst(vec![units[2], units[0]]);
-        assert_eq!(schedule.order(&units), vec![2, 0, 1]);
-    }
-
-    /// An editor's open-file list is not filtered against the batch, and may
-    /// name the same file twice. Either would corrupt the result if the
-    /// schedule produced anything other than a permutation.
-    #[test]
-    fn priority_schedule_ignores_unknown_and_repeated_units() {
-        let (mut db, units) = files(&["class A {}", "class B {}"]);
-        let absent = db.add_java("class Elsewhere {}").0;
-        let schedule = Schedule::PriorityFirst(vec![units[1], absent, units[1]]);
-        assert_eq!(schedule.order(&units), vec![1, 0]);
-    }
-
     /// A costed batch reports what an uncosted one does and records every body
     /// and file it measured, and a later batch on a fresh database recalls
     /// those costs by content and orders by them.
