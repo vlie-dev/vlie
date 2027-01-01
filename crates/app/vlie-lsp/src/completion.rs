@@ -56,10 +56,10 @@ mod tests {
     use tokio::sync::oneshot;
 
     use crate::cancellation::SERVER_CANCELLED;
-    use vlie_lsp_scheduling::superseding::CancelHandle;
     use crate::router::Router;
     use crate::server::ServerState;
     use crate::wire_tests::Wire;
+    use vlie_lsp_scheduling::superseding::CancelHandle;
 
     #[test]
     fn overlapping_completion_edits_normalize_reversed_endpoints() {

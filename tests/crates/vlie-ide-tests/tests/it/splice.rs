@@ -5,12 +5,12 @@
 //! what a splice changes comes out formatted, and nothing else changes.
 
 use vlie_core::{JavaVersion, Language};
+use vlie_ide_edit::formatting::{FormatOptions, IndentStyle};
+use vlie_ide_edit::transaction::{Layout, RefactoringTransaction, Splice, TransactionError, apply};
 use vlie_parse_queries::ast::java::make as java;
 use vlie_parse_queries::ast::kotlin::make as kotlin;
 use vlie_parse_queries::{AstNode, SyntaxElement, SyntaxNode};
 use vlie_salsa::TestDb;
-use vlie_ide_edit::formatting::{FormatOptions, IndentStyle};
-use vlie_ide_edit::transaction::{Layout, RefactoringTransaction, Splice, TransactionError, apply};
 use vlie_syntax_kind::SyntaxKind;
 
 /// The first node of `kind` spelled `text`.
@@ -90,8 +90,8 @@ fn kotlin_expr(text: &str) -> SyntaxNode {
 
 fn kotlin_property(name: &str, value: &str) -> SyntaxNode {
     let value = kotlin::name_expr(&kotlin_name(value));
-    let value =
-        vlie_parse_queries::ast::kotlin::KtExpr::cast(value.syntax().clone()).expect("valid test input");
+    let value = vlie_parse_queries::ast::kotlin::KtExpr::cast(value.syntax().clone())
+        .expect("valid test input");
     kotlin::property(kotlin::Binding::Val, &kotlin_name(name), None, Some(&value))
         .syntax()
         .clone()
@@ -163,9 +163,9 @@ fn java_members_keep_the_file_formatted() {
         name: &java_name("made"),
         parameters: &[],
         throws: &[],
-        body: Some(&java::block(&[vlie_parse_queries::ast::java::Stmt::ReturnStmt(
-            java::return_statement(None),
-        )])),
+        body: Some(&java::block(&[
+            vlie_parse_queries::ast::java::Stmt::ReturnStmt(java::return_statement(None)),
+        ])),
     });
     let out = spliced(text, Language::Java, |root| {
         let at = anchor(root, SyntaxKind::METHOD_DECL, "void a() {}");
@@ -215,7 +215,9 @@ fn java_list_splices_carry_their_commas() {
     let text = "class A { void f(int a, int b, int c) { f(a, b, c); } }";
     let param = java::parameter(
         &[],
-        &vlie_parse_queries::ast::java::Type::PrimitiveType(java::primitive_type(java::Primitive::Int)),
+        &vlie_parse_queries::ast::java::Type::PrimitiveType(java::primitive_type(
+            java::Primitive::Int,
+        )),
         &java_name("z"),
     );
     let first = |root: &SyntaxNode| node(root, SyntaxKind::PARAM, "int a");
@@ -463,7 +465,10 @@ fn a_created_file_is_formatted_whole_and_validates() {
     let class = kotlin::class(
         kotlin::ClassKind::Class,
         &kotlin_name("Shape"),
-        &[vlie_parse_queries::ast::kotlin::KtDeclaration::cast(property).expect("valid test input")],
+        &[
+            vlie_parse_queries::ast::kotlin::KtDeclaration::cast(property)
+                .expect("valid test input"),
+        ],
     );
     let mut tx = RefactoringTransaction::new("extract");
     assert_eq!(

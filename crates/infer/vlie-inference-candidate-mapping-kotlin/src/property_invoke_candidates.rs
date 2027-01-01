@@ -230,7 +230,8 @@ pub fn takes_callback_shapes<'db>(
     call: &ReceiverCall<'_, 'db>,
     candidate: Candidate<'db>,
 ) -> bool {
-    crate::lambda_candidate_mapping::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate).is_some_and(
-        |candidate| crate::method_reference_attribution::potentially_applicable(ctx, &candidate, call.args),
-    )
+    crate::lambda_candidate_mapping::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate)
+        .is_some_and(|candidate| {
+            crate::method_reference_attribution::potentially_applicable(ctx, &candidate, call.args)
+        })
 }

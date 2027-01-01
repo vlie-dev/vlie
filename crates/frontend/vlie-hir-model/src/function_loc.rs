@@ -180,7 +180,8 @@ impl<'db> FunctionLoc<'db> {
         }
         let loc = self.item_loc(db)?;
         if loc.nesting.is_empty()
-            && let Some(vlie_item_tree::Item::Property(property)) = tree.items.get(loc.top_level as usize)
+            && let Some(vlie_item_tree::Item::Property(property)) =
+                tree.items.get(loc.top_level as usize)
         {
             return Some(property);
         }
@@ -317,8 +318,10 @@ impl<'db> FunctionLoc<'db> {
 /// methods of classes declared inside bodies without a crate cycle.
 pub struct InnerMethodResolver {
     /// Extracts the [`vlie_item_tree::FunctionItem`] for an inner-class method body.
-    pub anonymous_method_item:
-        for<'db> fn(&'db dyn vlie_salsa::Db, FunctionLoc<'db>) -> Option<vlie_item_tree::FunctionItem>,
+    pub anonymous_method_item: for<'db> fn(
+        &'db dyn vlie_salsa::Db,
+        FunctionLoc<'db>,
+    ) -> Option<vlie_item_tree::FunctionItem>,
 }
 
 inventory::collect!(InnerMethodResolver);

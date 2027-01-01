@@ -34,8 +34,18 @@ fn java_long_literal_to_boolean_and_string_emit_type_mismatch() {
     db.seal_workspace();
     let db = db.db();
     let file_id = sf.file_id(db);
-    let bool_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
-    let str_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 1);
+    let bool_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
+    let str_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        1,
+    );
 
     let bool_res = crate::infer_compat::inference_cyclic(db, bool_fn);
     assert!(
@@ -70,7 +80,12 @@ fn java_int_literal_to_rigid_type_param_emits_type_mismatch() {
     );
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let res = crate::infer_compat::inference_cyclic(db, func);
     assert!(
         res.diagnostics
@@ -96,8 +111,18 @@ fn java_int_literal_compared_with_string_and_boolean_emits_incomparable() {
     db.seal_workspace();
     let db = db.db();
     let file_id = sf.file_id(db);
-    let s_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
-    let b_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 1);
+    let s_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
+    let b_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        1,
+    );
 
     let s_res = crate::infer_compat::inference_cyclic(db, s_fn);
     assert!(
@@ -132,8 +157,18 @@ fn java_non_constant_conditional_to_byte_emits_lossy_and_constant_stays_clean() 
     db.seal_workspace();
     let db = db.db();
     let file_id = sf.file_id(db);
-    let bad_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
-    let ok_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 1);
+    let bad_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
+    let ok_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        1,
+    );
 
     let bad_res = crate::infer_compat::inference_cyclic(db, bad_fn);
     assert!(

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_item_tree::file_types::indexed_file_types;
+use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
 /// The name of the facade class a Kotlin source file's top-level functions
 /// and properties compile into, `BoxKt` for `Box.kt` or the name

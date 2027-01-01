@@ -6,8 +6,8 @@
 
 use rowan::TextRange;
 use vlie_core::Language;
-use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{DeclOrigin, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
@@ -39,16 +39,20 @@ impl<'db> Declaration<'db> {
     /// index.
     pub fn at(db: &'db VlieDatabase, file: SourceFile, range: TextRange) -> Option<(Self, usize)> {
         let root = vlie_parse_queries::queries::full_cst(db, file).cst();
-        let (parameter, node) = vlie_parse_queries::positioning::token_at_offset(&root, range.start())
-            .filter_map(|token| {
-                token.parent_ancestors().find_map(|parameter| {
-                    let node = function_of(&parameter)?;
-                    vlie_parse_queries::positioning::significant_range(&root, parameter.text_range())
+        let (parameter, node) =
+            vlie_parse_queries::positioning::token_at_offset(&root, range.start())
+                .filter_map(|token| {
+                    token.parent_ancestors().find_map(|parameter| {
+                        let node = function_of(&parameter)?;
+                        vlie_parse_queries::positioning::significant_range(
+                            &root,
+                            parameter.text_range(),
+                        )
                         .contains_range(range)
                         .then_some((parameter, node))
+                    })
                 })
-            })
-            .next()?;
+                .next()?;
         let name = header_name(&node)?;
         let DefKind::Function(member) = symbol_at(db, file, name.text_range().start())? else {
             return None;
@@ -294,14 +298,13 @@ impl<'db> Declaration<'db> {
         };
         self.db.lookup_file(file).is_some_and(|source| {
             let tree = vlie_item_tree::queries::item_tree(self.db, source);
-            vlie_declaration_index::class_item_for_fqn(tree, &self.member.owner.fqn(self.db)).is_some_and(
-                |class| {
+            vlie_declaration_index::class_item_for_fqn(tree, &self.member.owner.fqn(self.db))
+                .is_some_and(|class| {
                     class
                         .record_components
                         .iter()
                         .any(|component| component.name.as_str() == name)
-                },
-            )
+                })
         })
     }
 

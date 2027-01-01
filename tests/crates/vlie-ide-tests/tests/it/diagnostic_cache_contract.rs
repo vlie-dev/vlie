@@ -9,8 +9,8 @@ use salsa::Setter as _;
 use vlie_analysis::UnitReport;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 use vlie_ide_diagnostic_reports::{DiagnosticCache, Invalidation, file_cross_file_surface};
+use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
 fn test_db_with_files(files: &[(&str, &str, Language)]) -> (TestDb, Vec<SourceFile>) {
     let mut db = TestDb::new();

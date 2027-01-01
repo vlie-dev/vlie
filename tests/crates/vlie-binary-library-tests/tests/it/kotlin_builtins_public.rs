@@ -4,8 +4,12 @@
 //! Whole Kotlin builtins fragments and synthesized function classes.
 
 use std::io::Read;
-use vlie_binary_declarations::class_stub::{ClassKind, ClassStub, MemberKind, MemberStub, Modality, TypeRef};
-use vlie_binary_declarations::kotlin_model::{KotlinClassifier, KotlinModifiers, KotlinType, KotlinTypeProjection, KotlinVariance};
+use vlie_binary_declarations::class_stub::{
+    ClassKind, ClassStub, MemberKind, MemberStub, Modality, TypeRef,
+};
+use vlie_binary_declarations::kotlin_model::{
+    KotlinClassifier, KotlinModifiers, KotlinType, KotlinTypeProjection, KotlinVariance,
+};
 use vlie_metadata_kotlin::kotlin_builtins::{parse_builtins_classes, synthetic_function_classes};
 
 fn stdlib_resource(name: &str) -> Option<Vec<u8>> {
@@ -63,10 +67,42 @@ fn enum_entries_follow_fragment_metadata_flag() {
     // One package and class, with/without hasEnumEntries (bit 15).
     let decode = |class: &[u8]| {
         let mut fragment = vec![
-            0, 0, 0, 1, 0, 0, 0, 1, // BinaryVersion
-            10, 10, 10, 1, b'p', 10, 5, b'C', b'o', b'l', b'o', b'r', // strings
-            18, 12, 10, 2, 16, 0, 10, 6, 8, 0, 16, 1, 24, 0, // p, p.Color
-            34, u8::try_from(class.len()).unwrap(),
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            1, // BinaryVersion
+            10,
+            10,
+            10,
+            1,
+            b'p',
+            10,
+            5,
+            b'C',
+            b'o',
+            b'l',
+            b'o',
+            b'r', // strings
+            18,
+            12,
+            10,
+            2,
+            16,
+            0,
+            10,
+            6,
+            8,
+            0,
+            16,
+            1,
+            24,
+            0, // p, p.Color
+            34,
+            u8::try_from(class.len()).unwrap(),
         ];
         fragment.extend_from_slice(class);
         let mut classes = parse_builtins_classes(&fragment);

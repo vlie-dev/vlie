@@ -3,21 +3,31 @@
 
 mod tests {
     use std::process::{ExitStatus, Output};
-    use vlie_sync_core::{BuildTool, SyncEnvironment, SyncError, SyncOptions};
     use vlie_sync_core::download::{DownloadFailure, DownloadFailureKind, failure, failures};
+    use vlie_sync_core::{BuildTool, SyncEnvironment, SyncError, SyncOptions};
 
-    fn read(output: &Output, proxy: Option<&str>, offline: bool) -> Vec<(DownloadFailureKind, Option<String>, String)> {
+    fn read(
+        output: &Output,
+        proxy: Option<&str>,
+        offline: bool,
+    ) -> Vec<(DownloadFailureKind, Option<String>, String)> {
         let root = tempfile::tempdir().unwrap();
         let environment: SyncEnvironment = proxy
             .map(|proxy| {
                 let (host, port) = proxy.rsplit_once(':').unwrap();
-                ("GRADLE_OPTS", format!("-Dhttps.proxyHost={host} -Dhttps.proxyPort={port}"))
+                (
+                    "GRADLE_OPTS",
+                    format!("-Dhttps.proxyHost={host} -Dhttps.proxyPort={port}"),
+                )
             })
             .into_iter()
             .collect();
         let mut options = SyncOptions::new(root.path().to_path_buf()).with_environment(environment);
         options.offline = offline;
-        failures(BuildTool::Gradle, output, root.path(), &options).into_iter().map(|report| (report.kind, report.host, report.detail)).collect()
+        failures(BuildTool::Gradle, output, root.path(), &options)
+            .into_iter()
+            .map(|report| (report.kind, report.host, report.detail))
+            .collect()
     }
 
     fn read_lines(text: &str, proxy: Option<&str>) -> (DownloadFailureKind, Option<String>) {
@@ -317,7 +327,10 @@ Searched in the following locations:\n\
             (Kind::NotFound, Some("maven.corp.example".into()))
         );
         assert_eq!(
-            read_lines("java.net.UnknownHostException: Name or service not known", None),
+            read_lines(
+                "java.net.UnknownHostException: Name or service not known",
+                None
+            ),
             (Kind::Unreachable, None)
         );
     }

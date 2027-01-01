@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use crate::common::ty;
-use vlie_declaration_types::SupertypeTypeArg;
 use vlie_declaration_index::{type_decl, workspace_type_index};
+use vlie_declaration_types::SupertypeTypeArg;
 use vlie_name_resolution::{resolved_interfaces, resolved_superclass};
 use vlie_salsa::{Db, TestDb, TypeId};
 
@@ -177,7 +177,8 @@ fn flow_member<'db>(db: &'db dyn Db, name: &str) -> TypeId<'db> {
         .first()
         .copied()
         .expect("f.Flow");
-    vlie_declaration_index::declared_nested_type_id(db, flow, name).expect("a member type of f.Flow")
+    vlie_declaration_index::declared_nested_type_id(db, flow, name)
+        .expect("a member type of f.Flow")
 }
 
 #[test]

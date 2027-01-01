@@ -11,9 +11,7 @@ use vlie_sync_core::{ProjectConfig, SyncError, SyncOptions};
 /// Maven run resolves their versions from the project, and it runs no
 /// resources goal, since there are no resources to copy. `cargo xtask
 /// maven-test-repository` downloads the plugins it names.
-const POM: &str = include_str!(
-    "../../fixtures/maven-processor/pom.xml"
-);
+const POM: &str = include_str!("../../fixtures/maven-processor/pom.xml");
 
 /// A project that a Maven sync compiled with the capture plugin.
 struct CapturedBuild {

@@ -415,20 +415,29 @@ impl WorkspaceGraph {
     ///
     /// # Errors
     /// Returns an error when a named test executable has no unique owner.
-    pub fn tested_dependency_closure(
-        &self,
-        tests: &BTreeSet<String>,
-    ) -> Result<BTreeSet<String>> {
+    pub fn tested_dependency_closure(&self, tests: &BTreeSet<String>) -> Result<BTreeSet<String>> {
         let mut pending = Vec::new();
         for test in tests {
             pending.push(test.clone());
-            pending.extend(self.all_dependencies.get(test).into_iter().flatten().cloned());
+            pending.extend(
+                self.all_dependencies
+                    .get(test)
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
             pending.extend(self.test_programs(test)?.into_values().map(str::to_owned));
         }
         let mut covered = BTreeSet::new();
         while let Some(package) = pending.pop() {
             if self.all_packages.contains(&package) && covered.insert(package.clone()) {
-                pending.extend(self.library_dependencies.get(&package).into_iter().flatten().cloned());
+                pending.extend(
+                    self.library_dependencies
+                        .get(&package)
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
             }
         }
         Ok(covered)
@@ -499,10 +508,15 @@ pub(super) mod tests {
                 "vlie-parse-queries" | "vlie-formatter" | "vlie-syntax-kind" => {
                     format!("crates/syntax/{name}")
                 }
-                "vlie-extension-abi" | "vlie-extension-wasm" | "vlie-extension-starlark" | "vlie-script" => {
+                "vlie-extension-abi"
+                | "vlie-extension-wasm"
+                | "vlie-extension-starlark"
+                | "vlie-script" => {
                     format!("crates/ext/{name}")
                 }
-                "vlie-declaration-index" | "vlie-library-index" => format!("crates/frontend/{name}"),
+                "vlie-declaration-index" | "vlie-library-index" => {
+                    format!("crates/frontend/{name}")
+                }
                 "vlie-sync-dispatch" | "vlie-workspace" => format!("crates/workspace/{name}"),
                 "vlie-ide-quick-fixes" => format!("crates/ide/{name}"),
                 "vlie-lsp" | "vlied" => format!("crates/app/{name}"),
@@ -553,7 +567,12 @@ pub(super) mod tests {
         let seeds = names(&["vlie-parse-queries"]);
         assert_eq!(
             graph.reverse_closure(&seeds),
-            names(&["vlie-parse-queries", "vlie-declaration-index", "vlie-lsp", "vlie-sync-dispatch"])
+            names(&[
+                "vlie-parse-queries",
+                "vlie-declaration-index",
+                "vlie-lsp",
+                "vlie-sync-dispatch"
+            ])
         );
 
         let owner = Package {
@@ -577,8 +596,6 @@ pub(super) mod tests {
             BTreeMap::from([("tool", "tool-package")])
         );
     }
-
-
 
     #[test]
     fn a_group_of_tests_has_tools_of_its_own() {

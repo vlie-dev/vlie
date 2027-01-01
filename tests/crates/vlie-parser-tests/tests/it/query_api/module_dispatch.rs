@@ -80,7 +80,10 @@ fn a_descriptor_name_is_its_last_segment_exactly() {
         "m/package-info.java",
         "m\\module-info.java",
     ] {
-        assert!(!vlie_parse_queries::is_java_module_info_path(path), "{path}");
+        assert!(
+            !vlie_parse_queries::is_java_module_info_path(path),
+            "{path}"
+        );
     }
 }
 

@@ -50,9 +50,11 @@ impl SyntaxDocument {
     /// The whole syntax tree, bodies included.
     pub fn root(&self, db: &dyn Db) -> SyntaxNode {
         match self {
-            SyntaxDocument::File(file) => {
-                SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, *file).green().clone())
-            }
+            SyntaxDocument::File(file) => SyntaxNode::new_root(
+                vlie_parse_queries::queries::full_cst(db, *file)
+                    .green()
+                    .clone(),
+            ),
             SyntaxDocument::Library(document) => parse(document, ParseMode::Full),
         }
     }
@@ -63,7 +65,11 @@ impl SyntaxDocument {
         match self {
             SyntaxDocument::File(file) => (
                 vlie_item_tree::queries::item_tree(db, *file).clone(),
-                SyntaxNode::new_root(vlie_parse_queries::queries::diet_cst(db, *file).green().clone()),
+                SyntaxNode::new_root(
+                    vlie_parse_queries::queries::diet_cst(db, *file)
+                        .green()
+                        .clone(),
+                ),
             ),
             SyntaxDocument::Library(document) => {
                 let (tree, root) = library_declarations(document);

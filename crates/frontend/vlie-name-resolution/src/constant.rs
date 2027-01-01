@@ -19,15 +19,14 @@ mod kotlin;
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
-use vlie_item_tree::{MemberItem, TypeRef};
-use vlie_hir_queries::{
-    BindingId, BodyWithSourceMap, ExprId, FunctionLoc,
-    function_body,
+use vlie_constant_evaluation::java_conversions::{
+    ConstType, assign, binary_operator, literal, unary_operator,
 };
+use vlie_hir_queries::{BindingId, BodyWithSourceMap, ExprId, FunctionLoc, function_body};
+use vlie_item_tree::{MemberItem, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
 use vlie_type_model::PrimitiveType;
 use vlie_type_model::constant::Constant;
-use vlie_constant_evaluation::java_conversions::{ConstType, assign, binary_operator, literal, unary_operator};
 
 use crate::import_map::{FileImportMap, file_import_map};
 use crate::resolve::ResolutionFacts;
@@ -390,7 +389,8 @@ fn source_field_constant<'db>(
             let is_final = field.modifiers.contains(vlie_item_tree::Modifiers::FINAL)
                 || matches!(
                     class.kind,
-                    vlie_item_tree::ClassKind::Interface | vlie_item_tree::ClassKind::AnnotationDecl
+                    vlie_item_tree::ClassKind::Interface
+                        | vlie_item_tree::ClassKind::AnnotationDecl
                 );
             if !is_final {
                 return None;
@@ -424,10 +424,12 @@ fn source_field_constant<'db>(
                 && vlie_hir_queries::local_class_item(db, owner).is_some_and(|c| {
                     matches!(
                         c.kind,
-                        vlie_item_tree::ClassKind::Interface | vlie_item_tree::ClassKind::AnnotationDecl
+                        vlie_item_tree::ClassKind::Interface
+                            | vlie_item_tree::ClassKind::AnnotationDecl
                     )
                 });
-            let is_final = field.modifiers.contains(vlie_item_tree::Modifiers::FINAL) || is_interface;
+            let is_final =
+                field.modifiers.contains(vlie_item_tree::Modifiers::FINAL) || is_interface;
             if !is_final {
                 return None;
             }
@@ -513,7 +515,12 @@ mod tests {
         let (mut db, sf) = TestDb::single_java("class C { String s = \"a\"; }");
         db.seal_workspace();
         let db = db.db();
-        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+        let func = FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_declaration_types::ItemLoc::top_level(0),
+            0,
+        );
         let mut bwsm = (*function_body(db, func)).clone();
         let literal = bwsm.body.body_expr.unwrap();
         // Allocate directly in HIR to exercise evaluation independently of lowering.
@@ -566,7 +573,12 @@ mod tests {
         let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
         db.seal_workspace();
         let db = db.db();
-        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+        let func = FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_declaration_types::ItemLoc::top_level(0),
+            0,
+        );
         let mut bwsm = (*function_body(db, func)).clone();
         let initializer = bwsm.body.body_expr.unwrap();
         let one = bwsm.body.exprs.alloc(bwsm.body.exprs[initializer].clone());
@@ -592,7 +604,12 @@ mod tests {
         let (mut db, sf) = TestDb::single_java("class C { int seed = 1; }");
         db.seal_workspace();
         let db = db.db();
-        let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+        let func = FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_declaration_types::ItemLoc::top_level(0),
+            0,
+        );
         let mut bwsm = (*function_body(db, func)).clone();
         let mut value = bwsm.body.body_expr.unwrap();
         for index in 0..10_000 {

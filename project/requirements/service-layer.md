@@ -261,7 +261,8 @@ Hovering a local variable MUST show its inferred type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
+- tests:
+  [crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
 
@@ -275,7 +276,8 @@ comment, rendering `@param` and `@return` tags.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
+- tests:
+  [crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs]
 

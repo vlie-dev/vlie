@@ -9,9 +9,9 @@ use vlie_salsa::TestDb;
 
 use rowan::TextSize;
 use vlie_core::Language;
-use vlie_salsa::SourceFile;
 use vlie_ide_symbol_queries::implementation::implementation;
 use vlie_ide_symbol_queries::navigation::symbol_at;
+use vlie_salsa::SourceFile;
 
 const JAVA: Language = Language::Java;
 const KOTLIN: Language = Language::Kotlin;

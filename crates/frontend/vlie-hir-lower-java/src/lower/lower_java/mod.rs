@@ -482,7 +482,9 @@ pub(super) fn with_declarator_dims(
     type_ref: Option<TypeRef>,
     declarator: &SyntaxNode,
 ) -> Option<TypeRef> {
-    Some(vlie_item_tree::java_trailing_dimensions(type_ref?, declarator))
+    Some(vlie_item_tree::java_trailing_dimensions(
+        type_ref?, declarator,
+    ))
 }
 
 /// Find the initializer expression inside a DECLARATOR: the first child node that

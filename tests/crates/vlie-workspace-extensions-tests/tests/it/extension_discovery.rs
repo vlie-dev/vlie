@@ -44,7 +44,10 @@ fn a_project_without_extensions_loads_the_bundled_ones() {
     } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
     assert!(skipped.is_empty());
     assert!(refused.is_empty());
-    assert_eq!(host.extensions().len(), vlie_extension_starlark::BUNDLED.len());
+    assert_eq!(
+        host.extensions().len(),
+        vlie_extension_starlark::BUNDLED.len()
+    );
     let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
     assert_eq!(host.extensions(), bundled.extensions());
 }
@@ -77,7 +80,10 @@ fn an_in_project_extension_replaces_the_bundled_one_of_its_id() {
     } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
     assert!(skipped.is_empty());
     assert!(refused.is_empty(), "{refused:?}");
-    assert_eq!(host.extensions().len(), vlie_extension_starlark::BUNDLED.len());
+    assert_eq!(
+        host.extensions().len(),
+        vlie_extension_starlark::BUNDLED.len()
+    );
     assert!(
         host.extensions()
             .iter()
@@ -97,7 +103,10 @@ fn an_invalid_or_duplicate_extension_is_refused_and_named() {
         skipped,
     } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
     assert!(skipped.is_empty());
-    assert_eq!(host.extensions().len(), vlie_extension_starlark::BUNDLED.len());
+    assert_eq!(
+        host.extensions().len(),
+        vlie_extension_starlark::BUNDLED.len()
+    );
     assert_eq!(refused.len(), 3, "{refused:?}");
     assert!(refused.iter().any(|r| r.reason.contains("API")));
 }

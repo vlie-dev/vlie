@@ -4,7 +4,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use vlie_agent_setup::agents::{self, HostEnv, TargetOs, Scope, UserPathKind};
+use vlie_agent_setup::agents::{self, HostEnv, Scope, TargetOs, UserPathKind};
 use vlie_agent_setup::cli::{AgentApply, AgentCommand, AgentScope, AgentTarget};
 use vlie_agent_setup::command::{Console, DaemonEnv, Host, run};
 
@@ -41,7 +41,12 @@ fn run_cmd(command: &AgentCommand, host: &Host) -> (i32, String, String) {
 fn detect_and_status_report_malformed_record_to_stderr_and_exit_two() {
     let temp = tempfile::tempdir().unwrap();
     let host = test_host(temp.path());
-    let record_path = UserPathKind::XdgOrAppData { unix: "vlie/agent-setup.json", windows: "vlie/agent-setup.json" }.resolve(&host.env).unwrap();
+    let record_path = UserPathKind::XdgOrAppData {
+        unix: "vlie/agent-setup.json",
+        windows: "vlie/agent-setup.json",
+    }
+    .resolve(&host.env)
+    .unwrap();
     std::fs::create_dir_all(record_path.parent().unwrap()).unwrap();
     std::fs::write(&record_path, "{broken json").unwrap();
 
@@ -249,7 +254,10 @@ fn backup_created_between_preview_and_apply_emits_warning_and_keeps_backup() {
     }
 
     let bak = vlie_agent_setup::patch::backup_path(&cursor_mcp);
-    let mut output = PreviewOutput { bytes: Vec::new(), backup: Some(bak.clone()) };
+    let mut output = PreviewOutput {
+        bytes: Vec::new(),
+        backup: Some(bak.clone()),
+    };
     let mut input = Cursor::new(b"y\n".to_vec());
     let mut errors = Vec::new();
     let code = run(
@@ -261,7 +269,10 @@ fn backup_created_between_preview_and_apply_emits_warning_and_keeps_backup() {
             skills_only: false,
             mcp_only: true,
             hooks: false,
-            apply: AgentApply { dry_run: false, yes: false },
+            apply: AgentApply {
+                dry_run: false,
+                yes: false,
+            },
         },
         &host,
         &mut Console {

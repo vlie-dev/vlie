@@ -34,7 +34,10 @@ pub(crate) fn download(lang: &str) -> Result<()> {
             ..
         } = source;
         if is_current(&cache, source) {
-            let _ = writeln!(std::io::stdout(), "{repo} is already at {git_ref} ({commit})");
+            let _ = writeln!(
+                std::io::stdout(),
+                "{repo} is already at {git_ref} ({commit})"
+            );
             continue;
         }
         let _ = writeln!(

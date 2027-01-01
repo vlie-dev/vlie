@@ -395,10 +395,12 @@ impl SemanticVisitor for DeprecatedAnnotationElementVisitor {
                 (name, name_ref.text_range())
             };
             let members = decl.members_by_name(db, &vlie_item_tree::Name::new(name.clone()));
-            let Some(member) = members
-                .iter()
-                .find(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))
-            else {
+            let Some(member) = members.iter().find(|m| {
+                matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Method { .. }
+                )
+            }) else {
                 continue;
             };
             let kind = match decl.member_deprecation(db, member.member_index) {
@@ -462,7 +464,9 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
         if !removal && !ordinary {
             return;
         }
-        let Some(class) = vlie_analysis_semantic_context::semantic::common::declared_class(cx, node) else {
+        let Some(class) =
+            vlie_analysis_semantic_context::semantic::common::declared_class(cx, node)
+        else {
             return;
         };
         let lints = (removal, ordinary);
@@ -471,7 +475,8 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
             DeclOrigin::Local { .. } => true,
             _ => false,
         };
-        if declared_here && let Some(keyword) = vlie_parse_queries::positioning::declaration_keyword(node)
+        if declared_here
+            && let Some(keyword) = vlie_parse_queries::positioning::declaration_keyword(node)
         {
             report_deprecated_inherited_implementations(
                 cx,
@@ -483,7 +488,9 @@ impl SemanticVisitor for DeprecatedOverrideVisitor {
         }
         match class.origin(db) {
             DeclOrigin::Source(f) if cx.declares(f) => {
-                let Some(item) = vlie_analysis_semantic_context::semantic::common::class_item_of(cx, class) else {
+                let Some(item) =
+                    vlie_analysis_semantic_context::semantic::common::class_item_of(cx, class)
+                else {
                     return;
                 };
                 let names = vlie_hir_queries::decl_name_ranges(db, cx.file());
@@ -829,7 +836,10 @@ impl SemanticVisitor for IneffectiveDeprecatedAnnotationVisitor {
             else {
                 return;
             };
-            let at = vlie_parse_queries::positioning::member_selection(&cx.cst_root(), last.text_range());
+            let at = vlie_parse_queries::positioning::member_selection(
+                &cx.cst_root(),
+                last.text_range(),
+            );
             out.push(Diagnostic::with_args(
                 kind,
                 at,
@@ -840,7 +850,8 @@ impl SemanticVisitor for IneffectiveDeprecatedAnnotationVisitor {
         if !has_java_deprecated_annotation(node, cx) {
             return;
         }
-        let (names, what): (Vec<vlie_parse_queries::SyntaxToken>, &'static str) = match node.kind() {
+        let (names, what): (Vec<vlie_parse_queries::SyntaxToken>, &'static str) = match node.kind()
+        {
             SyntaxKind::CATCH_CLAUSE | SyntaxKind::FOR_EACH_STMT => (
                 node.children()
                     .find(|c| c.kind() == SyntaxKind::NAME)
@@ -888,7 +899,12 @@ fn declared_methods<'db>(
     cx: &SemanticContext<'db>,
     class: vlie_salsa::TypeId<'db>,
     body: &SyntaxNode,
-) -> Vec<(u32, vlie_item_tree::FunctionItem, rowan::TextRange, Deprecation)> {
+) -> Vec<(
+    u32,
+    vlie_item_tree::FunctionItem,
+    rowan::TextRange,
+    Deprecation,
+)> {
     let Some(methods) = vlie_hir_queries::local_or_anon_methods(cx.db(), class) else {
         return Vec::new();
     };
@@ -926,7 +942,14 @@ fn report_deprecated_overrides<'db>(
     decl: &SyntaxNode,
     class: vlie_salsa::TypeId<'db>,
     is_enum: bool,
-    methods: impl IntoIterator<Item = (u32, vlie_item_tree::FunctionItem, rowan::TextRange, Deprecation)>,
+    methods: impl IntoIterator<
+        Item = (
+            u32,
+            vlie_item_tree::FunctionItem,
+            rowan::TextRange,
+            Deprecation,
+        ),
+    >,
     (removal, ordinary): (bool, bool),
     out: &mut Vec<Diagnostic>,
 ) {
@@ -946,8 +969,9 @@ fn report_deprecated_overrides<'db>(
         if is_enum && f.name.as_str() == "finalize" && f.params.is_empty() {
             continue;
         }
-        let checked = overrides
-            .get_or_insert_with(|| vlie_inference_bodies::deprecation_checked_overrides(db, file_id, class));
+        let checked = overrides.get_or_insert_with(|| {
+            vlie_inference_bodies::deprecation_checked_overrides(db, file_id, class)
+        });
         for &(owner, overridden) in checked.get(&index).into_iter().flatten() {
             let kind = match cx.type_decl(owner).member_deprecation(db, overridden) {
                 Deprecation::ForRemoval if removal => DiagnosticKind::ForRemovalApiUse,
@@ -1059,7 +1083,9 @@ fn last_name(node: &SyntaxNode) -> Option<rowan::TextRange> {
         })
         .map(|t| t.text_range())?;
     let root = node.ancestors().last().unwrap_or_else(|| node.clone());
-    Some(vlie_parse_queries::positioning::member_selection(&root, name))
+    Some(vlie_parse_queries::positioning::member_selection(
+        &root, name,
+    ))
 }
 
 /// The simple name of the outermost class declaration around `node`.

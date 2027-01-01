@@ -10,11 +10,11 @@ use std::sync::Arc;
 use salsa::Database as _;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{DefKind, Expr, FunctionLoc, MemberId};
+use vlie_item_tree::TypeRef;
+use vlie_name_resolution::FileImportMap;
 use vlie_parse_queries::SyntaxNode;
 use vlie_parse_queries::positioning::significant_range;
-use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind::*;
 use vlie_type_model::{Type, TypeKind};
@@ -85,7 +85,13 @@ pub(super) fn declared_exceptions<'db>(
     written
         .iter()
         .filter_map(|ty| {
-            vlie_inference_bodies::resolve_member_type_ref(db, &imports, member.owner, member.index, ty)
+            vlie_inference_bodies::resolve_member_type_ref(
+                db,
+                &imports,
+                member.owner,
+                member.index,
+                ty,
+            )
         })
         .collect()
 }
@@ -214,7 +220,12 @@ impl<'a, 'db> Thrown<'a, 'db> {
             .filter(|c| c.kind() == CLASS_TYPE)
             .map(|c| {
                 let written = vlie_item_tree::java_type_ref(&c);
-                vlie_inference_bodies::resolve_type_ref_with_owner(self.db, &self.imports, &written, class)
+                vlie_inference_bodies::resolve_type_ref_with_owner(
+                    self.db,
+                    &self.imports,
+                    &written,
+                    class,
+                )
             })
             .filter(|ty| !ty.has_error(self.db))
             .collect()
@@ -274,7 +285,8 @@ impl<'a, 'db> Thrown<'a, 'db> {
     /// lambda or method reference, implements.
     fn function_throws(&self, node: &SyntaxNode) -> Option<Vec<Type<'db>>> {
         let (func, expr) = lowered(self.db, self.file, node)?;
-        let interface = vlie_inference_bodies::body_lowering_facts(self.db, func).functional_target(expr)?;
+        let interface =
+            vlie_inference_bodies::body_lowering_facts(self.db, func).functional_target(expr)?;
         vlie_inference_bodies::function_type_throws(self.db, func, interface)
     }
 

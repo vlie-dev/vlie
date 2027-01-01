@@ -8,12 +8,16 @@
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
+use vlie_binary_declarations::kotlin_model::{
+    KotlinAnnotation, KotlinAnnotationValue, KotlinProperty,
+};
 use vlie_core::{FileId, KotlinVersion};
 use vlie_salsa::Db;
-use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue, KotlinProperty};
 
 use crate::decl_queries::{ClassViewKey, ScopedTypeIndex, type_decl_in};
-use vlie_item_tree::item_tree::{Annotation, AnnotationArgument, ImportItem, Item, Name, PropertyAccessor};
+use vlie_item_tree::item_tree::{
+    Annotation, AnnotationArgument, ImportItem, Item, Name, PropertyAccessor,
+};
 use vlie_item_tree::queries::{file_header, item_tree};
 
 /// A 3-part `(major, minor, patch)` version bound from `@SinceKotlin` or a

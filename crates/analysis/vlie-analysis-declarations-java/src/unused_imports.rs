@@ -13,8 +13,8 @@
 use rowan::{NodeOrToken, WalkEvent};
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_item_tree::{ImportItem, LazyImportSpans};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{ImportItem, LazyImportSpans};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 

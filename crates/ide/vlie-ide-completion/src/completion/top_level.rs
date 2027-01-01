@@ -339,7 +339,12 @@ fn takes<'db>(
     extension: (MemberId<'db>, ExtensionKind),
 ) -> bool {
     cursor.is_none_or(|cursor| {
-        vlie_inference_bodies::extensions_accepting(site.access.db, cursor.func, receiver, &[extension])
-            .contains(&true)
+        vlie_inference_bodies::extensions_accepting(
+            site.access.db,
+            cursor.func,
+            receiver,
+            &[extension],
+        )
+        .contains(&true)
     })
 }

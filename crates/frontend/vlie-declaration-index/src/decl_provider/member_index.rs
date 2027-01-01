@@ -10,8 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use vlie_item_tree::item_tree::Name;
 
-use vlie_declaration_types::types::synthetic_enum_entries_decl;
 use super::{MemberDecl, MemberDeclKind};
+use vlie_declaration_types::types::synthetic_enum_entries_decl;
 
 /// How Kotlin code looks up a member compared to its JVM name.
 pub(super) enum KotlinLookupName<'a> {

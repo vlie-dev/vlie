@@ -139,7 +139,9 @@ pub fn declares_top_level(db: &dyn Db, file: SourceFile, name: &str) -> bool {
         .items
         .iter()
         .any(|item| match item {
-            vlie_item_tree::Item::Class(class) => class.name.as_ref().is_some_and(|n| n.as_str() == name),
+            vlie_item_tree::Item::Class(class) => {
+                class.name.as_ref().is_some_and(|n| n.as_str() == name)
+            }
             vlie_item_tree::Item::TypeAlias(alias) => alias.name.as_str() == name,
             _ => false,
         })
@@ -187,7 +189,12 @@ impl ImportBlock {
 
     /// Read imports from staged source text, with the same parser as a workspace file.
     pub fn from_text(path: &str, text: &str, language: Language) -> ImportBlock {
-        let parse = vlie_parse_queries::parse_text(path, text, language, vlie_parse_queries::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_text(
+            path,
+            text,
+            language,
+            vlie_parse_queries::ParseMode::Full,
+        );
         let root = SyntaxNode::new_root(parse.green().clone());
         Self::read(&root, text, language, &|| {
             leaves_comment_open(&TokenSnapshot::lex(language, Arc::from(text)))
@@ -201,7 +208,12 @@ impl ImportBlock {
         } else {
             format!("import {path}\n")
         };
-        let parse = vlie_parse_queries::parse_text("", &text, language, vlie_parse_queries::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_text(
+            "",
+            &text,
+            language,
+            vlie_parse_queries::ParseMode::Full,
+        );
         if !parse.errors.is_empty() {
             return false;
         }

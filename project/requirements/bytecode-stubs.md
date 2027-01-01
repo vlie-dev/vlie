@@ -277,7 +277,8 @@ diagnostics and navigation can name the class version used.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Each stub cache write MUST become visible atomically, so a crash never
 leaves a partially written stub in place.
@@ -288,7 +289,8 @@ leaves a partially written stub in place.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 When the stub cache's recorded format version is missing or differs from
 the current format version, every cache read MUST behave as a miss.
@@ -362,7 +364,8 @@ build.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs]
@@ -479,7 +482,8 @@ it, because most dependencies are never touched in a given session.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   crates/base/vlie-core/src/file_id/mod.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's
@@ -527,7 +531,8 @@ only when `--enable-preview` is enabled.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 When two threads or two `vlie` processes write the same stub cache entry
 concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
@@ -538,7 +543,8 @@ concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/queries.rs,

@@ -21,16 +21,16 @@
 use rowan::{GreenNode, TextRange};
 
 pub use vlie_core::Language;
-pub use vlie_lexing::{TextEdit, apply_edits};
 use vlie_diagnostics::Diagnostic;
+pub use vlie_lexing::{TextEdit, apply_edits};
 use vlie_runtime::depth::MAX_NATIVE_DEPTH;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_lexing::lexer;
 use crate::parser::core::{MAX_ERRORS_PER_FILE, Parser};
 use crate::parser::token_source::TokenSource;
 use crate::parser::tree_sink::TreeSink;
 use crate::parser::{ParseMode, SyntaxNode};
+use vlie_lexing::lexer;
 use vlie_lexing::token_cache::{TokenSnapshot, rebase_diagnostic, shift_size};
 
 /// Whether `node` is a body the reparser may replace on its own in `mode`.

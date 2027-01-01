@@ -143,7 +143,12 @@ pub fn method_type_param_owner_in_view<'db>(
             vlie_item_tree::MemberItem::Property(p) => p.name.as_str(),
             _ => return None,
         };
-        return vlie_declaration_index::inner_method_type_param_owner(db, class, member_index, canonical_name);
+        return vlie_declaration_index::inner_method_type_param_owner(
+            db,
+            class,
+            member_index,
+            canonical_name,
+        );
     }
     vlie_declaration_index::method_type_param_owner_in_view(db, view, class, member_index)
 }
@@ -200,7 +205,10 @@ pub fn inner_method_member<'db>(
             // its own, before the ones its body declares.
             let primary = target.cst_ptr.kind
                 == vlie_syntax_kind::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                && matches!(members.first(), Some(vlie_item_tree::MemberItem::Constructor(_)))
+                && matches!(
+                    members.first(),
+                    Some(vlie_item_tree::MemberItem::Constructor(_))
+                )
                 && has_primary_constructor(db, class);
             let member_index = members
                 .iter()
@@ -471,7 +479,10 @@ pub fn local_or_anon_declared_methods<'db>(
 /// its `declaration_site` with the ordinary item-tree collector — so it
 /// carries synthesized members (record accessors, enum `values()`) and real
 /// parameter types, not just what has a `METHOD_DECL` node.
-pub fn local_class_item<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<vlie_item_tree::ClassItem> {
+pub fn local_class_item<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Option<vlie_item_tree::ClassItem> {
     if !matches!(tid.origin_ref(db), DeclOrigin::Local { .. }) {
         return None;
     }
@@ -625,7 +636,11 @@ fn type_param_decls(
             bounds: tp.bounds.clone(),
             variance: tp.variance,
             is_reified: tp.is_reified,
-            is_only_input_types: vlie_declaration_index::has_only_input_types(db, source, &tp.annotations),
+            is_only_input_types: vlie_declaration_index::has_only_input_types(
+                db,
+                source,
+                &tp.annotations,
+            ),
         })
         .collect()
 }
@@ -666,7 +681,8 @@ pub fn is_inner_body_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
                 .is_some_and(|p| {
                     matches!(
                         p.kind,
-                        vlie_item_tree::ClassKind::Interface | vlie_item_tree::ClassKind::AnnotationDecl
+                        vlie_item_tree::ClassKind::Interface
+                            | vlie_item_tree::ClassKind::AnnotationDecl
                     )
                 })
             {

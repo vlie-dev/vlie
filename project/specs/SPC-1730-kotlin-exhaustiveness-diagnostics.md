@@ -11,13 +11,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                       |
-| ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                      |
-| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                    |
-| Reserved codes    | `0`                                                                                                         |
-| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
-| Gold fixtures     | One per condition under [Conditions](#conditions)                                                           |
+| Metric            | Value                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                              |
+| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                            |
+| Reserved codes    | `0`                                                                                                                 |
+| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                    |
+| Gold fixtures     | One per condition under [Conditions](#conditions)                                                                   |
 | Emitting crates   | `vlie-syntax-check-kotlin` (`when.rs`); `vlie-cfg-queries` (`kotlin_flow.rs`, `K22006` for a `when` with a subject) |
 
 ## Scope
@@ -132,11 +132,12 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger with a subject**: flow analysis reports a `when` with no
   unguarded `else` whose unguarded conditions, with what data flow ruled
   out, leave a value of the subject without a branch
-  (`vlie_inference_bodies::flow_match::kotlin_when_coverage`, `SPC-0620`), when the
-  value of the `when` is used or the subject is a `Boolean`, an enum or
-  a sealed type. The last statement of a lambda literal counts as
-  unused; the body of a local or anonymous function does not. A `when`
-  with no entries whose value is used is `K22004`. (REQ-7557, REQ-9717)
+  (`vlie_inference_bodies::flow_match::kotlin_when_coverage`,
+  `SPC-0620`), when the value of the `when` is used or the subject is a
+  `Boolean`, an enum or a sealed type. The last statement of a lambda
+  literal counts as unused; the body of a local or anonymous function
+  does not. A `when` with no entries whose value is used is `K22004`.
+  (REQ-7557, REQ-9717)
 - **Covered values**: only a literal `true` or `false`, an enum entry,
   an object or a type test covers a case; a constant or another
   expression covers none. No branch covers an `expect` type. An
@@ -329,8 +330,8 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 - `K22004`: HIR lowers an empty `when` to `Expr::Match` with zero arms
   (using a `Literal(true)` scrutinee sentinel when subjectless) rather
   than `Expr::Missing`, and `schedule_match` in
-  `crates/infer/vlie-inference-expressions/src/statement_attribution.rs` types a zero-arm match as
-  `Never`.
+  `crates/infer/vlie-inference-expressions/src/statement_attribution.rs`
+  types a zero-arm match as `Never`.
 - `K22005`: HIR lowers destructured bindings as `Stmt::Let` statements
   in a synthetic `Expr::Block` preceding the `Expr::Match` and uses a
   `Literal(true)` scrutinee sentinel, keeping branch bodies resolvable.

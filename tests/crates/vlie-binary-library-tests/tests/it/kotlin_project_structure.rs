@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use smol_str::SmolStr;
+use std::collections::BTreeSet;
+use vlie_binary_archives::{
+    PROJECT_STRUCTURE_ENTRY, PlatformResolution, ProjectStructure, ProjectStructureError,
+};
 use vlie_core::KmpMetadataVisibility;
-use vlie_binary_archives::{PROJECT_STRUCTURE_ENTRY, PlatformResolution, ProjectStructure, ProjectStructureError};
 
 /// The structure metadata of `fixtures/kmplib-metadata-1.0.jar`, as the
 /// Kotlin Gradle plugin 2.4.20 wrote it for a library whose `webMain`
@@ -69,8 +71,7 @@ fn a_consumer_sees_the_source_sets_gradle_transforms_for_it() {
             .collect();
         assert_eq!(
             names(
-                &structure
-                    .visible_source_sets_for(&resolved, KmpMetadataVisibility::AllPlatforms)
+                &structure.visible_source_sets_for(&resolved, KmpMetadataVisibility::AllPlatforms)
             ),
             expected,
             "consumer: {consumer}"
@@ -257,7 +258,10 @@ fn metadata_feature_selection_compares_only_proper_target_prefixes() {
     )
     .unwrap();
     assert_eq!(
-        structure.visible_source_sets_for::<&str>(&[], KmpMetadataVisibility::AllPlatforms).into_iter().collect::<BTreeSet<_>>(),
+        structure
+            .visible_source_sets_for::<&str>(&[], KmpMetadataVisibility::AllPlatforms)
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from(["a".into(), "b".into()])
     );
 }
@@ -272,10 +276,17 @@ fn a_variant_names_its_target() {
     ] {
         // A feature of the same target narrows nothing, while an unrelated
         // platform does narrow the fallback intersection.
-        let document = format!(r#"{{"projectStructure":{{"variants":[{{"name":"{variant}","sourceSet":["a","b"]}},{{"name":"{target}FeatureApiElements","sourceSet":["a"]}}]}}}}"#);
+        let document = format!(
+            r#"{{"projectStructure":{{"variants":[{{"name":"{variant}","sourceSet":["a","b"]}},{{"name":"{target}FeatureApiElements","sourceSet":["a"]}}]}}}}"#
+        );
         let structure = ProjectStructure::parse(document.as_bytes()).unwrap();
-        let visible = structure.visible_source_sets_for::<&str>(&[], KmpMetadataVisibility::AllPlatforms);
-        assert_eq!(visible.into_iter().collect::<BTreeSet<_>>(), BTreeSet::from(["a".into(), "b".into()]), "{variant}");
+        let visible =
+            structure.visible_source_sets_for::<&str>(&[], KmpMetadataVisibility::AllPlatforms);
+        assert_eq!(
+            visible.into_iter().collect::<BTreeSet<_>>(),
+            BTreeSet::from(["a".into(), "b".into()]),
+            "{variant}"
+        );
     }
 }
 

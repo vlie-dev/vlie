@@ -7,8 +7,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use vlie_vfs::Vfs;
 use vlie_lsp_watch::canonical_target_path;
+use vlie_vfs::Vfs;
 
 use super::ServerState;
 use crate::guard::Update;
@@ -316,8 +316,10 @@ impl ServerState {
                 );
             self.workspace.watch.set_extension_trust(trusted);
             if !skipped.is_empty() {
-                let notice =
-                    vlie_workspace_extensions::skipped_extensions_notice(&skipped, self.client_trust);
+                let notice = vlie_workspace_extensions::skipped_extensions_notice(
+                    &skipped,
+                    self.client_trust,
+                );
                 window::show_once(self, &format!("extension-trust:{}", root.display()), notice);
             }
             for refused in refused {
@@ -382,9 +384,9 @@ mod tests {
     use smol_str::SmolStr;
     use vlie_core::{ContentHash, FileId, Language};
     use vlie_diagnostics::DiagnosticKind;
+    use vlie_lsp_watch::canonical_target_path;
     use vlie_salsa::{Db, SourceFile, VlieDatabase, check_enabled, rule_params_for_code};
     use vlie_vfs::Vfs;
-use vlie_lsp_watch::canonical_target_path;
 
     use crate::server::ServerState;
 

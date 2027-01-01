@@ -10,13 +10,13 @@ use vlie_core::{FileId, Language};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{SourceFile, TestDb};
 
-use smol_str::SmolStr;
-use vlie_item_tree::Name;
-use vlie_name_resolution::{file_import_map, ImportTarget};
 use super::{
     CORRUPT_CLASS, gate_class, imported_gate, jar_with_class, jar_with_classes,
     minimal_class_bytes, set_classpath, two_compilations,
 };
+use smol_str::SmolStr;
+use vlie_item_tree::Name;
+use vlie_name_resolution::{ImportTarget, file_import_map};
 
 #[test]
 fn corrupt_classpath_class_imported_emits_ej0405() {
@@ -250,9 +250,14 @@ fn a_class_two_archives_hold_is_one_type_read_from_each_compilations_copy() {
     assert_eq!(copy(one), Some(1), "`:one` lists the good jar first");
     assert_eq!(copy(two), Some(0), "`:two` lists the corrupt jar alone");
     let kind = |file: SourceFile| {
-        vlie_declaration_index::type_decl_from(db.db(), file.file_id(db.db()), tid_one).kind(db.db())
+        vlie_declaration_index::type_decl_from(db.db(), file.file_id(db.db()), tid_one)
+            .kind(db.db())
     };
-    assert_ne!(kind(one), vlie_declaration_types::DeclKind::Error, "the good copy reads");
+    assert_ne!(
+        kind(one),
+        vlie_declaration_types::DeclKind::Error,
+        "the good copy reads"
+    );
     assert_eq!(
         kind(two),
         vlie_declaration_types::DeclKind::Error,
@@ -371,7 +376,8 @@ fn each_compilation_reads_ct_sym_at_its_own_release() {
         else {
             panic!("SequencedCollection didn't resolve");
         };
-        vlie_declaration_index::class_copy_from(db.db(), file.file_id(db.db()), tid).map(|c| c.jar_index)
+        vlie_declaration_index::class_copy_from(db.db(), file.file_id(db.db()), tid)
+            .map(|c| c.jar_index)
     };
     assert_eq!(copy(at_21), Some(0), "Java 21's own copy");
     assert_eq!(

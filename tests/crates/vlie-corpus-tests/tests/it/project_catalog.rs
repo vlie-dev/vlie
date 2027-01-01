@@ -132,9 +132,17 @@ fn cache_dir_is_workspace_relative() {
         .unwrap();
     assert!(result.status.success(), "{result:?}");
     let stdout = String::from_utf8(result.stdout).unwrap();
-    let (_, output) = stdout.split_once(&format!("{BEGIN}\n")).expect("the child ran the public list");
+    let (_, output) = stdout
+        .split_once(&format!("{BEGIN}\n"))
+        .expect("the child ran the public list");
     let (listed, _) = output.split_once(END).expect("the public list completed");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(3)
+        .unwrap();
     assert_eq!(listed.lines().count(), 1);
-    assert_eq!(Path::new(listed.trim()), root.join("tests/.cache/check-corpus").join(project.name));
+    assert_eq!(
+        Path::new(listed.trim()),
+        root.join("tests/.cache/check-corpus").join(project.name)
+    );
 }

@@ -85,10 +85,10 @@ mod functions {
     use vlie_declaration_index::ClassViewKey;
     use vlie_salsa::{Db, TestDb};
     use vlie_type_model::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
+    use vlie_type_relations::SubtypeChecker;
     use vlie_type_relations::subtype_checker::functions::{
         function_class, function_value_signature, function_value_signature_in_view,
     };
-    use vlie_type_relations::SubtypeChecker;
 
     fn function<'db>(
         db: &'db dyn Db,
@@ -231,9 +231,11 @@ mod integer_literal {
     use vlie_declaration_index::ClassViewKey;
     use vlie_salsa::{Db, TestDb};
     use vlie_type_model::{IntegerConstant, Nullability, PrimitiveType, Type, TypeKind};
-    use vlie_type_views::kotlin_view::{builtin, value_type};
-    use vlie_type_relations::subtype_checker::integer_literal::{accepts_constant, common_constant};
     use vlie_type_relations::SubtypeChecker;
+    use vlie_type_relations::subtype_checker::integer_literal::{
+        accepts_constant, common_constant,
+    };
+    use vlie_type_views::kotlin_view::{builtin, value_type};
 
     fn constant<'db>(db: &'db dyn Db, value: Option<i64>) -> Type<'db> {
         constant_of(db, value, false)

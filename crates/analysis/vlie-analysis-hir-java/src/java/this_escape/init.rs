@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::{MemberItem, Modifiers};
 use vlie_hir_queries::{DefKind, Expr, ExprId, FunctionLoc, InnerClass, InnerMember, InnerStep};
+use vlie_item_tree::{MemberItem, Modifiers};
 use vlie_salsa::{DeclOrigin, TypeId};
 
 use super::invoke::Invocation;
@@ -126,7 +126,10 @@ impl<'a, 'db> Scope<'a, 'db> {
         for (i, field) in bodies.fields.iter().enumerate() {
             let is_static = field
                 .cst_ptr
-                .node_in_file(self.root, vlie_hir_queries::body_base_offset(self.db, creator))
+                .node_in_file(
+                    self.root,
+                    vlie_hir_queries::body_base_offset(self.db, creator),
+                )
                 .is_some_and(|n| has_static_modifier(&n));
             if !is_static {
                 items.push((field.cst_ptr.start_in_body(), InnerMember::Field(i as u32)));
@@ -134,7 +137,10 @@ impl<'a, 'db> Scope<'a, 'db> {
         }
         for (i, ptr) in bodies.initializers.iter().enumerate() {
             let is_static = ptr
-                .node_in_file(self.root, vlie_hir_queries::body_base_offset(self.db, creator))
+                .node_in_file(
+                    self.root,
+                    vlie_hir_queries::body_base_offset(self.db, creator),
+                )
                 .is_some_and(|n| has_static_modifier(&n));
             if !is_static {
                 items.push((ptr.start_in_body(), InnerMember::Initializer(i as u32)));

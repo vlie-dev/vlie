@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vlie_salsa::{JarEntry, TestDb};
 
-use vlie_ide_tests::library_jar::{class_file, jar_of};
 use super::*;
-use vlie_ide_text_search::text_search::text_search;
 use vlie_ide_symbol_queries::SearchScope;
 use vlie_ide_tests::library_jar::abstract_class;
+use vlie_ide_tests::library_jar::{class_file, jar_of};
+use vlie_ide_text_search::text_search::text_search;
 
 /// How many entries of the archives of [`Unfit`] a lookup passes over.
 const ENTRIES: usize = 200;
@@ -112,4 +112,3 @@ fn a_cancelled_text_search_in_library_sources_stops() {
         assert!(found.library_matches.is_empty());
     });
 }
-

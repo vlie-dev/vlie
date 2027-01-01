@@ -4,9 +4,9 @@
 use crate::prelude::*;
 use std::sync::Arc;
 use vlie_core::Language;
-use vlie_salsa::TestDb;
 use vlie_ide_navigation_targets::navigation_ext::definition;
 use vlie_ide_symbol_queries::navigation::*;
+use vlie_salsa::TestDb;
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {
     let start = text.match_indices(needle).nth(nth).unwrap().0;
@@ -294,10 +294,11 @@ fn names_in_initializers_and_anonymous_classes_resolve() {
         assert_eq!(focus_start(&targets), at(text, "base", 0), "use {n}");
     }
     let symbol = symbol_at(db.db(), file, at(text, "base", 0)).unwrap();
-    let uses: Vec<TextSize> = vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
-        .iter()
-        .map(|r| r.range.start())
-        .collect();
+    let uses: Vec<TextSize> =
+        vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
     assert_eq!(
         uses,
         (1..4).map(|n| at(text, "base", n)).collect::<Vec<_>>()
@@ -319,10 +320,11 @@ fn names_in_kotlin_default_values_and_accessors_resolve() {
         assert_eq!(focus_start(&targets), at(text, "base", 0), "use {n}");
     }
     let symbol = symbol_at(db.db(), file, at(text, "base", 0)).unwrap();
-    let uses: Vec<TextSize> = vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
-        .iter()
-        .map(|r| r.range.start())
-        .collect();
+    let uses: Vec<TextSize> =
+        vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
     assert_eq!(
         uses,
         (1..=6).map(|n| at(text, "base", n)).collect::<Vec<_>>()
@@ -369,10 +371,11 @@ fn assert_name_resolves(
         );
     }
     let symbol = symbol_at(db.db(), file, declared).unwrap();
-    let found: Vec<TextSize> = vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
-        .iter()
-        .map(|r| r.range.start())
-        .collect();
+    let found: Vec<TextSize> =
+        vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
     for &n in uses {
         assert!(
             found.contains(&at(text, name, n)),
@@ -442,10 +445,11 @@ fn a_property_in_an_init_block_is_not_a_same_named_extension() {
     let targets = definition(db.db(), file, at(text, "count", 2));
     assert_eq!(focus_start(&targets), declared);
     let symbol = symbol_at(db.db(), file, declared).unwrap();
-    let found: Vec<TextSize> = vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
-        .iter()
-        .map(|r| r.range.start())
-        .collect();
+    let found: Vec<TextSize> =
+        vlie_ide_symbol_queries::references::find_references(db.db(), &symbol, false)
+            .iter()
+            .map(|r| r.range.start())
+            .collect();
     assert_eq!(found, [at(text, "count", 2)]);
 }
 
@@ -1096,7 +1100,8 @@ mod alias_editor_tests {
         let offset = TextSize::from(text.rfind("Rows").unwrap() as u32);
         let tid = vlie_ide_symbol_queries::hierarchy::type_at(db, file, offset).unwrap();
         assert_eq!(tid.fqn(db).display(), "q.Row");
-        let implementations = vlie_ide_symbol_queries::implementation::implementation(db, file, offset);
+        let implementations =
+            vlie_ide_symbol_queries::implementation::implementation(db, file, offset);
         assert!(implementations.iter().any(|target| &text
             [usize::from(target.focus_range.start())..usize::from(target.focus_range.end())]
             == "Sub"));

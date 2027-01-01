@@ -79,7 +79,12 @@ fn ordinary_block_before_when_is_not_captured_subject() {
     let db = fixture.db();
 
     for top_level in [1, 2] {
-        let func = FunctionLoc::of_member(db, file, vlie_declaration_types::ItemLoc::top_level(top_level), 0);
+        let func = FunctionLoc::of_member(
+            db,
+            file,
+            vlie_declaration_types::ItemLoc::top_level(top_level),
+            0,
+        );
         let bwsm = vlie_hir_queries::function_body(db, func);
         let result = crate::infer_compat::inference_cyclic(db, func);
         let scrutinee = bwsm

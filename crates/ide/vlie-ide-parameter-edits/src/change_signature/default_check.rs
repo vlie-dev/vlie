@@ -12,13 +12,13 @@
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
 use vlie_declaration_types::InlineParamKind;
-use vlie_item_tree::{Modifiers, Visibility};
 use vlie_diagnostics::Severity;
 use vlie_hir_queries::flow::FlowSkeleton;
 use vlie_hir_queries::{
     DefKind, DetachedBody, Expr, ExprId, FunctionLoc, InferenceResult, MemberId, Pat, PatId,
 };
 use vlie_inference_bodies::InlineCallee;
+use vlie_item_tree::{Modifiers, Visibility};
 use vlie_parse_queries::ast::kotlin::labels::{ReturnTarget, return_target, used_label};
 use vlie_parse_queries::{ParseMode, SyntaxNode};
 use vlie_salsa::TypeId;
@@ -107,7 +107,8 @@ impl<'a, 'db> Value<'a, 'db> {
             added.written.text(),
             added.value.text()
         ));
-        let parse = vlie_parse_queries::parse_text("added.kt", &text, Language::Kotlin, ParseMode::Full);
+        let parse =
+            vlie_parse_queries::parse_text("added.kt", &text, Language::Kotlin, ParseMode::Full);
         let root = parse.cst();
         let function = root.children().find(|node| node.kind() == KT_FUN_DECL);
         let variable = function.as_ref().and_then(|function| {
@@ -119,18 +120,23 @@ impl<'a, 'db> Value<'a, 'db> {
         else {
             return Err(Refusal::SyntaxError);
         };
-        let detached = vlie_hir_queries::lower_detached_kotlin_function(declaration.db, func, &function);
+        let detached =
+            vlie_hir_queries::lower_detached_kotlin_function(declaration.db, func, &function);
         let mut node = variable.last_child().ok_or(Refusal::SyntaxError)?;
         while node.kind() == KT_PAREN_EXPR {
             node = node.first_child().ok_or(Refusal::SyntaxError)?;
         }
-        let types = vlie_inference_bodies::detached_kotlin_inference(declaration.db, func, &detached)
-            .ok_or_else(|| {
-                invalid(
-                    "it declares a class or a `var`, which only a declared value can be checked \
+        let types = vlie_inference_bodies::detached_kotlin_inference(
+            declaration.db,
+            func,
+            &detached,
+        )
+        .ok_or_else(|| {
+            invalid(
+                "it declares a class or a `var`, which only a declared value can be checked \
                      with; call a function that does",
-                )
-            })?;
+            )
+        })?;
         let expr = detached
             .body
             .source_map
@@ -385,7 +391,9 @@ impl<'a, 'db> Value<'a, 'db> {
     /// Whether a function-typed parameter with `modifiers` is inlined.
     fn takes_inline(&self, modifiers: Modifiers, ty: Option<Type<'db>>) -> bool {
         !modifiers.contains(Modifiers::NOINLINE)
-            && ty.is_some_and(|ty| vlie_inference_bodies::is_kotlin_function_type(self.declaration.db, ty))
+            && ty.is_some_and(|ty| {
+                vlie_inference_bodies::is_kotlin_function_type(self.declaration.db, ty)
+            })
     }
 
     /// Whether `lambda` is an argument that the call around it inlines.

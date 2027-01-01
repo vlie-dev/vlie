@@ -8,8 +8,8 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_item_tree::{ImportItem, Name};
-use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName, java_file_scope};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -125,7 +125,11 @@ impl<'db> Supplier<'db> {
         only.on_demand.truncate(only.first_implicit);
         let exists = match only.on_demand.first().map(|star| &star.source) {
             Some(vlie_name_resolution::StarImportSource::Package(_)) => {
-                vlie_declaration_index::package_exists(db, file.language(db), decl.path.strip_suffix(".*")?)
+                vlie_declaration_index::package_exists(
+                    db,
+                    file.language(db),
+                    decl.path.strip_suffix(".*")?,
+                )
             }
             Some(_) => true,
             None => false,

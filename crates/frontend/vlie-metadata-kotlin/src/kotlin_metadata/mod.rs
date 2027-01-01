@@ -25,8 +25,8 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
 
-use vlie_binary_declarations::class_stub::{ClassStub, KotlinClassInfo, KotlinClassKind};
 use crate::kotlin_proto::{Ctx, DecodedClass, Flavor, NameTable, ProtoError, Reader};
+use vlie_binary_declarations::class_stub::{ClassStub, KotlinClassInfo, KotlinClassKind};
 
 /// `\0` — marks UTF-8 encoding mode (Kotlin 2.x)
 const UTF8_MODE_MARKER: char = '\u{0000}';
@@ -589,8 +589,8 @@ mod fragment;
 mod reconcile;
 pub(crate) use fragment::fragment_members;
 pub use reconcile::DiscardedJvmMethod;
-pub(crate) use reconcile::{ append_enum_entries, is_hidden_deprecated, jvm_accessor_names,
-    stub_modality, type_nullability,
+pub(crate) use reconcile::{
+    append_enum_entries, is_hidden_deprecated, jvm_accessor_names, stub_modality, type_nullability,
 };
 
 #[cfg(test)]

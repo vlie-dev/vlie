@@ -3,8 +3,11 @@
 
 use std::collections::BTreeMap;
 use vlie_core::{JavaVersion, TargetVersions};
+use vlie_name_resolution::{
+    file_import_map, permitted_subtypes, permitted_subtypes_with_completeness,
+    resolve_type_ref_to_id,
+};
 use vlie_salsa::{LanguageVersions, TestDb};
-use vlie_name_resolution::{file_import_map, permitted_subtypes, permitted_subtypes_with_completeness, resolve_type_ref_to_id};
 
 #[test]
 fn permitted_subtypes_uses_implied_list_when_declaring_file_ignores_permits() {
@@ -51,9 +54,8 @@ fn permitted_subtypes_uses_implied_list_when_declaring_file_ignores_permits() {
     // From a release-17 reader (or Kotlin via `permitted_subtypes_with_completeness`),
     // the declaring file's unread `permits Circle` is replaced by the
     // compilation unit's implied subtypes `[Circle, Square]`.
-    let (types, complete) =
-        permitted_subtypes_with_completeness(db.db(), shape_id, reader_file)
-            .expect("permitted subtypes");
+    let (types, complete) = permitted_subtypes_with_completeness(db.db(), shape_id, reader_file)
+        .expect("permitted subtypes");
     assert!(complete);
     let names: Vec<_> = types
         .iter()

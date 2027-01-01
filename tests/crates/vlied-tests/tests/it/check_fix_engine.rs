@@ -5,7 +5,7 @@ use vlie::cli::OutputFormat;
 use vlie_core::ContentHash;
 use vlie_vfs::Vfs;
 use vlied_engine::check_fix::{CheckFixError, CheckFixOptions};
-use vlied_engine::{CheckRequest, CheckReporting, CheckScope, Measure, WorkspaceSession};
+use vlied_engine::{CheckReporting, CheckRequest, CheckScope, Measure, WorkspaceSession};
 
 #[cfg(unix)]
 #[test]
@@ -61,6 +61,9 @@ fn batch_fix_keeps_literal_backslashes_and_directory_separators_distinct() {
     }
 }
 
+/// A retained `WorkspaceSession` restores all in-memory overlays and
+/// content hashes on `--dry-run` and on write failure (refusal without
+/// `--allow-dirty`).
 #[test]
 fn retained_session_restores_overlays_on_dry_run_and_write_error() {
     let tmp = tempfile::TempDir::new().unwrap();

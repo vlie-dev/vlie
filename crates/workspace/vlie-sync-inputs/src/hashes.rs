@@ -29,8 +29,8 @@ use walkdir::WalkDir;
 use vlie_project_model::trust::strip_verbatim_prefix;
 
 use super::build_inputs::{BuildInputs, resolved};
-use vlie_project_model::model::ProjectConfig;
 use super::input_hash::{BuildInput, hash_build_input};
+use vlie_project_model::model::ProjectConfig;
 use vlie_project_model::model_file::PROJECT_CONFIG_PATH;
 
 pub use names::is_build_input;

@@ -14,13 +14,13 @@ use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
 use super::combine::{Report, read_report};
-use vlie_xtask_verify::verify::coverage_plan::{self, Mode, Plan};
 use super::render;
 use super::source::Counted;
 use crate::ci::exact_build::{Current, is_fresh, newest_of};
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
 use vlie_xtask_core::workspace::{git, workspace_root};
+use vlie_xtask_verify::verify::coverage_plan::{self, Mode, Plan};
 
 /// How long the reports of a commit are kept.
 const OLDEST: SignedDuration = SignedDuration::from_hours(14 * 24);

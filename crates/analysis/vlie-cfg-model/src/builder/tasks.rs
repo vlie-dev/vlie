@@ -148,8 +148,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     fn schedule_root(&mut self) {
         let defaults = match self.enclosing_lambda {
-            Some(lambda) => match self.skeleton.control(vlie_hir_queries::HirNode::Expr(lambda)) {
-                Some(vlie_hir_queries::flow::FlowControl::Lambda { defaults, .. }) => defaults.as_slice(),
+            Some(lambda) => match self
+                .skeleton
+                .control(vlie_hir_queries::HirNode::Expr(lambda))
+            {
+                Some(vlie_hir_queries::flow::FlowControl::Lambda { defaults, .. }) => {
+                    defaults.as_slice()
+                }
                 _ => &[],
             },
             None => self.skeleton.root_defaults(),

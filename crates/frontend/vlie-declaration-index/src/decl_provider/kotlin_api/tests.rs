@@ -8,9 +8,9 @@
 use std::fmt::Write as _;
 
 use smol_str::SmolStr;
+use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue};
 use vlie_core::KotlinVersion;
 use vlie_salsa::TestDb;
-use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue};
 
 use super::*;
 

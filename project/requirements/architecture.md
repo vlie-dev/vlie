@@ -425,7 +425,8 @@ work without creating additional analysis threads.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs]
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs]
 
 `vlie sync` MUST resolve dependency coordinates to JAR paths and content
 hashes from `~/.gradle/caches` and `~/.m2/repository`.
@@ -504,7 +505,8 @@ replacing descriptor facts.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
+- tests:
+  [crates/frontend/vlie-metadata-kotlin/src/kotlin_metadata/tests.rs,
   tests/crates/vlie-binary-library-tests/tests/it/kotlin_metadata_public.rs,
   tests/crates/vlie-binary-library-tests/tests/it/metadata_wire.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
@@ -521,7 +523,8 @@ pass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when

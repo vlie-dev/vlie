@@ -191,7 +191,9 @@ fn test_readers(path: &str) -> &'static [&'static str] {
         | "editors/vim/coc-vlie/src/highlights.ts"
         | "editors/vscode/package.json"
         | "editors/zed/languages/java/semantic_token_rules.json"
-        | "editors/zed/languages/kotlin/semantic_token_rules.json" => &["vlie-ide-semantic-tokens", "vlie-ide-tests"],
+        | "editors/zed/languages/kotlin/semantic_token_rules.json" => {
+            &["vlie-ide-semantic-tokens", "vlie-ide-tests"]
+        }
         "SECURITY.md"
         | "editors/helix/languages.toml"
         | "editors/neovim/doc/vlie.txt"
@@ -460,7 +462,11 @@ impl ChangeScope {
             }
             if matches!(
                 path.as_str(),
-                "Cargo.toml" | "Cargo.lock" | ".config/nextest.toml" | ".cargo/config.toml" | "rust-toolchain.toml"
+                "Cargo.toml"
+                    | "Cargo.lock"
+                    | ".config/nextest.toml"
+                    | ".cargo/config.toml"
+                    | "rust-toolchain.toml"
             ) {
                 run_all_crates = true;
                 run_all_diagnostics = true;
@@ -522,9 +528,15 @@ impl ChangeScope {
                 }
             }
             if is_tooling(path) {
-                changed_crates.extend(graph.all_packages.iter().filter(|name| {
-                    name.as_str() == "vlie-xtask" || name.starts_with("vlie-xtask-")
-                }).cloned());
+                changed_crates.extend(
+                    graph
+                        .all_packages
+                        .iter()
+                        .filter(|name| {
+                            name.as_str() == "vlie-xtask" || name.starts_with("vlie-xtask-")
+                        })
+                        .cloned(),
+                );
             }
             for krate in test_readers(path) {
                 if graph.all_packages.contains(*krate) {
@@ -567,7 +579,8 @@ impl ChangeScope {
                     | "vlie-testsuite"
                     | "vlie-extension-starlark"
                     | "vlie-extension-abi"
-            ) || name.starts_with("vlie-declaration")  || name.starts_with("vlie-item-")
+            ) || name.starts_with("vlie-declaration")
+                || name.starts_with("vlie-item-")
                 || name.starts_with("vlie-hir-")
                 || name.starts_with("vlie-type-")
                 || name.starts_with("vlie-inference-")
@@ -598,7 +611,10 @@ impl ChangeScope {
                 ] {
                     gold_filters.insert(theme.to_owned());
                 }
-            } else if matches!(name, "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index") {
+            } else if matches!(
+                name,
+                "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index"
+            ) {
                 run_meta_testsuite = true;
                 run_layers = true;
                 for theme in [

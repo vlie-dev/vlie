@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::json;
-use vlie_lsp_protocol::settings::{EditorSettings, SettingKind, SyncMode, SETTINGS, settings_schema};
+use vlie_lsp_protocol::settings::{
+    EditorSettings, SETTINGS, SettingKind, SyncMode, settings_schema,
+};
 
 /// REQ-9951: each table entry drives exactly one field of the settings,
 /// so a field read past the table, or an entry nothing reads, fails, and
@@ -68,12 +70,14 @@ fn the_settings_table_is_what_the_server_reads() {
         .cloned()
         .collect();
     keys.sort();
-    let mut expected: Vec<String> =
-        SETTINGS.iter().map(|s| format!("vlie.{}", s.key)).collect();
+    let mut expected: Vec<String> = SETTINGS.iter().map(|s| format!("vlie.{}", s.key)).collect();
     expected.sort();
     assert_eq!(keys, expected);
     assert_eq!(schema["properties"]["vlie.telemetry"]["default"], false);
-    let sync = SETTINGS.iter().find(|setting| setting.key == "sync").unwrap();
+    let sync = SETTINGS
+        .iter()
+        .find(|setting| setting.key == "sync")
+        .unwrap();
     assert_eq!(
         schema["properties"]["vlie.sync"],
         json!({

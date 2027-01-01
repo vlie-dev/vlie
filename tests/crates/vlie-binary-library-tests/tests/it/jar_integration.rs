@@ -13,10 +13,14 @@
 
 use std::path::PathBuf;
 
-use vlie_test_support::lacks;
+use vlie_binary_archives::{
+    JarClassIndex, JarReader, detect_jdk, detect_kotlin_stdlib, list_jdk_entries, read_jdk_class,
+};
+use vlie_binary_declarations::{
+    ClassKind, KotlinClassInfo, KotlinClassKind, MemberKind, Modality, Visibility,
+};
 use vlie_class_file::parse_class_from_bytes;
-use vlie_binary_declarations::{ClassKind, KotlinClassInfo, KotlinClassKind, MemberKind, Modality, Visibility};
-use vlie_binary_archives::{JarClassIndex, JarReader, detect_jdk, detect_kotlin_stdlib, list_jdk_entries, read_jdk_class};
+use vlie_test_support::lacks;
 
 /// Parse a class from a fixture JAR and return its `KotlinClassInfo`, panicking with a clear
 /// message if the class doesn't have `@kotlin.Metadata`.
@@ -1051,7 +1055,8 @@ fn jdk_super_wildcard_keeps_its_variance() {
         .iter()
         .find(|m| m.name.as_str() == "comparator")
         .expect("SortedSet declares comparator()");
-    let Some(vlie_binary_declarations::TypeRef::Generic { base, args, .. }) = &comparator.signature.return_type
+    let Some(vlie_binary_declarations::TypeRef::Generic { base, args, .. }) =
+        &comparator.signature.return_type
     else {
         panic!(
             "comparator() returns a generic type, got {:?}",
@@ -1060,7 +1065,10 @@ fn jdk_super_wildcard_keeps_its_variance() {
     };
     assert_eq!(base.as_str(), "java.util.Comparator");
     assert!(
-        matches!(&args[..], [vlie_binary_declarations::TypeArg::SuperWildcard { .. }]),
+        matches!(
+            &args[..],
+            [vlie_binary_declarations::TypeArg::SuperWildcard { .. }]
+        ),
         "expected `? super E`, got {args:?}"
     );
 }
@@ -1152,7 +1160,8 @@ fn jar_class_index_build_from_kotlin_stdlib() {
 
     let file = std::fs::File::open(&jar_path).expect("open jar");
     let reader = std::io::BufReader::new(file);
-    let index = vlie_binary_archives::JarClassIndex::build_from_jar(reader, None).expect("build index");
+    let index =
+        vlie_binary_archives::JarClassIndex::build_from_jar(reader, None).expect("build index");
 
     assert!(
         !index.is_empty(),
@@ -1283,7 +1292,8 @@ fn kotlinx_serialization_jar_index_contains_serializable() {
 
     let file = std::fs::File::open(&jar_path).expect("open serialization JAR");
     let reader = std::io::BufReader::new(file);
-    let index = vlie_binary_archives::JarClassIndex::build_from_jar(reader, None).expect("build index");
+    let index =
+        vlie_binary_archives::JarClassIndex::build_from_jar(reader, None).expect("build index");
 
     assert!(
         !index.is_empty(),
@@ -1725,9 +1735,10 @@ fn composite_source_sets_with_one_module_name_keep_their_functions() {
 
 #[test]
 fn a_composite_archive_declares_its_structure() {
-    let archive =
-        vlie_binary_archives::CompositeArchive::open(&fixtures_dir().join("kmplib-metadata-1.0.jar"))
-            .expect("a composite metadata archive");
+    let archive = vlie_binary_archives::CompositeArchive::open(
+        &fixtures_dir().join("kmplib-metadata-1.0.jar"),
+    )
+    .expect("a composite metadata archive");
     assert_eq!(archive.source_sets, ["webMain", "nonJvmMain", "commonMain"]);
     assert_eq!(
         archive.structure.visible_source_sets_for(
@@ -1739,7 +1750,9 @@ fn a_composite_archive_declares_its_structure() {
         ["webMain", "nonJvmMain", "commonMain"]
     );
     assert!(vlie_binary_archives::CompositeArchive::open(&kotlin_fixture_jar()).is_none());
-    assert!(vlie_binary_archives::CompositeArchive::open(&fixtures_dir().join("common.klib")).is_none());
+    assert!(
+        vlie_binary_archives::CompositeArchive::open(&fixtures_dir().join("common.klib")).is_none()
+    );
 }
 
 #[test]
@@ -1754,7 +1767,10 @@ fn builtin_members_keep_kotlin_types() {
         .as_ref()
         .expect("List is decoded from its metadata")
         .type_parameters;
-    assert_eq!(list_params[0].variance, vlie_binary_declarations::KotlinVariance::Out);
+    assert_eq!(
+        list_params[0].variance,
+        vlie_binary_declarations::KotlinVariance::Out
+    );
     for (owner, name) in [
         ("kotlin.String", "length"),
         ("kotlin.collections.List", "size"),

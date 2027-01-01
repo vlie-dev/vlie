@@ -10,7 +10,6 @@ use salsa::plumbing::AsId;
 use smol_str::SmolStr;
 use vlie_core::FileId;
 use vlie_declaration_index::{ClassWalkEvent, walk_class};
-use vlie_item_tree::{Item, TypeRef, queries::item_tree};
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::{
     AnnotationRef, Binding, BindingId, Body, BodySourceMap, CstPtr, Expr, ExprId, ExprSet,
@@ -19,6 +18,7 @@ use vlie_hir_queries::{
     anonymous_method_item, counters, file_field_initializers, file_functions, function_body,
     function_contract, java_body_class_signatures, local_class_type_id, validate_body,
 };
+use vlie_item_tree::{Item, TypeRef, queries::item_tree};
 use vlie_parse_queries::{AstNode, ParseMode, parse_java};
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;

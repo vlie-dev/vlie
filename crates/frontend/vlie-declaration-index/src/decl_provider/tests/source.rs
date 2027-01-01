@@ -7,9 +7,9 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use vlie_salsa::TestDb;
 use vlie_item_tree::item_tree::Item;
 use vlie_item_tree::queries::{file_header, item_tree};
+use vlie_salsa::TestDb;
 
 use super::super::kotlin_api;
 use super::super::{SinceKotlinVersion, source_property_api_availability};

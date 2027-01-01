@@ -41,7 +41,11 @@ pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
             let lowered = vlie_hir_queries::function_body(db, func);
             BodyEstimate {
                 exprs: lowered.body.exprs.len(),
-                key: body_key(content, &lowered, vlie_hir_queries::body_base_offset(db, func)),
+                key: body_key(
+                    content,
+                    &lowered,
+                    vlie_hir_queries::body_base_offset(db, func),
+                ),
                 func: BodyAddress::new(db, func),
             }
         })

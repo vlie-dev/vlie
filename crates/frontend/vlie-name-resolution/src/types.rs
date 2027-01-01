@@ -8,8 +8,8 @@
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_item_tree::PackageName;
 use vlie_hir_queries::BindingId;
+use vlie_item_tree::PackageName;
 use vlie_salsa::TypeId;
 
 /// The result of resolving a single name to its declaration.

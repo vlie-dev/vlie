@@ -13,19 +13,23 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use rowan::{TextRange, TextSize};
-use vlie_parse_queries::LineIndex;
-use vlie_sync_dispatch::FormatConfigs;
-use vlie_salsa::Db;
-use {
-    vlie_ide_edit::fix_api::CodeAction,
-    vlie_ide_quick_fixes::fixes::{FixRegistry, code_actions_with_options, compute_fix_with_options},
+use vlie_ide_edit::transaction::{
+    AdmitError, RefactoringTransaction, TransactionError, admit, apply,
 };
-use vlie_ide_edit::transaction::{AdmitError, RefactoringTransaction, TransactionError, admit, apply};
+use vlie_parse_queries::LineIndex;
+use vlie_salsa::Db;
+use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::{DiskReader, Vfs};
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
+use {
+    vlie_ide_edit::fix_api::CodeAction,
+    vlie_ide_quick_fixes::fixes::{
+        FixRegistry, code_actions_with_options, compute_fix_with_options,
+    },
+};
 
-use vlied_format::{options_for, write_unified_diff};
 use crate::transaction::{ConvertError, to_write_batch_with_reader, write_batch};
+use vlied_format::{options_for, write_unified_diff};
 
 /// Exit code when a range offers no matching refactoring or multiple
 /// refactorings match the requested kind (`REQ-0729`).

@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_metadata_kotlin::kotlin_module::{ModuleMappings, parse_kotlin_module, parse_kotlin_module_with_budget};
+use vlie_metadata_kotlin::kotlin_module::{
+    ModuleMappings, parse_kotlin_module, parse_kotlin_module_with_budget,
+};
 use vlie_metadata_kotlin::kotlin_proto::ProtoError;
 
 fn varint(mut v: u64, out: &mut Vec<u8>) {

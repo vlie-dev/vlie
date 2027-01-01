@@ -281,7 +281,8 @@ recursion, so recursion depth never tracks nesting depth.
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs]
 
@@ -1492,7 +1493,8 @@ with the component's name, no parameters, and the component's type, so
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_sources.rs]
 
@@ -1880,7 +1882,8 @@ report identical diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/crates/vlie-testsuite/tests/it/workspace_lints.rs,
   crates/frontend/vlie-library-index/src/queries.rs,
@@ -1989,7 +1992,8 @@ A stack overflow kills the process, so no error handler can contain it.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
   crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,

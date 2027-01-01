@@ -10,7 +10,9 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use vlie_hir_queries::CstPtr;
-use vlie_parse_queries::doc_comment::{DocItem, DocReference, comment_starting_at, starts_doc_comment};
+use vlie_parse_queries::doc_comment::{
+    DocItem, DocReference, comment_starting_at, starts_doc_comment,
+};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;

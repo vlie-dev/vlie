@@ -15,12 +15,12 @@ use vlie::daemon::{Call, Outcome};
 use vlie_ipc::StreamKind;
 
 use super::super::call::{END_PATIENCE, Running};
-use vlied_transport::streams::SILENCE;
 use super::super::host::needs_build;
-use vlied_transport::pipes::Output;
 use super::super::worker::Worker;
 use super::{Agent, cancellation};
 use crate::mcp::{Failure, ensure_synced};
+use vlied_transport::pipes::Output;
+use vlied_transport::streams::SILENCE;
 
 impl Agent {
     /// Syncs a stale model of `root` when a tool is available (REQ-0678).

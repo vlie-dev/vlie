@@ -317,7 +317,9 @@ fn observe_supertypes<'db>(
         let Some(name) = nested.name.as_ref() else {
             continue;
         };
-        if let Some(tid) = vlie_declaration_index::declared_nested_type_id_in(db.db(), view, tid, name.as_str()) {
+        if let Some(tid) =
+            vlie_declaration_index::declared_nested_type_id_in(db.db(), view, tid, name.as_str())
+        {
             observe_supertypes(db, view, nested, tid, out);
         }
     }

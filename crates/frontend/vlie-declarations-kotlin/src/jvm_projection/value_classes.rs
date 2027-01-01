@@ -16,8 +16,11 @@ use vlie_item_tree::item_tree::{ItemTree, Modifiers, Name, Nullability, TypeRef,
 
 use super::wildcards::MappingScope;
 
-type ClassResolver =
-    for<'db> fn(&'db dyn Db, vlie_declaration_index::TypeScope<'_, 'db>, &TypeRef) -> Option<TypeId<'db>>;
+type ClassResolver = for<'db> fn(
+    &'db dyn Db,
+    vlie_declaration_index::TypeScope<'_, 'db>,
+    &TypeRef,
+) -> Option<TypeId<'db>>;
 
 pub(super) struct ValueClasses<'a> {
     db: &'a dyn Db,
@@ -29,7 +32,12 @@ pub(super) struct ValueClasses<'a> {
 
 impl<'a> ValueClasses<'a> {
     pub(super) fn new(db: &'a dyn Db, file: SourceFile, tree: &ItemTree) -> Self {
-        Self::with_resolver_inner(db, file, tree, vlie_declaration_index::declaration_resolver::class_named)
+        Self::with_resolver_inner(
+            db,
+            file,
+            tree,
+            vlie_declaration_index::declaration_resolver::class_named,
+        )
     }
 
     fn with_resolver_inner(
@@ -91,7 +99,8 @@ impl<'a> ValueClasses<'a> {
         owner: &TypeRef,
     ) -> Option<Vec<Option<WildcardBound>>> {
         let tid = self.resolve_class(scope, owner)?;
-        let params = vlie_declaration_index::type_decl_in(self.db, self.view, tid).type_params(self.db);
+        let params =
+            vlie_declaration_index::type_decl_in(self.db, self.view, tid).type_params(self.db);
         Some(
             params
                 .iter()
@@ -154,8 +163,8 @@ impl<'a> ValueClasses<'a> {
             return None;
         }
         let tid = self.resolve_class(scope, ty)?;
-        let inner =
-            vlie_declaration_index::type_decl_in(self.db, self.view, tid).value_class_representation(self.db)?;
+        let inner = vlie_declaration_index::type_decl_in(self.db, self.view, tid)
+            .value_class_representation(self.db)?;
         let fq_name = tid.fqn_ref(self.db).display();
         Some((fq_name, inner, *nullable == Nullability::Nullable))
     }

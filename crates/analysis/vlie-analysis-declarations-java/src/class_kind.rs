@@ -176,29 +176,30 @@ impl SemanticVisitor for RecordMemberVisitor {
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         // Components: name, normalized type text and the type's erasure as
         // `declared_erasure` resolves it, in declaration order.
-        let components: Vec<Component> = vlie_parse_queries::ast::java::RecordDecl::cast(node.clone())
-            .into_iter()
-            .flat_map(|record| record.components())
-            .filter_map(|rc| {
-                let name = decl_name(&rc)?;
-                let mut ty = type_child_text(&rc)?;
-                // A varargs component `String... xs` has type `String[]`.
-                if rc
-                    .children_with_tokens()
-                    .any(|c| c.kind() == SyntaxKind::ELLIPSIS)
-                {
-                    ty.push_str("[]");
-                }
-                let erasure = crate::semantic::declared_erasure(cx, &rc);
-                let canonical = canonical_type_signature(cx, &rc);
-                Some(Component {
-                    name,
-                    ty,
-                    erasure,
-                    canonical,
+        let components: Vec<Component> =
+            vlie_parse_queries::ast::java::RecordDecl::cast(node.clone())
+                .into_iter()
+                .flat_map(|record| record.components())
+                .filter_map(|rc| {
+                    let name = decl_name(&rc)?;
+                    let mut ty = type_child_text(&rc)?;
+                    // A varargs component `String... xs` has type `String[]`.
+                    if rc
+                        .children_with_tokens()
+                        .any(|c| c.kind() == SyntaxKind::ELLIPSIS)
+                    {
+                        ty.push_str("[]");
+                    }
+                    let erasure = crate::semantic::declared_erasure(cx, &rc);
+                    let canonical = canonical_type_signature(cx, &rc);
+                    Some(Component {
+                        name,
+                        ty,
+                        erasure,
+                        canonical,
+                    })
                 })
-            })
-            .collect();
+                .collect();
         let mut by_name = rustc_hash::FxHashMap::default();
         for component in &components {
             by_name.entry(&component.name).or_insert(component);
@@ -905,7 +906,8 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
                     .iter()
                     .chain(pitem.interfaces.iter())
                     .any(|sref| {
-                        vlie_name_resolution::resolve_supertype_ref(cx.db(), ptid, sref) == Some(owner_tid)
+                        vlie_name_resolution::resolve_supertype_ref(cx.db(), ptid, sref)
+                            == Some(owner_tid)
                     });
                 (!direct).then_some(DiagnosticKind::PermitsNonSubtype)
             } else {
@@ -1032,7 +1034,10 @@ impl SemanticVisitor for SealedStructureVisitor {
         }
         // `non-sealed` needs a sealed direct supertype (JLS 8.1.1.2); one
         // that doesn't resolve could be sealed, so it reports nothing.
-        if cls.modifiers.contains(vlie_item_tree::Modifiers::NON_SEALED) {
+        if cls
+            .modifiers
+            .contains(vlie_item_tree::Modifiers::NON_SEALED)
+        {
             let supers: Vec<Option<vlie_salsa::TypeId<'_>>> = cls
                 .superclass
                 .iter()
@@ -1040,7 +1045,9 @@ impl SemanticVisitor for SealedStructureVisitor {
                 .map(|sref| vlie_name_resolution::resolve_supertype_ref(cx.db(), tid, sref))
                 .collect();
             let none_sealed = supers.iter().all(|s| {
-                s.is_some_and(|sid| vlie_name_resolution::permitted_subtypes(cx.db(), sid, from).is_none())
+                s.is_some_and(|sid| {
+                    vlie_name_resolution::permitted_subtypes(cx.db(), sid, from).is_none()
+                })
             });
             if none_sealed {
                 out.push(at_declaration_keyword(
@@ -1054,7 +1061,9 @@ impl SemanticVisitor for SealedStructureVisitor {
             }
         }
         let closed = cls.modifiers.contains(vlie_item_tree::Modifiers::SEALED)
-            || cls.modifiers.contains(vlie_item_tree::Modifiers::NON_SEALED)
+            || cls
+                .modifiers
+                .contains(vlie_item_tree::Modifiers::NON_SEALED)
             || (node.kind() == SyntaxKind::CLASS_DECL
                 && cls.modifiers.contains(vlie_item_tree::Modifiers::FINAL));
         if closed {
@@ -1195,7 +1204,9 @@ pub fn valid_override_declaration(
     method: &vlie_item_tree::FunctionItem,
 ) -> bool {
     match class.kind {
-        vlie_item_tree::ClassKind::Enum => !is_finalizer(method.name.as_str(), method.params.is_empty()),
+        vlie_item_tree::ClassKind::Enum => {
+            !is_finalizer(method.name.as_str(), method.params.is_empty())
+        }
         vlie_item_tree::ClassKind::Record if method.ast_id == class.ast_id => {
             !OBJECT_NO_ARG_METHODS.contains(&method.name.as_str())
         }
@@ -1271,7 +1282,8 @@ impl SemanticVisitor for IllegalSealedSubtypeVisitor {
                 continue;
             };
             let from = cx.file().file_id(cx.db());
-            let Some(permitted) = vlie_name_resolution::permitted_subtypes(cx.db(), sid, from) else {
+            let Some(permitted) = vlie_name_resolution::permitted_subtypes(cx.db(), sid, from)
+            else {
                 continue;
             };
             if !permitted.contains(&tid) {

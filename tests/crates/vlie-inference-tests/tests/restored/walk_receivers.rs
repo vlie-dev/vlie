@@ -19,7 +19,12 @@ fn kotlin_super_without_explicit_supertype_resolves_to_kotlin_any() {
     );
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let body = vlie_hir_queries::function_body(db, func);
     let super_expr = body
         .body

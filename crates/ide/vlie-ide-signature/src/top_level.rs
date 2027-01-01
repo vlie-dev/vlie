@@ -20,7 +20,10 @@ fn packages_in_scope(db: &dyn Db, file: SourceFile, name: &str) -> Vec<(SmolStr,
         let segments: Vec<&str> = path.iter().map(|n| n.as_str()).collect();
         SmolStr::from(segments.join("."))
     };
-    let mut scope = vec![(vlie_ide_symbol_queries::navigation::file_package(db, file), name.into())];
+    let mut scope = vec![(
+        vlie_ide_symbol_queries::navigation::file_package(db, file),
+        name.into(),
+    )];
     for import in &vlie_item_tree::queries::item_tree(db, file).imports {
         match import {
             vlie_item_tree::ImportItem::Named { path, alias, .. } => {
@@ -30,7 +33,9 @@ fn packages_in_scope(db: &dyn Db, file: SourceFile, name: &str) -> Vec<(SmolStr,
                     scope.push((dotted(package), declared.as_str().into()));
                 }
             }
-            vlie_item_tree::ImportItem::Star { path, .. } => scope.push((dotted(path), name.into())),
+            vlie_item_tree::ImportItem::Star { path, .. } => {
+                scope.push((dotted(path), name.into()))
+            }
             _ => {}
         }
     }

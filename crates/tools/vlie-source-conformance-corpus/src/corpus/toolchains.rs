@@ -85,7 +85,11 @@ pub(crate) fn run() -> Result<()> {
         format!("mise installed Gradle 8 from none of {GRADLE_8_TOOLS:?}; is mise installed?")
     })?;
     let gradle_home = mise_where(gradle_tool)?;
-    let _ = writeln!(std::io::stdout(), "Installed {gradle_tool} at {}", gradle_home.display());
+    let _ = writeln!(
+        std::io::stdout(),
+        "Installed {gradle_tool} at {}",
+        gradle_home.display()
+    );
 
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     let path = Path::new(&home).join(".m2").join("toolchains.xml");
@@ -124,7 +128,11 @@ pub(crate) fn run() -> Result<()> {
         let backup = path.with_extension(format!("xml.{stamp}.bak"));
         std::fs::copy(&path, &backup)
             .with_context(|| format!("keeping the original as {}", backup.display()))?;
-        let _ = writeln!(std::io::stdout(), "Kept the original as {}", backup.display());
+        let _ = writeln!(
+            std::io::stdout(),
+            "Kept the original as {}",
+            backup.display()
+        );
     }
     std::fs::write(&path, merged.text).with_context(|| format!("writing {}", path.display()))?;
     let _ = writeln!(

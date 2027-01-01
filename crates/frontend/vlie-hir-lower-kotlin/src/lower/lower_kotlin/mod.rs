@@ -538,9 +538,9 @@ pub(super) fn lower_kt_destructuring_component<'db>(
                     .find(|t| t.kind() == SyntaxKind::IDENT)
                     .map(|t| SmolStr::new(vlie_parse_queries::identifier_name(t.text())))
             }
-            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
-                Some(SmolStr::new(vlie_parse_queries::identifier_name(token.text())))
-            }
+            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => Some(
+                SmolStr::new(vlie_parse_queries::identifier_name(token.text())),
+            ),
             _ => None,
         });
     let Some(binding_name) = names.next() else {

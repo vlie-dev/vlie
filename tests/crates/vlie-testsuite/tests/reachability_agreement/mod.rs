@@ -13,9 +13,9 @@
 //! completion.
 
 use rustc_hash::FxHashSet;
+use vlie_binary_declarations::InvocationKind;
 use vlie_cfg_queries::{Cfg, CfgOp, Terminator};
 use vlie_core::Language;
-use vlie_binary_declarations::InvocationKind;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_gold::GoldWriter;
 use vlie_gold::diag::FileText;

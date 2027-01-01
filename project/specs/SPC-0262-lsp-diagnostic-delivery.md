@@ -25,9 +25,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | Implemented                                                                                                                                                                                                  |
+| Field          | Value                                                                                                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                            |
 | Owning modules | `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/cache.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
@@ -242,20 +242,20 @@ module is in the working set (`ServerState::file_in_working_set`,
   already streamed, and the client pulls again.
 - **`workspace/diagnostic/refresh` (`REQ-9857`)**: For a connection that
   supports any declaration-related refresh, `refresh.rs` keeps the open
-  document's `vlie_ide_invalidation::file_declaration_hash` (which excludes block
-  bodies and positions). Edits and saves mark the document dirty. At the
-  end of the 50 ms refresh window the dispatcher compares each dirty
-  document's current hash against its baseline once. A change or an
-  absent baseline after renumbering queues `DeclarationsChanged`.
-  `Refresh` coalesces declaration changes with `Cause::Indexed`,
-  `Cause::ConfigurationChanged`, `Cause::FilesChanged`,
-  `Cause::DocumentPoisoned` (a document change that didn't finish,
-  `REQ-9942`), or `Cause::LeftWorkingSet` (a document outside the
-  working set closed, `REQ-9907`) over the window and sends
-  `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client
-  declares `workspace.diagnostics.refreshSupport`. The daemon bridge
-  also requests a diagnostic refresh from a supporting editor after
-  restoring its session on daemon loss (SPC-0755).
+  document's `vlie_ide_invalidation::file_declaration_hash` (which
+  excludes block bodies and positions). Edits and saves mark the
+  document dirty. At the end of the 50 ms refresh window the dispatcher
+  compares each dirty document's current hash against its baseline once.
+  A change or an absent baseline after renumbering queues
+  `DeclarationsChanged`. `Refresh` coalesces declaration changes with
+  `Cause::Indexed`, `Cause::ConfigurationChanged`,
+  `Cause::FilesChanged`, `Cause::DocumentPoisoned` (a document change
+  that didn't finish, `REQ-9942`), or `Cause::LeftWorkingSet` (a
+  document outside the working set closed, `REQ-9907`) over the window
+  and sends `workspace/diagnostic/refresh` if `mode == Mode::Pull` and
+  the client declares `workspace.diagnostics.refreshSupport`. The daemon
+  bridge also requests a diagnostic refresh from a supporting editor
+  after restoring its session on daemon loss (SPC-0755).
 
 ### Push mode, open, and save hooks
 
@@ -327,10 +327,10 @@ module is in the working set (`ServerState::file_in_working_set`,
 ### Multi-compilation views and build descriptors
 
 - **Multi-compilation merging
-  (`vlie_ide_diagnostic_reports::merge_reported_views`)**: When a physical
-  file belongs to multiple compilations, each view resolves its own
-  per-file base level (`vlie_salsa::diagnostic_level`) and configured
-  severity (`FileDiagnosticsConfig::resolve`, with the view's
+  (`vlie_ide_diagnostic_reports::merge_reported_views`)**: When a
+  physical file belongs to multiple compilations, each view resolves its
+  own per-file base level (`vlie_salsa::diagnostic_level`) and
+  configured severity (`FileDiagnosticsConfig::resolve`, with the view's
   `vlie_salsa::source_origin`) before diagnostics are merged across
   views (keeping the most severe level when two views report the same
   diagnostic at different feature-gated levels); diagnostics reported by
@@ -348,8 +348,8 @@ module is in the working set (`ServerState::file_in_working_set`,
 - **Compilation-level diagnostics
   (`diagnostics/descriptors.rs::compilation_reports`, `REQ-9997`,
   `REQ-9907`)**: Position-less module diagnostics from
-  `vlie_ide_diagnostic_reports::report_compilations` are delivered on each
-  module's build descriptor (`pom.xml`, Gradle build file, or
+  `vlie_ide_diagnostic_reports::report_compilations` are delivered on
+  each module's build descriptor (`pom.xml`, Gradle build file, or
   `.vlie/project.json`) with an empty range at `0:0`, at the level the
   files of the compilation give them (`SPC-0250`). When a workspace
   folder has an active working set (`REQ-9907`), descriptor

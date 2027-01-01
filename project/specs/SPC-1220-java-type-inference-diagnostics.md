@@ -45,21 +45,22 @@ Theme `10` defines **8 implemented codes** (`J10001`–`J10008`) and **0
 reserved codes**. Every code has `Error` severity and no lint category,
 matching `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
-| Code     | Variant                                   | Level | Emitting crates               |
-| -------- | ----------------------------------------- | ----- | ----------------------------- |
+| Code     | Variant                                   | Level | Emitting crates                          |
+| -------- | ----------------------------------------- | ----- | ---------------------------------------- |
 | `J10001` | `DiamondInferenceFailure`                 | Error | `vlie-inference-bodies`, `vlie-analysis` |
 | `J10002` | `IncompatibleInferenceBounds`             | Error | `vlie-inference-bodies`                  |
 | `J10003` | `InferredTypeViolatesBounds`              | Error | `vlie-inference-bodies`                  |
 | `J10004` | `CannotInferLocalVariableType`            | Error | `vlie-inference-bodies`                  |
-| `J10005` | `UnexpectedLambda`                        | Error | `vlie-parse-queries`                 |
-| `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parse-queries`                 |
+| `J10005` | `UnexpectedLambda`                        | Error | `vlie-parse-queries`                     |
+| `J10006` | `UnexpectedMethodReference`               | Error | `vlie-parse-queries`                     |
 | `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-inference-bodies`                  |
 | `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-inference-bodies`                  |
 
 - **Emitting stages**: `vlie-syntax-check-java` (`poly_context.rs`),
-  `vlie-analysis-declarations-java` (`generics.rs`), and `vlie-inference-bodies`
-  (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/func.rs`,
-  `walk/overload.rs`, and the constraint inference engine).
+  `vlie-analysis-declarations-java` (`generics.rs`), and
+  `vlie-inference-bodies` (`walk/call.rs`, `walk/expr.rs`,
+  `walk/flow.rs`, `walk/func.rs`, `walk/overload.rs`, and the constraint
+  inference engine).
 
 ## Scope
 
@@ -86,10 +87,10 @@ or `Object`, while inference bound conflicts are covered by
 - `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`)
   emits `J10001` for diamond creations that also write explicit
   constructor type arguments (`new <A> Box<>`).
-- `vlie-inference-bodies` emits `J10001` (`walk/call.rs`, `walk/expr.rs`), `J10002`
-  and `J10003` (constraint solving and bound checking), `J10004`
-  (`walk/flow.rs`), `J10007` (`walk/func.rs`, `walk/overload.rs`), and
-  `J10008` (`walk/flow.rs`).
+- `vlie-inference-bodies` emits `J10001` (`walk/call.rs`,
+  `walk/expr.rs`), `J10002` and `J10003` (constraint solving and bound
+  checking), `J10004` (`walk/flow.rs`), `J10007` (`walk/func.rs`,
+  `walk/overload.rs`), and `J10008` (`walk/flow.rs`).
 - Each inference failure pins the unsolved variable or expression to
   `TypeKind::Error` (or falls back to bounds) so sibling solving and
   body typing continue.
@@ -105,8 +106,9 @@ or `Object`, while inference bound conflicts are covered by
 - **Message**:
   `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
 
-Emitted by `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-bodies` (`expr.rs`)
-and `vlie-analysis-declarations-java` (`generics.rs`):
+Emitted by `vlie-inference-invocation-java` (`call.rs`),
+`vlie-inference-bodies` (`expr.rs`) and
+`vlie-analysis-declarations-java` (`generics.rs`):
 
 - **Non-generic class**: fires on `new Foo<>` when the resolved class
   declares no type parameters (REQ-6019, REQ-6020).
@@ -155,10 +157,11 @@ and `vlie-analysis-declarations-java` (`generics.rs`):
 - **Message**:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 
-Emitted by `vlie-inference-bodies`. The constraint solver collects per-variable
-equality, upper, and lower bounds from argument-to-parameter and
-return-to-target constraints, incorporates them (crossing bounds and
-occurs checks), and reports inconsistent bound sets (REQ-4601):
+Emitted by `vlie-inference-bodies`. The constraint solver collects
+per-variable equality, upper, and lower bounds from
+argument-to-parameter and return-to-target constraints, incorporates
+them (crossing bounds and occurs checks), and reports inconsistent bound
+sets (REQ-4601):
 
 - Proper upper bounds containing two unrelated class types with no
   greatest lower bound (JLS 5.1.10, REQ-5522, `CheckUpperBounds`).
@@ -193,22 +196,23 @@ inapplicable collector without an additional inference error.
 - **Message**:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 
-Emitted by `vlie-inference-bodies`. Each inferred type argument of a solved generic
-invocation is checked against its type parameter's declared upper
-bounds; a solution that is not a subtype of a concrete resolved bound
-fires at most once per type parameter (REQ-4602). Unresolved bounds,
-`Error` solutions, and generic instance methods reached through raw
-types (which erase per JLS 4.8, REQ-2347, leaving argument mismatches to
-`J11003`) are skipped. For a generic constructor (including in anonymous
-creations and enum constants), an argument for a parameter typed by the
-constructor's own type parameter that falls outside a concrete declared
-bound also fires `J10003` (REQ-5685, JLS 18.3.1). A nested generic
-invocation whose declared bound contradicts the enclosing call's bounds
-also reports `J10003` at the enclosing invocation (REQ-5731). When a
-declared-bound violation arises during invocation type inference after
-applicability selection—such as from an implicitly typed lambda not
-pertinent to applicability—javac reports `prob.found.req` with
-`incompatible.bounds`, while Vlie still attributes it to `J10003`.
+Emitted by `vlie-inference-bodies`. Each inferred type argument of a
+solved generic invocation is checked against its type parameter's
+declared upper bounds; a solution that is not a subtype of a concrete
+resolved bound fires at most once per type parameter (REQ-4602).
+Unresolved bounds, `Error` solutions, and generic instance methods
+reached through raw types (which erase per JLS 4.8, REQ-2347, leaving
+argument mismatches to `J11003`) are skipped. For a generic constructor
+(including in anonymous creations and enum constants), an argument for a
+parameter typed by the constructor's own type parameter that falls
+outside a concrete declared bound also fires `J10003` (REQ-5685, JLS
+18.3.1). A nested generic invocation whose declared bound contradicts
+the enclosing call's bounds also reports `J10003` at the enclosing
+invocation (REQ-5731). When a declared-bound violation arises during
+invocation type inference after applicability selection—such as from an
+implicitly typed lambda not pertinent to applicability—javac reports
+`prob.found.req` with `incompatible.bounds`, while Vlie still attributes
+it to `J10003`.
 
 ### J10004 CannotInferLocalVariableType
 
@@ -217,11 +221,11 @@ pertinent to applicability—javac reports `prob.found.req` with
 - **Message**:
   `"Cannot infer the type of this local variable from its initializer. Give it an explicit type."`
 
-Emitted by `vlie-inference-expressions` (`flow.rs`). Fires on a Java `var`
-declaration whose initializer has no denotable standalone type — `null`,
-a lambda, a method reference, a bare array initializer `{}`, or a `void`
-invocation — or whose initializer references the declared variable
-itself outside a lambda or class body (`var x = m(x);`, javac's
+Emitted by `vlie-inference-expressions` (`flow.rs`). Fires on a Java
+`var` declaration whose initializer has no denotable standalone type —
+`null`, a lambda, a method reference, a bare array initializer `{}`, or
+a `void` invocation — or whose initializer references the declared
+variable itself outside a lambda or class body (`var x = m(x);`, javac's
 `compiler.misc.local.self.ref`) (REQ-4603). A variable after the first
 of a `var` declaration is inferred from its initializer with brackets
 too, so `var h = 1, i[] = {2};` reports `i`, while brackets on the first
@@ -236,12 +240,12 @@ make it an array. The range covers the declaration's header, and
   `"A lambda can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
 
 Emitted by syntax analysis (`UnexpectedFunctionalExpression` in
-`vlie-parse-queries/src/analysis/java/poly_context.rs`). Fires when a lambda
-expression (through any surrounding parentheses) stands as an operand of
-a unary, postfix, binary, or `instanceof` operator, or as the qualifier
-of a field access, method call, or array access, where no assignment,
-invocation, or cast provides a target functional interface (REQ-5412,
-JLS 15.27).
+`vlie-parse-queries/src/analysis/java/poly_context.rs`). Fires when a
+lambda expression (through any surrounding parentheses) stands as an
+operand of a unary, postfix, binary, or `instanceof` operator, or as the
+qualifier of a field access, method call, or array access, where no
+assignment, invocation, or cast provides a target functional interface
+(REQ-5412, JLS 15.27).
 
 ### J10006 UnexpectedMethodReference
 
@@ -251,10 +255,10 @@ JLS 15.27).
   `"A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
 
 Emitted by syntax analysis (`UnexpectedFunctionalExpression` in
-`vlie-parse-queries/src/analysis/java/poly_context.rs`). Fires when a method
-reference (through any surrounding parentheses) stands as an operator
-operand or member/array-access qualifier where no target functional
-interface reaches it (REQ-5413, JLS 15.13).
+`vlie-parse-queries/src/analysis/java/poly_context.rs`). Fires when a
+method reference (through any surrounding parentheses) stands as an
+operator operand or member/array-access qualifier where no target
+functional interface reaches it (REQ-5413, JLS 15.13).
 
 ### J10007 LambdaBodyNeitherValueNorVoidCompatible
 
@@ -264,20 +268,21 @@ interface reaches it (REQ-5413, JLS 15.13).
 - **Message**:
   `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
-Emitted by `vlie-inference-functional` (`func.rs`), `vlie-inference-invocation-java`
-(`overload.rs`). Fires on the block body of an implicitly typed lambda
-argument (parameters omitted or declared `var`) that directly contains
-both a bare `return;` and a value `return expr;` (excluding returns
-inside nested lambdas or class bodies) when a candidate function type
-returns a value or an uninferred type (REQ-5520, JLS 15.27.2).
-Explicitly typed lambdas, `void`-returning targets, and lambdas outside
-invocations are checked by the lambda-return codes `J08009` and
-`J08042`–`J08044`, `J08048`. With a single candidate, one of them
-(REQ-6768) or `J11003` for a generic candidate (REQ-5638) also fires;
-with multiple candidates of the argument count, `J10007` fires once when
-at least one expects a value return, alongside `J11002` when no
-candidate remains applicable (REQ-5520). `J10007` lives exclusively in
-`vlie-inference-bodies` (never in syntax analysis) because javac logs
+Emitted by `vlie-inference-functional` (`func.rs`),
+`vlie-inference-invocation-java` (`overload.rs`). Fires on the block
+body of an implicitly typed lambda argument (parameters omitted or
+declared `var`) that directly contains both a bare `return;` and a value
+`return expr;` (excluding returns inside nested lambdas or class bodies)
+when a candidate function type returns a value or an uninferred type
+(REQ-5520, JLS 15.27.2). Explicitly typed lambdas, `void`-returning
+targets, and lambdas outside invocations are checked by the
+lambda-return codes `J08009` and `J08042`–`J08044`, `J08048`. With a
+single candidate, one of them (REQ-6768) or `J11003` for a generic
+candidate (REQ-5638) also fires; with multiple candidates of the
+argument count, `J10007` fires once when at least one expects a value
+return, alongside `J11002` when no candidate remains applicable
+(REQ-5520). `J10007` lives exclusively in `vlie-inference-bodies` (never
+in syntax analysis) because javac logs
 `lambda.body.neither.value.nor.void.compatible` only inside
 `DeferredAttr`'s structural check against a non-`void` descriptor;
 consequently, a lambda argument whose enclosing call cannot be typed
@@ -291,16 +296,17 @@ emits no `J10007`.
   `"The type arguments of record pattern '{0}' can't be inferred from the type it matches. Write them out, or match a type they fit."`,
   where `{0}` is the record pattern's type name.
 
-Emitted by `vlie-inference-expressions` (`flow.rs`). When a raw generic record
-pattern matches a parameterized supertype, JLS 18.5.5 equates each bare
-type parameter in the record's supertype clause with the matched type's
-corresponding argument (REQ-5482). Fires at the pattern when a type
-parameter is equated to two different arguments or to an argument
-outside a concrete declared bound; wildcard arguments, unrelated matched
-types, and unreadable bounds are left unchecked. Compatible arguments
-projected from the matched supertype supply the record's component types
-for inference and switch coverage. Matching a non-generic supertype
-leaves each unconstrained parameter at its declared wildcard bound.
+Emitted by `vlie-inference-expressions` (`flow.rs`). When a raw generic
+record pattern matches a parameterized supertype, JLS 18.5.5 equates
+each bare type parameter in the record's supertype clause with the
+matched type's corresponding argument (REQ-5482). Fires at the pattern
+when a type parameter is equated to two different arguments or to an
+argument outside a concrete declared bound; wildcard arguments,
+unrelated matched types, and unreadable bounds are left unchecked.
+Compatible arguments projected from the matched supertype supply the
+record's component types for inference and switch coverage. Matching a
+non-generic supertype leaves each unconstrained parameter at its
+declared wildcard bound.
 
 ### Conditions
 

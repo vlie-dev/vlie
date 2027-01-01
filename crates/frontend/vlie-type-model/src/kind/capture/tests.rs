@@ -14,7 +14,6 @@ fn id<'db>(db: &'db dyn vlie_salsa::Db, name: &str) -> TypeId<'db> {
     )
 }
 
-
 fn bound(index: u16, upper: Type<'_>) -> CaptureBounds<'_> {
     CaptureBounds {
         index,
@@ -22,7 +21,6 @@ fn bound(index: u16, upper: Type<'_>) -> CaptureBounds<'_> {
         lower: None,
     }
 }
-
 
 fn applied_to<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -39,7 +37,6 @@ fn applied_to<'db>(
         Nullability::Unknown,
     )
 }
-
 
 /// The group of `bounds`, and how many graph steps and bound
 /// rewrites making the group took.

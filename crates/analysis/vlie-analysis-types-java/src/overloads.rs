@@ -19,9 +19,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
-use vlie_item_tree::{MemberItem, Name};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::{InheritedMethodClosure, MemberParameters};
+use vlie_item_tree::{MemberItem, Name};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
@@ -309,7 +309,8 @@ impl<'db> Closure<'db> {
         let mut seen = FxHashSet::default();
         for &index in self.by_name.get(name).into_iter().flatten() {
             let m = &self.set.methods[index];
-            let params = vlie_inference_bodies::member_parameters(cx.db(), &fim, class, m.owner, m.index)?;
+            let params =
+                vlie_inference_bodies::member_parameters(cx.db(), &fim, class, m.owner, m.index)?;
             // As in same_parameter_erasures, an unreadable erasure can
             // never identify an earlier signature.
             let erased: Option<Vec<_>> = params
@@ -356,9 +357,18 @@ impl<'db> Closure<'db> {
             };
             let counterpart = |m: &Member<'db>| -> Option<Option<usize>> {
                 for (i, s) in members.iter().enumerate() {
-                    let seen_from_class =
-                        vlie_inference_bodies::member_parameters(cx.db(), &fim, class, s.owner, s.index)?;
-                    if vlie_inference_bodies::same_parameter_erasures(cx.db(), &seen_from_class, &m.params) {
+                    let seen_from_class = vlie_inference_bodies::member_parameters(
+                        cx.db(),
+                        &fim,
+                        class,
+                        s.owner,
+                        s.index,
+                    )?;
+                    if vlie_inference_bodies::same_parameter_erasures(
+                        cx.db(),
+                        &seen_from_class,
+                        &m.params,
+                    ) {
                         return Some(Some(i));
                     }
                 }

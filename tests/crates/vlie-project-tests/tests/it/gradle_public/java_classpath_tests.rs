@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use super::sync_gradle;
 use vlie_sync_core::SyncOptions;
-use vlie_test_support::lacks;
 use vlie_sync_core::config::ClasspathItem;
 use vlie_sync_core::config::CompilationConfig;
+use vlie_test_support::lacks;
 
 /// A file dependency `main` and `test` both compile against, as
 /// `gradleApi()` or `files(..)` is, reaches `test`'s classpath too, not

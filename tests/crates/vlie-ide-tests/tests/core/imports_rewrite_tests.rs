@@ -11,12 +11,12 @@ use rowan::TextRange;
 use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_salsa::{AvailabilityLevel, Language, SourceFile, TestDb};
 
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_edit::transaction::apply;
 use {
     vlie_ide_edit::fix_api::{ActionKind, CodeAction},
     vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
 };
-use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
-use vlie_ide_edit::transaction::apply;
 
 /// A workspace whose first file is `main`, at `m/Main.java`.
 struct Workspace {

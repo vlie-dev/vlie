@@ -4,8 +4,8 @@
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability::{self, Nullable, Unknown};
 
-use vlie_item_tree::{Item, MemberItem, TypeRef};
 use crate::source_declarations;
+use vlie_item_tree::{Item, MemberItem, TypeRef};
 
 fn nullability(ty: &TypeRef) -> Nullability {
     let TypeRef::Named { nullable, .. } = ty.unannotated() else {

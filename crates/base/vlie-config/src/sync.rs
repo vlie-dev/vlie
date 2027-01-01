@@ -213,5 +213,3 @@ fn validate_bazel_target_name(target: &str) -> Result<(), &'static str> {
     }
     Ok(())
 }
-
-

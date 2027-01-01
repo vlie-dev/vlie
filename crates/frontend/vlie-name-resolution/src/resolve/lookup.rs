@@ -74,7 +74,9 @@ impl Mode {
     pub(super) fn api_use_site(self) -> vlie_declaration_index::KotlinApiUseSite {
         match self {
             Self::Reference(_) => vlie_declaration_index::KotlinApiUseSite::Reference,
-            Self::KotlinVariable { write: true, .. } => vlie_declaration_index::KotlinApiUseSite::Write,
+            Self::KotlinVariable { write: true, .. } => {
+                vlie_declaration_index::KotlinApiUseSite::Write
+            }
             Self::ExtensionProperty(site) => site,
             _ => vlie_declaration_index::KotlinApiUseSite::Read,
         }
@@ -218,7 +220,10 @@ impl<'db> Lookup<'_, 'db> {
             .flatten()
             .filter(|&file| {
                 std::ptr::eq(self.imports, file_import_map(db, file).as_ref())
-                    && std::ptr::eq(self.body, vlie_hir_queries::function_body(db, self.func).as_ref())
+                    && std::ptr::eq(
+                        self.body,
+                        vlie_hir_queries::function_body(db, self.func).as_ref(),
+                    )
             })
             .and_then(|_| {
                 scope_answers(db, self.func, self.scope, self.mode)
@@ -289,9 +294,11 @@ impl<'db> Lookup<'_, 'db> {
             let owner = site.owner;
             if let Mode::KotlinCallee(ns) = self.mode {
                 let at = match site.class {
-                    vlie_hir_queries::InnerClass::Local(index) => vlie_hir_queries::body_sites(self.db, owner)
-                        .local_class_scope_in_body(index as usize)
-                        .map(|scope| scope.declared_in_body().start()),
+                    vlie_hir_queries::InnerClass::Local(index) => {
+                        vlie_hir_queries::body_sites(self.db, owner)
+                            .local_class_scope_in_body(index as usize)
+                            .map(|scope| scope.declared_in_body().start())
+                    }
                     vlie_hir_queries::InnerClass::Anonymous(index) => site
                         .body
                         .body
@@ -345,9 +352,11 @@ impl<'db> Lookup<'_, 'db> {
     fn is_local_function(&self, candidate: &ResolvedName<'db>) -> bool {
         match *candidate {
             ResolvedName::Local(binding) => self.body.scopes.is_local_function(binding),
-            ResolvedName::Captured { owner, binding } => vlie_hir_queries::function_body(self.db, owner)
-                .scopes
-                .is_local_function(binding),
+            ResolvedName::Captured { owner, binding } => {
+                vlie_hir_queries::function_body(self.db, owner)
+                    .scopes
+                    .is_local_function(binding)
+            }
             _ => false,
         }
     }

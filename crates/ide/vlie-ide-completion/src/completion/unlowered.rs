@@ -98,7 +98,11 @@ pub(super) fn declared_inner_class<'db>(
             .iter()
             .position(|class| class.declaration_site.as_ref().is_some_and(declares))
         {
-            return Some(vlie_hir_queries::anonymous_class_type_id(db, func, index as u32));
+            return Some(vlie_hir_queries::anonymous_class_type_id(
+                db,
+                func,
+                index as u32,
+            ));
         }
         if let Some(index) = body
             .body
@@ -244,7 +248,8 @@ fn unlowered_super_type<'db>(
                 let tid = named_type(db, file, &crate::navigation::name_segments(&qualifier))?;
                 if matches!(
                     type_decl(db, view, tid).kind(db),
-                    vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface
+                    vlie_declaration_types::DeclKind::Interface
+                        | vlie_declaration_types::DeclKind::FunInterface
                 ) {
                     Some(tid)
                 } else {

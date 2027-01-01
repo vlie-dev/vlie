@@ -26,7 +26,10 @@ pub mod annotations {
     /// Lowers the values of the annotations on `decl`, a Java declaration in
     /// an inner class member body. Active lowering drivers push annotations
     /// onto their own worklist instead via [`java_exprs_on`].
-    pub fn lower_on_java(ctx: &mut crate::lower::LoweringCtx<'_>, decl: &vlie_parse_queries::SyntaxNode) {
+    pub fn lower_on_java(
+        ctx: &mut crate::lower::LoweringCtx<'_>,
+        decl: &vlie_parse_queries::SyntaxNode,
+    ) {
         let exprs = java_exprs_on(decl);
         if !exprs.is_empty() {
             let values = crate::lower::lower_java::driver::run_annotation_exprs(ctx, exprs);

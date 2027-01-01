@@ -4,11 +4,11 @@
 //! The flow diagnostics of a Kotlin body, for `flow_diagnostics`.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_item_tree::{Modifiers, TypeRef, queries::item_tree};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{
     BindingId, Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, Pat, Stmt,
 };
+use vlie_item_tree::{Modifiers, TypeRef, queries::item_tree};
 use vlie_salsa::Db;
 
 use crate::Cfg;
@@ -321,7 +321,9 @@ pub(crate) fn collect<'db>(
                     || infer
                         .implicit_return_read(err.use_expr)
                         .is_some_and(|read| {
-                            vlie_inference_bodies::implicit_read_reports_cycle(db, func, range, read)
+                            vlie_inference_bodies::implicit_read_reports_cycle(
+                                db, func, range, read,
+                            )
                         }))
             {
                 continue;

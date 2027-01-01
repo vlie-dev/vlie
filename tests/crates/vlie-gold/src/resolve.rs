@@ -7,18 +7,18 @@
 
 use std::fmt::Write;
 
-use vlie_declarations_kotlin::{AliasError, ExpandedAliasType, ExpandedTypeArg};
-use vlie_item_tree::{ClassItem, Item, ItemTree, MemberItem};
 use vlie_declaration_index::{ClassViewKey, TypeAliasLoc};
 use vlie_declaration_types::ItemLoc;
+use vlie_declarations_kotlin::{AliasError, ExpandedAliasType, ExpandedTypeArg};
 use vlie_diagnostics::Diagnostic;
 use vlie_hir_queries::FunctionLoc;
+use vlie_item_tree::{ClassItem, Item, ItemTree, MemberItem};
 use vlie_name_completion::CompletionCandidateKind;
+use vlie_name_completion::visible_names_at;
 use vlie_name_resolution::types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource,
 };
 use vlie_name_resolution::{FileImportMap, file_import_map, resolve_name_in_body, resolve_path};
-use vlie_name_completion::visible_names_at;
 use vlie_salsa::{SourceFile, TestDb, TypeId};
 use vlie_type_model::Nullability;
 
@@ -286,7 +286,9 @@ fn flatten_path(
     expr_id: vlie_hir_queries::ExprId<'_>,
 ) -> Option<Vec<smol_str::SmolStr>> {
     match &body.exprs[expr_id] {
-        vlie_hir_queries::Expr::Path(p) if p.segments.len() == 1 => Some(vec![p.segments[0].clone()]),
+        vlie_hir_queries::Expr::Path(p) if p.segments.len() == 1 => {
+            Some(vec![p.segments[0].clone()])
+        }
         vlie_hir_queries::Expr::FieldAccess { receiver, name } => {
             let mut segments = flatten_path(body, *receiver)?;
             segments.push(name.clone());
@@ -416,9 +418,12 @@ pub fn run_type_aliases(db: &TestDb, sf: SourceFile) -> String {
                 let Some(class_name) = class.name.as_ref() else {
                     continue;
                 };
-                let Some(owner) =
-                    vlie_declaration_index::resolve_type_id_from(db, file_id, &package, class_name.as_str())
-                else {
+                let Some(owner) = vlie_declaration_index::resolve_type_id_from(
+                    db,
+                    file_id,
+                    &package,
+                    class_name.as_str(),
+                ) else {
                     continue;
                 };
                 collect_class_aliases(
@@ -477,8 +482,12 @@ fn collect_class_aliases<'db>(
                 }
                 MemberItem::Nested(child) => {
                     if let Some(name) = child.name.as_ref()
-                        && let Some(child_id) =
-                            vlie_declaration_index::declared_nested_type_id_in(db, view, cur_owner, name.as_str())
+                        && let Some(child_id) = vlie_declaration_index::declared_nested_type_id_in(
+                            db,
+                            view,
+                            cur_owner,
+                            name.as_str(),
+                        )
                     {
                         nested.push((child_id, child, format!("{cur_prefix}.{}", name.as_str())));
                     }

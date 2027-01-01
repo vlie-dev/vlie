@@ -13,14 +13,14 @@ use serde_json::{Value, json};
 use vlie_salsa::{CallCancellation, Db as _, FileId};
 use vlie_workspace::{TemporarySource, with_temporary_sources};
 
+use vlie_lsp_protocol::cancellation::SERVER_CANCELLED;
+use vlie_lsp_scheduling::gates::TurnCause;
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_session::server::ServerState;
 use vlie_lsp_session::session::{GateWorkspace, SessionError};
-use vlie_lsp_scheduling::gates::TurnCause;
-use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
-use vlie_lsp_protocol::cancellation::SERVER_CANCELLED;
-use vlie_lsp_tests::wire::Wire;
 use vlie_lsp_session::session::{Lender, SessionEndpoint};
+use vlie_lsp_tests::wire::Wire;
+use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 
 const SAVED: &str = "class A { int n = 1; }";
 const PROPOSED: &str = "class A { int n = \"\"; }";
@@ -148,13 +148,19 @@ async fn a_mark_names_what_cancelled_its_snapshot() {
     state.before_db_mutation(Update::Document);
     let live = state.workspace.gates.mark();
     for _ in 0..2 {
-        assert!(matches!(SessionError::revision_cancellation(&gated), SessionError::Gate));
+        assert!(matches!(
+            SessionError::revision_cancellation(&gated),
+            SessionError::Gate
+        ));
         assert!(matches!(
             SessionError::revision_cancellation(&edited),
             SessionError::RevisionChanged
         ));
         gate(&mut state);
-        assert!(matches!(SessionError::revision_cancellation(&live), SessionError::Gate));
+        assert!(matches!(
+            SessionError::revision_cancellation(&live),
+            SessionError::Gate
+        ));
         state.before_db_mutation(Update::Document);
     }
 }
@@ -167,10 +173,16 @@ async fn a_gate_right_after_a_wave_is_what_cancelled_it() {
     let revision = state.workspace.db_mutations;
     state.gate_turn(revision, |_| ()).unwrap();
     let (snapshot, mark) = state.command_wave(revision).unwrap();
-    assert!(matches!(SessionError::revision_cancellation(&mark), SessionError::RevisionChanged));
+    assert!(matches!(
+        SessionError::revision_cancellation(&mark),
+        SessionError::RevisionChanged
+    ));
     drop(snapshot);
     state.gate_turn(revision, |_| ()).unwrap();
-    assert!(matches!(SessionError::revision_cancellation(&mark), SessionError::Gate));
+    assert!(matches!(
+        SessionError::revision_cancellation(&mark),
+        SessionError::Gate
+    ));
 }
 
 macro_rules! request {
@@ -240,7 +252,11 @@ async fn requests_a_turn_cancels(cause: TurnCause) {
         let (read, pull) = (work.clone(), work.clone());
         router
             .request::<Read, _>(move |state, _| {
-                vlie_lsp_session::executor::on_snapshot::<Read, Value, _>(state, Value::Null, read.clone())
+                vlie_lsp_session::executor::on_snapshot::<Read, Value, _>(
+                    state,
+                    Value::Null,
+                    read.clone(),
+                )
             })
             .request::<Pull, _>(move |state, _| {
                 vlie_lsp_session::executor::on_snapshot::<WorkspaceDiagnosticRequest, Value, _>(
@@ -287,8 +303,7 @@ async fn a_gate_publishes_no_diagnostics_of_the_proposed_text() {
             let revision = state.workspace.db_mutations;
             let turn = state.gate_turn(revision, |workspace| {
                 propose(workspace, |db, files| {
-                    let units: Vec<_> =
-                        files.iter().filter_map(|&id| db.lookup_file(id)).collect();
+                    let units: Vec<_> = files.iter().filter_map(|&id| db.lookup_file(id)).collect();
                     let reports = vlie_analysis::diagnostics_for(
                         db,
                         &units,

@@ -5,8 +5,8 @@ use rowan::TextSize;
 use vlie_core::Language;
 use vlie_salsa::TestDb;
 
-use vlie_ide_completion::completion::completion;
 use super::completion_public::{end_of, labels};
+use vlie_ide_completion::completion::completion;
 
 /// REQ-8773 in Kotlin: `this.` inside an object expression offers the
 /// members the expression declares itself.

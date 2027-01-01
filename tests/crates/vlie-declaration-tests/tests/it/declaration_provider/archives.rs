@@ -7,14 +7,14 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_salsa::{ClasspathInput, DeclOrigin, FqName, JarEntry, TestDb};
 use vlie_library_index::ClassLocation;
+use vlie_salsa::{ClasspathInput, DeclOrigin, FqName, JarEntry, TestDb};
 
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
 
+use super::{MinimalClassSpec, build_minimal_class_bytes, write_test_jar};
 use vlie_declaration_index::TypeDecl;
 use vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX;
-use super::{MinimalClassSpec, build_minimal_class_bytes, write_test_jar};
 
 /// Real-archive incremental test for Salsa-tracked `jar_class_scope_defaults`:
 /// updating `package-info.class` or enclosing `Outer.class` in the JAR updates
@@ -79,9 +79,13 @@ fn jar_scope_defaults_update_incrementally_when_package_or_outer_changes() {
 
     let read_inner_nullability = |db: &vlie_salsa::VlieDatabase| {
         let outer = vlie_declaration_index::classpath_type_id(db, "p", "Outer").expect("p.Outer");
-        let inner =
-            vlie_declaration_index::declared_nested_type_id_in(db, vlie_declaration_index::ClassViewKey::POOL, outer, "Inner")
-                .expect("p.Outer.Inner");
+        let inner = vlie_declaration_index::declared_nested_type_id_in(
+            db,
+            vlie_declaration_index::ClassViewKey::POOL,
+            outer,
+            "Inner",
+        )
+        .expect("p.Outer.Inner");
         let decl = vlie_declaration_index::type_decl(db, inner);
         let get_idx = decl
             .members_by_name(db, &Name::new("get"))
@@ -232,7 +236,8 @@ fn real_archive_canonical_fqn_distinguishes_nested_and_literal_dollar_without_so
 
     // (a) Real nested `p.Outer$Inner` from the JAR: `bytecode_method_class_type_params`
     // must keep `DeclOrigin::Bytecode` (never shadowed by workspace `Source`) and split to `["Outer", "Inner"]`.
-    let inner_stub = Arc::new(vlie_class_file::parse_class_from_bytes(&nested_inner_bytes).unwrap());
+    let inner_stub =
+        Arc::new(vlie_class_file::parse_class_from_bytes(&nested_inner_bytes).unwrap());
     assert_eq!(inner_stub.enclosing_class.as_deref(), Some("p.Outer"));
     let inner_method = TypeDecl::bytecode_method_type_params(
         inner_stub,
@@ -260,7 +265,8 @@ fn real_archive_canonical_fqn_distinguishes_nested_and_literal_dollar_without_so
 
     // (b) Top-level literal `$` `p.Outer$Helper` (`enclosing_class = None`) alongside real `p.Outer`:
     // must keep `DeclOrigin::Bytecode` and preserve `["Outer$Helper"]` without splitting `$`.
-    let helper_stub = Arc::new(vlie_class_file::parse_class_from_bytes(&literal_helper_bytes).unwrap());
+    let helper_stub =
+        Arc::new(vlie_class_file::parse_class_from_bytes(&literal_helper_bytes).unwrap());
     assert_eq!(helper_stub.enclosing_class, None);
     let helper_method = TypeDecl::bytecode_method_type_params(
         helper_stub,

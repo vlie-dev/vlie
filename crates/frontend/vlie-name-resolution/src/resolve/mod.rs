@@ -11,8 +11,8 @@
 
 use smallvec::{SmallVec, smallvec};
 use smol_str::SmolStr;
-use vlie_item_tree::{Name, PackageName};
 use vlie_hir_queries::{BodyWithSourceMap, FunctionLoc, Path, ScopeIdx};
+use vlie_item_tree::{Name, PackageName};
 use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -468,8 +468,12 @@ pub fn kotlin_supertype_argument_classifiers<'db>(
             header: None,
             type_parameters: vlie_declaration_index::TypeParameterScope::for_file(db, imports.file),
         };
-        let class = match vlie_declarations_kotlin::lookup_kotlin_inherited_classifier(db, scope, owner, name) {
-            Some(vlie_declarations_kotlin::ClassifierLookup::Class { type_id, .. }) => Some(type_id),
+        let class = match vlie_declarations_kotlin::lookup_kotlin_inherited_classifier(
+            db, scope, owner, name,
+        ) {
+            Some(vlie_declarations_kotlin::ClassifierLookup::Class { type_id, .. }) => {
+                Some(type_id)
+            }
             Some(vlie_declarations_kotlin::ClassifierLookup::Alias(alias)) => {
                 crate::type_imports::resolved_alias_loc_class(
                     db,
@@ -506,7 +510,10 @@ pub(super) fn kotlin_call_locals<'db>(
     // Site ranges are indexed by the tracked body's binding and class IDs.
     let sites = ((!bindings.is_empty()
         || ns == Namespace::Both && !site.body.body.local_classes.is_empty())
-        && std::ptr::eq(site.body, vlie_hir_queries::function_body(db, site.func).as_ref()))
+        && std::ptr::eq(
+            site.body,
+            vlie_hir_queries::function_body(db, site.func).as_ref(),
+        ))
     .then(|| vlie_hir_queries::body_sites(db, site.func));
     let mut declarations: Vec<_> = bindings
         .into_iter()
@@ -570,7 +577,9 @@ pub(super) fn kotlin_call_locals<'db>(
         let Ok(index) = u32::try_from(index) else {
             continue;
         };
-        if let Some(class) = vlie_hir_queries::local_class_type_id(db, &site.body.body, site.func, index) {
+        if let Some(class) =
+            vlie_hir_queries::local_class_type_id(db, &site.body.body, site.func, index)
+        {
             let level = local_site.map_or(KotlinCallLevel::Scope(block), |scope| {
                 KotlinCallLevel::Block(scope.block_in_body())
             });
@@ -807,7 +816,8 @@ pub fn has_api_hidden_unqualified_reference<'db>(
     let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
     let check_pkg = |pkg: &str| {
         if let Some(alias) = vlie_declarations_kotlin::package_type_alias(db, from, pkg, name)
-            && !vlie_declarations_kotlin::type_alias_api_availability(db, from, alias).available_at(api, use_site)
+            && !vlie_declarations_kotlin::type_alias_api_availability(db, from, alias)
+                .available_at(api, use_site)
         {
             return true;
         }
@@ -854,7 +864,8 @@ pub fn has_api_hidden_unqualified_reference<'db>(
                 {
                     return true;
                 }
-                if let Some(alias) = vlie_declarations_kotlin::declared_type_alias(db, view, *class, name)
+                if let Some(alias) =
+                    vlie_declarations_kotlin::declared_type_alias(db, view, *class, name)
                     && !vlie_declarations_kotlin::type_alias_api_availability(db, from, alias)
                         .available_at(api, use_site)
                 {
@@ -873,7 +884,12 @@ pub fn is_kotlin_callable_available<'db>(
     candidate: &ResolvedName<'db>,
     from_file: FileId,
 ) -> bool {
-    is_kotlin_callable_available_at(db, candidate, from_file, vlie_declaration_index::KotlinApiUseSite::Read)
+    is_kotlin_callable_available_at(
+        db,
+        candidate,
+        from_file,
+        vlie_declaration_index::KotlinApiUseSite::Read,
+    )
 }
 
 /// Whether `member` of a local or anonymous class `file` declares is
@@ -887,17 +903,25 @@ fn local_member_available_at(
 ) -> bool {
     match member {
         vlie_item_tree::MemberItem::Method(m) => {
-            vlie_declaration_index::source_api_availability(db, file, &m.annotations).available_at(api, use_site)
-        }
-        vlie_item_tree::MemberItem::Constructor(c) => {
-            vlie_declaration_index::source_api_availability(db, file, &c.annotations).available_at(api, use_site)
-        }
-        vlie_item_tree::MemberItem::Property(p) => {
-            vlie_declaration_index::source_property_api_availability(db, file, &p.annotations, &p.accessors)
+            vlie_declaration_index::source_api_availability(db, file, &m.annotations)
                 .available_at(api, use_site)
         }
+        vlie_item_tree::MemberItem::Constructor(c) => {
+            vlie_declaration_index::source_api_availability(db, file, &c.annotations)
+                .available_at(api, use_site)
+        }
+        vlie_item_tree::MemberItem::Property(p) => {
+            vlie_declaration_index::source_property_api_availability(
+                db,
+                file,
+                &p.annotations,
+                &p.accessors,
+            )
+            .available_at(api, use_site)
+        }
         vlie_item_tree::MemberItem::EnumConstant(ec) => {
-            vlie_declaration_index::source_api_availability(db, file, &ec.annotations).available_at(api, use_site)
+            vlie_declaration_index::source_api_availability(db, file, &ec.annotations)
+                .available_at(api, use_site)
         }
         _ => true,
     }
@@ -1165,8 +1189,11 @@ fn names_through_type<'db>(
             })
             .collect();
     if names.is_empty()
-        && let Some(companion) =
-            vlie_declaration_index::companion_type_id_in(db, vlie_declaration_index::ClassViewKey::of_file(db, from), class)
+        && let Some(companion) = vlie_declaration_index::companion_type_id_in(
+            db,
+            vlie_declaration_index::ClassViewKey::of_file(db, from),
+            class,
+        )
     {
         names = members_over_type_closure_impl(db, companion, name, from, true);
         names.retain(|found| is_kotlin_callable_available(db, found, from));

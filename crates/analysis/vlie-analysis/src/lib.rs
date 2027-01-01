@@ -115,10 +115,10 @@ pub mod spelling {
 pub use vlie_analysis_compilation::class_files;
 pub use vlie_analysis_compilation::compilation;
 pub use vlie_analysis_compilation::configuration;
-pub use vlie_analysis_documentation::documentation;
 pub use vlie_analysis_compilation::external;
-pub use vlie_analysis_modules::module_graph;
 pub use vlie_analysis_compilation::processing;
+pub use vlie_analysis_documentation::documentation;
+pub use vlie_analysis_modules::module_graph;
 pub use vlie_analysis_references::references;
 pub use vlie_analysis_symbols::{
     argument_labels, body_classes, callables, counters, kotlin_stdlib, navigation, reference_types,

@@ -3,8 +3,8 @@
 
 #[cfg(unix)]
 use super::fixture::archive;
-use std::path::{Path, PathBuf};
 use super::sync_maven;
+use std::path::{Path, PathBuf};
 use vlie_sync_core::{ProjectConfig, SyncOptions};
 
 #[cfg(unix)]

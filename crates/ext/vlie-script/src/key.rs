@@ -11,9 +11,9 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_core::{FileId, Language};
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::MemberId;
-use vlie_salsa::{Db as _, DeclOrigin, FqName, TypeId, VlieDatabase};
-use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_ide_navigation_targets::target::{TargetError, canonical_target};
+use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_salsa::{Db as _, DeclOrigin, FqName, TypeId, VlieDatabase};
 use {
     vlie_hir_queries::DefKind,
     vlie_ide_symbol_queries::{Destination, NavTarget, Part, PartKind, SymbolKind},
@@ -98,10 +98,12 @@ impl Key {
         match symbol {
             DefKind::Type(tid) => Some(named(*tid, None)),
             DefKind::TypeAlias(loc) => match loc {
-                vlie_declaration_index::TypeAliasLoc::Source { file, item_index } => Some(Key::Alias {
-                    file: *file,
-                    index: *item_index,
-                }),
+                vlie_declaration_index::TypeAliasLoc::Source { file, item_index } => {
+                    Some(Key::Alias {
+                        file: *file,
+                        index: *item_index,
+                    })
+                }
                 vlie_declaration_index::TypeAliasLoc::Member { owner, index } => {
                     Some(named(*owner, Some((Member::TypeAlias, *index))))
                 }
@@ -209,12 +211,12 @@ impl Key {
     /// The declaration in the snapshot.
     pub(crate) fn symbol<'db>(&self, db: &'db VlieDatabase) -> Option<DefKind<'db>> {
         match self {
-            Key::Alias { file, index } => {
-                Some(DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Source {
+            Key::Alias { file, index } => Some(DefKind::TypeAlias(
+                vlie_declaration_index::TypeAliasLoc::Source {
                     file: *file,
                     item_index: *index,
-                }))
-            }
+                },
+            )),
             Key::Named {
                 origin,
                 fqn,
@@ -260,9 +262,11 @@ impl Key {
                 }
                 None => None,
             },
-            Key::Site { file, start, .. } => {
-                vlie_ide_symbol_queries::symbol_at(db, db.lookup_file(*file)?, TextSize::from(*start))
-            }
+            Key::Site { file, start, .. } => vlie_ide_symbol_queries::symbol_at(
+                db,
+                db.lookup_file(*file)?,
+                TextSize::from(*start),
+            ),
         }
     }
 

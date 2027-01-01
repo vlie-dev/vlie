@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
+use vlie_binary_declarations::MemberStub;
 use vlie_core::Language;
 use vlie_salsa::{Db, FqName};
-use vlie_binary_declarations::MemberStub;
 
 use super::matching::Declarations;
 use super::{class_stub, source_document};

@@ -74,7 +74,9 @@ impl ScopeParam {
             ScopeParam::SourceRoot(uri) => {
                 let path = crate::uri::to_path(uri)?;
                 // The workspace records files by canonical path.
-                vlie_ide_symbol_queries::SearchScope::SourceRoot(path.canonicalize().unwrap_or(path))
+                vlie_ide_symbol_queries::SearchScope::SourceRoot(
+                    path.canonicalize().unwrap_or(path),
+                )
             }
         })
     }
@@ -105,9 +107,9 @@ fn search(
     for found in &found.library_matches {
         // Resolve an archive document once even if many matches name it.
         // A document the classpath no longer holds is left out.
-        let document = documents
-            .entry(found.document.as_str())
-            .or_insert_with(|| vlie_ide_declaration_rendering::library::library_document_at(db, &found.document));
+        let document = documents.entry(found.document.as_str()).or_insert_with(|| {
+            vlie_ide_declaration_rendering::library::library_document_at(db, &found.document)
+        });
         if let Some(document) = document.as_ref()
             && let Some(location) = cx.library_range(document, found.range)?
         {
@@ -148,7 +150,9 @@ mod tests {
         }));
         assert_eq!(
             root.scope.to_scope(),
-            Some(vlie_ide_symbol_queries::SearchScope::SourceRoot("/w/src".into()))
+            Some(vlie_ide_symbol_queries::SearchScope::SourceRoot(
+                "/w/src".into()
+            ))
         );
         assert_eq!(root.limit, Some(3));
     }

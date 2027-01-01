@@ -243,7 +243,8 @@ fn doctor_checks_wrapper_access_and_build_launcher_jvm_without_executing_them() 
     fs::create_dir(&shims).unwrap();
     let java = shims.join("java");
     launcher(&java, &root.join("ran-java"));
-    vlie_sync_dispatch::trust::trust_workspace_in(&workspace, Some(&root.join("config/vlie"))).unwrap();
+    vlie_sync_dispatch::trust::trust_workspace_in(&workspace, Some(&root.join("config/vlie")))
+        .unwrap();
 
     let run = || {
         json(

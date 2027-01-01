@@ -4,16 +4,18 @@
 use vlie_test_support as _;
 
 use smol_str::SmolStr;
-use vlie_core::{JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness, JavaQualifier, JavaScopeDefaults, JavaTypePosition, KotlinVersion};
+use vlie_core::{
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness,
+    JavaQualifier, JavaScopeDefaults, JavaTypePosition, KotlinVersion,
+};
 
 const VERTX_NULLABLE: &str = "io.vertx.codegen.annotations.Nullable";
 
 #[test]
 fn annotations_the_compiler_does_not_read_are_ignored() {
     let mut settings = JavaNullabilitySettings::for_version(KotlinVersion::V2_1);
-    let level = |settings: &JavaNullabilitySettings, fqn, kind| {
-        settings.report_level_for(fqn, kind, None)
-    };
+    let level =
+        |settings: &JavaNullabilitySettings, fqn, kind| settings.report_level_for(fqn, kind, None);
     let jakarta = "jakarta.annotation.Nullable";
     let unmodifiable = "org.jetbrains.annotations.Unmodifiable";
     let direct = JavaAnnotationKind::DirectNullability;

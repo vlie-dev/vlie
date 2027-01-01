@@ -179,7 +179,9 @@ pub(super) fn call_type_args(node: &SyntaxNode) -> Box<[TypeRef]> {
 fn named_type_ref(node: &SyntaxNode) -> TypeRef {
     TypeRef::named(
         [],
-        vlie_item_tree::Name::new(node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"))),
+        vlie_item_tree::Name::new(
+            node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_")),
+        ),
     )
 }
 

@@ -12,17 +12,19 @@ use vlie_core::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
 use crate::declaration_resolver::TypeScope;
-use vlie_item_tree::item_tree::{Annotation, FileHeader, Item, ItemTree, Modifiers, Name, Visibility};
+use vlie_item_tree::item_tree::{
+    Annotation, FileHeader, Item, ItemTree, Modifiers, Name, Visibility,
+};
 
 use super::bytecode::BytecodeTypeDecl;
-use vlie_declaration_types::bytecode_mapping::stub_type_ref_to_def_type_ref;
-use vlie_declaration_types::item_nav::class_member;
 use super::source::SourceTypeDecl;
 use super::source_supertypes::push_bound_ids;
 use super::{
     BuildMembersToken, DeclKind, DeclProvider, ItemLoc, MemberDecl, SourceLocation, TypeDeclKind,
     TypeParamDecl,
 };
+use vlie_declaration_types::bytecode_mapping::stub_type_ref_to_def_type_ref;
+use vlie_declaration_types::item_nav::class_member;
 
 /// A function's own type parameters, as the declaration a
 /// [`DeclOrigin::MethodTypeParams`] owner resolves to.
@@ -292,14 +294,15 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                 _ => None,
             })
             .unwrap_or_default();
-        let kotlin_by_name: Option<FxHashMap<&str, &vlie_binary_declarations::KotlinTypeParameter>> =
-            (kotlin.len() > 8).then(|| {
-                let mut map = FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
-                for k in kotlin {
-                    map.entry(k.name.as_str()).or_insert(k);
-                }
-                map
-            });
+        let kotlin_by_name: Option<
+            FxHashMap<&str, &vlie_binary_declarations::KotlinTypeParameter>,
+        > = (kotlin.len() > 8).then(|| {
+            let mut map = FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
+            for k in kotlin {
+                map.entry(k.name.as_str()).or_insert(k);
+            }
+            map
+        });
         self.stub_type_params()
             .iter()
             .map(|tp| {

@@ -8,7 +8,9 @@ use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 
 use vlie_item_tree::ImportItem;
-use vlie_item_tree::item_tree::{Item, ItemTree, Name, Nullability, PrimitiveType, TypeRef, WildcardBound};
+use vlie_item_tree::item_tree::{
+    Item, ItemTree, Name, Nullability, PrimitiveType, TypeRef, WildcardBound,
+};
 
 use super::members::has_annotation;
 use super::value_classes::ValueClasses;
@@ -342,8 +344,10 @@ impl<'a> TypeMapper<'a> {
                         None => TypeRef::Error,
                     },
                     _ => {
-                        let mapped =
-                            vlie_declaration_types::jvm_mapped_name(&kotlin, vlie_core::TargetPlatform::Jvm);
+                        let mapped = vlie_declaration_types::jvm_mapped_name(
+                            &kotlin,
+                            vlie_core::TargetPlatform::Jvm,
+                        );
                         let (pkg, class) = split_jvm_name(mapped);
                         let mapped_args = type_args
                             .iter()

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use serde_json::json;
+use std::sync::Arc;
 use vlie_lsp_protocol::capabilities::CapabilityFilter;
 use vlie_lsp_protocol::concurrency::{ConcurrencyLayer, Ongoing, request_cancellation};
 use vlie_lsp_protocol::router::Router;

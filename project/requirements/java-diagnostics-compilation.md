@@ -600,7 +600,8 @@ processor on the stack.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [tests/crates/vlie-analysis-tests/tests/it/external_diagnostics.rs]
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/external_diagnostics.rs]
 
 A captured diagnostic with a position MUST be reported only while its
 file's text hashes to the hash the sync recorded for it, through a query
@@ -1035,7 +1036,8 @@ a build whose javac reported nothing.
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
   crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,

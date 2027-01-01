@@ -63,7 +63,9 @@ pub(super) fn classify<'db>(
         return;
     }
     // `value()` calls `invoke` and writes only its parentheses.
-    if vlie_ide_symbol_queries::navigation::def_name(db, view, symbol).is_none_or(|name| name != "invoke") {
+    if vlie_ide_symbol_queries::navigation::def_name(db, view, symbol)
+        .is_none_or(|name| name != "invoke")
+    {
         return;
     }
     let call = root.covering_element(range).ancestors().find(|node| {

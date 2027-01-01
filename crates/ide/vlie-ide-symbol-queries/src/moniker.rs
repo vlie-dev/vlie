@@ -15,8 +15,8 @@
 use std::borrow::Cow;
 
 use rowan::TextSize;
-use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, TypeRef, Visibility};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, TypeRef, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 
@@ -248,7 +248,8 @@ pub fn declared_function<'db>(
     };
     let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
     let index = member.index as usize;
-    let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) else {
+    let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))
+    else {
         return match tree.items.get(index)? {
             vlie_item_tree::Item::Function(function) => Some(Cow::Borrowed(function)),
             _ => None,

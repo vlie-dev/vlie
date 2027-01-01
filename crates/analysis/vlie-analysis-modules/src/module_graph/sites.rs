@@ -356,7 +356,9 @@ pub(super) fn collect_visibility_sites<'db>(
                 continue;
             };
             let qualifier = match (type_name, node.kind()) {
-                (vlie_hir_queries::TypeName::Type(_), SyntaxKind::FIELD_ACCESS_EXPR) => node.clone(),
+                (vlie_hir_queries::TypeName::Type(_), SyntaxKind::FIELD_ACCESS_EXPR) => {
+                    node.clone()
+                }
                 (vlie_hir_queries::TypeName::ClassLiteral(_), SyntaxKind::CLASS_LITERAL_EXPR) => {
                     let Some(q) = node
                         .children()

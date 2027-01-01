@@ -73,7 +73,12 @@ fn report(names: &[&str], runs: &[Value], limit: usize) -> ReportOutput {
     let json = serde_json::from_slice(&std::fs::read(out.join("report.json")).unwrap()).unwrap();
     let page = std::fs::read_to_string(out.join("report.md")).unwrap();
     let summary = std::fs::read_to_string(out.join("summary.md")).unwrap();
-    ReportOutput { status, json, page, summary }
+    ReportOutput {
+        status,
+        json,
+        page,
+        summary,
+    }
 }
 
 /// Read the project and status columns of the report tables, preserving their
@@ -94,14 +99,25 @@ fn statuses(page: &str) -> Vec<(&str, &str)> {
 fn a_project_without_an_artifact_has_no_result_and_ranks_first() {
     let measured = run("aaa", &[("hikaricp", 0)]);
     let result = report(&["hikaricp", "disruptor"], &[measured], usize::MAX);
-    assert_eq!(statuses(&result.page), [("disruptor", "no result"), ("hikaricp", "clean")]);
+    assert_eq!(
+        statuses(&result.page),
+        [("disruptor", "no result"), ("hikaricp", "clean")]
+    );
     assert_eq!(result.status, ExitCode::from(2));
 }
 
 /// Each status ranks in its place, and the exit code follows the worst.
 #[test]
 fn statuses_rank_the_worst_first() {
-    let names = ["hikaricp", "disruptor", "jimfs", "slf4j", "junit4", "cglib", "ck"];
+    let names = [
+        "hikaricp",
+        "disruptor",
+        "jimfs",
+        "slf4j",
+        "junit4",
+        "cglib",
+        "ck",
+    ];
     let mut measured = run("aaa", &names.map(|n| (n, 0)));
     let entries = measured["projects"].as_array_mut().unwrap();
     entries[0]["fixed"] = json!(2);
@@ -117,11 +133,18 @@ fn statuses_rank_the_worst_first() {
     entries[6]["regressed"] = json!(true);
     let result = report(&names, std::slice::from_ref(&measured), usize::MAX);
     let order = statuses(&result.page);
-    assert_eq!(order, [
-        ("disruptor", "crashed"), ("jimfs", "regressed"), ("ck", "no baseline"),
-        ("slf4j", "not synced"), ("cglib", "partly synced"), ("hikaricp", "fixed errors"),
-        ("junit4", "clean"),
-    ]);
+    assert_eq!(
+        order,
+        [
+            ("disruptor", "crashed"),
+            ("jimfs", "regressed"),
+            ("ck", "no baseline"),
+            ("slf4j", "not synced"),
+            ("cglib", "partly synced"),
+            ("hikaricp", "fixed errors"),
+            ("junit4", "clean"),
+        ]
+    );
     assert_eq!(result.status, ExitCode::from(2));
     for (start, code) in [(1, 1), (2, 1), (3, 0)] {
         let subset: Vec<_> = order[start..].iter().map(|(name, _)| *name).collect();
@@ -143,10 +166,20 @@ fn unresolved_and_failed_builds_are_reported_apart() {
     let rows = statuses(&md);
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|(_, status)| *status == "partly synced"));
-    assert!(md.contains("| 1 build(s) with unresolved dependencies |"), "{md}");
-    assert!(md.contains("| 1 build(s) failed, 1 with unresolved dependencies |"), "{md}");
+    assert!(
+        md.contains("| 1 build(s) with unresolved dependencies |"),
+        "{md}"
+    );
+    assert!(
+        md.contains("| 1 build(s) failed, 1 with unresolved dependencies |"),
+        "{md}"
+    );
     assert_eq!(md.matches("failed to sync").count(), 1, "{md}");
-    assert_eq!(md.matches("left dependencies unresolved").count(), 2, "{md}");
+    assert_eq!(
+        md.matches("left dependencies unresolved").count(),
+        2,
+        "{md}"
+    );
     assert!(md.contains("- `module :b: 1`"), "{md}");
 }
 
@@ -164,12 +197,19 @@ fn the_latest_run_of_a_project_wins() {
     newer["projects"][0]["by_code"] = json!({"K06004": 7});
     let result = report(&["hikaricp", "jimfs"], &[newer, older], usize::MAX);
     assert_eq!(result.json["observed_codes"], json!(["J06005", "K06004"]));
-    let counted: Vec<_> = result.json["projects"].as_array().unwrap().iter()
+    let counted: Vec<_> = result.json["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
         .map(|p| (p["name"].as_str().unwrap(), p["counted"].as_u64().unwrap()))
         .collect();
     assert_eq!(counted, [("hikaricp", 7), ("jimfs", 1)]);
     assert_eq!(result.json["harness_jobs"], 4);
-    assert!(result.page.contains("measured at 2 commits: `aaa` (1 project(s)), `bbb` (1 project(s))"));
+    assert!(
+        result
+            .page
+            .contains("measured at 2 commits: `aaa` (1 project(s)), `bbb` (1 project(s))")
+    );
 }
 
 /// `latest.json` and a file that isn't a run are skipped.
@@ -184,15 +224,22 @@ fn only_run_artifacts_are_read() {
     std::fs::write(artifacts.join("other.json"), "{}").unwrap();
     let output = Command::new(vlie_corpus_bin())
         .arg("check-corpus-report")
-        .arg("--artifacts").arg(&artifacts)
-        .arg("--out").arg(&out)
+        .arg("--artifacts")
+        .arg(&artifacts)
+        .arg("--out")
+        .arg(&out)
         .args(["--projects", "hikaricp,jimfs"])
-        .output().unwrap();
+        .output()
+        .unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("other.json: not a run artifact"), "{stderr}");
+    assert!(
+        stderr.contains("other.json: not a run artifact"),
+        "{stderr}"
+    );
     assert!(!stderr.contains("latest.json"), "{stderr}");
-    let report: Value = serde_json::from_slice(&std::fs::read(out.join("report.json")).unwrap()).unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(out.join("report.json")).unwrap()).unwrap();
     assert_eq!(report["projects"].as_array().unwrap().len(), 1);
     assert_eq!(report["commit"], "aaa");
     assert_eq!(report["projects"][0]["name"], "hikaricp");
@@ -206,7 +253,8 @@ fn the_page_links_added_errors_and_names_an_out_of_memory_kill() {
     let mut measured = run("aaa", &[("hikaricp", 1), ("disruptor", 0)]);
     measured["projects"][0]["added"] = json!(1);
     measured["projects"][0]["regressed"] = json!(true);
-    measured["projects"][0]["added_entries"] = json!([{"file": "src/main/java/My File.java", "line": 12, "code": "J06001"}]);
+    measured["projects"][0]["added_entries"] =
+        json!([{"file": "src/main/java/My File.java", "line": 12, "code": "J06001"}]);
     measured["projects"][1]["crashed"] = json!(true);
     measured["projects"][1]["signal"] = json!(9);
     let page = report(&["hikaricp", "disruptor"], &[measured], usize::MAX).page;
@@ -244,12 +292,19 @@ fn the_page_names_a_stale_baseline() {
     measured["projects"][0]["baseline_stale"] = json!("it was recorded on another machine");
     let result = report(&["hikaricp"], std::slice::from_ref(&measured), usize::MAX);
     let page = result.page;
-    assert!(page.contains("baseline is stale: `it was recorded on another machine`"), "{page}");
+    assert!(
+        page.contains("baseline is stale: `it was recorded on another machine`"),
+        "{page}"
+    );
     assert_eq!(statuses(&page), [("hikaricp", "stale baseline")]);
     assert!(page.contains("1 with a stale baseline"));
     assert!(page.contains("0 clean"));
     assert!(page.contains("| hikaricp | stale baseline |"), "{page}");
-    assert_eq!(result.status, ExitCode::from(0), "staleness alone does not fail");
+    assert_eq!(
+        result.status,
+        ExitCode::from(0),
+        "staleness alone does not fail"
+    );
     measured["projects"][0]["added"] = json!(1);
     let result = report(&["hikaricp"], &[measured], usize::MAX);
     assert_eq!(statuses(&result.page), [("hikaricp", "regressed")]);
@@ -261,13 +316,18 @@ fn stale_regression(reason: &str) -> Value {
     artifact["baseline_stale"] = json!(reason);
     artifact["added"] = json!(1);
     artifact["regressed"] = json!(true);
-    artifact["added_entries"] = json!([{"file": "src/main/java/A.java", "line": 7, "code": "J06004"}]);
+    artifact["added_entries"] =
+        json!([{"file": "src/main/java/A.java", "line": 7, "code": "J06004"}]);
     measured
 }
 
 fn before_added_errors(page: &str) -> &str {
-    let stale_pos = page.find("The project's baseline is stale:").expect("stale notice in details");
-    let added_pos = page.find("1 added error(s)").expect("added errors in details");
+    let stale_pos = page
+        .find("The project's baseline is stale:")
+        .expect("stale notice in details");
+    let added_pos = page
+        .find("1 added error(s)")
+        .expect("added errors in details");
     assert!(stale_pos < added_pos, "{page}");
     &page[stale_pos..added_pos]
 }
@@ -280,9 +340,18 @@ fn a_stale_regressed_project_names_its_required_environment_before_added_errors(
     let page = report(&["hikaricp"], &[stale_regression(reason)], usize::MAX).page;
     let before_errors = before_added_errors(&page);
     assert!(before_errors.contains("arm64-worker"), "{before_errors}");
-    assert!(before_errors.contains("linux-aarch64-7ea5bc1988f5de60"), "{before_errors}");
-    assert!(before_errors.contains("github-actions-ubuntu-24.04"), "{before_errors}");
-    assert!(before_errors.contains("linux-x86_64-117216f71a0df925"), "{before_errors}");
+    assert!(
+        before_errors.contains("linux-aarch64-7ea5bc1988f5de60"),
+        "{before_errors}"
+    );
+    assert!(
+        before_errors.contains("github-actions-ubuntu-24.04"),
+        "{before_errors}"
+    );
+    assert!(
+        before_errors.contains("linux-x86_64-117216f71a0df925"),
+        "{before_errors}"
+    );
 }
 
 /// REQ-3761: markup, tag punctuation, backticks and newlines render literally
@@ -298,13 +367,19 @@ fn a_stale_project_renders_markup_and_backticks_in_environment_literally_before_
     let multiline = "recorded on v1 machine `a`\nline two <tag>";
     let page = report(&["hikaricp"], &[stale_regression(multiline)], usize::MAX).page;
     let before_errors = before_added_errors(&page);
-    assert!(before_errors.contains("```text\nrecorded on v1 machine `a`\nline two <tag>\n```"), "{before_errors}");
+    assert!(
+        before_errors.contains("```text\nrecorded on v1 machine `a`\nline two <tag>\n```"),
+        "{before_errors}"
+    );
 }
 
 /// Text holding backticks can't close the emitted fence or span around it.
 #[test]
 fn fences_and_spans_outlast_the_backticks_inside() {
-    for (panic, expected) in [("panic at ```x```", "````text\npanic at ```x```\n````"), ("plain", "```text\nplain\n```")] {
+    for (panic, expected) in [
+        ("panic at ```x```", "````text\npanic at ```x```\n````"),
+        ("plain", "```text\nplain\n```"),
+    ] {
         let mut measured = run("aaa", &[("hikaricp", 0)]);
         measured["projects"][0]["crashed"] = json!(true);
         measured["projects"][0]["panic"] = json!(panic);
@@ -314,14 +389,20 @@ fn fences_and_spans_outlast_the_backticks_inside() {
         assert_eq!(block, expected);
     }
     for (reason, expected) in [
-        ("<artifactId>a_b</artifactId>", "`<artifactId>a_b</artifactId>`"),
+        (
+            "<artifactId>a_b</artifactId>",
+            "`<artifactId>a_b</artifactId>`",
+        ),
         ("a `b` c", "``a `b` c``"),
         ("`edge", "`` `edge ``"),
     ] {
         let mut measured = run("aaa", &[("hikaricp", 0)]);
         measured["projects"][0]["baseline_stale"] = json!(reason);
         let page = report(&["hikaricp"], &[measured], usize::MAX).page;
-        let rendered = page.lines().find_map(|line| line.strip_prefix("The project's baseline is stale: ")).unwrap();
+        let rendered = page
+            .lines()
+            .find_map(|line| line.strip_prefix("The project's baseline is stale: "))
+            .unwrap();
         assert_eq!(rendered.split_once(". Fixed errors").unwrap().0, expected);
     }
 }
@@ -330,11 +411,18 @@ fn fences_and_spans_outlast_the_backticks_inside() {
 #[test]
 fn the_summary_counts_every_severity() {
     let mut measured = run("aaa", &[("hikaricp", 0), ("jimfs", 0)]);
-    measured["projects"][0]["severities"] = json!({"error": 0, "warning": 41, "information": 3, "hint": 2});
+    measured["projects"][0]["severities"] =
+        json!({"error": 0, "warning": 41, "information": 3, "hint": 2});
     let result = report(&["hikaricp", "jimfs"], &[measured], usize::MAX);
     let page = result.page;
-    assert!(page.contains("| hikaricp | clean | 0 (0) | 0 | 0 | 41 | 3 | 2 | synced |"), "{page}");
-    assert!(page.contains("| jimfs | clean | 0 (0) | 0 | 0 | | | | synced |"), "{page}");
+    assert!(
+        page.contains("| hikaricp | clean | 0 (0) | 0 | 0 | 41 | 3 | 2 | synced |"),
+        "{page}"
+    );
+    assert!(
+        page.contains("| jimfs | clean | 0 (0) | 0 | 0 | | | | synced |"),
+        "{page}"
+    );
     assert!(page.contains("Warnings, which are only counted: 41."));
     assert_eq!(result.status, ExitCode::from(0));
 }
@@ -349,7 +437,11 @@ fn the_summary_stays_under_its_limit() {
         project["panic"] = json!("x".repeat(2000));
     }
     let result = report(&names, &[measured], 4000);
-    assert!(result.summary.len() <= 4000, "{} bytes", result.summary.len());
+    assert!(
+        result.summary.len() <= 4000,
+        "{} bytes",
+        result.summary.len()
+    );
     assert!(result.summary.contains("more project(s) are left out"));
     assert!(!result.page.contains("left out"));
 }
@@ -359,7 +451,12 @@ fn the_summary_stays_under_its_limit() {
 fn a_report_over_several_commits_names_them() {
     let older = run("aaa", &[("hikaricp", 0), ("jimfs", 0)]);
     let newer = run("bbb", &[("disruptor", 0)]);
-    let page = report(&["hikaricp", "jimfs", "disruptor"], &[older, newer], usize::MAX).page;
+    let page = report(
+        &["hikaricp", "jimfs", "disruptor"],
+        &[older, newer],
+        usize::MAX,
+    )
+    .page;
     assert!(page.contains("measured at 2 commits: `aaa` (2 project(s)), `bbb` (1 project(s))"));
 }
 
@@ -373,7 +470,10 @@ fn a_determinism_check_is_no_result() {
     }
     let measured = run("aaa", &[("jimfs", 4)]);
     let result = report(&["hikaricp", "jimfs"], &[measured, check], usize::MAX);
-    assert_eq!(statuses(&result.page), [("hikaricp", "no result"), ("jimfs", "clean")]);
+    assert_eq!(
+        statuses(&result.page),
+        [("hikaricp", "no result"), ("jimfs", "clean")]
+    );
     assert_eq!(result.json["projects"][0]["counted"], 4);
 }
 
@@ -393,7 +493,10 @@ fn a_crashed_project_has_no_counts() {
     let mut measured = run("aaa", &[("hikaricp", 0)]);
     measured["projects"][0]["crashed"] = json!(true);
     let page = report(&["hikaricp"], &[measured], usize::MAX).page;
-    assert!(page.contains("| hikaricp | crashed | | | | | | | synced |"), "{page}");
+    assert!(
+        page.contains("| hikaricp | crashed | | | | | | | synced |"),
+        "{page}"
+    );
 }
 
 /// A legacy artifact has no environment, which reads as unknown.

@@ -338,5 +338,3 @@ impl ProjectStructure {
         order
     }
 }
-
-

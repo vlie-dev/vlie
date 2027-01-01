@@ -162,7 +162,6 @@ fn non_directory_skills_root_returns_io_error() {
     assert!(matches!(err, SkillsError::Io { .. }));
 }
 
-
 // The installed manifest is the public boundary where skill path validity
 // and version precedence affect behavior.
 fn validate_relative_path(path: &str) -> Result<(), SkillsError> {
@@ -182,8 +181,23 @@ fn validate_relative_path(path: &str) -> Result<(), SkillsError> {
 fn compare_versions(installed: &str, binary: &str) -> Ordering {
     let dir = tempfile::tempdir().unwrap();
     // An empty bundle isolates version comparison from content differences.
-    install_bundle(dir.path(), &SkillBundle { version: installed, files: Vec::new() }).unwrap();
-    match status_bundle(dir.path(), &SkillBundle { version: binary, files: Vec::new() }).unwrap() {
+    install_bundle(
+        dir.path(),
+        &SkillBundle {
+            version: installed,
+            files: Vec::new(),
+        },
+    )
+    .unwrap();
+    match status_bundle(
+        dir.path(),
+        &SkillBundle {
+            version: binary,
+            files: Vec::new(),
+        },
+    )
+    .unwrap()
+    {
         SkillsStatus::Outdated { .. } => Ordering::Less,
         SkillsStatus::Current { .. } => Ordering::Equal,
         SkillsStatus::Newer { .. } => Ordering::Greater,

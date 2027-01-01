@@ -243,7 +243,8 @@ sync never reports success for a model nothing can load.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -257,7 +258,8 @@ non-zero status and an actionable message.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
@@ -517,7 +519,8 @@ same module, it MUST know the module each file belongs to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Checking whether an imported class file is corrupt MUST NOT re-read and
 re-parse a loadable class for each import.
@@ -793,7 +796,8 @@ project model, because it reads no other build tool, such as Ant.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/detector.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/model_api/detector.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/convention.rs]
@@ -890,7 +894,8 @@ Kotlin source file of the detected project.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/detector.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/model_api/detector.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_settings.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,

@@ -9,10 +9,10 @@ use std::time::Duration;
 use vlie_sync_core::config::FailedBuild;
 
 use super::{sync_gradle, sync_gradle_full};
-use vlie_sync_core::{BuildTool, Extracted, SyncError, SyncOptions};
-use vlie_sync_core::refinement::ExtractionScope;
 use vlie_sync_core::config::{ProjectConfig, SourceRootConfig};
 use vlie_sync_core::model_file::load_project_config;
+use vlie_sync_core::refinement::ExtractionScope;
+use vlie_sync_core::{BuildTool, Extracted, SyncError, SyncOptions};
 
 /// A model of one module `:app` whose roots are `paths`, as the init script
 /// writes it.

@@ -14,9 +14,19 @@ fn locked_slots(dir: &Path) -> Vec<usize> {
     let mut locked = Vec::new();
     for entry in fs::read_dir(dir).unwrap().filter_map(Result::ok) {
         let name = entry.file_name();
-        let Some(slot) = name.to_str().and_then(|name| name.strip_prefix("build-slot-"))
-            .and_then(|name| name.strip_suffix(".lock")).and_then(|number| number.parse().ok()) else { continue; };
-        let file = File::options().read(true).write(true).open(entry.path()).unwrap();
+        let Some(slot) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("build-slot-"))
+            .and_then(|name| name.strip_suffix(".lock"))
+            .and_then(|number| number.parse().ok())
+        else {
+            continue;
+        };
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .open(entry.path())
+            .unwrap();
         match file.try_lock() {
             Ok(()) => file.unlock().unwrap(),
             Err(TryLockError::WouldBlock) => locked.push(slot),
@@ -115,12 +125,16 @@ fn a_count_that_is_no_positive_number_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
     for value in [" 6 ", "", "0", "-1", "four", "4 jobs"] {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "slots_api::a_count_that_is_no_positive_number_is_an_error"])
+            .args([
+                "--exact",
+                "slots_api::a_count_that_is_no_positive_number_is_an_error",
+            ])
             .env(CHILD, value)
             .env("VLIE_VERIFY_JOBS", value)
             .env("VLIE_AGENT_SLOTS_DIR", dir.path())
             .env_remove("VLIE_MAX_CONCURRENT_BUILDS")
-            .output().unwrap();
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{value:?}: {output:?}");
     }
 }
@@ -131,8 +145,11 @@ fn multiple_budgets_in_same_process_get_distinct_leases() {
     let dir = temp.path().to_path_buf();
     let b1 = AgentBudget::acquire_in(&dir, 16, None, None).unwrap();
     let b2 = AgentBudget::acquire_in(&dir, 16, None, None).unwrap();
-    let leases = fs::read_dir(&dir).unwrap().filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("agent-")).count();
+    let leases = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("agent-"))
+        .count();
     assert_eq!(leases, 2);
     assert_eq!(b2.active_agents, 2);
     drop(b2);
@@ -150,7 +167,10 @@ fn waiting_build_can_take_either_slot_when_it_opens() {
         let first = budget.acquire_build_slot().unwrap();
         let first_index = locked_slots(&dir)[0];
         let mut held = vec![first, budget.acquire_build_slot().unwrap()];
-        let second_index = locked_slots(&dir).into_iter().find(|&slot| slot != first_index).unwrap();
+        let second_index = locked_slots(&dir)
+            .into_iter()
+            .find(|&slot| slot != first_index)
+            .unwrap();
         let slots = [first_index, second_index];
         std::thread::scope(|scope| {
             // One result from the waiter. Keep the guard alive until we inspect it.

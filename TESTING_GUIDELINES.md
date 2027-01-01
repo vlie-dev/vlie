@@ -316,8 +316,8 @@ same change.
   themes, because CI fetches that jar and sets the variable, and without
   it the harness takes whichever stdlib `KOTLIN_HOME`, `kotlinc` on
   `PATH` or a common install root holds
-  (`crates/frontend/vlie-binary-archives/src/kotlin_stdlib.rs`). A local result
-  matches CI's only with the same jar.
+  (`crates/frontend/vlie-binary-archives/src/kotlin_stdlib.rs`). A local
+  result matches CI's only with the same jar.
 - Every test process gets a new empty `XDG_CONFIG_HOME` before `main`,
   whatever root its caller has, and removes it when it ends.
   `vlie-test-support` does this inside the process, so it also holds for

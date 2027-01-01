@@ -73,7 +73,8 @@ fn jls_lub_orders_intersection_parts_in_the_compilation_view() {
     let db = db.db();
     let view = ClassViewKey::of_file(db, file);
     let class = |package, name| {
-        let base = vlie_declaration_index::resolve_type_id_in_view(db, view, package, name).unwrap();
+        let base =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, package, name).unwrap();
         erased_class_type(db, view, base, vlie_type_model::Nullability::NotNull)
     };
     let (a, z) = (class("lib", "A"), class("lib", "Z"));
@@ -139,7 +140,8 @@ fn each_compilation_walks_the_supertypes_of_its_own_copy() {
 
     let db = db.db();
     let class = |name: &str| {
-        let tid = vlie_declaration_index::classpath_type_id(db, "lib", name).expect("class resolves");
+        let tid =
+            vlie_declaration_index::classpath_type_id(db, "lib", name).expect("class resolves");
         Type::new(
             db,
             TypeKind::Applied {
@@ -431,15 +433,23 @@ fn shared_walk_keeps_nested_bytecode_supertypes_across_releases() {
     let base = vlie_declaration_index::classpath_type_id(db, "lib", "Base").unwrap();
     let outer = vlie_declaration_index::classpath_type_id(db, "lib", "Outer").unwrap();
     let inner = vlie_declaration_index::declared_nested_type_id(db, outer, "Inner").unwrap();
-    assert!(vlie_declaration_index::resolve_type_id_in_view(db, view(":a"), "lib", "Outer").is_none());
+    assert!(
+        vlie_declaration_index::resolve_type_id_in_view(db, view(":a"), "lib", "Outer").is_none()
+    );
     assert_eq!(direct_supertypes(db, view(":a"), base), [inner]);
     // A visible Outer must not acquire a hidden copy's Inner.
     assert!(direct_supertypes(db, view(":d"), base).is_empty());
 
     let dependence = view_matters(db, base);
     let shared = vlie_declaration_index::class_view_for_walk(db, view(":b"), dependence);
-    assert_eq!(shared, vlie_declaration_index::class_view_for_walk(db, view(":a"), dependence));
-    assert_ne!(shared, vlie_declaration_index::class_view_for_walk(db, view(":c"), dependence));
+    assert_eq!(
+        shared,
+        vlie_declaration_index::class_view_for_walk(db, view(":a"), dependence)
+    );
+    assert_ne!(
+        shared,
+        vlie_declaration_index::class_view_for_walk(db, view(":c"), dependence)
+    );
     assert!(shared.compilation(db).is_none());
     // The Java 21 platform wins, Java 17 is hidden and the two
     // unrelated archives retain pool order on either side of slot 2.
@@ -486,7 +496,10 @@ fn copies_that_agree_are_walked_once_for_every_compilation() {
     let db_ref = db.db();
     let base = vlie_declaration_index::classpath_type_id(db_ref, "lib", "Base").unwrap();
     assert_eq!(vlie_declaration_index::class_copies(db_ref, base).len(), 2);
-    assert_eq!(view_matters(db_ref, base), vlie_declaration_index::ViewDependence::None);
+    assert_eq!(
+        view_matters(db_ref, base),
+        vlie_declaration_index::ViewDependence::None
+    );
     assert!(
         base_supertypes(db_ref, ClassViewKey::of_file(db_ref, one)).contains(&"lib.X".to_string())
     );
@@ -560,10 +573,19 @@ fn compilations_reading_the_same_copies_share_one_walk() {
         let base = vlie_declaration_index::classpath_type_id(db, "lib", "Base").unwrap();
         let dependence = view_matters(db, base);
         assert!(
-            matches!(dependence, vlie_declaration_index::ViewDependence::Copies(_)),
+            matches!(
+                dependence,
+                vlie_declaration_index::ViewDependence::Copies(_)
+            ),
             "Base's copies name different superclasses: {dependence:?}"
         );
-        let key = |file| vlie_declaration_index::class_view_for_walk(db, ClassViewKey::of_file(db, file), dependence);
+        let key = |file| {
+            vlie_declaration_index::class_view_for_walk(
+                db,
+                ClassViewKey::of_file(db, file),
+                dependence,
+            )
+        };
         assert_eq!(
             key(two),
             key(three),
@@ -600,7 +622,9 @@ fn compilations_reading_the_same_copies_share_one_walk() {
     );
     let base = vlie_declaration_index::classpath_type_id(db, "lib", "Base").unwrap();
     let dependence = view_matters(db, base);
-    let key = |file| vlie_declaration_index::class_view_for_walk(db, ClassViewKey::of_file(db, file), dependence);
+    let key = |file| {
+        vlie_declaration_index::class_view_for_walk(db, ClassViewKey::of_file(db, file), dependence)
+    };
     assert_ne!(
         key(two),
         key(three),
@@ -629,7 +653,8 @@ fn editing_a_supertype_invalidates_the_memo() {
     db.seal_workspace();
 
     fn names(db: &TestDb) -> Vec<String> {
-        let tid = vlie_declaration_index::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
+        let tid =
+            vlie_declaration_index::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
         let leaf_ty = Type::new(
             db.db(),
             TypeKind::Applied {
@@ -692,7 +717,8 @@ fn editing_one_class_keeps_another_class_supertypes() {
     db.seal_workspace();
 
     fn supertypes_of_leaf(db: &TestDb) -> usize {
-        let tid = vlie_declaration_index::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
+        let tid =
+            vlie_declaration_index::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
         let leaf = Type::new(
             db.db(),
             TypeKind::Applied {
@@ -751,9 +777,10 @@ fn two_hop_type_param_forwarding_substitutes_past_the_first_supertype() {
              class Leaf extends Mid<Concrete> {}",
     );
     db.seal_workspace();
-    let leaf_tid = vlie_declaration_index::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
-    let concrete_tid =
-        vlie_declaration_index::resolve_type_id(db.db(), "", "Concrete").expect("Concrete resolves");
+    let leaf_tid =
+        vlie_declaration_index::resolve_type_id(db.db(), "", "Leaf").expect("Leaf resolves");
+    let concrete_tid = vlie_declaration_index::resolve_type_id(db.db(), "", "Concrete")
+        .expect("Concrete resolves");
     let leaf_ty = Type::new(
         db.db(),
         TypeKind::Applied {
@@ -1196,7 +1223,8 @@ fn qualified_anonymous_nested_anonymous_and_local_inherit_members() {
     let run_body = vlie_hir_queries::function_body(db, run_func);
     assert_eq!(run_body.body.anonymous_classes.len(), 1);
     let nested_anon_tid = vlie_hir_queries::anonymous_class_type_id(db, run_func, 0);
-    let sub_tid = vlie_hir_queries::local_class_type_id(db, &run_body.body, run_func, 0).expect("Sub tid");
+    let sub_tid =
+        vlie_hir_queries::local_class_type_id(db, &run_body.body, run_func, 0).expect("Sub tid");
 
     assert!(
         direct_supertypes(db, view, nested_anon_tid).contains(&deep_tid),

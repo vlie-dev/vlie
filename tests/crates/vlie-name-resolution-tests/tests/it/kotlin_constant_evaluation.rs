@@ -4,14 +4,16 @@
 use std::collections::BTreeMap;
 
 use vlie_core::{KotlinFeatures, KotlinVersion, TargetVersions};
-use vlie_salsa::{LanguageVersions, TestDb};
-use vlie_item_tree::{Item, TypeRef, queries::item_tree};
 use vlie_hir_queries::{BinaryOp, Expr, FunctionLoc};
-use vlie_type_model::constant::{Constant, UnsignedConstant};
-use vlie_type_model::Nullability;
-use vlie_name_resolution::constant::{field_constant, kotlin_constant_value as value,
-    kotlin_constant_value_in as value_in, kotlin_default_value as default_value};
+use vlie_item_tree::{Item, TypeRef, queries::item_tree};
+use vlie_name_resolution::constant::{
+    field_constant, kotlin_constant_value as value, kotlin_constant_value_in as value_in,
+    kotlin_default_value as default_value,
+};
 use vlie_name_resolution::file_import_map;
+use vlie_salsa::{LanguageVersions, TestDb};
+use vlie_type_model::Nullability;
+use vlie_type_model::constant::{Constant, UnsignedConstant};
 
 const BUILTINS: &str = "package kotlin\nclass Int\nclass Long\nclass Byte\nclass Short\nclass Char\nclass Boolean\nclass Double\nclass Float\nclass String\nclass UByte\nclass UShort\nclass UInt\nclass ULong\n";
 
@@ -734,7 +736,12 @@ fn kotlin_deeply_nested_addition_does_not_overflow_stack() {
     let (sf, _) = db.add_kotlin("const val X = 1\n");
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let mut bwsm = (*vlie_hir_queries::function_body(db, func)).clone();
     let one = bwsm.body.body_expr.unwrap();
     let mut root = one;
@@ -751,9 +758,7 @@ fn kotlin_deeply_nested_addition_does_not_overflow_stack() {
         value_in(db, func, &bwsm, &fim, root),
         Some(Constant::Int(10_000))
     );
-    assert!(vlie_constant_evaluation::kotlin_literals::is_of_integer_literals(
-        &bwsm, root, true
-    ));
+    assert!(vlie_constant_evaluation::kotlin_literals::is_of_integer_literals(&bwsm, root, true));
 }
 
 #[test]
@@ -829,7 +834,12 @@ class Outer {
         .iter()
         .position(|item| matches!(item, Item::Property(p) if p.name.as_str() == "B"))
         .unwrap() as u32;
-    let b_func = FunctionLoc::of_member(db_ref, script_id, vlie_declaration_types::ItemLoc::top_level(b_idx), 0);
+    let b_func = FunctionLoc::of_member(
+        db_ref,
+        script_id,
+        vlie_declaration_types::ItemLoc::top_level(b_idx),
+        0,
+    );
     let b_init = vlie_hir_queries::function_body(db_ref, b_func)
         .body
         .body_expr
@@ -842,7 +852,12 @@ class Outer {
     let (_, sf_id) = db.add_kotlin("fun f(x: Byte? = 1) {}\n");
     db.seal_workspace();
     let db_ref = db.db();
-    let func = FunctionLoc::of_member(db_ref, sf_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db_ref,
+        sf_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db_ref, func);
     let default_expr = bwsm.body.param_defaults[0].1;
     let mut detached = (*bwsm).clone();

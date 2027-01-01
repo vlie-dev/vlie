@@ -13,12 +13,12 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
 use vlie_declaration_index::{ClassViewKey, type_decl_in};
-use vlie_item_tree::Name;
 use vlie_hir_queries::{
     BindingId, Body, BodyScopes, BodyWithSourceMap, CompoundAssignOperator, DefKind, Expr, ExprId,
     FunctionLoc, InferenceResult, InnerClass, MemberId, function_body, inner_class_bodies,
 };
 use vlie_inference_bodies::parameterized_supertypes;
+use vlie_item_tree::Name;
 use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_type_model::{Nullability, Type, TypeKind};
 
@@ -171,7 +171,11 @@ fn classify_collection_type<'db>(
         if let Some(superclass) = vlie_name_resolution::resolved_superclass(db, tid) {
             worklist.push(superclass);
         }
-        worklist.extend(vlie_name_resolution::resolved_interfaces(db, tid).iter().copied());
+        worklist.extend(
+            vlie_name_resolution::resolved_interfaces(db, tid)
+                .iter()
+                .copied(),
+        );
     }
     None
 }
@@ -282,7 +286,11 @@ fn compute_is_collection_or_iterator_owner<'db>(
         if let Some(superclass) = vlie_name_resolution::resolved_superclass(db, tid) {
             worklist.push(superclass);
         }
-        worklist.extend(vlie_name_resolution::resolved_interfaces(db, tid).iter().copied());
+        worklist.extend(
+            vlie_name_resolution::resolved_interfaces(db, tid)
+                .iter()
+                .copied(),
+        );
     }
     false
 }

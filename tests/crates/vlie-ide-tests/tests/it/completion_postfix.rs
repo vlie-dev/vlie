@@ -315,9 +315,8 @@ fn templates_survive_the_result_cap() {
     let fields: String = (0..150)
         .map(|n| format!("    val field{n}: Int = 0\n"))
         .collect();
-    let text = format!(
-        "class Wide {{\n{fields}    fun run(wide: Wide) {{\n        wide.\n    }}\n}}\n"
-    );
+    let text =
+        format!("class Wide {{\n{fields}    fun run(wide: Wide) {{\n        wide.\n    }}\n}}\n");
     let (found, _) = complete_at(&text, "wide.\n");
     assert_eq!(found.items.len(), 100);
     assert!(found.incomplete);

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_item_tree::TypeRef;
-use vlie_salsa::{ClasspathInput, FileId, JarEntry, ModuleAssignments, SourceFile, TestDb, VlieDatabase};
+use vlie_salsa::{
+    ClasspathInput, FileId, JarEntry, ModuleAssignments, SourceFile, TestDb, VlieDatabase,
+};
 use vlie_workspace_type_index::{SourceCallable, source_callables_named, source_package_members};
 
 /// The names of the declarations `name` finds, each with its package and
@@ -101,9 +103,10 @@ fn a_library_suspend_function_type_is_read_as_kotlin_declares_it() {
     let (db, _) = workspace(&[]);
     let db = db.db();
     let view = vlie_declaration_index::ClassViewKey::POOL;
-    let (facade, index) = vlie_declaration_index::classpath_package_members(db, view, "lib.calls", "begin")
-        .next()
-        .expect("begin");
+    let (facade, index) =
+        vlie_declaration_index::classpath_package_members(db, view, "lib.calls", "begin")
+            .next()
+            .expect("begin");
     let receiver = vlie_declaration_index::type_decl(db, facade).kotlin_receiver_type(index);
     let Some(TypeRef::Function {
         params,

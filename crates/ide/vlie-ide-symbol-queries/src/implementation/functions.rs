@@ -3,8 +3,8 @@
 
 //! The parameters that a method has in its own language and on the JVM.
 
-use vlie_item_tree::TypeRef;
 use vlie_binary_declarations::kotlin_model::KotlinMemberInfo;
+use vlie_item_tree::TypeRef;
 
 use super::*;
 use crate::moniker::{compiler_types, declared_function, written_types};
@@ -98,7 +98,11 @@ impl Function {
     }
 }
 
-fn is_suspend<'db>(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>, id: MemberId<'db>) -> bool {
+fn is_suspend<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+    id: MemberId<'db>,
+) -> bool {
     type_decl(db, view, id.owner)
         .member(db, id.index)
         .is_some_and(|member| member.modifiers.contains(Modifiers::SUSPEND))

@@ -5,18 +5,18 @@
 //! stdlib extensions, `kotlin.Char(Int)`, `Enum.name`, and `KCallable.name`.
 
 use smol_str::SmolStr;
-use vlie_item_tree::{ImportItem, TypeRef, queries::item_tree};
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::{Expr, ExprId};
+use vlie_item_tree::{ImportItem, TypeRef, queries::item_tree};
 use vlie_salsa::TypeId;
 use vlie_type_model::PrimitiveType;
 use vlie_type_model::constant::{Constant, UnsignedConstant};
 
+use super::{Evaluator, KotlinConstType, declared_type};
+use crate::types::{PathResolution, ResolvedName};
 use vlie_constant_evaluation::kotlin_intrinsics::{
     byte_short_bitwise, byte_short_inv, floor_div, kotlin_mod, string_intrinsic_unary, trim_margin,
 };
-use super::{Evaluator, KotlinConstType, declared_type};
-use crate::types::{PathResolution, ResolvedName};
 
 /// Result of resolving an `Enum.name` or `KCallable.name` intrinsic before
 /// evaluating any bound receiver expression.

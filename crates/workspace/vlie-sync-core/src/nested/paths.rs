@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{Backslash, RootSpelling};
 
-use vlie_sync_inputs::build_inputs::resolved;
 use super::super::config::{ClasspathItem, ModuleConfig, ProjectConfig};
+use vlie_sync_inputs::build_inputs::resolved;
 
 /// The drive a Windows path starts with, such as `C:`, or nothing.
 fn drive_of(path: &str) -> &str {

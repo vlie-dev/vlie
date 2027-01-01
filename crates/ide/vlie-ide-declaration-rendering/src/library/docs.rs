@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
+use vlie_binary_declarations::{ClassStub, KotlinMemberInfo, KotlinPropertyRole, MemberStub};
 use vlie_core::Language;
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::ItemTree;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::ItemTree;
 use vlie_salsa::{Db, InternedPath, JarId};
-use vlie_binary_declarations::{ClassStub, KotlinMemberInfo, KotlinPropertyRole, MemberStub};
 
 use super::matching::{Declarations, unique};
 use super::{class_stub, facade, source_document, top_level_name};

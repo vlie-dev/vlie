@@ -45,11 +45,7 @@ pub fn explicit_witnesses<'db>(
     if type_args.len() != count {
         return Vec::new();
     }
-    let callee_is_java =
-        crate::kotlin_call_mapping::candidate_is_java(
-            ctx,
-            &candidate.name,
-        );
+    let callee_is_java = crate::kotlin_call_mapping::candidate_is_java(ctx, &candidate.name);
     vlie_type_nullability_java::adapt_explicit_java_type_args(
         ctx.nullability_scope(),
         callee_is_java,

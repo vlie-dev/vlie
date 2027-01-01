@@ -5,15 +5,17 @@
 //! process, so a test edits at a known point of a run.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use vlie_lsp_session::session::{Isolation, SessionEndpoint, SessionError, TextSource};
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlied_engine::script::{OpenError, ScriptCall};
-use vlied_engine::workspace_session::{EditorRun, RunSource, WorkspaceSession, run_script_with_editor};
+use vlied_engine::workspace_session::{
+    EditorRun, RunSource, WorkspaceSession, run_script_with_editor,
+};
 use vlied_tests::editor::{Editor, PATIENCE, folder, settle};
 
 #[path = "editor_script/gate.rs"]

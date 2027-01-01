@@ -29,10 +29,10 @@ use vlied::script::ScriptCall;
 use self::stream::Interruptible;
 use super::call::{Body, Running, outcome_status};
 use super::host::{CanonicalRoot, DaemonHost};
-use vlied_transport::pipes;
 use super::session::{McpStop, Session, Stop, interrupted};
-use vlied_logging::trace::RequestTrace;
 use crate::mcp::{Answer, Failure, ScriptHost, text_source, warn};
+use vlied_logging::trace::RequestTrace;
+use vlied_transport::pipes;
 
 /// How often a call that waits for its workspace looks for a cancellation.
 const CANCELLATION_INTERVAL: Duration = Duration::from_millis(10);

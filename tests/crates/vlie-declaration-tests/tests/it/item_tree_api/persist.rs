@@ -3,14 +3,14 @@
 
 //! Tests of the per-file index lifecycle against a real store.
 
-use std::path::Path;
-use std::sync::Arc;
 use rkyv::Deserialize;
 use salsa::Setter;
+use std::path::Path;
+use std::sync::Arc;
 use vlie_core::{ContentHash, FileId};
+use vlie_item_tree::persist::*;
 use vlie_salsa::{AvailabilityLevel, Db, Language, SourceFile, VlieDatabase};
 use vlie_store::{Store, Table};
-use vlie_item_tree::persist::*;
 
 /// The store at `dir` for a workspace in the same directory.
 fn store_in(dir: &Path) -> Arc<CheckoutStore> {
@@ -90,7 +90,6 @@ fn all_present(
         .iter()
         .all(|&mask| mask == all)
 }
-
 
 /// A batch probed without a snapshot resolves the file in the database on
 /// which it encodes, even when storage reconstruction changes its handle.
@@ -483,7 +482,10 @@ fn a_moved_kotlin_file_reads_no_types_of_its_old_name() {
     assert_eq!(load(&mut db, &store, &[a, b], &indexes), 2);
     let types = |db: &VlieDatabase, file| stored::<TypeIndexPersist>(db, file).unwrap();
     for file in [a, b] {
-        assert_eq!(*types(&db, file), vlie_item_tree::FileTypes::collect(&db, file));
+        assert_eq!(
+            *types(&db, file),
+            vlie_item_tree::FileTypes::collect(&db, file)
+        );
     }
     assert_ne!(types(&db, a), types(&db, b));
 

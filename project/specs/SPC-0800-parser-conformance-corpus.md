@@ -35,9 +35,9 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                       |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | **Live**                                                                                                                                                    |
+| Field         | Value                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State         | **Live**                                                                                                                                                                       |
 | Owning crates | `vlie-source-conformance-corpus` (`src/corpus/`), `vlie-fixtures` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/tools/vlie-xtask/src/main.rs` forwarder) |
 
 `cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and
@@ -78,7 +78,8 @@ Upstream sources are never committed or vendored into this repository
 because they carry GPL and EPL licenses (`REQ-3712`).
 `cargo xtask corpus download` fetches one commit of each upstream
 repository into gitignored `tests/.cache/java/` and
-`tests/.cache/kotlin/` (`crates/tools/vlie-source-conformance-corpus/src/corpus/mod.rs`,
+`tests/.cache/kotlin/`
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/mod.rs`,
 `download.rs`) (`REQ-8120`). Each `UpstreamSource` names the full hash
 of its commit, the only revision ever asked for, and a `git_ref`: the
 release tag the commit is known by, or the hash itself. The `git_ref`
@@ -140,9 +141,10 @@ cargo xtask corpus toolchains
   stale-entry scope for a given corpus file or directory. External
   sources keep their absolute paths in the report and have no
   cache-relative allowlist.
-- `dump` (`crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs`) writes the
-  `javac` parse-only manifest (see below) for every `.java` file of the
-  Java cache to `--out`, which defaults to
+- `dump`
+  (`crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs`)
+  writes the `javac` parse-only manifest (see below) for every `.java`
+  file of the Java cache to `--out`, which defaults to
   `tests/corpus-javac-manifest.json`. It is the only subcommand that
   starts a JVM, runs
   `tools/javac-parse-manifest/JavacParseManifest.java` on the `java` on
@@ -166,7 +168,8 @@ cargo xtask corpus toolchains
   JSON report carries only the failure messages; the artifacts carry the
   text. A write error is a warning that does not fail the check
   (`REQ-8938`).
-- `corpus compare` (`crates/tools/vlie-source-conformance-corpus/src/corpus/compare.rs`)
+- `corpus compare`
+  (`crates/tools/vlie-source-conformance-corpus/src/corpus/compare.rs`)
   loads two reports through `StoredReport` (`check/stored.rs`) and
   prints `mismatches: <baseline> -> <candidate> (net <delta>)`, each
   newly failing unit, and the number and the first 25 of the baseline's
@@ -201,23 +204,24 @@ cargo xtask corpus toolchains
   the successful installation, the command fails before touching Maven
   toolchains. Otherwise it merges missing JDKs into
   `~/.m2/toolchains.xml` and backs up an existing file before writing
-  (`crates/tools/vlie-source-conformance-corpus/src/corpus/toolchains.rs`). A file that is
-  not well-formed XML with a `<toolchains>` root is an error and stays
-  as it is, and so is a merge whose result is not well-formed.
+  (`crates/tools/vlie-source-conformance-corpus/src/corpus/toolchains.rs`).
+  A file that is not well-formed XML with a `<toolchains>` root is an
+  error and stays as it is, and so is a merge whose result is not
+  well-formed.
 
-| `mise` task                                      | Underlying command                                                 | Purpose                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------- |
-| `mise run corpus-download` / `-java` / `-kotlin` | `cargo xtask corpus download all\|java\|kotlin`                    | Download upstream source corpora into `tests/.cache/`          |
-| `mise run corpus-dump`                           | `cargo xtask corpus dump`                                          | Regenerate the `javac` parse-only manifest from the Java cache |
+| `mise` task                                      | Underlying command                                                                    | Purpose                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `mise run corpus-download` / `-java` / `-kotlin` | `cargo xtask corpus download all\|java\|kotlin`                                       | Download upstream source corpora into `tests/.cache/`          |
+| `mise run corpus-dump`                           | `cargo xtask corpus dump`                                                             | Regenerate the `javac` parse-only manifest from the Java cache |
 | `mise run corpus-check`                          | `cargo run --release -p vlie-source-conformance-corpus -- corpus check`               | Run corpus checks across all cached Java and Kotlin corpora    |
 | `mise run corpus-check-path <lang>/<path>`       | `cargo run --release -p vlie-source-conformance-corpus -- corpus check "$usage_path"` | Run corpus checks for one file or directory under `.cache/`    |
-| `mise run corpus`                                | Depends on `corpus-download`, `corpus-check`                       | Download corpora and run the corpus check                      |
-| `mise run corpus-toolchains`                     | `cargo xtask corpus toolchains`                                    | Install JDKs and Gradle 8, then update Maven toolchains        |
+| `mise run corpus`                                | Depends on `corpus-download`, `corpus-check`                                          | Download corpora and run the corpus check                      |
+| `mise run corpus-toolchains`                     | `cargo xtask corpus toolchains`                                                       | Install JDKs and Gradle 8, then update Maven toolchains        |
 
 ### Project and unit extraction
 
-`crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs` builds a
-`CorpusProject` for each scanned `.java` or `.kt` file:
+`crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs`
+builds a `CorpusProject` for each scanned `.java` or `.kt` file:
 
 ```rust
 pub(crate) struct CorpusProject {
@@ -281,21 +285,21 @@ Extraction rules:
 
 ### Unified check pipeline
 
-`crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs` runs projects in
-parallel on an owned Rayon thread pool sized with
+`crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs`
+runs projects in parallel on an owned Rayon thread pool sized with
 `vlie_runtime::depth::stack_size`, executing units within each project
 sequentially:
 
 1. **Project-level HIR lowering
-   (`crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs`):** Builds one
-   production `vlie_salsa::VlieDatabase`, registers every Java and
-   Kotlin unit in document order, sets the workspace input and full
-   semantic availability, and collects every method and constructor of
-   every class, nested classes included, and every top-level Kotlin
+   (`crates/tools/vlie-source-conformance-corpus/src/corpus/check/hir.rs`):**
+   Builds one production `vlie_salsa::VlieDatabase`, registers every
+   Java and Kotlin unit in document order, sets the workspace input and
+   full semantic availability, and collects every method and constructor
+   of every class, nested classes included, and every top-level Kotlin
    function via `vlie_def::queries::item_tree` (per-unit item-tree
-   collection and per-function `vlie_hir_queries::function_body` both run inside
-   `catch_salsa_panic`, which isolates panics while re-raising
-   non-`PropagatedPanic` Salsa cancellations):
+   collection and per-function `vlie_hir_queries::function_body` both
+   run inside `catch_salsa_panic`, which isolates panics while
+   re-raising non-`PropagatedPanic` Salsa cancellations):
 
    - Panics during item-tree collection or `function_body` lowering
      record a `FilePanic` in `hir_panics` and leave subsequent units
@@ -306,9 +310,9 @@ sequentially:
      as `hir_unexpected_missing` and appends a
      `hir_unexpected_missing: <function>:` entry to the unit's
      `structural_failures`.
-   - `vlie_hir_queries::validate_body(&result.body)` checks HIR arena invariants
-     (index bounds and the `Expr::SafeCall` target variant); failures
-     count as `hir_arena_violations` and append
+   - `vlie_hir_queries::validate_body(&result.body)` checks HIR arena
+     invariants (index bounds and the `Expr::SafeCall` target variant);
+     failures count as `hir_arena_violations` and append
      `hir_arena_violation: <function>:` entries to the unit's
      `structural_failures`.
 
@@ -324,9 +328,9 @@ sequentially:
      (for `module-info.java` or `*/module-info.java`), `parse_java`, or
      `parse_kotlin`.
    - Collects diagnostics from the lexer, parser, CST syntax analysis
-     (`vlie_parse_queries::analysis::run_checks` over every built-in syntax
-     check with default `TargetVersions`, whatever the check's default
-     state, so opt-in checks still run and are counted in
+     (`vlie_parse_queries::analysis::run_checks` over every built-in
+     syntax check with default `TargetVersions`, whatever the check's
+     default state, so opt-in checks still run and are counted in
      `totals.opt_in_diagnostics`), and HIR lowering. Each
      `DiagnosticRecord` carries the producing pass (`lexer`, `parser`,
      `syntax_analysis`, or `hir_lowering`). Lexer diagnostics are absent
@@ -348,11 +352,11 @@ sequentially:
      differing byte offset in `roundtrip_failure` on mismatch. Every
      token of a Kotlin corpus unit stays in the tree, so a Kotlin unit's
      text round-trips (`REQ-8016`).
-   - **Structural check (`vlie_parse_queries::structural::validate_cst`):**
-     Verifies that no node has the kind of a trivia token. The ranges
-     need no check: the tree derives each of them from the lengths of
-     the tokens below it, so they are contiguous and ordered by
-     construction.
+   - **Structural check
+     (`vlie_parse_queries::structural::validate_cst`):** Verifies that
+     no node has the kind of a trivia token. The ranges need no check:
+     the tree derives each of them from the lengths of the tokens below
+     it, so they are contiguous and ordered by construction.
    - Merges HIR diagnostics into the unit's `diagnostics` list, then
      partitions out any diagnostic suppressed by the allowlist
      (`"diagnostics"` or code-specific `"diagnostics:<CODE>"`) and
@@ -422,13 +426,14 @@ Java repository and `git_ref`), and `rejected` (sorted `path`,
 `REQ-7081`).
 
 `corpus check` loads the manifest through `JavacManifest::load`
-(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs`) before scanning.
-A missing, malformed, or unsupported manifest, an entry outside `java/`,
-or `sources` that differ from the pinned `upstream_sources("java")` refs
-is an error, so the manifest must be regenerated whenever a pinned Java
-source moves. A scan of the whole cache prints a warning when the cache
-holds another number of `.java` files than the manifest's `files`,
-because a file `javac` never judged counts as accepted.
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs`)
+before scanning. A missing, malformed, or unsupported manifest, an entry
+outside `java/`, or `sources` that differ from the pinned
+`upstream_sources("java")` refs is an error, so the manifest must be
+regenerated whenever a pinned Java source moves. A scan of the whole
+cache prints a warning when the cache holds another number of `.java`
+files than the manifest's `files`, because a file `javac` never judged
+counts as accepted.
 
 For each project under `java/` whose single unit holds the whole text of
 the `.java` file (`CorpusProject::whole_java_file`; bundles split into
@@ -459,8 +464,8 @@ counted and listed in the report without failing the check.
 ### Allowlist
 
 `Allowlist::load`
-(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs`) reads
-`tests/corpus-allowlist.json` (`REQ-3718`):
+(`crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs`)
+reads `tests/corpus-allowlist.json` (`REQ-3718`):
 
 ```json
 {

@@ -5,8 +5,8 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassItem, ImportItem, Item, ItemTree, MemberItem, TypeAliasItem, TypeRef};
 use vlie_hir_queries::{DefKind, Expr};
+use vlie_item_tree::{ClassItem, ImportItem, Item, ItemTree, MemberItem, TypeAliasItem, TypeRef};
 use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 

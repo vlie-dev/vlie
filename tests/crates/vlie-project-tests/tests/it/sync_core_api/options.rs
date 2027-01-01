@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_sync_core::download::{DownloadFailure, DownloadFailureKind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use vlie_sync_core::download::{DownloadFailure, DownloadFailureKind};
 use vlie_sync_core::options::*;
 
 #[test]

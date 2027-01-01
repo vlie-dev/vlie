@@ -23,7 +23,7 @@ states:
 | Aspect         | Current state                                                                                                                                              |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — wired into `edit_open_document` and the shared `lexed` Salsa query via `ReparseBase::tokens`, with unit, integration, and property tests |
-| Owning crates  | `vlie-lexing` (`src/token_cache/`), `vlie-parse-queries` (`src/queries.rs`), `vlie-salsa` (`inputs.rs`), `vlie-syntax-kind` (`token.rs`)                |
+| Owning crates  | `vlie-lexing` (`src/token_cache/`), `vlie-parse-queries` (`src/queries.rs`), `vlie-salsa` (`inputs.rs`), `vlie-syntax-kind` (`token.rs`)                   |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0470` (parse queries)                         |
 
 ## Scope
@@ -38,9 +38,10 @@ parse and lex queries belong to `SPC-0470`, and CST subtree reparsing
 belongs to `SPC-0170`.
 
 In the parse pipeline, single ranged open-document edits
-(`edit_open_document` in `crates/syntax/vlie-parse-queries/src/queries.rs`)
-update the previous revision's `TokenSnapshot` via `TokenCache::edit`
-and store the resulting snapshot as owned, parser-independent data
+(`edit_open_document` in
+`crates/syntax/vlie-parse-queries/src/queries.rs`) update the previous
+revision's `TokenSnapshot` via `TokenCache::edit` and store the
+resulting snapshot as owned, parser-independent data
 (`vlie_salsa::TokenCacheSnapshot`) on `SourceFile::reparse_base`
 (`REQ-6215`). The shared `lexed` query (`SPC-0470`) reuses that snapshot
 when its base matches the previous revision's content hash and current
@@ -128,13 +129,13 @@ Additional read accessors on both `TokenSnapshot` and `TokenCache`:
   `TokenSnapshot::checkpoint_count(&self) -> usize`
 
 `vlie_syntax_kind::Token` is shared across `vlie-syntax-kind`,
-`vlie-salsa`, and `vlie-parse-queries`, so `TokenSnapshot` converts to and from
-`vlie_salsa::TokenCacheSnapshot` without copying `source`, `tokens`,
-`offsets`, or `diagnostics`; stateful checkpoints are encoded as a
-versioned, bounds-checked byte slice so `vlie-salsa` stays independent
-of Java and Kotlin lexer internals. Any structural or checkpoint
-validation failure during decoding returns `None` and triggers a full
-lex in `lexed` (`SPC-0470`).
+`vlie-salsa`, and `vlie-parse-queries`, so `TokenSnapshot` converts to
+and from `vlie_salsa::TokenCacheSnapshot` without copying `source`,
+`tokens`, `offsets`, or `diagnostics`; stateful checkpoints are encoded
+as a versioned, bounds-checked byte slice so `vlie-salsa` stays
+independent of Java and Kotlin lexer internals. Any structural or
+checkpoint validation failure during decoding returns `None` and
+triggers a full lex in `lexed` (`SPC-0470`).
 
 Full-file lexes (`TokenSnapshot::lex`, standalone `token_stream`, and a
 token-0-to-EOF pass without suffix reuse) record

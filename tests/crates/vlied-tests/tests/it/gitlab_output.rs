@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
-use std::path::PathBuf;
 use rustc_hash::FxHashSet;
+use std::path::PathBuf;
 use vlie::cli::OutputFormat;
 use vlie_diagnostics::Severity;
 use vlie_lsp_protocol::text_source::TextSource;
@@ -68,8 +68,14 @@ fn document_deduplicates_conflicting_text_sources_keeping_last() {
         (PathBuf::from("src/A.java"), TextSource::Overlay),
     ];
     let doc: serde_json::Value = serde_json::from_str(&render_check(
-        OutputFormat::Gitlab, &[d], false, "0.0.1-test", &[], &sources,
-    )).unwrap();
+        OutputFormat::Gitlab,
+        &[d],
+        false,
+        "0.0.1-test",
+        &[],
+        &sources,
+    ))
+    .unwrap();
     let items = doc.as_array().unwrap();
     assert_eq!(
         items.len(),

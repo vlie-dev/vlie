@@ -26,7 +26,12 @@ fn cyclic_inheritance_overrides_operator_does_not_stack_overflow() {
     let db = db.db();
     let sf = db.lookup_file(file_id).expect("source file");
     let imports = vlie_name_resolution::file_import_map(db, sf);
-    let func = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let body = vlie_hir_queries::function_body(db, func);
     let ctx = InferenceContext::new(db, func, body, imports);
     let class_a = TypeId::new(

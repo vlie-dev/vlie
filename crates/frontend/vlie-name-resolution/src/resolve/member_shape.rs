@@ -113,7 +113,9 @@ pub(super) fn erase_supertype_arg<'db>(
             }
             ParamKeys::Written => tid.fqn(db).class_path.last().cloned(),
         },
-        vlie_declaration_types::SupertypeTypeArg::Stated { ty, .. } => erase_supertype_arg(db, ty, keys, subst),
+        vlie_declaration_types::SupertypeTypeArg::Stated { ty, .. } => {
+            erase_supertype_arg(db, ty, keys, subst)
+        }
         vlie_declaration_types::SupertypeTypeArg::Array(element) => {
             erase_supertype_arg(db, element, keys, subst).map(|key| format_smolstr!("[{key}"))
         }
@@ -170,7 +172,11 @@ pub(super) fn bytecode_named_key(tr: &vlie_item_tree::TypeRef) -> Option<SmolStr
 }
 
 /// Generics-erasure-agnostic fingerprint of a parameter's declared type.
-fn type_ref_shape_key(tr: &vlie_item_tree::TypeRef, keys: ParamKeys, named: NamedKey<'_>) -> SmolStr {
+fn type_ref_shape_key(
+    tr: &vlie_item_tree::TypeRef,
+    keys: ParamKeys,
+    named: NamedKey<'_>,
+) -> SmolStr {
     use vlie_item_tree::TypeRef;
     match tr {
         TypeRef::Named { name, .. } => {
@@ -457,8 +463,10 @@ fn source_member_shape<'db>(
     param_keys: ParamKeys,
     subst: &Substitution,
 ) -> Option<Shape> {
-    let (params, receiver_type): (&[vlie_item_tree::ParamItem], Option<&vlie_item_tree::TypeRef>) = match member
-    {
+    let (params, receiver_type): (
+        &[vlie_item_tree::ParamItem],
+        Option<&vlie_item_tree::TypeRef>,
+    ) = match member {
         vlie_item_tree::MemberItem::Method(f) => (&f.params, f.receiver_type.as_ref()),
         vlie_item_tree::MemberItem::Constructor(c) => (&c.params, None),
         vlie_item_tree::MemberItem::Property(p) if p.receiver_type.is_some() => {
@@ -574,7 +582,8 @@ fn bytecode_member_arity<'db>(
     if !is_ext_prop
         && !matches!(
             member.kind,
-            vlie_declaration_types::MemberDeclKind::Method { .. } | vlie_declaration_types::MemberDeclKind::Constructor { .. }
+            vlie_declaration_types::MemberDeclKind::Method { .. }
+                | vlie_declaration_types::MemberDeclKind::Constructor { .. }
         )
     {
         return None;
@@ -625,11 +634,7 @@ fn bytecode_member_arity<'db>(
 /// Direct supertypes (superclass and interfaces) of `tid`, as the compilation
 /// of `from` reads it: for a Kotlin reader, a mapped Java class has its Kotlin
 /// class first ([`crate::kotlin_side`]), whose members it inherits.
-pub fn supertypes_of<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    tid: TypeId<'db>,
-) -> Vec<TypeId<'db>> {
+pub fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     if matches!(
         tid.origin(db),
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
@@ -834,6 +839,9 @@ pub(super) fn closure_member_flags<'db>(
         };
     }
     let m = vlie_declaration_index::type_decl_from(db, from_file, tid).member(db, member_index)?;
-    let is_method = matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. });
+    let is_method = matches!(
+        m.kind,
+        vlie_declaration_types::MemberDeclKind::Method { .. }
+    );
     Some((m.visibility, m.modifiers, is_method))
 }

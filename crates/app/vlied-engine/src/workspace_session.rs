@@ -659,11 +659,17 @@ fn query_count(
     };
     let count = match operation {
         vlie::cli::QueryOperation::Symbols => {
-            vlie_ide_symbol_search::workspace_symbols::workspace_symbols(db, "", &vlie_ide_symbol_queries::SearchScope::Workspace).len()
+            vlie_ide_symbol_search::workspace_symbols::workspace_symbols(
+                db,
+                "",
+                &vlie_ide_symbol_queries::SearchScope::Workspace,
+            )
+            .len()
         }
         vlie::cli::QueryOperation::References => {
             let (source, offset) = position()?;
-            let symbol = vlie_ide_symbol_queries::symbol_at(db, source, offset).ok_or(QueryError::NoSymbol)?;
+            let symbol = vlie_ide_symbol_queries::symbol_at(db, source, offset)
+                .ok_or(QueryError::NoSymbol)?;
             vlie_ide_symbol_queries::find_references(db, &symbol, true).len()
         }
         vlie::cli::QueryOperation::Rename => {

@@ -7,26 +7,62 @@ use std::path::Path;
 use std::process::Command;
 
 use clap::Parser;
-use vlie_xtask_verify::verify::{self, VerifyArgs};
 use vlie_xtask_verify::verify::graph::WorkspaceGraph;
 use vlie_xtask_verify::verify::scope::{ChangeScope, Editor};
+use vlie_xtask_verify::verify::{self, VerifyArgs};
 
 fn fixture() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let members = [
         ("crates/base/vlie-core", "vlie-core", &[][..]),
-        ("crates/base/vlie-diagnostics", "vlie-diagnostics", &["vlie-core"][..]),
-        ("crates/ext/vlie-extension-abi", "vlie-extension-abi", &["vlie-core"][..]),
-        ("crates/ext/vlie-extension-wasm", "vlie-extension-wasm", &["vlie-extension-abi"][..]),
-        ("crates/syntax/vlie-parse-queries", "vlie-parse-queries", &["vlie-diagnostics"][..]),
-        ("crates/frontend/vlie-declaration-index", "vlie-declaration-index", &["vlie-parse-queries"][..]),
-        ("crates/app/vlie-lsp", "vlie-lsp", &["vlie-declaration-index"][..]),
-        ("crates/workspace/vlie-sync-dispatch", "vlie-sync-dispatch", &["vlie-parse-queries"][..]),
+        (
+            "crates/base/vlie-diagnostics",
+            "vlie-diagnostics",
+            &["vlie-core"][..],
+        ),
+        (
+            "crates/ext/vlie-extension-abi",
+            "vlie-extension-abi",
+            &["vlie-core"][..],
+        ),
+        (
+            "crates/ext/vlie-extension-wasm",
+            "vlie-extension-wasm",
+            &["vlie-extension-abi"][..],
+        ),
+        (
+            "crates/syntax/vlie-parse-queries",
+            "vlie-parse-queries",
+            &["vlie-diagnostics"][..],
+        ),
+        (
+            "crates/frontend/vlie-declaration-index",
+            "vlie-declaration-index",
+            &["vlie-parse-queries"][..],
+        ),
+        (
+            "crates/app/vlie-lsp",
+            "vlie-lsp",
+            &["vlie-declaration-index"][..],
+        ),
+        (
+            "crates/workspace/vlie-sync-dispatch",
+            "vlie-sync-dispatch",
+            &["vlie-parse-queries"][..],
+        ),
         ("crates/ext/vlie-script", "vlie-script", &[][..]),
         ("crates/tools/vlie-xtask", "vlie-xtask", &[][..]),
     ];
-    let names = members.iter().map(|(dir, _, _)| format!("{dir:?}")).collect::<Vec<_>>().join(", ");
-    fs::write(root.path().join("Cargo.toml"), format!("[package]\nname = \"vlie\"\n[workspace]\nmembers = [{names}]\n")).unwrap();
+    let names = members
+        .iter()
+        .map(|(dir, _, _)| format!("{dir:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    fs::write(
+        root.path().join("Cargo.toml"),
+        format!("[package]\nname = \"vlie\"\n[workspace]\nmembers = [{names}]\n"),
+    )
+    .unwrap();
     for (dir, name, deps) in members {
         let folder = root.path().join(dir);
         fs::create_dir_all(&folder).unwrap();
@@ -42,11 +78,19 @@ fn fixture() -> tempfile::TempDir {
 fn classify(paths: &[&str]) -> ChangeScope {
     let fixture = fixture();
     let graph = WorkspaceGraph::load(fixture.path()).unwrap();
-    ChangeScope::classify(&graph, paths.iter().map(|path| (*path).to_owned()).collect(), true)
+    ChangeScope::classify(
+        &graph,
+        paths.iter().map(|path| (*path).to_owned()).collect(),
+        true,
+    )
 }
 
 fn editors(path: &str) -> Vec<&'static str> {
-    classify(&[path]).editors.into_iter().map(Editor::name).collect()
+    classify(&[path])
+        .editors
+        .into_iter()
+        .map(Editor::name)
+        .collect()
 }
 
 #[derive(Parser)]
@@ -56,7 +100,11 @@ struct Verification {
 }
 
 fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git").args(args).current_dir(root).output().unwrap();
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
@@ -66,7 +114,8 @@ fn git(root: &Path, args: &[&str]) {
 fn maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents() {
     const CHILD: &str = "VLIE_SCOPE_TEST_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        let args = Verification::parse_from(["verify", "--base", "HEAD", "--dry-run", "--jobs", "1"]);
+        let args =
+            Verification::parse_from(["verify", "--base", "HEAD", "--dry-run", "--jobs", "1"]);
         verify::run(&args.args).unwrap();
         return;
     }
@@ -75,28 +124,69 @@ fn maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents() {
     let graph = WorkspaceGraph::load(root).unwrap();
     let path = "crates/base/vlie-core/src/java_ident.rs";
     let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
-    assert_eq!(scope.changed_crates(&graph), BTreeSet::from(["vlie-core".to_owned()]));
+    assert_eq!(
+        scope.changed_crates(&graph),
+        BTreeSet::from(["vlie-core".to_owned()])
+    );
     git(root, &["init", "-q"]);
     git(root, &["add", "."]);
-    git(root, &["-c", "user.name=Scope test", "-c", "user.email=scope@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]);
+    git(
+        root,
+        &[
+            "-c",
+            "user.name=Scope test",
+            "-c",
+            "user.email=scope@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    );
     fs::create_dir_all(root.join("crates/base/vlie-core/src")).unwrap();
     fs::write(root.join(path), "pub fn changed() {}\n").unwrap();
     // Run in a child test process, so the real public planner sees the
     // scratch Git workspace without changing the other tests' directory.
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "verification_scope::maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents", "--nocapture"])
+        .args([
+            "--exact",
+            "verification_scope::maps_java_ident_edit_to_diagnostics_layers_meta_and_dependents",
+            "--nocapture",
+        ])
         .env(CHILD, "1")
         .current_dir(root)
-        .output().unwrap();
+        .output()
+        .unwrap();
     let plan = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "{plan}\n{}", String::from_utf8_lossy(&output.stderr));
-    let crates = plan.lines().find(|line| line.contains("[dry-run] crate tests")).expect("crate test command");
-    for name in ["vlie-diagnostics", "vlie-extension-abi", "vlie-extension-wasm"] {
+    assert!(
+        output.status.success(),
+        "{plan}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let crates = plan
+        .lines()
+        .find(|line| line.contains("[dry-run] crate tests"))
+        .expect("crate test command");
+    for name in [
+        "vlie-diagnostics",
+        "vlie-extension-abi",
+        "vlie-extension-wasm",
+    ] {
         assert!(crates.contains(&format!("-p {name}")), "{crates}");
     }
-    assert!(plan.contains("[dry-run] diagnostics gold (all, edits=sample)"), "{plan}");
-    assert!(plan.contains("[dry-run] testsuite meta (record and execution counters)"), "{plan}");
-    assert!(plan.contains("[dry-run] layer gold trees (layers)"), "{plan}");
+    assert!(
+        plan.contains("[dry-run] diagnostics gold (all, edits=sample)"),
+        "{plan}"
+    );
+    assert!(
+        plan.contains("[dry-run] testsuite meta (record and execution counters)"),
+        "{plan}"
+    );
+    assert!(
+        plan.contains("[dry-run] layer gold trees (layers)"),
+        "{plan}"
+    );
 }
 
 #[test]

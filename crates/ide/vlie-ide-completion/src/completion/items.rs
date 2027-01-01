@@ -4,8 +4,8 @@
 //! The completion items of members (SPC-0300).
 
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, TypeRef};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{MemberItem, TypeRef};
 use vlie_salsa::{Db, DeclOrigin};
 use vlie_type_model::Type;
 

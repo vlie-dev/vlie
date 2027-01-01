@@ -94,7 +94,8 @@ impl SemanticVisitor for AuxiliaryClassUseVisitor {
             let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
                 continue;
             };
-            let Some(declared_in) = vlie_declaration_index::auxiliary_class_file(cx.db(), tid) else {
+            let Some(declared_in) = vlie_declaration_index::auxiliary_class_file(cx.db(), tid)
+            else {
                 continue;
             };
             if cx.declares(declared_in) {

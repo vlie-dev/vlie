@@ -17,10 +17,10 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declaration_types::DeclKind;
-use vlie_item_tree::{Name, TypeRef, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_parse_queries::SyntaxNode;
+use vlie_item_tree::{Name, TypeRef, Visibility};
 use vlie_name_resolution::import_map::FileImportMap;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, WellKnownAnnotation};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -28,7 +28,9 @@ use super::module_path::{ModulePath, path_modules};
 use super::{
     Descriptor, ModuleGraph, file_package, placement, visible_outside_package, warning_runs,
 };
-use vlie_analysis_semantic_context::semantic::{SemanticContext, TypeNameAt, enclosing_class_path, type_name_at};
+use vlie_analysis_semantic_context::semantic::{
+    SemanticContext, TypeNameAt, enclosing_class_path, type_name_at,
+};
 
 mod type_syntax;
 
@@ -465,12 +467,11 @@ impl<'db> LeakCheck<'_, 'db> {
                 annotation.qualifier.clone().unwrap_or_default(),
                 annotation.name.clone(),
             );
-            vlie_name_resolution::resolve_type_ref_to_id(self.db, &import_map, &type_ref).is_some_and(
-                |id| {
+            vlie_name_resolution::resolve_type_ref_to_id(self.db, &import_map, &type_ref)
+                .is_some_and(|id| {
                     id.fqn(self.db)
                         .is_annotation(WellKnownAnnotation::Documented)
-                },
-            )
+                })
         })
     }
 
@@ -545,8 +546,9 @@ impl<'db> LeakCheck<'_, 'db> {
                 }
                 // The archive is the one the file's compilation reads the
                 // class from (ADR-0571).
-                let Some(jar_index) = vlie_declaration_index::class_copy_from(db, self.import_map.file, type_id)
-                    .map(|copy| copy.jar_index)
+                let Some(jar_index) =
+                    vlie_declaration_index::class_copy_from(db, self.import_map.file, type_id)
+                        .map(|copy| copy.jar_index)
                 else {
                     return;
                 };

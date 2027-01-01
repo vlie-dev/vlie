@@ -24,8 +24,9 @@ fn qualified_binary_classifiers_and_implicit_receivers() {
         let hash = vlie_runtime::hash_file(&path).expect("fixture classpath jar");
         jars.push(JarEntry::new(path, *hash.as_bytes()));
     }
-    let source =
-        include_str!("../../../vlie-binary-library-tests/tests/fixtures/qualified-factories/Client.kt");
+    let source = include_str!(
+        "../../../vlie-binary-library-tests/tests/fixtures/qualified-factories/Client.kt"
+    );
     let (mut test_db, file) = TestDb::single_kotlin(source);
     let classpath = ClasspathInput::new(test_db.db(), Arc::from(jars));
     test_db.db_mut().set_classpath(classpath);
@@ -54,8 +55,9 @@ fn shaded_relocated_kotlin_class_resolves_without_ambiguity() {
         let hash = vlie_runtime::hash_file(&path).expect("fixture classpath jar");
         jars.push(JarEntry::new(path, *hash.as_bytes()));
     }
-    let source =
-        include_str!("../../../vlie-binary-library-tests/tests/fixtures/shaded-kotlin-parser/Client.kt");
+    let source = include_str!(
+        "../../../vlie-binary-library-tests/tests/fixtures/shaded-kotlin-parser/Client.kt"
+    );
     let (mut test_db, file) = TestDb::single_kotlin(source);
     let classpath = ClasspathInput::new(test_db.db(), Arc::from(jars));
     test_db.db_mut().set_classpath(classpath);
@@ -70,8 +72,8 @@ fn shaded_relocated_kotlin_class_resolves_without_ambiguity() {
 #[test]
 fn package_qualified_call_selects_binary_factory() {
     use std::sync::Arc;
-    use vlie_salsa::{ClasspathInput, DeclOrigin, JarEntry};
     use vlie_binary_declarations::kotlin_model::KotlinClassifier;
+    use vlie_salsa::{ClasspathInput, DeclOrigin, JarEntry};
 
     let Some(stdlib) = vlie_binary_archives::detect_kotlin_stdlib() else {
         vlie_test_support::lacks("the Kotlin standard library jar", false);
@@ -186,11 +188,16 @@ fun uses(xs: IntArray) {
                 let DefKind::Constructor(member) = resolved.kind else {
                     panic!("expected constructor for {range:?}");
                 };
-                let decl = vlie_declaration_index::type_decl_in(db, vlie_declaration_index::ClassViewKey::POOL, member.owner);
+                let decl = vlie_declaration_index::type_decl_in(
+                    db,
+                    vlie_declaration_index::ClassViewKey::POOL,
+                    member.owner,
+                );
                 let found = decl
                     .member(db, member.index)
                     .expect("constructor declaration");
-                let vlie_declaration_types::MemberDeclKind::Constructor { params, .. } = found.kind else {
+                let vlie_declaration_types::MemberDeclKind::Constructor { params, .. } = found.kind
+                else {
                     panic!("expected constructor declaration for {range:?}");
                 };
                 params
@@ -230,7 +237,8 @@ fn kotlin_calls_record_class_file_constructors() {
          fun missingArgument() = com.example.Dog()\n\
          fun javaNamedArgument() = com.example.Dog(name = \"name\")",
     );
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jars = ["java-fixtures.jar", "kotlin-fixtures.jar"].map(|name| {
         let path = fixtures.join(name);
         let content = std::fs::read(&path).expect("fixture jar");
@@ -364,7 +372,8 @@ fun uses() {
             let found = decl
                 .member(db, member.index)
                 .expect("constructor declaration");
-            let vlie_declaration_types::MemberDeclKind::Constructor { params, .. } = found.kind else {
+            let vlie_declaration_types::MemberDeclKind::Constructor { params, .. } = found.kind
+            else {
                 panic!("expected constructor declaration");
             };
             selected.push(format!("{method_name}:{}", params[0].name));

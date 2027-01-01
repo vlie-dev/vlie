@@ -371,7 +371,9 @@ fn cyclic_type_parameter_upper_bounds_resolve_to_any() {
         hidden_api_since: None,
     };
     assert_eq!(
-        StdlibCallee::of_function("kotlin", &function).receiver.as_deref(),
+        StdlibCallee::of_function("kotlin", &function)
+            .receiver
+            .as_deref(),
         Some("kotlin.Any")
     );
 }

@@ -375,7 +375,10 @@ pub fn normalize_text_sources(
     normalized
 }
 
-fn source_record(path: &str, source: vlie_lsp_protocol::text_source::TextSource) -> serde_json::Value {
+fn source_record(
+    path: &str,
+    source: vlie_lsp_protocol::text_source::TextSource,
+) -> serde_json::Value {
     serde_json::json!({
         "file": path,
         "text_source": source.name(),

@@ -30,7 +30,8 @@ impl Wire {
     ) -> Wire {
         let slots = priority.budget().slots();
         let jobs = slots.max(vlie_analysis::Jobs::auto().threads());
-        let scheduler = vlie_runtime::scheduler::Scheduler::new(jobs, slots).expect("a test scheduler");
+        let scheduler =
+            vlie_runtime::scheduler::Scheduler::new(jobs, slots).expect("a test scheduler");
         Self::serve_with_scheduler(scheduler, extend)
     }
 
@@ -39,7 +40,6 @@ impl Wire {
         scheduler: vlie_runtime::scheduler::Scheduler,
         extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
     ) -> Wire {
-
         Self::with_server(move |server_io| async move {
             let (server_read, server_write) = tokio::io::split(server_io);
             let _ = vlie_lsp_session::serve_scheduled(

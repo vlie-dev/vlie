@@ -8,13 +8,13 @@ use vlie_core::Language;
 use vlie_gold::GoldWriter;
 
 use rowan::TextRange;
-use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_formatter::FormatOptions;
 use vlie_ide_edit::fix_api::{FixData, FixProvider, compute_refactoring_with_options};
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 use vlie_ide_parameter_edits::change_signature::{
     MoveParameter, Refusal, RemoveParameter, add_default_parameter,
 };
-use vlie_formatter::FormatOptions;
+use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_salsa::{SourceFile, VlieDatabase};
 
 mod default_values;

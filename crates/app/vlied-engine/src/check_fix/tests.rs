@@ -121,7 +121,3 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
         "the final check must have carried the unchanged item trees across a rebuild"
     );
 }
-
-/// A retained `WorkspaceSession` restores all in-memory overlays and
-/// content hashes on `--dry-run` and on write failure (refusal without
-/// `--allow-dirty`).

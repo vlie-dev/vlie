@@ -25,8 +25,8 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
-use vlie_item_tree::ImportItem;
 use vlie_extension_abi::qualified_name_candidates;
+use vlie_item_tree::ImportItem;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_type_model::{Type, TypeKind};
 use xxhash_rust::xxh3::Xxh3;
@@ -253,15 +253,16 @@ pub fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
     let own = file.file_id(db);
     for (symbol, _) in file_references(db, file).iter() {
         if let vlie_hir_queries::DefKind::TypeAlias(loc) = symbol {
-            let declaring_file = vlie_declarations_kotlin::source_alias_item(db, *loc).map(|(declaring, _)| {
-                if declaring != own {
-                    let Some(&node) = graph.files.get(&declaring) else {
-                        return Err(());
-                    };
-                    nodes.insert(node);
-                }
-                Ok(declaring)
-            });
+            let declaring_file =
+                vlie_declarations_kotlin::source_alias_item(db, *loc).map(|(declaring, _)| {
+                    if declaring != own {
+                        let Some(&node) = graph.files.get(&declaring) else {
+                            return Err(());
+                        };
+                        nodes.insert(node);
+                    }
+                    Ok(declaring)
+                });
             let resolve_in_file = match declaring_file {
                 Some(Err(())) => return true,
                 Some(Ok(declaring)) => db.lookup_file(declaring).unwrap_or(file),

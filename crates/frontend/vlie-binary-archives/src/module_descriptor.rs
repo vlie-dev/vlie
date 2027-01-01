@@ -3,13 +3,16 @@
 
 //! JDK module descriptor decoding and archive extraction.
 
-use std::path::Path;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
+use std::path::Path;
 use vlie_core::ContentHash;
 
 mod descriptor;
-pub use descriptor::{ModuleDescriptor, ModuleExports, ModuleOpens, ModuleProvides, ModuleRequires, module_descriptor_from_class_bytes};
+pub use descriptor::{
+    ModuleDescriptor, ModuleExports, ModuleOpens, ModuleProvides, ModuleRequires,
+    module_descriptor_from_class_bytes,
+};
 
 fn is_runtime_image(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "modules")
@@ -156,4 +159,3 @@ fn read_ct_sym_descriptors(ct_sym: &Path, release: u16) -> DecodedDescriptors {
     }
     decoded
 }
-

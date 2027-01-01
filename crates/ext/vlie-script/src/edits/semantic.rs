@@ -14,11 +14,11 @@ use smol_str::SmolStr;
 use vlie_analysis::{Jobs, Schedule};
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, Severity};
+use vlie_ide_edit::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
+use vlie_ide_invalidation::{ChangedFile, dependent_files};
 use vlie_parse_queries::{LineIndex, SyntaxNode};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
-use vlie_ide_edit::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
-use vlie_ide_invalidation::{ChangedFile, dependent_files};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
@@ -450,15 +450,19 @@ impl SemanticGate<'_> {
                 )));
             }
             let file = report.unit;
-            let findings: Vec<_> = vlie_ide_diagnostic_reports::report_view(db, &report, self.config)
-                .filter(|(_, severity)| *severity == Severity::Error)
-                .map(|(diagnostic, _)| diagnostic)
-                .collect();
+            let findings: Vec<_> =
+                vlie_ide_diagnostic_reports::report_view(db, &report, self.config)
+                    .filter(|(_, severity)| *severity == Severity::Error)
+                    .map(|(diagnostic, _)| diagnostic)
+                    .collect();
             if findings.is_empty() {
                 continue;
             }
-            let root =
-                SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, file).green().clone());
+            let root = SyntaxNode::new_root(
+                vlie_parse_queries::queries::full_cst(db, file)
+                    .green()
+                    .clone(),
+            );
             let edits = edits_by_file
                 .get(&self.vfs.file_of(file.file_id(db)))
                 .copied()

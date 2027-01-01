@@ -14,17 +14,22 @@ use crate::declaration_resolver::{DirectSupertypes, TypeParameterScope};
 use vlie_item_tree::item_tree::{Modifiers, Nullability};
 
 use super::bytecode::BytecodeTypeDecl;
-use vlie_declaration_types::bytecode_mapping::{binary_class_segments, split_stub_fqn, stub_fqn_to_def_fqn};
 use super::kotlin_builtins::{
     is_kotlin_builtin_named, kotlin_builtin_type_id, kotlin_builtin_type_id_in_view,
 };
 use super::kotlin_types;
 use super::source_supertypes::enclosing_type_param;
 use super::{DeclProvider, JavaNullabilityScopes, SupertypeTypeArg};
+use vlie_declaration_types::bytecode_mapping::{
+    binary_class_segments, split_stub_fqn, stub_fqn_to_def_fqn,
+};
 
 /// Adds what `stub` states for the types in its scope to the `scopes` around
 /// it.
-fn apply_scope_defaults(stub: &vlie_binary_declarations::ClassStub, scopes: &mut JavaNullabilityScopes) {
+fn apply_scope_defaults(
+    stub: &vlie_binary_declarations::ClassStub,
+    scopes: &mut JavaNullabilityScopes,
+) {
     if let Some(marking) = stub.null_marking() {
         scopes.null_marked = marking == vlie_binary_declarations::Nullability::NonNull;
     }
@@ -83,7 +88,8 @@ fn jar_class_scope_defaults<'db>(
                 break;
             };
             let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
-            let Some(owner_stub) = vlie_library_index::lookup_class_stub(db, jar_id, interned) else {
+            let Some(owner_stub) = vlie_library_index::lookup_class_stub(db, jar_id, interned)
+            else {
                 break;
             };
             cur_owner = owner_stub.enclosing_class.clone();
@@ -161,7 +167,8 @@ impl BytecodeTypeDecl {
                 return fallback();
             };
             let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
-            let Some(owner_stub) = vlie_library_index::lookup_class_stub(db, jar_id, interned) else {
+            let Some(owner_stub) = vlie_library_index::lookup_class_stub(db, jar_id, interned)
+            else {
                 return fallback();
             };
             cur_fqn = owner_stub.fqn.clone();
@@ -244,7 +251,8 @@ impl BytecodeTypeDecl {
         let fqn_str = match type_ref {
             vlie_binary_declarations::TypeRef::Single(name) => name.as_str(),
             vlie_binary_declarations::TypeRef::Generic { base, .. } => base.as_str(),
-            vlie_binary_declarations::TypeRef::Array { .. } | vlie_binary_declarations::TypeRef::TypeVariable(_) => {
+            vlie_binary_declarations::TypeRef::Array { .. }
+            | vlie_binary_declarations::TypeRef::TypeVariable(_) => {
                 return None;
             }
         };
@@ -437,13 +445,19 @@ impl BytecodeTypeDecl {
             vlie_binary_declarations::TypeArg::Type(type_ref) => {
                 self.resolve_supertype_stub_type(db, own_param_names, type_ref)
             }
-            vlie_binary_declarations::TypeArg::Wildcard { bound: Some(bound) } => SupertypeTypeArg::Extends(
+            vlie_binary_declarations::TypeArg::Wildcard { bound: Some(bound) } => {
+                SupertypeTypeArg::Extends(Arc::new(self.resolve_supertype_stub_type(
+                    db,
+                    own_param_names,
+                    bound,
+                )))
+            }
+            vlie_binary_declarations::TypeArg::SuperWildcard { bound } => SupertypeTypeArg::Super(
                 Arc::new(self.resolve_supertype_stub_type(db, own_param_names, bound)),
             ),
-            vlie_binary_declarations::TypeArg::SuperWildcard { bound } => SupertypeTypeArg::Super(Arc::new(
-                self.resolve_supertype_stub_type(db, own_param_names, bound),
-            )),
-            vlie_binary_declarations::TypeArg::Wildcard { bound: None } => SupertypeTypeArg::Wildcard,
+            vlie_binary_declarations::TypeArg::Wildcard { bound: None } => {
+                SupertypeTypeArg::Wildcard
+            }
         }
     }
 
@@ -476,7 +490,10 @@ impl BytecodeTypeDecl {
                     crate::ClassViewKey::of_compilation_view(db, comp.clone())
                 });
             let this = self
-                .resolve_type_ref(db, &vlie_binary_declarations::TypeRef::Single(self.stub.fqn.clone()))
+                .resolve_type_ref(
+                    db,
+                    &vlie_binary_declarations::TypeRef::Single(self.stub.fqn.clone()),
+                )
                 .unwrap_or_else(|| TypeId::new(db, self.origin.clone(), self.fqn(db)));
             let enclosing: Vec<TypeId<'db>> =
                 std::iter::successors(crate::enclosing_class_type_id_in(db, view, this), |c| {

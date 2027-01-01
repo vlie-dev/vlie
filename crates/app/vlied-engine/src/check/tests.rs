@@ -255,6 +255,3 @@ fn run_check_reports_modeled_java_project_across_waves() {
             .is_some()
     }));
 }
-
-/// A large shared index raises the next rebuild threshold independently
-/// for structs and memos (REQ-9897).

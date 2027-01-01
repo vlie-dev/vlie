@@ -15,6 +15,8 @@ use std::process::Output;
 use std::process::Stdio;
 
 use clap::Parser as _;
+use vlie::cli::Cli;
+use vlie::cli::Commands;
 use vlie_agent_setup::agents::HostEnv;
 use vlie_agent_setup::agents::TargetOs;
 use vlie_agent_setup::command;
@@ -22,8 +24,6 @@ use vlie_agent_setup::command::Console;
 use vlie_agent_setup::command::DaemonEnv;
 use vlie_agent_setup::command::Host;
 use vlie_agent_setup::skills::LOCK_FILE_NAME;
-use vlie::cli::Cli;
-use vlie::cli::Commands;
 
 struct Fixture {
     root: tempfile::TempDir,

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io;
-use std::sync::Arc;
 use gen_lsp_types::MessageType;
 use parking_lot::Mutex;
+use std::io;
+use std::sync::Arc;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer;
 use vlie_lsp_protocol::bridge::Client;
@@ -57,9 +57,9 @@ fn a_typed_event_is_written_to_stderr_only_without_a_session() {
     // Exercise the same attach/detach transitions in a unique scope.
     let _entered = Scope::new(io::sink()).context().enter();
     let lines = Arc::new(Mutex::new(Vec::new()));
-    let stderr = Collect(lines.clone()).with_filter(
-        tracing_subscriber::filter::dynamic_filter_fn(|metadata, _| !sent_typed(metadata)),
-    );
+    let stderr = Collect(lines.clone()).with_filter(tracing_subscriber::filter::dynamic_filter_fn(
+        |metadata, _| !sent_typed(metadata),
+    ));
     let subscriber = tracing_subscriber::registry().with(stderr);
     tracing::subscriber::with_default(subscriber, || {
         let emit = || {
@@ -110,10 +110,10 @@ fn failed_client_deliveries_use_json_stderr() {
         .output()
         .unwrap();
     assert!(
-            output.status.success()
-                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
-            "{output:?}"
-        );
+        output.status.success()
+            && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+        "{output:?}"
+    );
     let stderr = String::from_utf8(output.stderr).unwrap();
     let records: Vec<serde_json::Value> = stderr
         .lines()
@@ -255,8 +255,7 @@ fn a_panic_is_logged_once_with_its_message_and_location() {
     let line = tracing::subscriber::with_default(subscriber, || {
         let line = line!() + 1;
         let _ = std::panic::catch_unwind(|| panic!("a query broke"));
-        let _ =
-            std::panic::catch_unwind(|| std::panic::panic_any(salsa::Cancelled::PendingWrite));
+        let _ = std::panic::catch_unwind(|| std::panic::panic_any(salsa::Cancelled::PendingWrite));
         let _ = std::panic::catch_unwind(|| {
             std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
         });

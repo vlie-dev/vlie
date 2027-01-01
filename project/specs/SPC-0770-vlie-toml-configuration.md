@@ -65,9 +65,9 @@ configuration roots count as unset; if no absolute root is available,
 the user file is absent. It also holds personal defaults using the
 workspace configuration schema. The shared Salsa-free `vlie-config`
 crate reads daemon settings independently of the workspace tables;
-`vlie_sync_dispatch::config` validates the workspace tables when selected. The
-file is optional, and unknown top-level keys or daemon keys are errors
-in the daemon configuration reader.
+`vlie_sync_dispatch::config` validates the workspace tables when
+selected. The file is optional, and unknown top-level keys or daemon
+keys are errors in the daemon configuration reader.
 
 | Key in `[daemon]`   | Type                                 | Default                | Environment override            |
 | ------------------- | ------------------------------------ | ---------------------- | ------------------------------- |
@@ -175,11 +175,11 @@ binary crate so `.vlie.toml` parsing remains unit-testable in isolation
 and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol
 consumers without depending on the binary crate or duplicating the
 parser. Each applied `.vlie.toml` key therefore crosses two crates (a
-typed field in `vlie_sync_dispatch::Config` plus separate Salsa application in
-`vlie-workspace` and consumer wiring), and validation against Salsa-side
-types happens at the apply step. Each new key also lands in
-`crates/app/vlied-output/src/init_template.toml`, commented out at its
-default, and a default shared with its consumer lives in
+typed field in `vlie_sync_dispatch::Config` plus separate Salsa
+application in `vlie-workspace` and consumer wiring), and validation
+against Salsa-side types happens at the apply step. Each new key also
+lands in `crates/app/vlied-output/src/init_template.toml`, commented out
+at its default, and a default shared with its consumer lives in
 `vlie_core::config_defaults`; the template test in
 `crates/app/vlied-output/src/init.rs` fails until both agree. The
 workspace template omits the user-only `[daemon]` table, and the test
@@ -404,8 +404,8 @@ invalid entry fails configuration loading naming the rejected pattern.
   Parameter values have the closed `vlie_core::RuleParamValue` types:
   boolean (`Bool`), 64-bit signed integer (`Int`), string (`String`),
   and list of strings (`List`). For built-in rules
-  (`DiagnosticKind::from_code`), `vlie_sync_dispatch::config::parse` validates
-  every parameter key and value type against the descriptor's
+  (`DiagnosticKind::from_code`), `vlie_sync_dispatch::config::parse`
+  validates every parameter key and value type against the descriptor's
   `DiagnosticKind::params` schema and rejects unknown keys or mismatched
   types with `InvalidSetting::InvalidRuleParam`. For extension rules
   (codes not in `DiagnosticKind::from_code`), parameter names and types
@@ -770,8 +770,8 @@ sync.
 
 ## Failure paths
 
-`vlie_sync_dispatch::config::parse` rejects the following with a `ConfigError`
-that names the file (`REQ-3302`). `ConfigError::Io` and
+`vlie_sync_dispatch::config::parse` rejects the following with a
+`ConfigError` that names the file (`REQ-3302`). `ConfigError::Io` and
 `ConfigError::Toml` report a file that can't be read or parsed. The
 latter gives the line, the column and what is wrong there, and never
 quotes the line or the value of a build property, which may be a secret.

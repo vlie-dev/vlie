@@ -9,16 +9,18 @@ mod prelude {
     pub use rowan::{TextRange, TextSize};
     pub use smol_str::SmolStr;
     pub use vlie_core::{FileId, Language};
-    pub use vlie_item_tree::Visibility;
-    pub use vlie_item_tree::persist::PerFileIndex;
     pub use vlie_hir_queries::DefKind;
-    pub use vlie_salsa::{Db, SourceFile, VlieDatabase};
     pub use vlie_ide_symbol_queries::navigation::{Destination, NavTarget, symbol_view};
-    pub use vlie_ide_symbol_queries::references::{ReferenceKind, candidate_files, file_references_with_contexts, may_spell};
+    pub use vlie_ide_symbol_queries::references::{
+        ReferenceKind, candidate_files, file_references_with_contexts, may_spell,
+    };
     pub use vlie_ide_symbol_queries::spelling::Spellings;
     pub use vlie_ide_symbol_queries::structure::SymbolKind;
     pub use vlie_ide_symbol_queries::symbol_at;
     pub use vlie_ide_symbol_queries::usages::archived;
+    pub use vlie_item_tree::Visibility;
+    pub use vlie_item_tree::persist::PerFileIndex;
+    pub use vlie_salsa::{Db, SourceFile, VlieDatabase};
     pub use vlie_store::Table;
 }
 

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_salsa::{DeclOrigin, TestDb, TypeId};
 use vlie_test_support as _;
 use vlie_type_model::*;
-use vlie_salsa::{DeclOrigin, TestDb, TypeId};
 
 fn compound_bounds<'db>(db: &'db dyn vlie_salsa::Db, leaf: Type<'db>) -> Vec<TypeKind<'db>> {
     let owner = TypeId::new(db, DeclOrigin::Bytecode, vlie_salsa::FqName::empty());

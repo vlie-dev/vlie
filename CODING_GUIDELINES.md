@@ -322,10 +322,11 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   diagnostic.
 - Inside a query or a pass, re-raise every `salsa::Cancelled` payload,
   `PropagatedPanic` included, with `resume_unwind` before you treat the
-  payload as a panic, as `crates/ide/vlie-ide-decorations/src/inlay_hints.rs` does,
-  because a caught cancellation becomes a stale answer memoized for a
-  revision that no longer exists. Only the outermost boundary decides
-  whether a `PropagatedPanic` echoed a cancellation, through
+  payload as a panic, as
+  `crates/ide/vlie-ide-decorations/src/inlay_hints.rs` does, because a
+  caught cancellation becomes a stale answer memoized for a revision
+  that no longer exists. Only the outermost boundary decides whether a
+  `PropagatedPanic` echoed a cancellation, through
   `vlie_lsp::cancellation::is_cancellation` and `is_propagated`.
 - Give every `AssertUnwindSafe` a comment saying why no state the
   closure captures is read after an unwind, because the wrapper turns
@@ -444,15 +445,15 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   `std::sync::{Mutex, RwLock}`). Library crates, test harnesses and the
   library halves of the command-line packages satisfy `print_stdout` and
   `print_stderr` with zero suppressions; only the three CLI binary crate
-  roots (the `main.rs` of `vlie-xtask`, `vlie-bench` and
-  `vlie-oracle`) declare crate-root
-  `#![expect(clippy::print_stdout, reason = "...")]` and
-  `#![expect(clippy::print_stderr, reason = "...")]`, so a module that
-  prints belongs to a binary, and a library returns what its caller must
-  show. `vlie`, `vlied`, and `vlie-source-conformance-corpus` declare neither: they write
-  through explicit I/O at command boundaries. Where an external protocol type
-  requires a banned `std` type at a wire boundary, annotate that exact
-  site with `#[expect(clippy::disallowed_types, reason = "...")]`.
+  roots (the `main.rs` of `vlie-xtask`, `vlie-bench` and `vlie-oracle`)
+  declare crate-root `#![expect(clippy::print_stdout, reason = "...")]`
+  and `#![expect(clippy::print_stderr, reason = "...")]`, so a module
+  that prints belongs to a binary, and a library returns what its caller
+  must show. `vlie`, `vlied`, and `vlie-source-conformance-corpus`
+  declare neither: they write through explicit I/O at command
+  boundaries. Where an external protocol type requires a banned `std`
+  type at a wire boundary, annotate that exact site with
+  `#[expect(clippy::disallowed_types, reason = "...")]`.
 - Never let the iteration order of an `FxHashMap` or `FxHashSet` reach
   output, a gold file, a diagnostic order or a winner chosen among
   equals: sort first, or use an `IndexMap`, because hash order then

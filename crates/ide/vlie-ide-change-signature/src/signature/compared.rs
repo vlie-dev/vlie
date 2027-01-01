@@ -7,7 +7,9 @@
 use rowan::TextRange;
 use vlie_declaration_index::ClassViewKey;
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_hir_queries::{BinaryOp, DefId, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
+use vlie_hir_queries::{
+    BinaryOp, DefId, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId,
+};
 use vlie_inference_bodies::BodyWithChanges;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_type_model::{PrimitiveType, Type, TypeKind};
@@ -199,7 +201,9 @@ impl<'db> Compared<'_, 'db> {
     /// The primitive that `ty` is or boxes.
     fn number(&self, ty: Type<'db>) -> Option<PrimitiveType> {
         self.primitive(ty).or_else(|| match ty.kind(self.db) {
-            TypeKind::Applied { base, .. } => vlie_inference_bodies::boxed_primitive_of(self.db, *base),
+            TypeKind::Applied { base, .. } => {
+                vlie_inference_bodies::boxed_primitive_of(self.db, *base)
+            }
             _ => None,
         })
     }

@@ -318,7 +318,10 @@ pub fn label(argument: &SyntaxNode) -> Option<(SmolStr, SyntaxNode)> {
         .children_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
         .find(|token| !token.kind().is_trivia())?;
-    Some((vlie_parse_queries::identifier_name(token.text()).into(), name))
+    Some((
+        vlie_parse_queries::identifier_name(token.text()).into(),
+        name,
+    ))
 }
 
 /// Whether `node` can follow the parentheses of a call: a lambda, with the

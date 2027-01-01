@@ -35,12 +35,7 @@ fn details(found: &Completions, label: &str) -> Vec<String> {
 }
 
 /// The completions after the `this.` that follows `anchor` in `text`.
-fn after_this(
-    db: &TestDb,
-    file: vlie_salsa::SourceFile,
-    text: &str,
-    anchor: &str,
-) -> Completions {
+fn after_this(db: &TestDb, file: vlie_salsa::SourceFile, text: &str, anchor: &str) -> Completions {
     let base = text.find(anchor).unwrap();
     let dot = base + text[base..].find("this.").unwrap() + "this.".len();
     completion(db.db(), file, TextSize::from(dot as u32))

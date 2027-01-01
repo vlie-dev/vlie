@@ -24,9 +24,9 @@ use std::path::Path;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
-use vlie_binary_declarations::class_stub::ClassStub;
 use crate::jar::{JarReadError, MetadataBudget};
 use crate::kotlin_project_structure::ProjectStructure;
+use vlie_binary_declarations::class_stub::ClassStub;
 use vlie_metadata_kotlin::kotlin_proto::Flavor;
 
 /// What a `.klib` declares.
@@ -201,9 +201,11 @@ fn read_components<R: Read + Seek>(
         let (prefix, contents) = &components[component];
         let facade = facade_name(package, &component_identity(prefix, contents), stem);
         let bytes = budget.read(archive.by_index(i)?)?;
-        let Ok(fragment) =
-            vlie_metadata_kotlin::kotlin_builtins::parse_fragment(&bytes, Flavor::Klib, Some(&facade))
-        else {
+        let Ok(fragment) = vlie_metadata_kotlin::kotlin_builtins::parse_fragment(
+            &bytes,
+            Flavor::Klib,
+            Some(&facade),
+        ) else {
             continue;
         };
         let (_, contents) = &mut components[component];
@@ -345,5 +347,4 @@ mod tests {
             assert!(fragment_path(name).is_none(), "{name}");
         }
     }
-
 }

@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 pub use options::{options_for, options_or_default};
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_sync_dispatch::{ConfigError, FormatConfigs};
 use vlie_salsa::VlieDatabase;
+use vlie_sync_dispatch::{ConfigError, FormatConfigs};
 use vlie_vfs::{FileLanguage, Vfs};
 
 /// Options driving a `vlie fmt` invocation.
@@ -568,5 +568,4 @@ mod tests {
                 .is_empty()
         );
     }
-
 }

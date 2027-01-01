@@ -29,14 +29,14 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — the shared lex, all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                              |
-| Owning crates  | `vlie-parse-queries` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                                 |
+| Owning crates  | `vlie-parse-queries` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                          |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
 ## Scope
 
-`crates/syntax/vlie-parse-queries/src/queries.rs` owns the Salsa-tracked parse
-queries, the `ParseResult` value type, the open-document incremental
-edit bridge, memo-capacity tuning, and the five Phase 0
+`crates/syntax/vlie-parse-queries/src/queries.rs` owns the Salsa-tracked
+parse queries, the `ParseResult` value type, the open-document
+incremental edit bridge, memo-capacity tuning, and the five Phase 0
 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST
 validation rules belong to `SPC-0480`, and body-level reparse mechanics
 belong to `SPC-0430` and `SPC-0170`.
@@ -52,12 +52,13 @@ pub struct ParseResult {
 ```
 
 - **Crate ownership (`REQ-9101`)**: All tracked parse and Phase 0
-  diagnostic queries live in `vlie-parse-queries` rather than `vlie-salsa` so
-  `vlie-salsa` has no upward dependency on parser, HIR, or semantic
-  crates (`SPC-0110`). This means `vlie-parse-queries` depends directly on
-  `vlie-salsa` and `salsa` (so `vlie-parse-queries` cannot be built
-  independently of Salsa) and callers needing database-backed parses
-  depend on `vlie-parse-queries` rather than `vlie-salsa` alone.
+  diagnostic queries live in `vlie-parse-queries` rather than
+  `vlie-salsa` so `vlie-salsa` has no upward dependency on parser, HIR,
+  or semantic crates (`SPC-0110`). This means `vlie-parse-queries`
+  depends directly on `vlie-salsa` and `salsa` (so `vlie-parse-queries`
+  cannot be built independently of Salsa) and callers needing
+  database-backed parses depend on `vlie-parse-queries` rather than
+  `vlie-salsa` alone.
 - **Rowan and Salsa query boundary (`REQ-1801`)**: `ParseResult` stores
   a `Send + Sync` `Arc<rowan::GreenNode>` rather than a `!Send + !Sync`
   `Rc`-backed `SyntaxNode`; Salsa enforces this boundary at compile time
@@ -286,11 +287,11 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   `KDuplicateSuspendModifier` and `KNullableTypeMultiple` still re-run
   it when they change.
 - **Caller-side open-file gating and consumer contract (`REQ-1837`,
-  `REQ-1838`)**: Diagnostics live outside the IDE owner crates (`SPC-0220`),
-  and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks
-  an open-file set inside Salsa. Instead, callers enforce open-file and
-  explicit-request gating outside the parse queries: `vlie-lsp` tracks
-  open documents in `ServerState.open`
+  `REQ-1838`)**: Diagnostics live outside the IDE owner crates
+  (`SPC-0220`), and neither `syntax_check_diagnostics` nor
+  `syntax_diagnostics` checks an open-file set inside Salsa. Instead,
+  callers enforce open-file and explicit-request gating outside the
+  parse queries: `vlie-lsp` tracks open documents in `ServerState.open`
   (`crates/app/vlie-lsp-session/src/server.rs`) and publishes push
   diagnostics (`crates/app/vlie-lsp-session/src/delivery.rs`) for open
   files, plus the closed files that still hold a nonempty report an edit
@@ -308,8 +309,8 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   diagnostics unless explicitly requested. Background indexing,
   including workspace scans, persisted-index loads, and usage
   collection, never runs either query, so
-  `vlie_parse_queries::counters::SYNTAX_CHECK_FILES` stays zero until a file is
-  opened or requested.
+  `vlie_parse_queries::counters::SYNTAX_CHECK_FILES` stays zero until a
+  file is opened or requested.
 
 ## Failure paths
 

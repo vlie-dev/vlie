@@ -362,7 +362,8 @@ deterministic file-position order preserves reproducible output.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
-  tests/crates/vlie-tests/tests/it/exit_codes.rs, tests/crates/vlie-tests/tests/it/usage_public.rs,
+  tests/crates/vlie-tests/tests/it/exit_codes.rs,
+  tests/crates/vlie-tests/tests/it/usage_public.rs,
   crates/app/vlied/src/main.rs,
   crates/app/vlied-engine/src/refactor/tests.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
@@ -414,8 +415,10 @@ formats.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/exit_codes.rs, tests/crates/vlie-tests/tests/it/usage_public.rs,
-  tests/crates/vlie-tests/tests/it/cli_public.rs, tests/crates/vlied-tests/tests/it/main.rs]
+- tests: [tests/crates/vlie-tests/tests/it/exit_codes.rs,
+  tests/crates/vlie-tests/tests/it/usage_public.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs,
+  tests/crates/vlied-tests/tests/it/main.rs]
 
 Every CLI command MUST report a usage error by printing
 `vlie: <what was wrong>` and the command's one-line usage to standard
@@ -514,8 +517,10 @@ transitively and terminate even on cyclic declarations.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs, tests/crates/vlie-tests/tests/it/terminal_public.rs,
-  tests/crates/vlie-tests/tests/it/cli_public.rs, tests/crates/vlie-tests/tests/it/check_cli.rs]
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/terminal_public.rs,
+  tests/crates/vlie-tests/tests/it/cli_public.rs,
+  tests/crates/vlie-tests/tests/it/check_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When its standard input or output is not a terminal, a command MUST NOT
@@ -532,7 +537,8 @@ prompt hangs its session until a timeout (the owner's instruction of
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-tests/tests/it/trust_cli.rs, tests/crates/vlie-tests/tests/it/terminal_public.rs]
+  tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/terminal_public.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When standard output is not a terminal and the caller has not explicitly
@@ -773,7 +779,8 @@ decide whether to apply them without re-reading the target source files.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
@@ -781,8 +788,8 @@ decide whether to apply them without re-reading the target source files.
 
 Every `vlie` CLI subcommand MUST delegate analysis to the same shared
 analysis and service-layer entry points—hosted by `vlied` or invoked
-directly through `vlie-analysis` and the IDE owner crates—that the LSP server
-uses, with no separate CLI-only analysis implementation.
+directly through `vlie-analysis` and the IDE owner crates—that the LSP
+server uses, with no separate CLI-only analysis implementation.
 
 Sharing one analysis pipeline between CLI subcommands, the LSP server,
 and the `vlied` daemon guarantees that diagnostics, navigation, and
@@ -921,7 +928,8 @@ the floor is serialized or written.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
+- tests:
+  [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
@@ -1226,8 +1234,7 @@ changes under `--check` and `--diff`.
   tests/crates/vlie-tests/tests/it/agent_daemon.rs,
   tests/crates/vlie-tests/tests/it/agent_daemon_status.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  src/hook.rs]
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs, src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1447,7 +1454,8 @@ text by default, including in `--watch` mode.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
+- tests:
+  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
 
 `cargo xtask check-corpus` MUST compare `vlie check` output on real
@@ -1461,7 +1469,8 @@ baseline path MUST be relative to the workspace root.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
+- tests:
+  [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
   tests/crates/vlie-corpus-tests/tests/it/cli.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
@@ -1581,7 +1590,8 @@ context MUST NOT change the output or performance of the other formats.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+- tests:
+  [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
@@ -1599,7 +1609,8 @@ diagnostics whose codes have no fix.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+- tests:
+  [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,

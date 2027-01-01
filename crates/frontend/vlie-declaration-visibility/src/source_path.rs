@@ -13,7 +13,9 @@
 use smol_str::SmolStr;
 use vlie_salsa::{CompilationId, Db, FileCompilations, FileId};
 
-use crate::compilation_scope::{compilation_distance, compilation_of_file, own_module_closure, sees_other_module};
+use crate::compilation_scope::{
+    compilation_distance, compilation_of_file, own_module_closure, sees_other_module,
+};
 
 /// The distance of a file on the first entry of the reader's own source path.
 /// Each later entry adds one, so the entries rank in the order given, after

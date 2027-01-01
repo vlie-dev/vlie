@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
-use vlie_declaration_types::ItemLoc;
 use crate::decl_queries::{ClassViewKey, NestedLookup, declared_nested_type_id_in};
+use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{ItemTree, TypeRef};
 
 /// Which enclosing class type parameters a written name can see. Member

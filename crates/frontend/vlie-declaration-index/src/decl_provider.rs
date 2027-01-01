@@ -9,6 +9,7 @@
 mod bytecode;
 mod bytecode_members;
 mod bytecode_supertypes;
+mod error;
 pub mod kotlin_api;
 mod kotlin_builtins;
 mod kotlin_builtins_members;
@@ -22,14 +23,8 @@ mod source_supertypes;
 #[cfg(test)]
 mod tests;
 mod type_decl;
-mod error;
 
-
-pub(crate) use vlie_declaration_types::bytecode_mapping::{binary_class_segments, split_stub_fqn};
-pub use vlie_declaration_types::item_nav::{
-    ClassWalk, ClassWalkEvent, class_member, compute_fqn, function_item, navigate_class_item,
-    walk_class,
-};
+pub use error::ErrorDecl;
 pub use kotlin_api::{
     KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion, class_gives_way,
     script_property_api_availability, source_api_availability, source_property_api_availability,
@@ -45,8 +40,16 @@ pub use schema::SchemaDecl;
 pub use source::SourceTypeDecl;
 pub use source_supertypes::expand_alias_in;
 pub use type_decl::{TypeDecl, TypeDeclKind};
-pub use error::ErrorDecl;
-pub(crate) use vlie_declaration_types::{CompanionFact, DeclKind, InlineParamKind, ItemLoc, JavaMemberNullabilityInfo, JavaNullabilityScopes, MemberDecl, MemberDeclKind, ParamDecl, SYNTHETIC_ENUM_ENTRIES_INDEX, SourceLocation, SupertypeTypeArg, TypeParamDecl, inline_param_kind};
+pub(crate) use vlie_declaration_types::bytecode_mapping::{binary_class_segments, split_stub_fqn};
+pub use vlie_declaration_types::item_nav::{
+    ClassWalk, ClassWalkEvent, class_member, compute_fqn, function_item, navigate_class_item,
+    walk_class,
+};
+pub(crate) use vlie_declaration_types::{
+    CompanionFact, DeclKind, InlineParamKind, ItemLoc, JavaMemberNullabilityInfo,
+    JavaNullabilityScopes, MemberDecl, MemberDeclKind, ParamDecl, SYNTHETIC_ENUM_ENTRIES_INDEX,
+    SourceLocation, SupertypeTypeArg, TypeParamDecl, inline_param_kind,
+};
 
 use std::fmt::Debug;
 use std::sync::Arc;
@@ -269,7 +272,11 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     }
 
     /// Whether the member at `member_index` is deprecated, and for removal.
-    fn member_deprecation(&self, _db: &dyn Db, _member_index: u32) -> vlie_binary_declarations::Deprecation {
+    fn member_deprecation(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> vlie_binary_declarations::Deprecation {
         vlie_binary_declarations::Deprecation::None
     }
 
@@ -307,7 +314,11 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     }
 
     /// Whether the member at `member_index` is a preview API.
-    fn member_preview_api(&self, _db: &dyn Db, _member_index: u32) -> vlie_binary_declarations::PreviewApi {
+    fn member_preview_api(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> vlie_binary_declarations::PreviewApi {
         vlie_binary_declarations::PreviewApi::None
     }
 
@@ -516,7 +527,11 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
 
     /// Decoded Kotlin contract effects from `@kotlin.Metadata` for the member
     /// at `member_index`. Empty when the member carries no metadata contract.
-    fn member_contract(&self, _db: &dyn Db, _member_index: u32) -> Arc<[vlie_declaration_types::ContractEffect]> {
+    fn member_contract(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> Arc<[vlie_declaration_types::ContractEffect]> {
         Arc::from([])
     }
 

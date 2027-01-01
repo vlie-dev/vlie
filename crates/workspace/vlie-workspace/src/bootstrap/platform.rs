@@ -125,8 +125,12 @@ pub(super) fn release_ct_sym(release: u16, java_home: Option<&str>) -> Option<Pa
 pub(super) fn platform_view(release: Option<u16>) -> Option<(PathBuf, Option<u16>)> {
     let jdk = vlie_binary_archives::detect_jdk();
     let image = jdk.path()?;
-    let view = release
-        .and_then(|release| Some((vlie_library_index::jdk_release_view(image, release)?, Some(release))));
+    let view = release.and_then(|release| {
+        Some((
+            vlie_library_index::jdk_release_view(image, release)?,
+            Some(release),
+        ))
+    });
     Some(view.unwrap_or_else(|| (image.to_path_buf(), None)))
 }
 

@@ -190,7 +190,10 @@ pub fn settle(endpoint: &SessionEndpoint, root: &Path) {
 /// A folder with one saved Java file, and a budget no test passes.
 pub fn folder() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().expect("the fixture directory is writable");
-    let root = dir.path().canonicalize().expect("the fixture directory exists");
+    let root = dir
+        .path()
+        .canonicalize()
+        .expect("the fixture directory exists");
     let file = root.join("A.java");
     std::fs::write(&file, "class Saved {}").expect("the fixture source is writable");
     std::fs::write(

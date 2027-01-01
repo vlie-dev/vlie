@@ -30,22 +30,22 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                                                                                                        |
+| Field                | Value                                                                                                                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                                                       |
 | Owning crates        | `vlie-runtime` (`fs.rs`), `vlie-library-index` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`, `cache_writer.rs`, `symbol_cache.rs`), `vlie-store` (`lib.rs`, `lease.rs`, `registry.rs`), `vlie-syntax` (`parser/reparse.rs`), `vlie-parse-queries` (`queries.rs`) |
 
 ## Scope
 
 This specification defines two startup and edit-latency optimizations:
 persistent disk caching and background prefetching of library
-`ClassStub`s and archive indexes in `vlie-library-index`/`vlie-store`, and
-body-level incremental subtree reparsing in `vlie-parse-queries`. General
-persistent workspace storage is specified in SPC-0175 (persistent
-store), parse query semantics are specified in SPC-0470, and workspace
-warm-start benchmarking and CI gates are specified in SPC-0830.
-Standalone file publication for project sync and cache files is owned by
-`vlie-runtime::fs`.
+`ClassStub`s and archive indexes in `vlie-library-index`/`vlie-store`,
+and body-level incremental subtree reparsing in `vlie-parse-queries`.
+General persistent workspace storage is specified in SPC-0175
+(persistent store), parse query semantics are specified in SPC-0470, and
+workspace warm-start benchmarking and CI gates are specified in
+SPC-0830. Standalone file publication for project sync and cache files
+is owned by `vlie-runtime::fs`.
 
 ## Boundary
 
@@ -61,8 +61,8 @@ relative environment paths are ignored. The final fallback is
 cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
 (`STORE_FORMAT_VERSION = 3`).
 
-| Surface                                                                   | Owning module            | Role                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Surface                                                                   | Owning module                    | Role                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `read_class_stub_from_cache` / `write_class_stubs_with_leases`            | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 94`). Reading a missing directory returns `Ok(None)` without creating it.                              |
 | `read_archive_index` / `write_archive_indexes_with_leases`                | `vlie-library-index::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                                                      |
 | `read_jdk_module_descriptors` / `write_jdk_module_descriptors_with_lease` | `vlie-library-index::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 59`).                                                         |
@@ -108,8 +108,8 @@ replacement is visible but its durability is uncertain.
   by `vlie_store::archive_key(&jar_hash, class_path)` — the archive's
   16-byte hash followed by its internal class entry path (such as
   `java/lang/String.class` or `/java.base/java/lang/String.class`). In
-  `vlie-sync-dispatch::resolve::compute_jar_hash`, ZIP archives hash their
-  central directory and other files hash their full bytes with
+  `vlie-sync-dispatch::resolve::compute_jar_hash`, ZIP archives hash
+  their central directory and other files hash their full bytes with
   `xxh3_128`. A JImage header identifies a whole-file digest even when
   its ending bytes resemble a ZIP footer. A ZIP64 locator identifies an
   archive whose entire file is hashed even when the legacy end record
@@ -175,11 +175,11 @@ replacement is visible but its durability is uncertain.
 - **Explicit maintenance and store leases**: `open_stub_cache` and
   `open_stub_cache_at` return an explicit `LibraryCacheLease` (wrapping
   a `vlie_store::StoreLease` with `LeaseKind::Session`) managed in
-  `vlie-library-index::cache_lifecycle`. Query-time reads in `disk_cache` and
-  `symbol_cache` upgrade the readiness registry into a short-lived
-  `ReaderLease` without creating directories or writing to disk; once
-  every session, prefetch, reader, and publisher lease drops, the
-  environment closes and retires from the store registry and the
+  `vlie-library-index::cache_lifecycle`. Query-time reads in
+  `disk_cache` and `symbol_cache` upgrade the readiness registry into a
+  short-lived `ReaderLease` without creating directories or writing to
+  disk; once every session, prefetch, reader, and publisher lease drops,
+  the environment closes and retires from the store registry and the
   readiness registry discards expired weak handles. `Prefetch::replace`
   upgrades an already-open library store in memory without synchronous
   disk I/O on the caller's thread (opening on a background worker thread

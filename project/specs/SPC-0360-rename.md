@@ -21,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                          |
+| Property          | Value                                                                                                                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                                    |
 | Owning crates     | `vlie-ide-rename` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-symbols/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-protocol` (`edits.rs`) |
-| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
+| Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                                  |
 
 ## Scope
 

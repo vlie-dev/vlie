@@ -44,7 +44,9 @@ pub fn is_static_imported_member<'db>(
         ResolvedName::Type(tid) => {
             let decl = vlie_declaration_index::type_decl_from(db, from, tid);
             !decl.kind(db).is_class_like()
-                || decl.modifiers(db).contains(vlie_item_tree::Modifiers::STATIC)
+                || decl
+                    .modifiers(db)
+                    .contains(vlie_item_tree::Modifiers::STATIC)
         }
         _ => true,
     }
@@ -76,7 +78,9 @@ pub(crate) fn is_java_static_importable<'db>(
             decl.member(db, member_index).is_some_and(|member| {
                 let is_static = match member.kind {
                     vlie_declaration_types::MemberDeclKind::EnumConstant => true,
-                    vlie_declaration_types::MemberDeclKind::Field { .. } if owner_is_interface => true,
+                    vlie_declaration_types::MemberDeclKind::Field { .. } if owner_is_interface => {
+                        true
+                    }
                     _ => member.modifiers.contains(vlie_item_tree::Modifiers::STATIC),
                 };
                 is_static && java_import_reaches(db, owner, member.visibility, package)
@@ -142,7 +146,12 @@ pub(super) fn is_method_member<'db>(
     };
     vlie_declaration_index::type_decl_from(db, from, owner)
         .member(db, member_index)
-        .is_some_and(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))
+        .is_some_and(|m| {
+            matches!(
+                m.kind,
+                vlie_declaration_types::MemberDeclKind::Method { .. }
+            )
+        })
 }
 
 /// Whether `candidate` is visible from `from_file`/`from_package`, applying the
@@ -271,7 +280,8 @@ pub(super) fn member_is_visible<'db>(
     from_file: FileId,
     from_package: &str,
 ) -> bool {
-    let Some(member) = vlie_declaration_index::type_decl_from(db, from_file, owner).member(db, member_index)
+    let Some(member) =
+        vlie_declaration_index::type_decl_from(db, from_file, owner).member(db, member_index)
     else {
         return true;
     };

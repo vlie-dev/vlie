@@ -9,7 +9,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vlie_declaration_index::{ClassViewKey, ScopedTypeIndex, canonical_in_view, has_reader_dependent_sources, resolve_type_id_from, resolve_type_id_in_view, type_decl_in, workspace_type_index};
+use vlie_declaration_index::{
+    ClassViewKey, ScopedTypeIndex, canonical_in_view, has_reader_dependent_sources,
+    resolve_type_id_from, resolve_type_id_in_view, type_decl_in, workspace_type_index,
+};
 use vlie_name_resolution::{direct_supertypes_in, resolved_superclass_in};
 use vlie_salsa::{
     ClasspathInput, Compilation, CompilationId, Db, DeclOrigin, FileCompilations, FileId, FqName,
@@ -112,11 +115,9 @@ fn source_classes(db: &dyn Db) -> Vec<TypeId<'_>> {
         .collect();
     let mut next = 0;
     while let Some(&outer) = classes.get(next) {
-        classes.extend(
-            ["Lid", "Extra"]
-                .into_iter()
-                .filter_map(|member| vlie_declaration_index::declared_nested_type_id(db, outer, member)),
-        );
+        classes.extend(["Lid", "Extra"].into_iter().filter_map(|member| {
+            vlie_declaration_index::declared_nested_type_id(db, outer, member)
+        }));
         next += 1;
     }
     classes
@@ -138,9 +139,12 @@ fn readings(db: &dyn Db) -> Vec<String> {
                 superclass.map(|s| name(db, s)),
             ));
         }
-        let member = vlie_declaration_index::resolve_type_id_in_view(db, view, "com.example", "Box")
-            .and_then(|outer| vlie_declaration_index::declared_nested_type_id_in(db, view, outer, "Lid"))
-            .map(|lid| name(db, canonical_in_view(db, view, lid)));
+        let member =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "com.example", "Box")
+                .and_then(|outer| {
+                    vlie_declaration_index::declared_nested_type_id_in(db, view, outer, "Lid")
+                })
+                .map(|lid| name(db, canonical_in_view(db, view, lid)));
         out.push(format!("{compilation}: Box.Lid is {member:?}"));
     }
     out
@@ -268,8 +272,11 @@ fn a_dollar_named_source_class_reads_the_patchs_member_class() {
     toggle_patch(&sources, &fixture_jar(), |db, patched| {
         let source = workspace_type_index(db).lookup("com.example", "Box$Lid")[0];
         let view = ClassViewKey::of_compilation(db, id("test"));
-        let member = vlie_declaration_index::resolve_type_id_in_view(db, view, "com.example", "Box")
-            .and_then(|outer| vlie_declaration_index::declared_nested_type_id_in(db, view, outer, "Lid"));
+        let member =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "com.example", "Box")
+                .and_then(|outer| {
+                    vlie_declaration_index::declared_nested_type_id_in(db, view, outer, "Lid")
+                });
         let read = canonical_in_view(db, view, source);
         if patched {
             assert_eq!(Some(read), member);
@@ -356,7 +363,10 @@ fn platform_class_wins_over_main_output_when_compiling_tests() {
                 FqName::new(package.into(), Box::new([name.into()])),
             );
             assert_eq!(resolve_type_id_from(db, file, package, name), Some(tid));
-            assert_eq!(vlie_declaration_index::canonical_in_view(db, view, source), tid);
+            assert_eq!(
+                vlie_declaration_index::canonical_in_view(db, view, source),
+                tid
+            );
             if stub == sctp {
                 let owner = resolve_type_id_from(db, file, "io.sctp", "MainUse").unwrap();
                 let decl = type_decl_in(db, view, owner);

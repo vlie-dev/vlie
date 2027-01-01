@@ -15,14 +15,18 @@ use std::borrow::Cow;
 #[cfg(test)]
 use std::cell::Cell;
 
-use vlie_constant_evaluation::kotlin_intrinsics::{compare_to, inc_dec, kotlin_equals, string_get};
-use vlie_constant_evaluation::kotlin_literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
 use resolve::NamedIntrinsic;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
+use vlie_constant_evaluation::kotlin_intrinsics::{compare_to, inc_dec, kotlin_equals, string_get};
+use vlie_constant_evaluation::kotlin_literals::{
+    is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal,
+};
 use vlie_core::TargetVersions;
+use vlie_hir_queries::{
+    BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp,
+};
 use vlie_item_tree::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree};
-use vlie_hir_queries::{BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
 use vlie_salsa::{Db, FileId, JvmString, SourceFile, TypeId};
 use vlie_type_model::constant::{
     BinaryOperator, Constant, ConstantString, MAX_KEPT_UNITS, UnaryOperator, UnsignedConstant,
@@ -79,10 +83,15 @@ pub(super) fn property<'db>(
             let Item::Property(property) = tree.items.get(member_index as usize)? else {
                 return None;
             };
-            (vlie_declaration_types::ItemLoc::top_level(member_index), 0, property)
+            (
+                vlie_declaration_types::ItemLoc::top_level(member_index),
+                0,
+                property,
+            )
         } else {
             let loc = vlie_declaration_index::locate_class_path(tree, &owner.fqn(db).class_path)?;
-            let MemberItem::Property(property) = vlie_declaration_index::class_member(tree, &loc, member_index)?
+            let MemberItem::Property(property) =
+                vlie_declaration_index::class_member(tree, &loc, member_index)?
             else {
                 return None;
             };

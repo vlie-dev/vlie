@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_lsp_scheduling::gates::GateMark;
 use vlie_lsp::session::{SessionEndpoint, SessionError};
+use vlie_lsp_scheduling::gates::GateMark;
 use vlie_salsa::{CallCancellation, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{OverlayError, StagedChange, StagedSnapshot, StagedTurns};
 use vlie_vfs::Vfs;

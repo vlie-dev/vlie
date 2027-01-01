@@ -15,7 +15,9 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 
 use vlie_binary_declarations::class_stub::ClassStub;
-use vlie_binary_declarations::kotlin_model::{KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinVisibility};
+use vlie_binary_declarations::kotlin_model::{
+    KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinVisibility,
+};
 use vlie_metadata_kotlin::kotlin_names::receiver_key;
 
 /// The receiver key of an extension every value can take: one declared on

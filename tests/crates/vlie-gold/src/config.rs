@@ -24,12 +24,13 @@ pub(crate) fn apply_fixture_config(
             .iter()
             .map(smol_str::SmolStr::new)
             .collect();
-        let host = vlie_extension_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
-            HeaderError {
-                line: 1,
-                message: error.to_string(),
-            }
-        })?;
+        let host =
+            vlie_extension_starlark::StarlarkHost::from_sources(&sources).map_err(|error| {
+                HeaderError {
+                    line: 1,
+                    message: error.to_string(),
+                }
+            })?;
         db.db_mut()
             .set_extension_host(std::sync::Arc::new(host), enable, Default::default());
     }

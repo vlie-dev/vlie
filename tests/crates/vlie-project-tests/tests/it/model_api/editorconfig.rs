@@ -237,7 +237,11 @@ struct Matcher {
 impl Matcher {
     fn new(name: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
-        std::fs::write(root.path().join(".editorconfig"), format!("root=true\n[{name}]\nmatched=yes\n")).unwrap();
+        std::fs::write(
+            root.path().join(".editorconfig"),
+            format!("root=true\n[{name}]\nmatched=yes\n"),
+        )
+        .unwrap();
         Self { root }
     }
 
@@ -253,14 +257,25 @@ fn matches(name: &str, relative: &str) -> bool {
 #[test]
 fn only_the_preamble_sets_root() {
     let outer = tempfile::tempdir().unwrap();
-    std::fs::write(outer.path().join(".editorconfig"), "root=true\n[*]\nfrom_outer=yes\n").unwrap();
+    std::fs::write(
+        outer.path().join(".editorconfig"),
+        "root=true\n[*]\nfrom_outer=yes\n",
+    )
+    .unwrap();
     let inner = outer.path().join("inner");
     std::fs::create_dir(&inner).unwrap();
     let file = inner.join("A.kt");
-    std::fs::write(inner.join(".editorconfig"), "root = false\nROOT = True\n[*]\n").unwrap();
+    std::fs::write(
+        inner.join(".editorconfig"),
+        "root = false\nROOT = True\n[*]\n",
+    )
+    .unwrap();
     assert_eq!(editorconfig_properties(&file).get("from_outer"), None);
     std::fs::write(inner.join(".editorconfig"), "[*]\nroot = true\n").unwrap();
-    assert_eq!(editorconfig_properties(&file).get("from_outer"), Some("yes"));
+    assert_eq!(
+        editorconfig_properties(&file).get("from_outer"),
+        Some("yes")
+    );
 }
 
 /// EditorConfig's `**` matches any string, `/` included, wherever it sits.

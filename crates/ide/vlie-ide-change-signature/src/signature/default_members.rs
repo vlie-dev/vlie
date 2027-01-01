@@ -4,8 +4,8 @@
 //! The classes and parameters that the names in a default argument
 //! expression mean in the declaring class.
 
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::MemberId;
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind::*;
@@ -22,7 +22,13 @@ impl<'db> Reader<'_, 'db> {
         crate::moniker::param_type_refs(self.db, self.primary.view, member.owner, member.index)
             .iter()
             .map(|ty| {
-                vlie_inference_bodies::resolve_member_type_ref(self.db, &fim, member.owner, member.index, ty)
+                vlie_inference_bodies::resolve_member_type_ref(
+                    self.db,
+                    &fim,
+                    member.owner,
+                    member.index,
+                    ty,
+                )
             })
             .collect()
     }

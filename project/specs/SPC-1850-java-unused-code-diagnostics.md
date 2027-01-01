@@ -10,10 +10,10 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                  |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                               |
-| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                          |
+| Field                         | Value                                                                                                                                                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                    |
+| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                               |
 | Emitting crates               | `vlie-analysis-annotations-java` (`unused_imports.rs`) for `J50001`; `vlie-cfg-model` (`liveness.rs`) and `vlie-cfg-queries` (`unused_locals.rs`) for `J50002` and `J50003`; quick-fix and source-action consumers in `vlie-ide-extract-local` (`fixes.rs`) |
 
 ## Scope
@@ -113,9 +113,10 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
 ### Liveness candidates
 
 `J50002` and `J50003` read the backward liveness analysis over a body's
-CFG (`vlie_cfg_queries::liveness`, `SPC-0620`), run by `flow_diagnostics` only
-when at least one of them is enabled for the file and the body parses
-cleanly. A local is a candidate when all of these hold:
+CFG (`vlie_cfg_queries::liveness`, `SPC-0620`), run by
+`flow_diagnostics` only when at least one of them is enabled for the
+file and the body parses cleanly. A local is a candidate when all of
+these hold:
 
 - A `Stmt::Let` binding a plain name with no subpattern declares it,
   from a `LOCAL_VAR_DECL` or a `DECLARATOR` in one, in a block reachable

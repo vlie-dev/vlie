@@ -30,10 +30,14 @@ use vlie_inference_candidate_mapping_kotlin::candidate_preparation::property_of_
 use vlie_inference_candidate_mapping_kotlin::candidate_preparation::substitute_kotlin_result_type;
 use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type;
 use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_not_invokable;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::has_static_property;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_function_value_type;
 use vlie_inference_context::utils::owner_is_java;
 use vlie_inference_context::utils::record_postponed_bindings;
 use vlie_inference_context::utils::substitute_type_params;
 use vlie_inference_context::utils::type_contains_any_postponed;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type;
 use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
 use vlie_inference_functional::receiver_call_constraints::extract_postponed_bindings;
 use vlie_inference_functional::receiver_call_constraints::has_inferred_argument;
@@ -62,10 +66,6 @@ use vlie_inference_references_kotlin::qualified_call_candidates::record_builder_
 use vlie_inference_references_kotlin::qualified_call_candidates::record_kotlin_invocation_facts;
 use vlie_inference_references_kotlin::qualified_call_candidates::return_position_lambda_args_for;
 use vlie_inference_references_kotlin::qualified_call_candidates::type_literals_by_references;
-use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss;
-use vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type;
-use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::has_static_property;
-use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_function_value_type;
 use vlie_inference_type_attribution::invocation_types::classifier_invoke_receiver;
 use vlie_inference_type_attribution::invocation_types::is_extension_function;
 use vlie_inference_type_attribution::invocation_types::is_lexical_function_value;
@@ -764,9 +764,10 @@ pub fn receiver_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .copied()
             .unwrap_or(scopes.root),
     };
-    let given = vlie_inference_candidate_mapping_kotlin::extension_member_lookup::all_member_extensions(
-        ctx, expr, name, access,
-    );
+    let given =
+        vlie_inference_candidate_mapping_kotlin::extension_member_lookup::all_member_extensions(
+            ctx, expr, name, access,
+        );
     // Only a call can invoke a value; a property access reads no such one.
     let takes_values = matches!(access, ReceiverAccess::Call);
     let extensions = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {

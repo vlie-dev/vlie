@@ -12,13 +12,15 @@ use vlie_salsa::{Db, FileId, TypeId};
 
 use vlie_declaration_index::decl_provider::expand_alias_in;
 use vlie_declaration_index::decl_queries::{ClassViewKey, declared_nested_type_id_in};
-use vlie_item_tree::FileTypes;
 use vlie_declaration_index::declaration_resolver::{TypeScope, class_named};
-use vlie_item_tree::item_tree::{ClassItem, Item, ItemTree, MemberItem, Name, Nullability, TypeRef};
-use vlie_item_tree::queries::item_tree;
-use vlie_item_tree::ImportItem;
-use vlie_declaration_types::ItemLoc;
 use vlie_declaration_index::kotlin_builtin_type_id_from;
+use vlie_declaration_types::ItemLoc;
+use vlie_item_tree::FileTypes;
+use vlie_item_tree::ImportItem;
+use vlie_item_tree::item_tree::{
+    ClassItem, Item, ItemTree, MemberItem, Name, Nullability, TypeRef,
+};
+use vlie_item_tree::queries::item_tree;
 
 /// What a written type is once its typealiases are expanded.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

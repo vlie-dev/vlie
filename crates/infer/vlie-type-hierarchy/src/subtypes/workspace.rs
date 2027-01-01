@@ -10,9 +10,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::Expr;
+use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 use vlie_source_index::subtype_edges::{Subtype, file_type_edges, simple_name};
 use vlie_source_index::word_filter::may_spell;
-use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
 use crate::supertypes::direct_supertypes;
 
@@ -56,7 +56,8 @@ pub fn workspace_named_subtypes_in_view<'db>(
     }
     let matches_tid = |sup: TypeId<'db>| {
         sup == tid
-            || (view != ClassViewKey::POOL && vlie_declaration_index::canonical_in_view(db, view, sup) == tid)
+            || (view != ClassViewKey::POOL
+                && vlie_declaration_index::canonical_in_view(db, view, sup) == tid)
     };
     if let Some(name) = tid.fqn_ref(db).class_path.last()
         && is_spelled(db, tid)
@@ -271,7 +272,9 @@ pub fn file_named_types<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<TypeId<'d
                 .iter()
                 .rev()
                 .filter_map(|member| match member {
-                    vlie_item_tree::MemberItem::Nested(nested) => Some((nested.as_ref(), path.clone())),
+                    vlie_item_tree::MemberItem::Nested(nested) => {
+                        Some((nested.as_ref(), path.clone()))
+                    }
                     _ => None,
                 }),
         );

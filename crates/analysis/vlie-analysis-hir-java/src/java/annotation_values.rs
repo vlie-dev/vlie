@@ -13,9 +13,9 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::WellKnownType;
 use vlie_syntax_kind::SyntaxKind;
 
+use vlie_analysis_annotations_java::annotation_values::{ValueKind, check_annotation};
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
-use vlie_analysis_annotations_java::annotation_values::{ValueKind, check_annotation};
 
 /// See the module documentation.
 pub struct LocalAnnotationValueCheck;
@@ -32,7 +32,9 @@ impl HirFileCheck for LocalAnnotationValueCheck {
     fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let db = cx.db();
         let local_kind = |func, binding| {
-            let ty = *vlie_inference_bodies::inference(db, func).binding_types.get(binding)?;
+            let ty = *vlie_inference_bodies::inference(db, func)
+                .binding_types
+                .get(binding)?;
             Some(match ty.kind(db) {
                 vlie_type_model::TypeKind::Primitive(p) => {
                     use vlie_type_model::PrimitiveType as P;

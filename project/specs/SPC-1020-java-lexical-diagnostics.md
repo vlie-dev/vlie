@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)                                                                |
-| Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                                |
+| Field                         | Value                                                                                                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implemented codes (`kind.rs`) | **29** descriptors (**27** `Error`, **2** `Warning`), all emitted (`J00001`–`J00019`, `J00021`–`J00022`, `J00024`, `J00027`–`J00033`)                                                                       |
+| Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                                       |
 | Emitting crates               | `vlie-lexing` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-syntax-check-java` (`literals.rs`, `text_block.rs`) |
 
 All 29 emitted codes in theme `00` have active descriptors in
@@ -77,8 +77,9 @@ descriptors in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
   `DiagnosticKind` attached to the token's byte range, and `JavaCursor`
   (`lexer/java_cursor.rs`) collects malformed `\u` escapes across the
   entire file (comments included). `lexer_diagnostics`
-  (`crates/syntax/vlie-parse-queries/src/queries.rs`) surfaces these alongside
-  `J00033` byte-decoding errors from `SourceFile::undecodable`.
+  (`crates/syntax/vlie-parse-queries/src/queries.rs`) surfaces these
+  alongside `J00033` byte-decoding errors from
+  `SourceFile::undecodable`.
 - **Total recovery**: The lexer advances on malformed source and returns
   a complete token stream to the parser (`REQ-4069`). If token dispatch
   stalls, the lexer driver asserts in debug builds. In release builds it

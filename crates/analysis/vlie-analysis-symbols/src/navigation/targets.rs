@@ -76,7 +76,10 @@ pub fn def_name<'db>(
 /// Where the type or member `kind` is declared, or `None` for a local or a
 /// library declaration. A source declaration has one copy, so no view
 /// changes the answer.
-pub fn def_location(db: &dyn Db, kind: &DefKind<'_>) -> Option<vlie_declaration_types::SourceLocation> {
+pub fn def_location(
+    db: &dyn Db,
+    kind: &DefKind<'_>,
+) -> Option<vlie_declaration_types::SourceLocation> {
     let pool = vlie_declaration_index::ClassViewKey::POOL;
     match kind {
         DefKind::TypeAlias(loc) => {
@@ -169,9 +172,10 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             // A binding lowered from a raw token, such as a for-each
             // variable, has only the range of its name.
             let Some(ptr) = body.source_map.binding_source(*binding).cloned().flatten() else {
-                let name = body
-                    .source_map
-                    .binding_name_range_at(*binding, vlie_hir_queries::body_base_offset(db, *body_owner))?;
+                let name = body.source_map.binding_name_range_at(
+                    *binding,
+                    vlie_hir_queries::body_base_offset(db, *body_owner),
+                )?;
                 return Some(NavTarget {
                     file: body_owner.file(db),
                     full_range: name,
@@ -181,7 +185,8 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             let source = db.lookup_file(body_owner.file(db))?;
             let parse = vlie_parse_queries::queries::full_cst(db, source);
             let root = SyntaxNode::new_root(parse.green().clone());
-            let node = ptr.node_in_file(&root, vlie_hir_queries::body_base_offset(db, *body_owner))?;
+            let node =
+                ptr.node_in_file(&root, vlie_hir_queries::body_base_offset(db, *body_owner))?;
             let spellings = crate::spelling::Spellings::of(db, kind)?;
             let focus = crate::spelling::name_token(
                 &node,
@@ -196,8 +201,8 @@ pub fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
         }
         DefKind::Package(_) => None,
         DefKind::TypeParam { owner, index } => {
-            let location =
-                type_decl(db, vlie_declaration_index::ClassViewKey::POOL, *owner).source_location(db)?;
+            let location = type_decl(db, vlie_declaration_index::ClassViewKey::POOL, *owner)
+                .source_location(db)?;
             let class = declaration_node(db, location.file, location.ast_id)?;
             let parameter = type_parameters(&class).nth(usize::from(*index))?;
             Some(NavTarget {
@@ -243,7 +248,9 @@ pub fn header_parameter(
         (SyntaxKind::RECORD_DECL, vlie_declaration_types::MemberDeclKind::Method { .. }) => {
             decl.member_param_count(db, member.index) == Some(0)
         }
-        (SyntaxKind::KT_CLASS_DECL, vlie_declaration_types::MemberDeclKind::Property { .. }) => true,
+        (SyntaxKind::KT_CLASS_DECL, vlie_declaration_types::MemberDeclKind::Property { .. }) => {
+            true
+        }
         _ => false,
     };
     if !implied {
@@ -319,10 +326,16 @@ fn component_field<'db>(
     binding: vlie_hir_queries::BindingId<'db>,
 ) -> Option<DefKind<'db>> {
     let source = db.lookup_file(body_owner.file(db))?;
-    let root = SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, source).green().clone());
-    let component =
-        body.source_map
-            .binding_node(binding, &root, vlie_hir_queries::body_base_offset(db, body_owner))?;
+    let root = SyntaxNode::new_root(
+        vlie_parse_queries::queries::full_cst(db, source)
+            .green()
+            .clone(),
+    );
+    let component = body.source_map.binding_node(
+        binding,
+        &root,
+        vlie_hir_queries::body_base_offset(db, body_owner),
+    )?;
     let name = header_name(&component)?;
     if body_owner.inner_step(db).is_none() {
         return header_parameter_declared_here(db, source, &name);
@@ -334,7 +347,9 @@ fn component_field<'db>(
             matches!(member, vlie_item_tree::MemberItem::Field(f) if names(&name, f.name.as_str()))
         })?;
     let index = u32::try_from(index).ok()?;
-    Some(DefKind::Field(vlie_hir_queries::MemberId::new(owner, index)))
+    Some(DefKind::Field(vlie_hir_queries::MemberId::new(
+        owner, index,
+    )))
 }
 
 fn declared_property<'db>(
@@ -344,10 +359,16 @@ fn declared_property<'db>(
 ) -> Option<DefKind<'db>> {
     let body = vlie_hir_queries::function_body(db, body_owner);
     let source = db.lookup_file(body_owner.file(db))?;
-    let root = SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, source).green().clone());
-    let node =
-        body.source_map
-            .binding_node(binding, &root, vlie_hir_queries::body_base_offset(db, body_owner))?;
+    let root = SyntaxNode::new_root(
+        vlie_parse_queries::queries::full_cst(db, source)
+            .green()
+            .clone(),
+    );
+    let node = body.source_map.binding_node(
+        binding,
+        &root,
+        vlie_hir_queries::body_base_offset(db, body_owner),
+    )?;
     let declares = match node.kind() {
         SyntaxKind::KT_PROPERTY_DECL => node
             .parent()
@@ -362,7 +383,8 @@ fn declared_property<'db>(
         return body_class_member_declared_here(db, source, &header_name(&node)?);
     }
     let tree = vlie_item_tree::queries::item_tree(db, source);
-    let fqn = vlie_declaration_index::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);
+    let fqn =
+        vlie_declaration_index::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);
     vlie_declaration_index::class_item_for_fqn(tree, &fqn)?;
     let owner =
         vlie_salsa::TypeId::new(db, vlie_salsa::DeclOrigin::Source(body_owner.file(db)), fqn);
@@ -372,7 +394,10 @@ fn declared_property<'db>(
         .iter()
         .find(|member| {
             member.name.as_str() == name.as_str()
-                && matches!(member.kind, vlie_declaration_types::MemberDeclKind::Property { .. })
+                && matches!(
+                    member.kind,
+                    vlie_declaration_types::MemberDeclKind::Property { .. }
+                )
                 && declared_by(db, member, &node)
         })
         .map(|member| crate::symbol::member_symbol(owner, member))
@@ -381,7 +406,11 @@ fn declared_property<'db>(
 /// Whether the property `member` is the one `node` declares: a property
 /// declaration is its own member's location, and a header parameter shares its
 /// class's, so a member extension property of the same name is not it.
-fn declared_by(db: &dyn Db, member: &vlie_declaration_types::MemberDecl, node: &SyntaxNode) -> bool {
+fn declared_by(
+    db: &dyn Db,
+    member: &vlie_declaration_types::MemberDecl,
+    node: &SyntaxNode,
+) -> bool {
     let Some(location) = member.source_location.as_ref() else {
         return false;
     };

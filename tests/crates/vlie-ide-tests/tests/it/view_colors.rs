@@ -65,10 +65,8 @@ fn compiled_unsigned_palette_keeps_kotlin_width_and_java_storage() {
         .join("tests/fixtures/unsigned-palette.jar");
     let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
     let mut db = TestDb::new();
-    let classpath = vlie_salsa::ClasspathInput::new(
-        db.db(),
-        vec![vlie_salsa::JarEntry::new(jar, hash)].into(),
-    );
+    let classpath =
+        vlie_salsa::ClasspathInput::new(db.db(), vec![vlie_salsa::JarEntry::new(jar, hash)].into());
     db.db_mut().set_classpath(classpath);
     db.add_kotlin(
         "package kotlin

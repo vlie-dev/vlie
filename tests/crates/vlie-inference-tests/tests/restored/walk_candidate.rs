@@ -76,8 +76,10 @@ fn inner_class_generic_method_substitutes_enclosing_type_param_in_result() {
         .find_map(|(id, b)| (b.name.as_str() == "inferred").then_some(id))
         .expect("inferred binding");
     let ty = inference.binding_types.get(binding).expect("inferred type");
-    let string_id = vlie_declaration_index::workspace_type_index(db.db()).lookup("java.lang", "String")[0];
-    let integer_id = vlie_declaration_index::workspace_type_index(db.db()).lookup("java.lang", "Integer")[0];
+    let string_id =
+        vlie_declaration_index::workspace_type_index(db.db()).lookup("java.lang", "String")[0];
+    let integer_id =
+        vlie_declaration_index::workspace_type_index(db.db()).lookup("java.lang", "Integer")[0];
     let TypeKind::Applied { args, .. } = ty.kind(db.db()) else {
         panic!("expected Pair<String, Integer>, got {ty:?}");
     };

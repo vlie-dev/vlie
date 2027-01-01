@@ -45,7 +45,8 @@ MUST NOT contain `Rc`, `RefCell`, or `Cell`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 The temporary file of a write-then-rename MUST be named with the process
 id and a per-process counter, never derived from the target path alone,
@@ -57,7 +58,8 @@ so two concurrent writers of one entry never share a temporary file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 A cache directory's destructive validation (version-marker check and
 wipe) MUST run once per process under a lock, not on every read and
@@ -273,7 +275,8 @@ cache management, and a uniform `mise run corpus-check-path`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/failures.rs,
+- tests:
+  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/failures.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
@@ -288,7 +291,8 @@ investigation.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at
 least three real Kotlin JARs, parsing at least ten classes per JAR and
@@ -312,7 +316,8 @@ so the test runs unignored on every platform.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
+- tests:
+  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 

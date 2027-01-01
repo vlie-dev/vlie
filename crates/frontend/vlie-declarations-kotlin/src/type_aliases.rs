@@ -35,12 +35,14 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_type_model::Nullability;
 
-use vlie_declaration_types::kotlin_metadata_type_ref;
-use vlie_declaration_index::decl_queries::{ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in};
+use vlie_declaration_index::decl_queries::{
+    ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in,
+};
 use vlie_declaration_index::declaration_resolver::TypeScope;
+use vlie_declaration_index::source_callables::source_package_aliases;
+use vlie_declaration_types::kotlin_metadata_type_ref;
 use vlie_item_tree::item_tree::{Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
 use vlie_item_tree::queries::item_tree;
-use vlie_declaration_index::source_callables::source_package_aliases;
 
 pub use vlie_declaration_index::TypeAliasLoc;
 
@@ -90,7 +92,9 @@ fn classpath_type_aliases<'db>(
 }
 
 /// Converts Kotlin metadata visibility to the ItemTree [`Visibility`] enum.
-pub fn kotlin_visibility(vis: vlie_binary_declarations::kotlin_model::KotlinVisibility) -> Visibility {
+pub fn kotlin_visibility(
+    vis: vlie_binary_declarations::kotlin_model::KotlinVisibility,
+) -> Visibility {
     use vlie_binary_declarations::kotlin_model::KotlinVisibility as KV;
     match vis {
         KV::Public => Visibility::Public,
@@ -648,9 +652,10 @@ fn declared_alias_api_availability<'db>(
     };
     match loc {
         TypeAliasLoc::Source { file, item_index } => source_type_alias(db, file, item_index)
-            .map_or(vlie_declaration_index::KotlinApiAvailability::ALWAYS, |alias| {
-                source_classifier_api_availability(db, file, &alias.annotations)
-            }),
+            .map_or(
+                vlie_declaration_index::KotlinApiAvailability::ALWAYS,
+                |alias| source_classifier_api_availability(db, file, &alias.annotations),
+            ),
         TypeAliasLoc::Member { owner, index } => {
             let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
                 return vlie_declaration_index::KotlinApiAvailability::ALWAYS;
@@ -659,7 +664,9 @@ fn declared_alias_api_availability<'db>(
                 return vlie_declaration_index::KotlinApiAvailability::ALWAYS;
             };
             let tree = vlie_declaration_index::source_declarations(db, sf);
-            let Some(class_loc) = vlie_declaration_index::locate_class_path(tree, &owner.fqn(db).class_path) else {
+            let Some(class_loc) =
+                vlie_declaration_index::locate_class_path(tree, &owner.fqn(db).class_path)
+            else {
                 return vlie_declaration_index::KotlinApiAvailability::ALWAYS;
             };
             let Some(class) = vlie_declaration_index::navigate_class_item(tree, &class_loc) else {
@@ -691,7 +698,9 @@ pub(crate) fn type_alias_gives_way<'db>(
     from: FileId,
     loc: TypeAliasLoc<'db>,
 ) -> bool {
-    use vlie_declaration_index::decl_provider::kotlin_api::{binary_hidden_since, gives_way, source_hidden_since};
+    use vlie_declaration_index::decl_provider::kotlin_api::{
+        binary_hidden_since, gives_way, source_hidden_since,
+    };
     let hidden_since = match loc {
         TypeAliasLoc::Source { .. } | TypeAliasLoc::Member { .. } => source_alias_item(db, loc)
             .and_then(|(file, alias)| source_hidden_since(db, file, &alias.annotations)),
@@ -729,9 +738,11 @@ pub fn type_alias_api_availability<'db>(
 }
 
 fn resolve_expanded_class<'db>(db: &'db dyn Db, from: FileId, ty: &TypeRef) -> Option<TypeId<'db>> {
-    if let Some(tid) =
-        vlie_declaration_index::declaration_resolver::class_named(db, TypeScope::in_classes(db, from, &[]), ty)
-    {
+    if let Some(tid) = vlie_declaration_index::declaration_resolver::class_named(
+        db,
+        TypeScope::in_classes(db, from, &[]),
+        ty,
+    ) {
         return Some(tid);
     }
     let TypeRef::Named {

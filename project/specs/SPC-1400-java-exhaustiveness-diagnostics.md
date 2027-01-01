@@ -65,14 +65,14 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 - Syntax analysis (`vlie-parse-queries`, `SwitchLabelStructure` in
   `analysis/java/switch.rs`): type-free label structure checks `J22005`,
   `J22010`, `J22011`, and `J22016`.
-- Type inference (`vlie-inference-bodies`, `walk/switch_labels.rs`): type-dependent
-  attribution checks—per label as it is typed (`J22012`–`J22015`,
-  `J22017`) and across all labels of one switch once the body is typed
-  (`J22003`, `J22004`, `J22006`–`J22008`, `J22018`, `J22019`). Because
-  javac checks these during attribution, a label error in a body
-  suppresses that body's flow errors.
-- Flow analysis (`vlie-cfg-queries`): switch coverage checks `J22001` and
-  `J22002` (`exhaustiveness::collect_exhaustiveness`), and
+- Type inference (`vlie-inference-bodies`, `walk/switch_labels.rs`):
+  type-dependent attribution checks—per label as it is typed
+  (`J22012`–`J22015`, `J22017`) and across all labels of one switch once
+  the body is typed (`J22003`, `J22004`, `J22006`–`J22008`, `J22018`,
+  `J22019`). Because javac checks these during attribution, a label
+  error in a body suppresses that body's flow errors.
+- Flow analysis (`vlie-cfg-queries`): switch coverage checks `J22001`
+  and `J22002` (`exhaustiveness::collect_exhaustiveness`), and
   normal-completion-dependent pattern fall-through `J22009`
   (`flow_diagnostics.rs`).
 - **Severity**: All 19 codes (`J22001`–`J22019`) have `Error` severity.
@@ -184,12 +184,12 @@ statement lacking a `default` or total pattern (REQ-5051): any switch
 statement with a pattern or `null` label, or a selector type outside
 legacy constant switches (the
 `InferenceResult::java_exhaustive_switches` set computed by
-`vlie-inference-bodies/src/flow_match.rs`). A legacy constant enum switch statement
-is exempt, whereas adding `case null` makes it enhanced and requires
-every constant or `default`. Open selector types follow `J22001` (so
-`switch (o) { case String s -> ... }` over `Object` fires). Enum
-constants are read from the enum's declaration in source or bytecode,
-nested or top-level.
+`vlie-inference-bodies/src/flow_match.rs`). A legacy constant enum
+switch statement is exempt, whereas adding `case null` makes it enhanced
+and requires every constant or `default`. Open selector types follow
+`J22001` (so `switch (o) { case String s -> ... }` over `Object` fires).
+Enum constants are read from the enum's declaration in source or
+bytecode, nested or top-level.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`)
 - javac ref: `compiler.err.not.exhaustive.statement.details`
@@ -207,8 +207,8 @@ unconditionally exact primitive conversions, and boxing plus widening
 reference conversions under preview, REQ-9753), `J22003` fires
 (REQ-5052). Type-pattern names resolve in the body's scope
 (`resolve_type_ref_in_body_scope` in
-`crates/infer/vlie-inference-diagnostics/src/switch_labels.rs`), not only the
-file's import scope; unresolved labels are skipped.
+`crates/infer/vlie-inference-diagnostics/src/switch_labels.rs`), not
+only the file's import scope; unresolved labels are skipped.
 
 - Level: `Error` | Stage: type inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.pattern.dominated`
@@ -327,11 +327,12 @@ Unnamed patterns (`String _`) declare no variable and do not fire.
 Vlie judges Java statement normal completion in one place
 (`vlie_resolve::completion`) for every completion-dependent diagnostic
 (`J19007`, `J20001`, `J20003`, `J20006`, `J20008`, `J22009`), with no
-syntactic completion estimator in `vlie-parse-queries`. `J22010` stays in
-`vlie-parse-queries` (`SwitchLabelStructure`) because it inspects only whether
-cases contain statements, never whether a block completes normally.
-Revisit this stage split only if javac reports `finally.cannot.complete`
-or `flows.through.to.pattern` outside flow analysis.
+syntactic completion estimator in `vlie-parse-queries`. `J22010` stays
+in `vlie-parse-queries` (`SwitchLabelStructure`) because it inspects
+only whether cases contain statements, never whether a block completes
+normally. Revisit this stage split only if javac reports
+`finally.cannot.complete` or `flows.through.to.pattern` outside flow
+analysis.
 
 - Level: `Error` | Stage: syntax analysis (`vlie-parse-queries`)
 - javac ref: `compiler.err.flows.through.from.pattern`

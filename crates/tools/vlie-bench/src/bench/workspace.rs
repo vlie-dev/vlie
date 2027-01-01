@@ -460,7 +460,9 @@ mod tests {
                 .iter()
                 .all(|file| file.file_name().is_some_and(|n| n != "Ignored.java"))
         );
-        let combined = vlie_sync_dispatch::load_project_config(&out).unwrap().unwrap();
+        let combined = vlie_sync_dispatch::load_project_config(&out)
+            .unwrap()
+            .unwrap();
         for module in combined.modules {
             let root = &module.source_roots[0].path;
             assert!(Path::new(root).is_relative());

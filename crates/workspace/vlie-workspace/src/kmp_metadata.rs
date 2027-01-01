@@ -17,9 +17,9 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use vlie_binary_archives::{CompositeArchive, PlatformResolution};
 use vlie_core::{KmpMetadataVisibility, TargetPlatform};
 use vlie_project_model::{ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig};
-use vlie_binary_archives::{CompositeArchive, PlatformResolution};
 
 /// The composite metadata archives bootstrap has opened, by path: `None`
 /// for an archive that is no composite one.

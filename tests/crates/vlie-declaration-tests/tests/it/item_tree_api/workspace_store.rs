@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
-use vlie_item_tree::persist::{ItemTreeIndex, erased, open_workspace_store, open_workspace_store_in, workspace_store_dir};
+use vlie_item_tree::persist::{
+    ItemTreeIndex, erased, open_workspace_store, open_workspace_store_in, workspace_store_dir,
+};
 
 #[test]
 fn default_workspace_store_opens_the_same_salted_store_as_explicit_cache() {

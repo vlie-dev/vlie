@@ -68,4 +68,3 @@ fn embed_skills() -> io::Result<()> {
     let out = std::env::var_os("OUT_DIR").expect("invariant: Cargo provides OUT_DIR");
     fs::write(Path::new(&out).join("embedded_skills.rs"), generated)
 }
-

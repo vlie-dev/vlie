@@ -8,8 +8,10 @@
 
 use rowan::{NodeOrToken, TextSize};
 use smol_str::SmolStr;
-use vlie_item_tree::{ArgumentMappingError, LastArgument, MappedParam, map_each_kotlin_argument, unfilled_parameter};
 use vlie_binary_declarations::KotlinValueParam;
+use vlie_item_tree::{
+    ArgumentMappingError, LastArgument, MappedParam, map_each_kotlin_argument, unfilled_parameter,
+};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 

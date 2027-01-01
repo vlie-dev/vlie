@@ -7,10 +7,10 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_item_tree::{ClassKind, Visibility};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::{ClassKind, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, VlieDatabase};
 
@@ -18,7 +18,11 @@ use vlie_ide_symbol_queries::archive::LibraryDocument;
 use vlie_ide_symbol_queries::callables::CallableTarget;
 use vlie_ide_symbol_queries::hierarchy::{HierarchyItem, body_class_target, dotted, supertypes};
 use vlie_ide_symbol_queries::moniker::{Moniker, MonikerKind, MonikerUnique, identity};
-use vlie_ide_symbol_queries::navigation::{Destination, NavTarget, callable_symbol, def_location, def_name, identifier_at, import_ending_at, imported_class_members, imported_nested_alias, imported_top_level, location_target, lookup_symbols, resolve_segments, symbols_at, type_decl};
+use vlie_ide_symbol_queries::navigation::{
+    Destination, NavTarget, callable_symbol, def_location, def_name, identifier_at,
+    import_ending_at, imported_class_members, imported_nested_alias, imported_top_level,
+    location_target, lookup_symbols, resolve_segments, symbols_at, type_decl,
+};
 use vlie_ide_symbol_queries::structure::SymbolKind;
 use vlie_ide_symbol_queries::symbol::SymbolId;
 

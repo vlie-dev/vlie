@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{TestDb, applied, moved_texts};
 use super::*;
+use super::{TestDb, applied, moved_texts};
 
 /// Distinct source views contribute imports to one shared package edit,
 /// including when a package and an import have the same insertion anchor.
@@ -17,41 +17,32 @@ fn file_moves_union_compilation_imports() {
         (Language::Kotlin, true),
     ] {
         let mut db = TestDb::new();
-        let (
-            path,
-            text,
-            one_path,
-            one_text,
-            two_path,
-            two_text,
-            user_path,
-            user_text,
-            old_package,
-        ) = if language == Language::Java {
-            (
-                "shared/p/Shared.java",
-                "package p;\npublic class Shared { One a; Two b; }\n",
-                "one/p/One.java",
-                "package p; public class One {}",
-                "two/p/Two.java",
-                "package p; public class Two {}",
-                "two/p/User.java",
-                "package p; class User { Shared s; }",
-                "p.",
-            )
-        } else {
-            (
-                "shared/Shared.kt",
-                "class Shared(val a: One, val b: Two)\n",
-                "one/One.kt",
-                "class One",
-                "two/Two.kt",
-                "class Two",
-                "two/User.kt",
-                "class User(val s: Shared)",
-                "",
-            )
-        };
+        let (path, text, one_path, one_text, two_path, two_text, user_path, user_text, old_package) =
+            if language == Language::Java {
+                (
+                    "shared/p/Shared.java",
+                    "package p;\npublic class Shared { One a; Two b; }\n",
+                    "one/p/One.java",
+                    "package p; public class One {}",
+                    "two/p/Two.java",
+                    "package p; public class Two {}",
+                    "two/p/User.java",
+                    "package p; class User { Shared s; }",
+                    "p.",
+                )
+            } else {
+                (
+                    "shared/Shared.kt",
+                    "class Shared(val a: One, val b: Two)\n",
+                    "one/One.kt",
+                    "class One",
+                    "two/Two.kt",
+                    "class Two",
+                    "two/User.kt",
+                    "class User(val s: Shared)",
+                    "",
+                )
+            };
         let (primary, primary_id) = db.add_file_at(path, text, language);
         let (_, secondary_id) = db.add_file_at(path, text, language);
         let (_, one_id) = db.add_file_at(one_path, one_text, language);
@@ -133,12 +124,9 @@ fn file_moves_refuse_imports_invalid_in_another_view() {
     use vlie_salsa::LanguageVersions;
 
     let mut db = TestDb::new();
-    let (source, _) =
-        db.add_file_at("p/A.java", "package p; public class A {}", Language::Java);
-    let (_, primary) =
-        db.add_file_at("p/U.java", "package p; class U { A a; }", Language::Java);
-    let (_, secondary) =
-        db.add_file_at("p/U.java", "package p; class U { A a; }", Language::Java);
+    let (source, _) = db.add_file_at("p/A.java", "package p; public class A {}", Language::Java);
+    let (_, primary) = db.add_file_at("p/U.java", "package p; class U { A a; }", Language::Java);
+    let (_, secondary) = db.add_file_at("p/U.java", "package p; class U { A a; }", Language::Java);
     let levels = LanguageVersions::new(
         db.db(),
         BTreeMap::from([

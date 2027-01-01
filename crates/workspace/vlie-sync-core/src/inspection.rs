@@ -10,11 +10,11 @@ use serde::Deserialize;
 use vlie_project_model::BuildSystem;
 
 use super::config::ProjectConfig;
-use vlie_sync_inputs::freshness::{Freshness, model_freshness};
 use super::model_file::{
     PROJECT_CONFIG_PATH, ProjectConfigError, load_project_config_with, read_model_at,
 };
 use super::run::{RunRecord, RunState, load_run};
+use vlie_sync_inputs::freshness::{Freshness, model_freshness};
 
 /// Read-only view of the published model and the last sync failure.
 pub struct ModelInspection {

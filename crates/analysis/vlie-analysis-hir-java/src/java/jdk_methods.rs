@@ -165,7 +165,8 @@ impl<'db> Lookup<'db> {
     /// The erasures of the method at `index` of `owner`, read as a member of
     /// `class`, spelled as [`JdkMethod::params`] spells them.
     fn params(&self, class: TypeId<'db>, owner: TypeId<'db>, index: u32) -> Option<Box<[String]>> {
-        let erased = vlie_inference_bodies::erased_parameter_names(self.db, self.view, class, owner, index)?;
+        let erased =
+            vlie_inference_bodies::erased_parameter_names(self.db, self.view, class, owner, index)?;
         Some(erased.iter().map(|name| java_spelling(name)).collect())
     }
 
@@ -180,7 +181,9 @@ impl<'db> Lookup<'db> {
             if self.binary_name(next) == owner {
                 return Some(next);
             }
-            stack.extend(vlie_inference_bodies::direct_supertypes(self.db, self.view, next));
+            stack.extend(vlie_inference_bodies::direct_supertypes(
+                self.db, self.view, next,
+            ));
         }
         None
     }
@@ -210,7 +213,12 @@ impl<'db> Lookup<'db> {
                 vlie_declaration_index::type_decl_in(self.db, self.view, sup)
                     .members_by_name(self.db, &vlie_item_tree::Name::new(entry.name))
                     .iter()
-                    .filter(|decl| matches!(decl.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))
+                    .filter(|decl| {
+                        matches!(
+                            decl.kind,
+                            vlie_declaration_types::MemberDeclKind::Method { .. }
+                        )
+                    })
                     .filter(|decl| equals(self.params(sup, sup, decl.member_index)))
                     .any(|decl| {
                         self.params(member.owner, sup, decl.member_index)

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use vlie_bench_harness::record::workspace_root;
 use vlie_bench_harness::servers::{
-    Description, Import, LaunchContext, Matcher, Milestone, Source, Transport,
-    load_all, minimal_description, servers_dir,
+    Description, Import, LaunchContext, Matcher, Milestone, Source, Transport, load_all,
+    minimal_description, servers_dir,
 };
 use vlie_test_support as _;
 
@@ -288,7 +288,10 @@ fn the_entry_wildcard_matches_one_file() {
     let mut description = description;
     std::fs::write(dir.path().join("aXbYc"), "").unwrap();
     description.install.entry = "a*b*c".to_owned();
-    assert_eq!(description.entry(dir.path()).unwrap(), dir.path().join("aXbYc"));
+    assert_eq!(
+        description.entry(dir.path()).unwrap(),
+        dir.path().join("aXbYc")
+    );
     std::fs::write(dir.path().join("aXc"), "").unwrap();
     description.install.entry = "a*b".to_owned();
     assert!(description.entry(dir.path()).is_err());

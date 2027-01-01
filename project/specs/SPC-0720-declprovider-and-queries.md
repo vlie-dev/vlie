@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Owning crates and modules | `vlie-item-tree` (item records, collection, and persistence), `vlie-declaration-index` (providers, canonicalization, tracked declaration and source queries), `vlie-declaration-types` (member records, contracts, and pure type projections), `vlie-declarations-kotlin` (aliases, projection, and override checks), `vlie-extension-declarations` (extension synthesis), `vlie-binary-declarations` (owned stub data), `vlie-library-index` (binary lookup), `vlie-salsa`, `vlie-hir-queries`, and `vlie-type-hierarchy` |
 
 ## Scope
@@ -126,7 +126,8 @@ Notes on specific methods:
   the free helpers `source_api_availability`,
   `source_property_api_availability`, `top_level_fn_api_availability`,
   `script_property_api_availability`, and `type_alias_api_availability`
-  in `crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs`)
+  in
+  `crates/frontend/vlie-declaration-index/src/decl_provider/kotlin_api.rs`)
   return a
   `KotlinApiAvailability { property, getter, setter, hidden_since }`
   whose bounds are three-part
@@ -151,27 +152,28 @@ Notes on specific methods:
 - `vlie-name-resolution` resolves the hierarchy (`direct_supertypes_in`,
   `resolved_superclass_in`, `resolved_interfaces_in`,
   `resolve_nested_type_in`, `inherited_nested_types_in`, SPC-0600), and
-  every reader above it asks there. `vlie-declaration-index` itself reads the class a
-  written type names and the direct supertypes through the
-  `DeclarationResolver` entry that `vlie-name-resolution` submits
-  (`declaration_resolver.rs`). Kotlin alias lookup in `vlie-declarations-kotlin` reads
-  actual declared classifiers along that superclass chain. `TypeScope`
-  carries the class chain, the declaration’s own type parameters, and
-  `TypeParameterScope`. For Kotlin it checks capture before advancing
-  past each class; for a class header it starts at the parent and
-  accounts for whether the declaring class is `inner`. A nested alias
-  RHS hides all enclosing type parameters. Enclosing classifiers remain
-  in scope for both paths. Java declaration lookup retains its existing
-  enclosing type-parameter search. Supertype arguments and bounds use
-  the same scope as superclass lookup.
+  every reader above it asks there. `vlie-declaration-index` itself
+  reads the class a written type names and the direct supertypes through
+  the `DeclarationResolver` entry that `vlie-name-resolution` submits
+  (`declaration_resolver.rs`). Kotlin alias lookup in
+  `vlie-declarations-kotlin` reads actual declared classifiers along
+  that superclass chain. `TypeScope` carries the class chain, the
+  declaration’s own type parameters, and `TypeParameterScope`. For
+  Kotlin it checks capture before advancing past each class; for a class
+  header it starts at the parent and accounts for whether the declaring
+  class is `inner`. A nested alias RHS hides all enclosing type
+  parameters. Enclosing classifiers remain in scope for both paths. Java
+  declaration lookup retains its existing enclosing type-parameter
+  search. Supertype arguments and bounds use the same scope as
+  superclass lookup.
 - Non-qualified local and anonymous classes in both Java and Kotlin
   resolve their direct supertypes and inherited nested types through the
-  same functions across `vlie-name-resolution`, `vlie-inference-bodies`, and
-  `vlie-analysis`. Java qualified anonymous creations
+  same functions across `vlie-name-resolution`, `vlie-inference-bodies`,
+  and `vlie-analysis`. Java qualified anonymous creations
   (`outer.new Inner() {}`) and local or anonymous classes lexically
   enclosed by them resolve their receiver-dependent supertype edges,
-  inherited nested types, and body lookups through `vlie-inference-bodies`
-  (`qualified_anonymous`).
+  inherited nested types, and body lookups through
+  `vlie-inference-bodies` (`qualified_anonymous`).
 - `TypeDecl::binary_supertypes` gives the direct supertypes of a
   declaration whose names no import binds: a class file and a modeled
   Kotlin builtin. It answers `None` for a source class.
@@ -180,9 +182,9 @@ Notes on specific methods:
   `rejected_at`, `class_file_targets`, `profile`, `is_value_based`,
   `preview_api`, `member_restricted`) answer for `BytecodeTypeDecl` and
   keep defaults on source providers, where consumers read the file's
-  `ItemTree` or `vlie-name-resolution` directly (`REQ-9772`). `member_throws`
-  preserves generic thrown type variables as `TypeRef::TypeVariable` for
-  call-site instantiation.
+  `ItemTree` or `vlie-name-resolution` directly (`REQ-9772`).
+  `member_throws` preserves generic thrown type variables as
+  `TypeRef::TypeVariable` for call-site instantiation.
 - `TypeDecl::kotlin_sealed_subtypes` resolves the direct sealed subclass
   names of a decoded Kotlin class file in its declaration's class view.
   The JVM `PermittedSubclasses` attribute continues to serve Java's
@@ -248,10 +250,11 @@ Notes on specific methods:
   resolves. An implicit superclass doesn't account for an unresolved
   interface. For a class file the superclass and the interface list are
   checked separately against the stub. For a local or anonymous class,
-  `vlie-inference-bodies::supertypes::resolve_direct_supertypes` combines
-  `vlie-name-resolution::resolved_supertypes_complete` with diamond-argument
-  settlement and inference-layer completeness for qualified anonymous
-  creations and body classes lexically enclosed by them.
+  `vlie-inference-bodies::supertypes::resolve_direct_supertypes`
+  combines `vlie-name-resolution::resolved_supertypes_complete` with
+  diamond-argument settlement and inference-layer completeness for
+  qualified anonymous creations and body classes lexically enclosed by
+  them.
 - `member_polymorphic_signature` reads
   `MemberStub::polymorphic_signature` for bytecode or evaluates the
   shared `vlie_stubs::is_signature_polymorphic` predicate for source
@@ -386,7 +389,7 @@ exceptions.
 | Provider                       | Backing data                                                                                                                                                                                                                                      | `DeclOrigin`                                |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
 | `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                                                                                                                                                         | `DeclOrigin::Source(FileId)`                |
-| `BytecodeTypeDecl`             | `ClassStub` (`vlie-binary-declarations`) + `ClassCopy` + optional `CompilationId`                                                                                                                                                                               | `DeclOrigin::Bytecode` (`REQ-8667`)         |
+| `BytecodeTypeDecl`             | `ClassStub` (`vlie-binary-declarations`) + `ClassCopy` + optional `CompilationId`                                                                                                                                                                 | `DeclOrigin::Bytecode` (`REQ-8667`)         |
 | `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                                                                                                                                                    | `DeclOrigin::Source(FileId)`                |
 | `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.), open/abstract modalities, `kotlin.Any`'s three methods, `kotlin.Unit`'s Java-visible `INSTANCE` field, + optional `CompilationId` | `DeclOrigin::Error` (the builtin's package) |
 | `MethodTypeParamsDecl`         | Source function, method, constructor, and generic property `TypeParam`s in `source_declarations`                                                                                                                                                  | `DeclOrigin::MethodTypeParams`              |
@@ -435,7 +438,7 @@ Notes on specific providers:
 | `resolve_type_id` / `resolve_type_id_from` / `resolve_type_id_in_view`                                                                       | Helpers         | Checks `workspace_type_index` (filtered and ranked via `visible_types` for module/compilation visibility and facade hiding in Kotlin) then falls back lazily to `classpath_type_id` (`REQ-8666`)                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `companion_type_id(db, tid)` / `companion_type_id_in(db, view, tid)`                                                                         | Helpers         | Reads `companion_object_name` and resolves the companion as a nested type in the pool or in a `ClassViewKey` (`REQ-3009`, `REQ-3010`)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `enclosing_class_type_id` / `enclosing_class_type_id_in` / `enclosing_instance_class` / `enclosing_instance_class_in`                        | Helpers         | Resolves the declaring or enclosing instance class of a member type in the pool or in a `ClassViewKey`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `declared_nested_type_id` / `declared_nested_type_id_in`                                                                                     | Helpers         | Looks up a member type a class itself declares, in the pool or in a `ClassViewKey`. `NestedLookup` tells it from an inherited one, which `vlie-name-resolution` finds. A class-file member resolves by its own class file and, in a Java reader's view, also when the enclosing class file declares it and no class file supplies it.                                                                                                                                                                                                                                                                     |
+| `declared_nested_type_id` / `declared_nested_type_id_in`                                                                                     | Helpers         | Looks up a member type a class itself declares, in the pool or in a `ClassViewKey`. `NestedLookup` tells it from an inherited one, which `vlie-name-resolution` finds. A class-file member resolves by its own class file and, in a Java reader's view, also when the enclosing class file declares it and no class file supplies it.                                                                                                                                                                                                                                                             |
 | `classpath_package_member` / `classpath_package_members`                                                                                     | Helpers         | Selects matching static Kotlin facade members from the sorted package table, reading single-file facades (`k = 2`), multi-file parts (`k = 5`), and built-ins while skipping multi-file facade dispatchers (`k = 4`) whose JVM static methods duplicate their parts without Kotlin metadata, selecting metadata-declared functions and properties and exact ambiguous reconciliation candidates from decoded facades and retaining structural recovery for undecodable ones, checking whether the classpath can hold a facade in that package before creating query keys (`SPC-0700`, `SPC-0740`) |
 | `classpath_class_unloadable` / `classpath_class_missing_dependency`                                                                          | Helpers         | Probes stub loadability (`J04005`) and immediate bytecode supertype presence (`K06014`) of the copy the reading file's compilation reads                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `method_type_param_owner` / `method_type_param_owner_in_view` / `source_method_type_param_owner` / `declared_member` / `declared_member_loc` | Helpers         | Builds location-keyed `TypeId` owners (`Option<TypeId>` for class-based lookup, returning `None` for unresolvable declarations) across source, bytecode, Kotlin source facades, and body-local classes and maps projected JVM member indices back to Kotlin declarations                                                                                                                                                                                                                                                                                                                          |
@@ -451,9 +454,10 @@ Key query invariants and contracts:
   platform file that names the `actual` agree. A common compilation sees
   no `actual` and keeps the `expect` class. An `actual typealias`
   supplies no class, and the name keeps the `expect` identity in every
-  compilation. `expect_class_files`, private to `vlie-declaration-index`, lists the
-  shared source sets' files that declare an `expect` class. It reads no
-  item tree in a workspace without refinement edges.
+  compilation. `expect_class_files`, private to
+  `vlie-declaration-index`, lists the shared source sets' files that
+  declare an `expect` class. It reads no item tree in a workspace
+  without refinement edges.
 - **Platform identity across compilations.** javac searches the platform
   before the class path, which holds the output of other compilations.
   `canonical_in_view(db, view, tid)` maps a source declaration from
@@ -513,8 +517,8 @@ Key query invariants and contracts:
   intersection bounds. It reuses unchanged types. This applies to
   constructor and method parameters, results, throws clauses, field and
   record component types, and override checks.
-  `vlie_inference_bodies::inferred_member_return_type` canonicalizes the class
-  identities of a Kotlin inferred function result with
+  `vlie_inference_bodies::inferred_member_return_type` canonicalizes the
+  class identities of a Kotlin inferred function result with
   `canonicalize_identities_in_view`, after any projection to the JVM
   view. An inferred result or written member type of a Java declaration
   uses `canonicalize_type_in_view`. A written member type of a Kotlin
@@ -548,21 +552,23 @@ Key query invariants and contracts:
   `Any`/`Enum`/`Annotation` supertypes), and
   `vlie_resolve::type_imports` (unqualified and qualified Kotlin builtin
   lookup) likewise resolve and canonicalize builtins in the reader's
-  view. `has_divergent_kotlin_builtins`, private to `vlie-declaration-index`, tracks
-  whether workspace sources declare a builtin or two unique compilation
-  `ClassView`s disagree on a classpath builtin's visibility; it joins
-  `platform_shadowable_files` and `expect_class_files` in
-  `has_reader_dependent_sources` and marks Kotlin source classes
-  reader-dependent in `source_refs_depend_on_reader`.
-- **Cost.** `platform_shadowable_files`, private to `vlie-declaration-index`, indexes
-  files declaring a top-level class also present in a JDK or patch
-  archive, and files declaring a member class whose binary name a patch
-  archive holds, even without its top-level class. Every matching source
-  file participates, including copies of the same declaration name in
-  different compilations. Candidate member names are matched against the
-  declaration tree, including literal dollar signs in simple names. A
-  JDK holds every class enclosing a class it holds, so its member
-  classes need no separate scan. When it, `expect_class_files`, and
+  view. `has_divergent_kotlin_builtins`, private to
+  `vlie-declaration-index`, tracks whether workspace sources declare a
+  builtin or two unique compilation `ClassView`s disagree on a classpath
+  builtin's visibility; it joins `platform_shadowable_files` and
+  `expect_class_files` in `has_reader_dependent_sources` and marks
+  Kotlin source classes reader-dependent in
+  `source_refs_depend_on_reader`.
+- **Cost.** `platform_shadowable_files`, private to
+  `vlie-declaration-index`, indexes files declaring a top-level class
+  also present in a JDK or patch archive, and files declaring a member
+  class whose binary name a patch archive holds, even without its
+  top-level class. Every matching source file participates, including
+  copies of the same declaration name in different compilations.
+  Candidate member names are matched against the declaration tree,
+  including literal dollar signs in simple names. A JDK holds every
+  class enclosing a class it holds, so its member classes need no
+  separate scan. When it, `expect_class_files`, and
   `has_divergent_kotlin_builtins` are all empty/false,
   `has_reader_dependent_sources` is false, which skips type traversal
   and per-compilation substitution queries. Only classes from candidate
@@ -655,15 +661,16 @@ Key query invariants and contracts:
   availability of its members, for named-import existence checks and for
   use sites, which filter it (`SPC-0600`).
 - **Transitive supertype closure:** Parameterized supertype closure is
-  provided by `vlie_inference_bodies::supertypes::parameterized_supertypes` /
+  provided by
+  `vlie_inference_bodies::supertypes::parameterized_supertypes` /
   `supertypes_in_view` (Salsa-tracked, view-scoped via `ClassViewKey`
   with `view_matters` pooling and cycle recovery).
 
 ### JVM name projection (`jvm_names.rs`)
 
 Alongside `jvm_projection.rs`,
-`crates/frontend/vlie-item-tree/src/jvm_names.rs` computes the JVM
-names under which Java code sees Kotlin declarations (`JvmName`,
+`crates/frontend/vlie-item-tree/src/jvm_names.rs` computes the JVM names
+under which Java code sees Kotlin declarations (`JvmName`,
 `JvmNameKind`, `Container`, `facade_class`, `property`, `function`,
 `class`, and `library_property`) and maps Java accessor names back to
 Kotlin property names (`kotlin_property_of_java_getter`,
@@ -822,22 +829,22 @@ instead of falling back to the pool.
 
 ### Local and anonymous classes
 
-Because `vlie-declaration-index` sits below `vlie-hir-queries` and `vlie-name-resolution` in the crate
-DAG (`ItemTree` never descends into function bodies, and `DeclProvider`
-has no `FileImportMap`), `type_decl` returns `ErrorDecl` for
-`DeclOrigin::Local`, `DeclOrigin::Anonymous`, and
-`DeclOrigin::InnerMethodTypeParams`. Lowering (`vlie-hir-queries`) records
-`LocalClassInfo` and `AnonymousClassInfo` on `Body` using unresolved
-`TypeRef`s—never storing resolved `Type<'db>` values across Salsa query
-boundaries (`REQ-3015`). Direct supertype and inherited nested-type
-resolution for both Java and Kotlin local and anonymous classes routes
-through `vlie-name-resolution`'s tracked hierarchy queries
-(`resolved_superclass`, `resolved_interfaces`, `resolved_nested_type`,
-`resolved_nested_types`, and `resolved_supertypes_complete`,
-`SPC-0600`), while member extraction routes through
-`vlie_hir_queries::local_anon_lookup` and parameterized supertype argument
-substitution plus qualified anonymous creation supertype lookup route
-through `vlie_inference_bodies::supertypes`:
+Because `vlie-declaration-index` sits below `vlie-hir-queries` and
+`vlie-name-resolution` in the crate DAG (`ItemTree` never descends into
+function bodies, and `DeclProvider` has no `FileImportMap`), `type_decl`
+returns `ErrorDecl` for `DeclOrigin::Local`, `DeclOrigin::Anonymous`,
+and `DeclOrigin::InnerMethodTypeParams`. Lowering (`vlie-hir-queries`)
+records `LocalClassInfo` and `AnonymousClassInfo` on `Body` using
+unresolved `TypeRef`s—never storing resolved `Type<'db>` values across
+Salsa query boundaries (`REQ-3015`). Direct supertype and inherited
+nested-type resolution for both Java and Kotlin local and anonymous
+classes routes through `vlie-name-resolution`'s tracked hierarchy
+queries (`resolved_superclass`, `resolved_interfaces`,
+`resolved_nested_type`, `resolved_nested_types`, and
+`resolved_supertypes_complete`, `SPC-0600`), while member extraction
+routes through `vlie_hir_queries::local_anon_lookup` and parameterized
+supertype argument substitution plus qualified anonymous creation
+supertype lookup route through `vlie_inference_bodies::supertypes`:
 
 - **Whole-class and body member extraction (`REQ-3014`, `REQ-5721`):**
   Java local-class member lookup uses whole-class re-extraction
@@ -845,9 +852,9 @@ through `vlie_inference_bodies::supertypes`:
   `java::class::collect_class`) rather than per-method `CstPtr` lookup
   (`LocalClassInfo::methods`), a `CstPtr`-with-fallback split, or
   duplicating `synthesize_record_members`/`synthesize_enum_members` in
-  `vlie-hir-queries`. Synthesized members (record component accessors, canonical
-  constructor, enum `values`/`valueOf`) have no `METHOD_DECL` CST node
-  for a `CstPtr` list to hold; a fallback split entrenches two
+  `vlie-hir-queries`. Synthesized members (record component accessors,
+  canonical constructor, enum `values`/`valueOf`) have no `METHOD_DECL`
+  CST node for a `CstPtr` list to hold; a fallback split entrenches two
   disagreeing mechanisms; and whole-class extraction keeps synthesis in
   one collector while exposing real parameter types for overload
   resolution. `anonymous_class_members` extracts the body of a Java
@@ -894,25 +901,26 @@ through `vlie_inference_bodies::supertypes`:
   `vlie_hir_queries::class_type_params(db, view, tid)`.
   `supertypes::local_supertypes` and
   `supertypes::anonymous_clause_supertypes` anchor non-qualified direct
-  superclass and interface identities on `vlie-name-resolution`'s tracked
-  hierarchy queries (`resolved_superclass` and `resolved_interfaces`)
-  while resolving written clause arguments in the declaration's own
-  header scope (`header_scope_name`, with `lexically_enclosing_class` as
-  the enclosing class so member classes of body-local classes see their
-  enclosing local class and its member types). When a written clause's
-  base matches a tracked edge by simple name without resolving through
-  the inference base lookup, `applied_for_edge` resolves the clause's
-  type arguments and enclosing qualifier directly against that tracked
-  edge instead of falling back to a raw type. For Java qualified
-  anonymous creations and body classes lexically enclosed by them
+  superclass and interface identities on `vlie-name-resolution`'s
+  tracked hierarchy queries (`resolved_superclass` and
+  `resolved_interfaces`) while resolving written clause arguments in the
+  declaration's own header scope (`header_scope_name`, with
+  `lexically_enclosing_class` as the enclosing class so member classes
+  of body-local classes see their enclosing local class and its member
+  types). When a written clause's base matches a tracked edge by simple
+  name without resolving through the inference base lookup,
+  `applied_for_edge` resolves the clause's type arguments and enclosing
+  qualifier directly against that tracked edge instead of falling back
+  to a raw type. For Java qualified anonymous creations and body classes
+  lexically enclosed by them
   (`qualified_anonymous::depends_on_qualified_anonymous`), direct
   supertypes and completeness come from the inference-layer header
   resolution so receiver-dependent supertypes and inherited nested types
   are preserved. Completeness for all local and anonymous classes is
   assembled in `supertypes::resolve_direct_supertypes`, combining
-  `vlie-name-resolution::resolved_supertypes_complete` with diamond settlement
-  and qualified-parent-dependent completeness. Written clauses bind the
-  local class's own parameters to
+  `vlie-name-resolution::resolved_supertypes_complete` with diamond
+  settlement and qualified-parent-dependent completeness. Written
+  clauses bind the local class's own parameters to
   `TypeKind::TypeParam { owner: tid, index }` first and substitute
   afterward via
   `substitute_owner_type_params(db, owner, ty, solved, on_missing = None)`
@@ -921,8 +929,8 @@ through `vlie_inference_bodies::supertypes`:
   `this`-typing) without duplicating resolver entry points and leaving
   unsupplied parameters in place for raw local types (`REQ-3016`).
   `substitute_owner_type_params` in
-  `crates/infer/vlie-inference-context/src/lib.rs` is the single `db`-level
-  substitution walk shared across method type parameters
+  `crates/infer/vlie-inference-context/src/lib.rs` is the single
+  `db`-level substitution walk shared across method type parameters
   (`Some(Error)`), class type parameters (`Some(Object)`), and
   local-class supertypes (`None`) (`REQ-3017`).
 - **Member types of local and anonymous classes (`REQ-3012`,
@@ -934,10 +942,11 @@ through `vlie_inference_bodies::supertypes`:
   across every matching crate, letting `class_item_from_node`,
   `local_class_item`, `local_or_anon_members`, and `local_class_type_id`
   key directly on `declaration_site` and `local_index`.
-- `vlie_inference_bodies::lexically_enclosing_class` reads the immediate lexical
-  owner of a body class from its parent class indexes or its declaring
-  body. `vlie_inference_bodies::resolve_body_class_member_type` resolves a type
-  written in a member signature in that class's scope, shared by
+- `vlie_inference_bodies::lexically_enclosing_class` reads the immediate
+  lexical owner of a body class from its parent class indexes or its
+  declaring body.
+  `vlie_inference_bodies::resolve_body_class_member_type` resolves a
+  type written in a member signature in that class's scope, shared by
   inference and HIR diagnostic checks that read local or anonymous class
   declarations.
 - **Mandatory filter invariant:** Because parent linkage is data rather
@@ -981,12 +990,13 @@ through `vlie_inference_bodies::supertypes`:
   declaration (`BodySites::local_class_scope_in_body`), in both
   languages.
 - **Layering trade-off:** Direct supertype edges and inherited nested
-  types for local and anonymous classes live in `vlie-name-resolution`'s tracked
-  hierarchy queries alongside top-level and nested classes, while
-  parameterized supertype arguments and qualified Java anonymous
-  creation supertypes (`outer.new Inner() {}`) live in `vlie-inference-bodies`, and
-  body member extraction lives in `vlie-hir-queries::local_anon_lookup` because
-  `vlie-declaration-index` sits below `vlie-hir-queries` and lacks `FileImportMap`.
+  types for local and anonymous classes live in `vlie-name-resolution`'s
+  tracked hierarchy queries alongside top-level and nested classes,
+  while parameterized supertype arguments and qualified Java anonymous
+  creation supertypes (`outer.new Inner() {}`) live in
+  `vlie-inference-bodies`, and body member extraction lives in
+  `vlie-hir-queries::local_anon_lookup` because `vlie-declaration-index`
+  sits below `vlie-hir-queries` and lacks `FileImportMap`.
   `LocalClassInfo` records the local classes of Java and Kotlin bodies.
 
 ### Unified local and anonymous class call resolution
@@ -995,12 +1005,12 @@ While `type_decl` returns `ErrorDecl` for `DeclOrigin::Local` and
 `DeclOrigin::Anonymous`, Java calls on local and anonymous classes
 participate in the same single-pass `CallSelection`:
 `receiver_call_candidates` (`walk/call.rs`) gathers methods from
-`vlie_hir_queries::local_or_anon_methods` followed by non-overridden supertype
-methods and selects via `select_through_receiver`. Kotlin calls use
-`kotlin_call::receiver_members` and `type_selected_member`. Java member
-signatures re-extracted from local and anonymous class bodies receive
-the same declaring-file annotation normalization as item-tree
-declarations (SPC-0500).
+`vlie_hir_queries::local_or_anon_methods` followed by non-overridden
+supertype methods and selects via `select_through_receiver`. Kotlin
+calls use `kotlin_call::receiver_members` and `type_selected_member`.
+Java member signatures re-extracted from local and anonymous class
+bodies receive the same declaring-file annotation normalization as
+item-tree declarations (SPC-0500).
 
 ## Failure paths
 
@@ -1012,13 +1022,15 @@ declarations (SPC-0500).
   class-load diagnostics.
 - Override checking (`vlie-analysis/src/semantic/java/inheritance.rs`,
   `vlie-inference-bodies/src/abstract_members.rs`), field access
-  (`vlie-inference-bodies/src/walk/resolve.rs`), deprecation, name resolution, and
-  `vlie_ide_symbol_queries::implementation` route through
-  `vlie_hir_queries::local_or_anon_members` and `local_or_anon_methods`; IDE
-  callers that consult only `type_decl` see zero declared members on
-  local and anonymous classes. Navigation, references, implementation,
-  and rename read anonymous methods and properties through the HIR body
-  member collector and map member indices to their source declarations.
-- A program that links `vlie-declaration-index` without `vlie-name-resolution` has no
-  `DeclarationResolver` entry. It reads written supertype references and
-  class-file supertypes, and resolves no source supertype.
+  (`vlie-inference-bodies/src/walk/resolve.rs`), deprecation, name
+  resolution, and `vlie_ide_symbol_queries::implementation` route
+  through `vlie_hir_queries::local_or_anon_members` and
+  `local_or_anon_methods`; IDE callers that consult only `type_decl` see
+  zero declared members on local and anonymous classes. Navigation,
+  references, implementation, and rename read anonymous methods and
+  properties through the HIR body member collector and map member
+  indices to their source declarations.
+- A program that links `vlie-declaration-index` without
+  `vlie-name-resolution` has no `DeclarationResolver` entry. It reads
+  written supertype references and class-file supertypes, and resolves
+  no source supertype.

@@ -190,8 +190,12 @@ fn generic_producer_ref_targeting_unit_infers_cleanly() {
     );
     tdb.seal_workspace();
     let db = tdb.db();
-    let func =
-        vlie_hir_queries::FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let func = vlie_hir_queries::FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db, func);
     let fim = vlie_name_resolution::import_map::file_import_map(db, sf);
     let mut ctx = InferenceContext::new(db, func, bwsm, fim);

@@ -286,7 +286,14 @@ impl<'db> Reader<'_, 'db> {
             return false;
         }
         let db = self.cx.db();
-        if vlie_declaration_index::resolve_type_id_in_view(db, self.cx.view(), "java.lang", "Object").is_none() {
+        if vlie_declaration_index::resolve_type_id_in_view(
+            db,
+            self.cx.view(),
+            "java.lang",
+            "Object",
+        )
+        .is_none()
+        {
             return true;
         }
         let Some((tid, index)) = self.method_owner_and_index(method) else {

@@ -9,8 +9,8 @@ use smol_str::SmolStr;
 use vlie_core::FileId;
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{Modifiers, TypeRef, Visibility};
 use vlie_hir_queries::MemberId;
+use vlie_item_tree::{Modifiers, TypeRef, Visibility};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{Nullability, Type, TypeKind};
 
@@ -250,7 +250,12 @@ fn check_related<'db>(
 
 /// Whether `decl`, a Kotlin class, has a property whose accessor has the name `name`
 /// and as many parameters.
-fn has_accessor(db: &dyn Db, decl: &vlie_declaration_index::TypeDecl, name: &str, parameters: usize) -> bool {
+fn has_accessor(
+    db: &dyn Db,
+    decl: &vlie_declaration_index::TypeDecl,
+    name: &str,
+    parameters: usize,
+) -> bool {
     parameters <= 1
         && decl.members(db).iter().any(|member| {
             matches!(
@@ -344,7 +349,9 @@ pub(super) fn existing_erased_params<'db>(
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<Option<String>> {
-    if let Some(names) = vlie_inference_bodies::erased_parameter_names(db, view, owner, owner, index) {
+    if let Some(names) =
+        vlie_inference_bodies::erased_parameter_names(db, view, owner, owner, index)
+    {
         return names.into_vec().into_iter().map(Some).collect();
     }
     let refs = param_type_refs(db, view, owner, index);

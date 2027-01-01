@@ -9,8 +9,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Modifiers, Visibility};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{MemberItem, Modifiers, Visibility};
 use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Type, TypeKind};
@@ -78,7 +78,10 @@ fn is_interface_body(body: &vlie_parse_queries::SyntaxNode) -> bool {
 
 /// Whether a method is one of `java.lang.Object`'s public ones, which no
 /// interface may implement (JLS 9.4.1.2; Kotlin's `Any` likewise).
-fn is_object_method<'db>(site: &Site<'db>, m: &vlie_inference_bodies::InheritedMethod<'db>) -> bool {
+fn is_object_method<'db>(
+    site: &Site<'db>,
+    m: &vlie_inference_bodies::InheritedMethod<'db>,
+) -> bool {
     let parameters = || {
         crate::render::parameters(
             site.access.db,
@@ -233,9 +236,13 @@ fn mapped_member<'db>(site: &Site<'db>, method: MemberId<'db>) -> Option<DefKind
 
 /// Whether the method `m` is no function to Kotlin: an accessor of a compiled
 /// Kotlin property, or another method kotlinc adds to a class.
-fn generated_by_kotlinc<'db>(site: &Site<'db>, m: &vlie_inference_bodies::InheritedMethod<'db>) -> bool {
+fn generated_by_kotlinc<'db>(
+    site: &Site<'db>,
+    m: &vlie_inference_bodies::InheritedMethod<'db>,
+) -> bool {
     let decl = type_decl(site.access.db, site.access.view, m.owner);
-    decl.kotlin_declaration(m.index) == Some(vlie_declaration_types::KotlinMemberDeclaration::Generated)
+    decl.kotlin_declaration(m.index)
+        == Some(vlie_declaration_types::KotlinMemberDeclaration::Generated)
 }
 
 /// The key of the inherited or declared method `m`.
@@ -246,7 +253,11 @@ fn key_of<'db>(site: &Site<'db>, m: &vlie_inference_bodies::InheritedMethod<'db>
     let own = || {
         vlie_hir_queries::class_type_params(db, view, m.owner)
             .is_empty()
-            .then(|| vlie_inference_bodies::erased_parameter_names_given(db, view, m.owner, m.index, None))
+            .then(|| {
+                vlie_inference_bodies::erased_parameter_names_given(
+                    db, view, m.owner, m.index, None,
+                )
+            })
             .flatten()
     };
     let erasures = m.erasures.clone().or_else(own).map_or_else(
@@ -278,7 +289,8 @@ fn methods<'db>(
     let own_properties = own_properties(site, class, half);
     // Groups keep the closure's order, so the list doesn't depend on a hash.
     let mut order: Vec<Key> = Vec::new();
-    let mut groups: FxHashMap<Key, Vec<&vlie_inference_bodies::InheritedMethod<'db>>> = FxHashMap::default();
+    let mut groups: FxHashMap<Key, Vec<&vlie_inference_bodies::InheritedMethod<'db>>> =
+        FxHashMap::default();
     for m in &closure.methods {
         if m.owner == class {
             let typing = half.is_some_and(|half| half.as_str() == m.name.as_str())
@@ -375,8 +387,13 @@ fn mapped_key<'db>(site: &Site<'db>, class: TypeId<'db>, member: MemberId<'db>) 
         .map(|arg| arg.inner())
         .collect::<Option<Vec<Type<'db>>>>()?;
     let args = (!args.is_empty()).then_some(args.as_slice());
-    let erasures =
-        vlie_inference_bodies::erased_parameter_names_given(db, view, member.owner, member.index, args)?;
+    let erasures = vlie_inference_bodies::erased_parameter_names_given(
+        db,
+        view,
+        member.owner,
+        member.index,
+        args,
+    )?;
     Some((declared_name(site, member)?, jvm_names(site, &erasures)))
 }
 

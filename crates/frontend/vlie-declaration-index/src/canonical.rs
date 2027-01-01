@@ -228,7 +228,9 @@ pub fn source_refs_depend_on_reader<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> b
     crate::class_item_for_fqn(tree, &tid.fqn(db)).is_some_and(|class| {
         matches!(
             class.kind,
-            vlie_item_tree::ClassKind::Enum | vlie_item_tree::ClassKind::Record | vlie_item_tree::ClassKind::AnnotationDecl
+            vlie_item_tree::ClassKind::Enum
+                | vlie_item_tree::ClassKind::Record
+                | vlie_item_tree::ClassKind::AnnotationDecl
         ) || class.superclass.is_some()
             || !class.interfaces.is_empty()
             || class
@@ -435,7 +437,8 @@ fn available_at_release(
     let served = jar
         .release
         .unwrap_or(u16::from(vlie_core::JavaVersion::LATEST.0));
-    release >= served || vlie_library_index::jdk_has_class_at(jar, jars, release, name) != Some(false)
+    release >= served
+        || vlie_library_index::jdk_has_class_at(jar, jars, release, name) != Some(false)
 }
 
 #[cfg(test)]
@@ -457,8 +460,9 @@ mod tests {
         use salsa::Setter;
         use vlie_salsa::{ClasspathInput, JarEntry};
 
-        let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
+        let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar",
+        );
         let mut fixture = TestDb::new();
         let (_, common_file) = fixture.add_kotlin("package p\nclass C(val n: Int, val s: String)");
         let (_, jvm_file) = fixture.add_kotlin("package p\nfun read(c: C): Int = c.n");

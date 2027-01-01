@@ -163,11 +163,11 @@ pub use vlie_lsp_protocol::{
     ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, edits,
     lifecycle, logging, partial, position, protocol, recency, resolve, router, transport, uri,
 };
-use vlie_lsp_session::sync;
 use vlie_lsp_scheduling::priority;
+use vlie_lsp_session::sync;
 pub use vlie_lsp_session::{
-    HostLink, delivery, document, executor, idle, refresh, registration, server, session,
-    usages, window, workspace,
+    HostLink, delivery, document, executor, idle, refresh, registration, server, session, usages,
+    window, workspace,
 };
 
 use std::sync::Arc;

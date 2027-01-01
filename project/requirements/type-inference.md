@@ -169,7 +169,8 @@ the anonymous class, not the top-level enclosing class.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_else_stays_nullable.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
@@ -302,7 +303,8 @@ receiver MUST preserve the identity of the receiver's place.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_short_circuit_and_elvis_in_dead_code.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
@@ -587,7 +589,8 @@ phase and re-analyze it if its variable is resolved by then.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/kotlin_operators.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_operators.rs,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
   tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_operator-results-are-typed-from-their-functions.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
@@ -1507,7 +1510,8 @@ decides.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/view_queries.rs,
   tests/crates/vlie-inference-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,

@@ -17,6 +17,8 @@ use vlie_inference_invocation_java::receiver_and_constructor_selection::Selectio
 use vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback;
 use vlie_inference_type_attribution::invocation_types::Pass;
 
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_invokes;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::takes_callback_shapes;
 use vlie_inference_functional::function_value_checks::report_nullable_function;
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
@@ -26,8 +28,6 @@ use vlie_inference_invocation_java::function_receiver_calls::function_invocation
 use vlie_inference_invocation_java::function_receiver_calls::receiver_function_params;
 use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
 use vlie_inference_references_kotlin::function_value_applicability::holds_so_far;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_invokes;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::takes_callback_shapes;
 use vlie_inference_type_attribution::function_value_shapes::extension_function_of;
 use vlie_inference_type_attribution::function_value_shapes::function_value_params;
 

@@ -279,7 +279,8 @@ mod tests {
                 let parsed = vlie_parse_queries::parse_text("", text, language, mode);
                 let mut green = parsed.green().clone();
                 let mut errors = parsed.errors.to_vec();
-                let mut tokens = vlie_parse_queries::token_cache::TokenCache::new(language, text.into());
+                let mut tokens =
+                    vlie_parse_queries::token_cache::TokenCache::new(language, text.into());
                 for (idx, change) in changes.iter().enumerate() {
                     let current = tokens.snapshot().source_arc().clone();
                     let start = line_offset(
@@ -295,7 +296,8 @@ mod tests {
                     let inserted = change["text"].as_str().unwrap();
                     let edit = TextEdit::new(TextRange::new(start, end), inserted);
                     let next: std::sync::Arc<str> =
-                        vlie_parse_queries::apply_edits(&current, std::slice::from_ref(&edit)).into();
+                        vlie_parse_queries::apply_edits(&current, std::slice::from_ref(&edit))
+                            .into();
                     let token_edit = vlie_parse_queries::token_cache::Edit::of(&edit).unwrap();
                     tokens.edit(next, &[token_edit]);
                     let reparsed = vlie_parse_queries::incremental_reparse(
@@ -361,7 +363,8 @@ mod tests {
                 .map_or(0, |(idx, _)| idx + 1),
         )
         .unwrap();
-        let script_edit = vlie_parse_queries::TextEdit::new(rowan::TextRange::empty(script_at), " ");
+        let script_edit =
+            vlie_parse_queries::TextEdit::new(rowan::TextRange::empty(script_at), " ");
         let script_after: std::sync::Arc<str> =
             vlie_parse_queries::apply_edits(script, std::slice::from_ref(&script_edit)).into();
         let mut script_tokens = vlie_parse_queries::token_cache::TokenCache::new(
@@ -370,9 +373,16 @@ mod tests {
         );
         let script_token_edit = vlie_parse_queries::token_cache::Edit::of(&script_edit).unwrap();
         script_tokens.edit(script_after, &[script_token_edit]);
-        for mode in [vlie_parse_queries::ParseMode::Full, vlie_parse_queries::ParseMode::Diet] {
-            let parsed =
-                vlie_parse_queries::parse_text("", script, vlie_parse_queries::Language::KotlinScript, mode);
+        for mode in [
+            vlie_parse_queries::ParseMode::Full,
+            vlie_parse_queries::ParseMode::Diet,
+        ] {
+            let parsed = vlie_parse_queries::parse_text(
+                "",
+                script,
+                vlie_parse_queries::Language::KotlinScript,
+                mode,
+            );
             assert!(
                 vlie_parse_queries::incremental_reparse(
                     parsed.green(),

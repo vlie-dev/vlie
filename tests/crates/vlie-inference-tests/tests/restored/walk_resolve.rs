@@ -90,7 +90,12 @@ fn inner_generic_methods_resolve_function_types_and_nested_type_params() {
     let file_id = sf.file_id(db_ref);
 
     // 1. Generic method in anonymous class with `(T) -> Unit`
-    let host_fn = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let host_fn = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let apply_fn = host_fn.child(
         db_ref,
         InnerStep {
@@ -129,7 +134,12 @@ fn inner_generic_methods_resolve_function_types_and_nested_type_params() {
     );
 
     // 2. Outer top-level generic function + inner generic method (`Pair<T, U>`)
-    let outer_fn = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let outer_fn = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let inner_fn = outer_fn.child(
         db_ref,
         InnerStep {
@@ -173,7 +183,12 @@ fn inner_generic_methods_resolve_function_types_and_nested_type_params() {
     assert_ne!(t_owner, u_owner, "T and U must belong to distinct owners");
 
     // 3. Nested inner generic methods (`mid<T>` -> `inner<U>` -> `Pair<T, U>`)
-    let nested_fn = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(3), 0);
+    let nested_fn = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(3),
+        0,
+    );
     let mid_fn = nested_fn.child(
         db_ref,
         InnerStep {

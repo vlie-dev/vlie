@@ -20,9 +20,9 @@ use gen_lsp_types::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Durability;
 use vlie_core::{FileId, Language};
-use vlie_salsa::{Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
-use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_ide_declaration_rendering::library::LibraryDocument;
+use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_salsa::{Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_vfs::{FileLanguage, Vfs};
 
 use crate::delivery;
@@ -81,7 +81,8 @@ impl Document {
         match located {
             Located::File(file) => db.lookup_file(*file).map(Document::Workspace),
             Located::Library(path) => {
-                vlie_ide_declaration_rendering::library::library_document_at(db, path).map(Document::Library)
+                vlie_ide_declaration_rendering::library::library_document_at(db, path)
+                    .map(Document::Library)
             }
             Located::Nothing => None,
         }

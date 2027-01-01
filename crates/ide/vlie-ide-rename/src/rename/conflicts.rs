@@ -65,9 +65,10 @@ pub(super) fn conflict<'db>(
                     .iter()
                     .enumerate()
                     .any(|(i, other)| match (this, other) {
-                        (vlie_item_tree::MemberItem::Method(_), vlie_item_tree::MemberItem::Method(method)) => {
-                            method.name.as_str() == new_name && same_erasure(i as u32)
-                        }
+                        (
+                            vlie_item_tree::MemberItem::Method(_),
+                            vlie_item_tree::MemberItem::Method(method),
+                        ) => method.name.as_str() == new_name && same_erasure(i as u32),
                         (
                             vlie_item_tree::MemberItem::Property(property),
                             vlie_item_tree::MemberItem::Property(other),
@@ -82,9 +83,10 @@ pub(super) fn conflict<'db>(
                                     other.receiver_type.as_ref(),
                                 )
                         }
-                        (vlie_item_tree::MemberItem::Field(_), vlie_item_tree::MemberItem::Field(field)) => {
-                            field.name.as_str() == new_name
-                        }
+                        (
+                            vlie_item_tree::MemberItem::Field(_),
+                            vlie_item_tree::MemberItem::Field(field),
+                        ) => field.name.as_str() == new_name,
                         _ => false,
                     })
                     .then(|| new_name.into());

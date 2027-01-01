@@ -32,6 +32,7 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
 
+use crate::kotlin_proto::{Ctx, Flavor, NameTable, ProtoError, Reader};
 use vlie_binary_declarations::class_stub::{
     ClassKind, ClassStub, KotlinClassInfo, KotlinClassKind, MemberKind, MemberSignature,
     MemberStub, Modality, TypeArg, TypeParam, TypeRef, Visibility,
@@ -41,7 +42,6 @@ use vlie_binary_declarations::kotlin_model::{
     KotlinModifiers, KotlinPropertyRole, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
     KotlinValueParameter, KotlinVariance, KotlinVisibility,
 };
-use crate::kotlin_proto::{Ctx, Flavor, NameTable, ProtoError, Reader};
 
 /// One `QualifiedNameTable.QualifiedName`.
 #[derive(Clone, Copy, Debug)]
@@ -383,7 +383,10 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
 
 /// Add a fragment property and the JVM getter (and setter, for a `var`) a
 /// Java caller names, the property linking them and each naming it back.
-fn add_fragment_property(members: &mut Vec<MemberStub>, prop: vlie_binary_declarations::kotlin_model::KotlinProperty) {
+fn add_fragment_property(
+    members: &mut Vec<MemberStub>,
+    prop: vlie_binary_declarations::kotlin_model::KotlinProperty,
+) {
     if crate::kotlin_metadata::is_hidden_deprecated(&prop.annotations) {
         return;
     }

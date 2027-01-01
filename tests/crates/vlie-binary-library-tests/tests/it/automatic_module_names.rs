@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
 use smol_str::SmolStr;
-use vlie_binary_archives::{archive_module, archive_version_fingerprint, automatic_module_name, declared_archive_module, manifest_class_path, manifest_class_path_from_file};
+use std::path::Path;
 use vlie_binary_archives::automatic_module::identified_jar_module;
 use vlie_binary_archives::jar::MAX_ENTRY_BYTES;
+use vlie_binary_archives::{
+    archive_module, archive_version_fingerprint, automatic_module_name, declared_archive_module,
+    manifest_class_path, manifest_class_path_from_file,
+};
 
 fn name_from_archive_file(file: &str) -> SmolStr {
     let dir = tempfile::tempdir().unwrap();
@@ -42,7 +45,10 @@ fn derives_name_with_no_version_suffix() {
 
 #[test]
 fn derives_name_collapsing_multiple_separators() {
-    assert_eq!(name_from_archive_file("some_lib--v2-1.0.jar"), "some.lib.v2");
+    assert_eq!(
+        name_from_archive_file("some_lib--v2-1.0.jar"),
+        "some.lib.v2"
+    );
 }
 
 #[test]
@@ -165,14 +171,15 @@ fn versioned_module_descriptors_require_manifest_opt_in_and_release() {
         zip.write_all(manifest.as_bytes()).unwrap();
         zip.start_file("META-INF/versions/17/module-info.class", options)
             .unwrap();
-        zip.write_all(include_bytes!(
-            "../fixtures/modules/api/module-info.class"
-        ))
-        .unwrap();
+        zip.write_all(include_bytes!("../fixtures/modules/api/module-info.class"))
+            .unwrap();
         zip.finish().unwrap();
         let hash = archive_version_fingerprint(&path);
         let jar = vlie_salsa::JarEntry::at_release(path.clone(), hash, release).jar_id(&db);
-        assert_eq!(vlie_library_index::jar_module(&db, jar).unwrap().name, expected);
+        assert_eq!(
+            vlie_library_index::jar_module(&db, jar).unwrap().name,
+            expected
+        );
     }
 }
 
@@ -190,8 +197,7 @@ fn manifest_attributes_use_the_main_section_and_ignore_ascii_case() {
 #[test]
 fn manifest_class_path_uses_the_open_archive_after_recreation() {
     let dir = tempfile::tempdir().unwrap();
-    let jar =
-        write_manifest_only_jar(dir.path(), "Manifest-Version: 1.0\nClass-Path: old.jar\n");
+    let jar = write_manifest_only_jar(dir.path(), "Manifest-Version: 1.0\nClass-Path: old.jar\n");
     let file = vlie_runtime::filesystem::open_read(&jar).unwrap();
     std::fs::rename(&jar, dir.path().join("old-archive.jar")).unwrap();
     write_manifest_only_jar(dir.path(), "Manifest-Version: 1.0\nClass-Path: new.jar\n");
@@ -208,7 +214,10 @@ fn reads_automatic_module_name_from_a_real_manifest() {
         dir.path(),
         "Manifest-Version: 1.0\nAutomatic-Module-Name: org.slf4j\n",
     );
-    assert_eq!(declared_archive_module(&jar).map(|m| m.name), Some(SmolStr::new("org.slf4j")));
+    assert_eq!(
+        declared_archive_module(&jar).map(|m| m.name),
+        Some(SmolStr::new("org.slf4j"))
+    );
     assert_eq!(automatic_module_name(&jar), Some(SmolStr::new("org.slf4j")));
 }
 
@@ -230,8 +239,7 @@ fn a_declared_module_needs_a_descriptor_or_a_manifest_name() {
     let jar = write_manifest_only_jar(plain.path(), "Manifest-Version: 1.0\n");
     assert_eq!(declared_archive_module(&jar), None);
     assert!(declared_archive_module(&plain.path().join("missing.jar")).is_none());
-    let modules = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/modules");
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/modules");
     assert_eq!(
         declared_archive_module(&modules.join("api")).map(|m| m.name),
         Some(SmolStr::new("api"))
@@ -248,8 +256,7 @@ fn a_class_directory_is_a_module_only_with_a_descriptor() {
     // `tests/fixtures/modules/api` is javac 25's output for `module api {}`
     // with one class of package `api`; `classes-only` holds the class
     // alone.
-    let modules = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/modules");
+    let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/modules");
     let exploded = archive_module(&modules.join("api")).unwrap();
     assert_eq!(exploded.name, "api");
     let descriptor = exploded.descriptor.unwrap();

@@ -93,9 +93,9 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Owning crates        | `crates/ext/vlie-extension-abi` (versioned data model, host contract), `crates/ext/vlie-extension-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/ext/vlie-script` (script host), `crates/frontend/vlie-extension-declarations/src/extensions.rs` (Salsa adapter), `crates/frontend/vlie-extension-declarations/src/api_model.rs` (declarations as API values), `crates/workspace/vlie-workspace-extensions/src/extensions.rs` (discovery and config loading), `crates/workspace/vlie-workspace-extensions/src/rules.rs` (repository rule-file discovery), `crates/workspace/vlie-workspace-extensions/src/scripts.rs` (script discovery), `crates/app/vlied-engine/src/script.rs` (scripts over a loaded workspace and its edits), `crates/base/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/base/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/analysis/vlie-analysis-compilation/src/extensions.rs` (`J33058`–`J33060`), `crates/app/vlie-lsp-session/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
@@ -171,19 +171,19 @@ depends only on `vlie-core` among Vlie crates and on no runtime, Salsa,
 or `rowan`, so code that reads a plugin's output needs no Starlark. The
 WebAssembly binding of the same model is `SPC-0333`.
 
-`vlie-extension-starlark` depends on `vlie-extension-abi` and no other Vlie crate;
-it owns the manifest parser (`manifest.rs`), a script's argument
-declaration and its checks (`args.rs`), the Starlark prelude
+`vlie-extension-starlark` depends on `vlie-extension-abi` and no other
+Vlie crate; it owns the manifest parser (`manifest.rs`), a script's
+argument declaration and its checks (`args.rs`), the Starlark prelude
 (`prelude.star`), conversion between Starlark values and the data model
 (`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
 `sandbox`). `vlie-script` runs a script over a Salsa snapshot; it sits
 above the IDE owner crates and below the binaries that call it.
-`vlie-declaration-index/src/extensions.rs` adapts `ItemTree` declarations to and from
-the `vlie_extension_abi` types inside tracked Salsa queries, and
-`vlie-workspace/src/extensions.rs` loads extension sources and
-configuration files and installs the immutable `StarlarkHost` alongside
-the Wasmtime host in `ExtensionHosts` identically for `vlie check` and
-`vlie lsp` (`REQ-1457`).
+`vlie-declaration-index/src/extensions.rs` adapts `ItemTree`
+declarations to and from the `vlie_extension_abi` types inside tracked
+Salsa queries, and `vlie-workspace/src/extensions.rs` loads extension
+sources and configuration files and installs the immutable
+`StarlarkHost` alongside the Wasmtime host in `ExtensionHosts`
+identically for `vlie check` and `vlie lsp` (`REQ-1457`).
 
 ### Packaging, manifest, and API versioning
 
@@ -221,9 +221,9 @@ validates every manifest as untrusted input with
   version `1.5.0`, or the extension is refused. A minor API version may
   add a `cls` field, a constructor, a kind, or a manifest table; major
   versions may remove or rename them. The version check reads this range
-  alone. `vlie_extension_abi::compatible`, the rule for a WebAssembly pack's
-  version (`SPC-0333`), decides nothing about which Starlark extensions
-  load, and `Manifest::parse` doesn't call it.
+  alone. `vlie_extension_abi::compatible`, the rule for a WebAssembly
+  pack's version (`SPC-0333`), decides nothing about which Starlark
+  extensions load, and `Manifest::parse` doesn't call it.
 - `extension.script_api`: optional SemVer range of the script API; see
   [Scripts](#scripts).
 - `extension.kinds`: non-empty list of distinct kinds accepting
@@ -257,10 +257,10 @@ install the structural `ActiveExtensions` Salsa input for both
 `vlie check` (`crates/app/vlied-engine/src/load/config.rs`) and
 `vlie lsp` (`crates/app/vlie-lsp-session/src/server.rs`):
 
-| Source         | Location                                             | Loading                                                                                                                 |
-| -------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Source         | Location                                                   | Loading                                                                                                                 |
+| -------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Bundled        | `extensions/<id>/` compiled into `vlie-extension-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
-| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`         | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
+| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`               | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
 
 No user-level extension directory is read. The loader checks workspace
 trust before reading or evaluating any in-project extension, including
@@ -321,26 +321,28 @@ loaded plugins run on a `SourceFile` (`REQ-1446`):
 Repository rules are plain `*.star` files stored in the repository and
 loaded directly from source with no manifest and no build step
 (`REQ-1433`). The discovery and loading APIs below are library functions
-in `vlie-workspace` and `vlie-extension-starlark`; neither `vlie check` nor
-`vlie lsp` invokes them, so repository rule files currently produce no
-diagnostics.
+in `vlie-workspace` and `vlie-extension-starlark`; neither `vlie check`
+nor `vlie lsp` invokes them, so repository rule files currently produce
+no diagnostics.
 
-- **Discovery (`crates/workspace/vlie-workspace-extensions/src/rules.rs`)**:
+- **Discovery
+  (`crates/workspace/vlie-workspace-extensions/src/rules.rs`)**:
   `collect_rule_files` and `collect_rule_files_from_config` emit any
-  bundled rule files compiled into `vlie_extension_starlark::BUNDLED_RULES`
-  (`RuleOrigin::Bundled`) and then walk each relative directory listed
-  in `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`,
-  `REQ-8894`) in configured order. Within each directory, `*.star` files
-  are collected recursively and sorted by relative path; overlapping
-  directories deduplicate by relative path in first-seen order. Each
-  `DiscoveredRuleFile` carries its relative `path`, UTF-8 `text`,
-  `vlie_core::ContentHash` (`content_hash`), and `origin`
-  (`RuleOrigin::Bundled` or `RuleOrigin::User`). Missing directories are
-  ignored. Symbolic links along or inside rule directories (files or
-  subdirectories), non-directory rule paths, non-UTF-8 files, and files
-  exceeding `MAX_SOURCE_BYTES` are refused in `RefusedRuleFile`. In an
-  untrusted workspace (`ExtensionTrust::Untrusted`), user rule paths are
-  recorded in `skipped` without reading their contents (`REQ-0792`).
+  bundled rule files compiled into
+  `vlie_extension_starlark::BUNDLED_RULES` (`RuleOrigin::Bundled`) and
+  then walk each relative directory listed in `[starlark].rule_dirs`
+  (defaulting to `[".vlie/rules"]`, `REQ-8894`) in configured order.
+  Within each directory, `*.star` files are collected recursively and
+  sorted by relative path; overlapping directories deduplicate by
+  relative path in first-seen order. Each `DiscoveredRuleFile` carries
+  its relative `path`, UTF-8 `text`, `vlie_core::ContentHash`
+  (`content_hash`), and `origin` (`RuleOrigin::Bundled` or
+  `RuleOrigin::User`). Missing directories are ignored. Symbolic links
+  along or inside rule directories (files or subdirectories),
+  non-directory rule paths, non-UTF-8 files, and files exceeding
+  `MAX_SOURCE_BYTES` are refused in `RefusedRuleFile`. In an untrusted
+  workspace (`ExtensionTrust::Untrusted`), user rule paths are recorded
+  in `skipped` without reading their contents (`REQ-0792`).
 - **Evaluation (`crates/ext/vlie-extension-starlark/src/rules.rs`)**:
   `RuleModule::load` (wrapped by `vlie_workspace::load_rule_file`)
   parses, evaluates, and freezes each `.star` file under the same
@@ -429,9 +431,9 @@ reports `J33058`.
 Every returned Starlark value crosses a strict validation boundary in
 `convert.rs` (checking Java identifiers via `is_java_identifier`, access
 levels, type shapes, and constant ranges) and a class-level validation
-boundary in `vlie-declaration-index`'s `Checked::of` (checking slot bounds, causes,
-field names, and annotations) so a plugin's output applies atomically or
-not at all (`REQ-1448`).
+boundary in `vlie-declaration-index`'s `Checked::of` (checking slot
+bounds, causes, field names, and annotations) so a plugin's output
+applies atomically or not at all (`REQ-1448`).
 
 ### Scripts
 
@@ -479,9 +481,9 @@ description = "Most files read, callers listed for one declaration and calls lis
   of `SPC-0220`, which arrives as the declaration it selects). An
   argument without `default` is required.
 
-`vlie_extension_starlark::args::ArgSchema` checks an invocation against this
-declaration before the script runs, for `--arg name=value` text and for
-MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
+`vlie_extension_starlark::args::ArgSchema` checks an invocation against
+this declaration before the script runs, for `--arg name=value` text and
+for MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
 client-supplied absolute `path` argument is first translated to a
 validated workspace-relative path. Path-qualified targets and source
 lookups similarly resolve under the attached workspace, including
@@ -530,19 +532,19 @@ API range, trust, discovery, and invocation rules.
 
 The host selects candidates before analysis (`REQ-0653`) for
 `workspace.files`, `workspace.file`, and `workspace.diagnostics`. A path
-match or a positive `vlie_ide_symbol_queries::may_spell` probe of the word filter
-admits a file. The probe uses the last segment of the qualified name,
-including the filter's implicit Kotlin call mappings such as
-`componentN` for destructuring. References through Java `var`, chained
-calls, and Kotlin inference are admitted when they use that name. Java
-accessors and Kotlin properties may have different source spellings,
-such as `getNow` and `now`. A transform targeting those calls lists both
-spellings in `applies_to`. The filter reads lexed identifier words
-without semantic analysis and may admit unrelated files. The script
-confirms matches using resolved declarations. Explicit declaration
-searches and semantic dependency resolution retain access to workspace
-declarations. Ordinary scripts have no manifest preconditions. Both
-kinds read the workspace through the same host.
+match or a positive `vlie_ide_symbol_queries::may_spell` probe of the
+word filter admits a file. The probe uses the last segment of the
+qualified name, including the filter's implicit Kotlin call mappings
+such as `componentN` for destructuring. References through Java `var`,
+chained calls, and Kotlin inference are admitted when they use that
+name. Java accessors and Kotlin properties may have different source
+spellings, such as `getNow` and `now`. A transform targeting those calls
+lists both spellings in `applies_to`. The filter reads lexed identifier
+words without semantic analysis and may admit unrelated files. The
+script confirms matches using resolved declarations. Explicit
+declaration searches and semantic dependency resolution retain access to
+workspace declarations. Ordinary scripts have no manifest preconditions.
+Both kinds read the workspace through the same host.
 
 #### Transform edit sets
 
@@ -741,8 +743,8 @@ its `commit` writes what `vlie run --apply` writes. The result value is
 
 #### Script API and stability
 
-`vlie_extension_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host calls
-apart from the extension API. Each binding and value type of
+`vlie_extension_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host
+calls apart from the extension API. Each binding and value type of
 `vlie_script` is declared beside its Rust code with its names,
 parameter, field and return types, descriptions, errors, limits,
 stability and an example. The host takes a call's stability from that
@@ -866,22 +868,22 @@ those fields too (`REQ-0781`):
 | `annotation_use`   | `annotations`               | that of the annotation type it names        |
 | `import`           | `imports` of a source class | that of the declaration it names, or `None` |
 
-`vlie_ide_symbol_queries::declaration_part` finds where a part is written, and
-`part_at` finds the part at a position. A parameter answers the calls of
-a declaration about itself, and an annotation or an import about what it
-names. A class file writes no header, so a library declaration's parts
-have no `location`, and its parameters no `target`. `node_at` returns a
-read-only syntax node with `kind`, `text`, `text_range`, `location`,
-`is_token`, `parent`, and `children`.
+`vlie_ide_symbol_queries::declaration_part` finds where a part is
+written, and `part_at` finds the part at a position. A parameter answers
+the calls of a declaration about itself, and an annotation or an import
+about what it names. A class file writes no header, so a library
+declaration's parts have no `location`, and its parameters no `target`.
+`node_at` returns a read-only syntax node with `kind`, `text`,
+`text_range`, `location`, `is_token`, `parent`, and `children`.
 
 Each answer comes from the function that serves the same question on the
-other surfaces: the IDE owner crates for navigation, references, hierarchies,
-hover, completion, symbols, and rename, and the caller's `Analysis` for
-diagnostics and fixes, which `vlied` implements with the code behind
-`vlie check` (`REQ-0782`). A diagnostic is the object `SPC-0760`
-defines, without its `fixes`; `file.fixes(diagnostic)` returns those. A
-diagnostic is told from others by its `file`, `code`, `message`, and
-`range`, and `file.fixes` refuses one of another file.
+other surfaces: the IDE owner crates for navigation, references,
+hierarchies, hover, completion, symbols, and rename, and the caller's
+`Analysis` for diagnostics and fixes, which `vlied` implements with the
+code behind `vlie check` (`REQ-0782`). A diagnostic is the object
+`SPC-0760` defines, without its `fixes`; `file.fixes(diagnostic)`
+returns those. A diagnostic is told from others by its `file`, `code`,
+`message`, and `range`, and `file.fixes` refuses one of another file.
 
 A call that can match many items takes `limit` (default 1,000) and
 returns `items`, `total`, and `truncated` (`REQ-0786`).
@@ -1141,9 +1143,9 @@ because the extension function type has no context field.
 
 #### Output constructors (members, types, and facts)
 
-The prelude (`crates/ext/vlie-extension-starlark/src/prelude.star`) provides
-constructors for members, types, and facts across API versions `1.0`
-through `2.0`:
+The prelude (`crates/ext/vlie-extension-starlark/src/prelude.star`)
+provides constructors for members, types, and facts across API versions
+`1.0` through `2.0`:
 
 | Constructor                                                                                                                                                                                                 | API     | Purpose and validation                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1173,12 +1175,13 @@ Key invariants and validation rules on plugin outputs:
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
   data computed from one file with written types and classified Java
   nullability annotations, never Starlark callbacks invoked during
-  inference. `vlie-declaration-index` performs no name or type resolution on facts;
-  `plugin_outputs` and `java_declarations` are Salsa memos unaffected by
-  body-only edits, and each downstream Java-only stage resolves written
-  types in the class's scope. The fact constructors are a fixed set, and
-  body effects are limited to `helpers`, `local_types`, and
-  `report_uses`; no Starlark hook runs per body.
+  inference. `vlie-declaration-index` performs no name or type
+  resolution on facts; `plugin_outputs` and `java_declarations` are
+  Salsa memos unaffected by body-only edits, and each downstream
+  Java-only stage resolves written types in the class's scope. The fact
+  constructors are a fixed set, and body effects are limited to
+  `helpers`, `local_types`, and `report_uses`; no Starlark hook runs per
+  body.
 - **`cause` attribution and plugin annotations**: `cause` names a field
   of the class (or `None` for the class itself) and sets the synthetic
   member's `FileAstId` to that declaration so go-to-definition lands on
@@ -1186,16 +1189,16 @@ Key invariants and validation rules on plugin outputs:
   empty `TextRange` (no source tokens) with written names resolved
   lazily by consumers in the class's scope.
 - **Constructor `assigns` and `origin` (`constructor_init` in
-  `crates/frontend/vlie-extension-declarations/src/extensions.rs`)**: `assigns = None`
-  opts out of field-initialization checking. Passing `origin` when
-  `assigns` is `None`, naming an unknown field in `assigns`, or naming
-  an `origin` annotation not carried by the cause declaration fails the
-  plugin on that class (`J33058`). When `origin` is `None` with
-  `assigns` present, definite-assignment errors report at the cause
-  declaration itself. `PluginConstructorInit` models only a flat list of
-  field assignments after instance initializers — not `this(...)`
-  constructor delegation, conditional assignments, or pre-assignment
-  field reads.
+  `crates/frontend/vlie-extension-declarations/src/extensions.rs`)**:
+  `assigns = None` opts out of field-initialization checking. Passing
+  `origin` when `assigns` is `None`, naming an unknown field in
+  `assigns`, or naming an `origin` annotation not carried by the cause
+  declaration fails the plugin on that class (`J33058`). When `origin`
+  is `None` with `assigns` present, definite-assignment errors report at
+  the cause declaration itself. `PluginConstructorInit` models only a
+  flat list of field assignments after instance initializers — not
+  `this(...)` constructor delegation, conditional assignments, or
+  pre-assignment field reads.
 - **Synthetic constant fields (`field_constant` in
   `crates/ext/vlie-extension-starlark/src/convert.rs`)**:
   `field(..., constant = ...)` requires both `static = True` and
@@ -1249,8 +1252,8 @@ their original manifests.
 
 ### Salsa integration and downstream consumers
 
-`crates/frontend/vlie-extension-declarations/src/extensions.rs` exposes the tracked
-queries that feed every downstream Java stage:
+`crates/frontend/vlie-extension-declarations/src/extensions.rs` exposes
+the tracked queries that feed every downstream Java stage:
 
 - `loaded_extension(db, id)`: reads one extension's structural
   descriptor from `ActiveExtensions`. Its derived equality backdates
@@ -1304,31 +1307,34 @@ queries that feed every downstream Java stage:
   `vlie-inference-bodies` and `vlie-analysis`.
 - `has_default_constructor(db, file, loc)`: reads `source_declarations`,
   ensuring a class whose only constructors come from a plugin has no
-  implicit default constructor in `vlie-hir-queries` or `vlie-cfg-queries` (`REQ-1491`).
+  implicit default constructor in `vlie-hir-queries` or
+  `vlie-cfg-queries` (`REQ-1491`).
 
 Downstream stage integration:
 
-- **`vlie-hir-queries` and `vlie-cfg-queries`**: `FieldInit::PluginConstructor` lowers
-  plugin constructors that specify `assigns` as bodies running
-  field/instance initializers followed by one assignment per named
-  field, checked alongside source constructors for `J21001`/`J21002`
-  (`REQ-1509`) and honoring `modify(final = True)`. Lowering runs only
-  when the class has a blank `final` field or an initializer block,
-  avoiding flow work on classes without them.
-- **`vlie-name-resolution`**: `vlie_resolve::constant::source_field_constant`
-  reads `SyntheticMember::constant` directly (rather than reading the
-  `cause` field's source initializer) as a JLS 4.12.4 constant variable
-  for annotation values, switch labels, definite assignment, and
-  constant folding (`REQ-5869`).
-- **`vlie-inference-bodies`**: `walk/processor_facts.rs` and `delegates.rs` consume
-  `extension_local_types`, `SneakyThrows`, `ExtensionMethods`
-  (`BeforeBase`/`AfterBase`), `Delegate`, and `extension_helpers`.
-  `extension_methods` searches extension classes from the innermost
-  enclosing class outward in plugin-listed order, with the first
-  applicable `public static` method winning. `sneaky_throws` adds its
-  types (or `java.lang.Throwable` when empty) to the method or
-  constructor body's `J23001` check only while leaving the declared
-  `throws` signature unchanged for callers.
+- **`vlie-hir-queries` and `vlie-cfg-queries`**:
+  `FieldInit::PluginConstructor` lowers plugin constructors that specify
+  `assigns` as bodies running field/instance initializers followed by
+  one assignment per named field, checked alongside source constructors
+  for `J21001`/`J21002` (`REQ-1509`) and honoring
+  `modify(final = True)`. Lowering runs only when the class has a blank
+  `final` field or an initializer block, avoiding flow work on classes
+  without them.
+- **`vlie-name-resolution`**:
+  `vlie_resolve::constant::source_field_constant` reads
+  `SyntheticMember::constant` directly (rather than reading the `cause`
+  field's source initializer) as a JLS 4.12.4 constant variable for
+  annotation values, switch labels, definite assignment, and constant
+  folding (`REQ-5869`).
+- **`vlie-inference-bodies`**: `walk/processor_facts.rs` and
+  `delegates.rs` consume `extension_local_types`, `SneakyThrows`,
+  `ExtensionMethods` (`BeforeBase`/`AfterBase`), `Delegate`, and
+  `extension_helpers`. `extension_methods` searches extension classes
+  from the innermost enclosing class outward in plugin-listed order,
+  with the first applicable `public static` method winning.
+  `sneaky_throws` adds its types (or `java.lang.Throwable` when empty)
+  to the method or constructor body's `J23001` check only while leaving
+  the declared `throws` signature unchanged for callers.
 - **`vlie-analysis`**: `semantic/java/extensions.rs`
   (`ExtensionFailedCheck`) emits `J33058 ExtensionFailed`,
   `J33059 ExtensionError`, and `J33060 ExtensionWarning` (including
@@ -1377,9 +1383,9 @@ only the current generation and revision (`SPC-0266`).
 qualified Java annotation names (for example `lombok.SneakyThrows` in
 `extensions/lombok/lombok.star`).
 `vlie_def::extensions::extension_sneaky_throws_annotations(db, file)`
-exposes these names to `vlie-inference-bodies`'s `J23001` walk so annotated methods
-and constructors of local and anonymous classes are exempted from
-checked-exception diagnostics.
+exposes these names to `vlie-inference-bodies`'s `J23001` walk so
+annotated methods and constructors of local and anonymous classes are
+exempted from checked-exception diagnostics.
 
 ## Failure paths
 

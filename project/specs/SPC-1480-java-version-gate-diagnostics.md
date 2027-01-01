@@ -55,7 +55,8 @@ states:
   `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`, `J27011`,
   `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for `J27022`;
   `semantic/java/deprecation.rs` for `J27019`, `J27024`), and
-  `vlie-inference-bodies` (`walk/deprecation.rs` for `J27019`, `J27024`).
+  `vlie-inference-bodies` (`walk/deprecation.rs` for `J27019`,
+  `J27024`).
 
 ## Scope
 

@@ -6,7 +6,9 @@
 
 use std::path::Path;
 
-use vlie_sync_dispatch::{editorconfig_properties, load_project_config, parse, write_project_config};
+use vlie_sync_dispatch::{
+    editorconfig_properties, load_project_config, parse, write_project_config,
+};
 
 /// A linear congruential generator, seeded so that a failure repeats.
 struct Random(u64);

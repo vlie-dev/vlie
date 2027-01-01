@@ -107,7 +107,11 @@ fn problems(root: &Path) -> Vec<String> {
                 .to_owned()
         })
         .collect();
-    assert_eq!(output.status == ExitCode::SUCCESS, errors.is_empty(), "{output:?}");
+    assert_eq!(
+        output.status == ExitCode::SUCCESS,
+        errors.is_empty(),
+        "{output:?}"
+    );
     errors
 }
 
@@ -167,7 +171,11 @@ fn a_job_can_name_one_of_the_pinned_versions() {
     let named = workflow.replace("tools: java maven", "tools: java@temurin-17.0.21.1+2");
     fs::write(&path, &named).unwrap();
     assert!(problems(dir.path()).is_empty());
-    fs::write(&path, named.replace("java@temurin-17.0.21.1+2", "java@temurin-21")).unwrap();
+    fs::write(
+        &path,
+        named.replace("java@temurin-17.0.21.1+2", "java@temurin-21"),
+    )
+    .unwrap();
     let errors = problems(dir.path());
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].ends_with("doesn't pin java temurin-21"));
@@ -199,12 +207,27 @@ fn only_values_of_the_matrix_are_resolved() {
     fs::write(&path, &workflow).unwrap();
     assert!(problems(root).is_empty());
     for (old, value, message) in [
-        ("a/${{ matrix.runner }}/b", "${{ matrix.other }}", "no matrix value"),
-        ("a/${{ matrix.runner }}/b", "${{ inputs.runner }}", "can't resolve"),
-        ("runner: macos-15,", "runner: ubuntu-latest,", "no platform is known for the runner ubuntu-latest"),
+        (
+            "a/${{ matrix.runner }}/b",
+            "${{ matrix.other }}",
+            "no matrix value",
+        ),
+        (
+            "a/${{ matrix.runner }}/b",
+            "${{ inputs.runner }}",
+            "can't resolve",
+        ),
+        (
+            "runner: macos-15,",
+            "runner: ubuntu-latest,",
+            "no platform is known for the runner ubuntu-latest",
+        ),
     ] {
         fs::write(&path, workflow.replace(old, value)).unwrap();
         let errors = problems(root);
-        assert!(errors.iter().any(|error| error.contains(message)), "{errors:?}");
+        assert!(
+            errors.iter().any(|error| error.contains(message)),
+            "{errors:?}"
+        );
     }
 }

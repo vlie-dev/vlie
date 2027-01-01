@@ -8,8 +8,8 @@ use rustc_hash::FxHashSet;
 use salsa::Database as _;
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::MemberId;
+use vlie_item_tree::Modifiers;
 use vlie_salsa::{Db, DeclOrigin, TypeId, VlieDatabase};
 
 use super::call::Call;
@@ -257,7 +257,8 @@ fn accessor(declaration: &Declaration<'_>, parameters: usize) -> bool {
         let property = member.name.as_str();
         let receivers = usize::from(receiver_type_index.is_some());
         parameters == receivers && vlie_item_tree::jvm_names::getter_name(property) == name
-            || parameters == receivers + 1 && vlie_item_tree::jvm_names::setter_name(property) == name
+            || parameters == receivers + 1
+                && vlie_item_tree::jvm_names::setter_name(property) == name
     })
 }
 
@@ -309,8 +310,11 @@ fn same_member<'db>(
     };
     let member = MemberId::new(owner, index);
     member == declaration.member
-        || crate::symbol::SymbolId::of_in(db, view.declared(), &vlie_hir_queries::DefKind::Function(member))
-            == crate::symbol::SymbolId::of(db, &declaration.symbol())
+        || crate::symbol::SymbolId::of_in(
+            db,
+            view.declared(),
+            &vlie_hir_queries::DefKind::Function(member),
+        ) == crate::symbol::SymbolId::of(db, &declaration.symbol())
 }
 
 /// Refuse `change` when a call of a sibling overload can also bind to the
@@ -391,7 +395,8 @@ fn check_overload_calls<'db>(
                 continue;
             }
             let start =
-                vlie_parse_queries::positioning::significant_range(&root, call.node.text_range()).start();
+                vlie_parse_queries::positioning::significant_range(&root, call.node.text_range())
+                    .start();
             let access = crate::access::Access::at(db, file, &root, start);
             let Some(Resolution::Members(found)) =
                 crate::signature::call_resolution(&access, call.node.text_range())
@@ -502,7 +507,11 @@ pub fn rivals_of_family<'db>(
         Some(class) => vec![class],
         None => access.classes.clone(),
     };
-    owners.extend(family.iter().filter_map(vlie_analysis_symbols::symbol::owner_of));
+    owners.extend(
+        family
+            .iter()
+            .filter_map(vlie_analysis_symbols::symbol::owner_of),
+    );
     let mut seen = FxHashSet::default();
     owners.retain(|&owner| seen.insert(owner));
     let mut rivals = Vec::new();
@@ -530,7 +539,8 @@ pub fn takes<'db>(
     arguments: usize,
     kotlin: bool,
 ) -> bool {
-    let (_, parameters) = vlie_ide_declaration_rendering::render::call_parameters(db, view, member, kotlin);
+    let (_, parameters) =
+        vlie_ide_declaration_rendering::render::call_parameters(db, view, member, kotlin);
     let declared = type_decl(db, view, member.owner).member(db, member.index);
     let (variadic, optional) = declared.map_or((true, true), |declared| {
         let params = match &declared.kind {

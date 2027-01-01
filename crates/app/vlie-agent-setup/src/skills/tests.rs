@@ -15,11 +15,6 @@ fn writing(prune: bool) -> Reconcile<'static> {
     }
 }
 
-
-
-
-
-
 #[test]
 fn concurrent_modification_before_persist_returns_conflict_and_keeps_writer_bytes() {
     let temp = tempfile::tempdir().unwrap();
@@ -107,8 +102,6 @@ fn mid_install_failure_preserves_manifest_tracking_for_already_written_files() {
         }
     );
 }
-
-
 
 #[test]
 fn reconcile_force_prune_rejects_non_utf8_edit_between_preview_and_apply() {
@@ -253,10 +246,3 @@ fn uninstall_rejects_concurrent_edit_during_deletion() {
     assert!(matches!(err, SkillsError::Conflict { .. }));
     assert_eq!(std::fs::read(&target_path).unwrap(), competing);
 }
-
-
-
-
-
-
-

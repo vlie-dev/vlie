@@ -7,10 +7,10 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
-use vlie_ide_symbol_queries::{find_references, symbol_at};
+use vlie_ide_decorations::{inlay_hints, lenses};
 use vlie_ide_navigation_targets::{hierarchy_calls, navigation_ext::type_definition};
 use vlie_ide_rename::rename;
-use vlie_ide_decorations::{inlay_hints, lenses};
+use vlie_ide_symbol_queries::{find_references, symbol_at};
 
 /// REQ-1227: below `FullSemantic` an entry point that needs inference,
 /// called directly as any front end calls it, answers its empty value

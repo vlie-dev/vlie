@@ -9,7 +9,10 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_declaration_index::{class_view_for_walk, resolve_type_id, resolve_type_id_in_view};
-use vlie_declaration_visibility::{ArchiveSet, ClassViewKey, ViewDependence, archives_in, module_import_packages, owning_module_info_file, package_info_file};
+use vlie_declaration_visibility::{
+    ArchiveSet, ClassViewKey, ViewDependence, archives_in, module_import_packages,
+    owning_module_info_file, package_info_file,
+};
 use vlie_salsa::TestDb;
 
 /// A projected view reads only selected copies within its scope, even
@@ -45,7 +48,11 @@ fn projected_view_handles_invalid_archive_positions() {
     fixture.db_mut().set_file_compilations(compilations);
     let db = fixture.db();
     let scope = ArchiveSet::new(db, &[1, u32::MAX, 0, 1][..]);
-    let view = class_view_for_walk(db, ClassViewKey::of_compilation(db, id), ViewDependence::Copies(scope));
+    let view = class_view_for_walk(
+        db,
+        ClassViewKey::of_compilation(db, id),
+        ViewDependence::Copies(scope),
+    );
     assert!(archives_in(db, view).is_empty());
     assert!(resolve_type_id(db, "com.example", "Box").is_some());
     assert!(resolve_type_id_in_view(db, view, "com.example", "Box").is_none());
@@ -75,7 +82,10 @@ fn dataframe_schema_decl_preserves_column_slots_and_identity() {
     let tid = TypeId::new(fixture.db(), origin.clone(), fqn);
     let decl = type_decl(fixture.db(), tid);
     assert_eq!(decl.origin(), origin);
-    assert_eq!(decl.kind(fixture.db()), vlie_declaration_types::DeclKind::Interface);
+    assert_eq!(
+        decl.kind(fixture.db()),
+        vlie_declaration_types::DeclKind::Interface
+    );
     assert_eq!(decl.type_params(fixture.db()).len(), 2);
     let members = decl.members(fixture.db());
     assert_eq!(members.len(), 4);
@@ -135,8 +145,8 @@ fn project_module_exports_transitive_and_qualified() {
     );
     db.seal_workspace();
 
-    let app_pkgs = module_import_packages(db.db(), app_file, "mod.mid")
-        .expect("mod.mid resolves for mod.app");
+    let app_pkgs =
+        module_import_packages(db.db(), app_file, "mod.mid").expect("mod.mid resolves for mod.app");
     assert_eq!(
         app_pkgs.as_ref(),
         &[
@@ -361,8 +371,7 @@ fn source_path_package_info_is_excluded() {
         "package pkg; class Root {}",
         Language::Java,
     );
-    let (_, sub_rel) =
-        db.add_file_at("sub/Sub.java", "package sub; class Sub {}", Language::Java);
+    let (_, sub_rel) = db.add_file_at("sub/Sub.java", "package sub; class Sub {}", Language::Java);
     db.seal_workspace();
 
     let source_paths = vlie_salsa::SourcePaths::new(
@@ -420,9 +429,9 @@ mod archive_views {
         fixture.db_mut().set_file_compilations(compilations);
         fixture.db_mut().set_classpath(classpath);
         let db = fixture.db();
-        let views = ids.each_ref().map(|id| {
-            class_view(db, ClassViewKey::of_compilation(db, id.clone())).unwrap()
-        });
+        let views = ids
+            .each_ref()
+            .map(|id| class_view(db, ClassViewKey::of_compilation(db, id.clone())).unwrap());
         for (index, id) in ids.iter().enumerate() {
             let key = ClassViewKey::of_compilation(db, id.clone());
             assert_eq!(archives_in(db, key), [index as u32]);
@@ -494,8 +503,8 @@ mod archive_views {
 }
 
 mod source_path {
-    use std::collections::{BTreeMap, BTreeSet};
     use smol_str::SmolStr;
+    use std::collections::{BTreeMap, BTreeSet};
     use vlie_core::Language;
     use vlie_declaration_visibility::compilation_id_distance;
     use vlie_salsa::{Compilation, CompilationId, FileCompilations, SourcePaths, TestDb};

@@ -275,4 +275,3 @@ fn dotted(fqn: &FqName) -> String {
         format!("{}.{}", fqn.package, fqn.class_path.join("."))
     }
 }
-

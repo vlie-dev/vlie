@@ -50,9 +50,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Live**                                                                                                                                                                                                                                                                                                          |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                 |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Live**                                                                                                                                                                                                                                                                                                              |
 | Owning crates / modules | `vlie-diagnostics::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie-analysis` (`driver.rs`), `vlie-lsp::diagnostics`, `crates/app/vlied-output/src/output.rs` |
 
 The `<Lang><MM><NNN>` code format, theme numbering (`Category` /
@@ -294,12 +294,13 @@ for a property, a Java field, an enum entry and the implicit `it`
 - `Diagnostic::new` and `Diagnostic::with_args` enforce
   `!range.is_empty` via `debug_assert!` only (not in release builds,
   `REQ-3405`). `InferenceContext::expr_range`
-  (`crates/infer/vlie-inference-context/src/lib.rs`) intentionally returns an
-  empty `TextRange::default` for synthetic or desugared expressions
-  because callers rely on emptiness as a synthetic-expression detection
-  signal. Every diagnostic emitter on expressions therefore resolves
-  ranges through `InferenceContext::expr_diagnostic_range`, which checks
-  in order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_site`
+  (`crates/infer/vlie-inference-context/src/lib.rs`) intentionally
+  returns an empty `TextRange::default` for synthetic or desugared
+  expressions because callers rely on emptiness as a
+  synthetic-expression detection signal. Every diagnostic emitter on
+  expressions therefore resolves ranges through
+  `InferenceContext::expr_diagnostic_range`, which checks in order: (1)
+  non-empty `expr_range`, (2) `BodySourceMap::report_site`
   (`crates/frontend/vlie-hir-model/src/source_map.rs`, for precise
   per-construct overrides such as enhanced-`for` `next`,
   try-with-resources `close`, and the call or access inside a Kotlin

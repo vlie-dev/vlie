@@ -25,7 +25,10 @@ fn render_nominal<'db>(db: &'db dyn Db, id: TypeId<'db>) -> String {
 }
 
 /// A source location independent of its database's file IDs.
-pub(super) fn function_address<'db>(db: &'db dyn Db, func: vlie_hir_queries::FunctionLoc<'db>) -> String {
+pub(super) fn function_address<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir_queries::FunctionLoc<'db>,
+) -> String {
     format!(
         "{} {:?} {:?} {:?}",
         file_path(db, func.file(db)),
@@ -420,10 +423,9 @@ fn rendered_declarations_preserve_identity_across_databases() {
         FqName::from_segments("first", &["Shared"]),
     );
     let alias = |facade| {
-        DefId::new(DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library {
-            facade,
-            index: 0,
-        }))
+        DefId::new(DefKind::TypeAlias(
+            vlie_declaration_index::TypeAliasLoc::Library { facade, index: 0 },
+        ))
     };
     assert_eq!(
         render_def(&db, &alias(first)),

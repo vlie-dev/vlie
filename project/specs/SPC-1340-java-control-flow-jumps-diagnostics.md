@@ -54,11 +54,11 @@ fall-through (`J19007`), totaling 9 implemented codes (`J19001` through
   `CONSTRUCTOR_DECL`, or `LAMBDA_EXPR`; a class body (including an
   anonymous class) starts a fresh frame that no jump leaves and where
   `return` is not allowed.
-- **Flow-analysis fall-through check (`vlie-cfg-queries`)**: Flow analysis emits
-  no diagnostic for misplaced jumps (it only routes stray jumps during
-  CFG lowering). It emits `J19007` (`CaseFallThrough`), which depends on
-  whether a colon-form switch group can complete normally under JLS
-  14.22.
+- **Flow-analysis fall-through check (`vlie-cfg-queries`)**: Flow
+  analysis emits no diagnostic for misplaced jumps (it only routes stray
+  jumps during CFG lowering). It emits `J19007` (`CaseFallThrough`),
+  which depends on whether a colon-form switch group can complete
+  normally under JLS 14.22.
 - **Related label rules**: Duplicate labels belong to theme `05`
   (`J05004` `DuplicateLabel`) and undefined labels belong to theme `06`
   (`J06002` `UndefinedLabel`); both are emitted by syntax analysis

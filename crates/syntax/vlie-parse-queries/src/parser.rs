@@ -17,9 +17,9 @@ pub use vlie_syntax::parser::{
 pub mod reparse {
     use rowan::GreenNode;
     use vlie_diagnostics::Diagnostic;
+    use vlie_lexing::token_cache::TokenSnapshot;
     use vlie_syntax::parser::ParseMode;
     use vlie_syntax::parser::core::Parser;
-    use vlie_lexing::token_cache::TokenSnapshot;
     use vlie_syntax_kind::SyntaxKind;
 
     pub use vlie_syntax::parser::reparse::{

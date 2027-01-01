@@ -4,9 +4,11 @@
 use std::fs;
 use std::path::Path;
 use vlie_project_model::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
-use vlie_sync_core::{BuildTool, ProjectConfig, SyncError, SyncOptions, needs_first_sync, untrusted_refusal};
-use vlie_sync_inputs::hashes::collect_build_file_hashes;
+use vlie_sync_core::{
+    BuildTool, ProjectConfig, SyncError, SyncOptions, needs_first_sync, untrusted_refusal,
+};
 use vlie_sync_dispatch::sync_bazel as sync;
+use vlie_sync_inputs::hashes::collect_build_file_hashes;
 
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
@@ -19,7 +21,6 @@ fn trusted_options(root: &Path) -> SyncOptions {
     SyncOptions::new(root.to_path_buf())
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted)
 }
-
 
 /// REQ-9519: Bazel workspace markers (`MODULE.bazel`, `WORKSPACE.bazel`,
 /// `WORKSPACE`) are detected for convention discovery, enclosing workspace,
@@ -83,9 +84,9 @@ fn untrusted_bazel_workspace_refuses_sync() {
 fn bazel_target_scope_affects_request_fingerprint_and_published_model_freshness() {
     use vlie_project_model::wrapper::BuildSystem;
     use vlie_sync_core::fingerprint::Inputs;
-    use vlie_sync_inputs::freshness::{Freshness, model_freshness};
     use vlie_sync_core::model_file::write_project_config;
     use vlie_sync_core::run::SyncRequest;
+    use vlie_sync_inputs::freshness::{Freshness, model_freshness};
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

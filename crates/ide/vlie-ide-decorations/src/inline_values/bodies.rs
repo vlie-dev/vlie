@@ -35,20 +35,21 @@ pub fn executable_bodies<'db>(
     while let Some(&func) = out.get(index) {
         index += 1;
         let body = vlie_hir_queries::function_body(db, func);
-        let mut visit =
-            |class, methods: &[vlie_hir_queries::AnonMethodInfo], bodies: &vlie_hir_queries::InnerBodies| {
-                let mut members: Vec<InnerMember> = bodies
-                    .sites_at(methods, vlie_hir_queries::body_base_offset(db, func))
-                    .filter(|&(_, range)| wanted(range))
-                    .map(|(member, _)| member)
-                    .collect();
-                members.dedup();
-                out.extend(
-                    members
-                        .into_iter()
-                        .map(|member| func.child(db, InnerStep { class, member })),
-                );
-            };
+        let mut visit = |class,
+                         methods: &[vlie_hir_queries::AnonMethodInfo],
+                         bodies: &vlie_hir_queries::InnerBodies| {
+            let mut members: Vec<InnerMember> = bodies
+                .sites_at(methods, vlie_hir_queries::body_base_offset(db, func))
+                .filter(|&(_, range)| wanted(range))
+                .map(|(member, _)| member)
+                .collect();
+            members.dedup();
+            out.extend(
+                members
+                    .into_iter()
+                    .map(|member| func.child(db, InnerStep { class, member })),
+            );
+        };
         for (i, c) in body.body.local_classes.iter().enumerate() {
             visit(InnerClass::Local(i as u32), &c.methods, &c.bodies);
         }

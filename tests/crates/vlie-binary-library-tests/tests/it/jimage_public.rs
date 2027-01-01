@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::sync::Arc;
-use vlie_core::ContentHash;
-use vlie_binary_archives::{JImageError};
+use vlie_binary_archives::JImageError;
 use vlie_binary_archives::jimage::JImage;
+use vlie_core::ContentHash;
 
 /// One uncompressed class resource, using a single offset-table slot.
 fn single_resource_image(bytes: &[u8], big_endian: bool) -> Vec<u8> {

@@ -34,10 +34,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::projects;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use serde::{Deserialize, Serialize};
-use crate::projects;
 
 pub use report::{ReportArgs, run as run_report};
 
@@ -647,7 +647,11 @@ fn detach() -> Result<()> {
         .spawn()
         .context("spawning the detached run")?;
 
-    let _ = writeln!(std::io::stdout(), "check-corpus running detached as pid {}.", child.id());
+    let _ = writeln!(
+        std::io::stdout(),
+        "check-corpus running detached as pid {}.",
+        child.id()
+    );
     let _ = writeln!(std::io::stdout(), "  log:  {}", log.display());
     let _ = writeln!(std::io::stdout(), "  wait: tail -f {}", log.display());
     Ok(())

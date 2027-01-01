@@ -414,7 +414,8 @@ string interpolations, and shebang lines.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_literal.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/lexing_api/kotlin_literal.rs,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_raw_backslash.kt]
 
 The Kotlin lexer MUST treat a backslash inside a raw string as a literal

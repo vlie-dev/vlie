@@ -12,8 +12,8 @@ use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
 use vlie_hir_queries::DefKind;
-use vlie_source_index::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
+use vlie_source_index::word_filter::{filter_word, words};
 
 use crate::formatting::{ImportLayout, line_ending};
 use crate::imports::{ImportBlock, ImportGroup};

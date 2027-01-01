@@ -191,7 +191,11 @@ pub(crate) fn run(baseline: &Path, candidate: &Path) -> Result<()> {
         "mismatches: {before} -> {after} (net {:+})",
         after as i64 - before as i64
     );
-    let _ = writeln!(std::io::stdout(), "newly failing units: {}", comparison.newly_failing.len());
+    let _ = writeln!(
+        std::io::stdout(),
+        "newly failing units: {}",
+        comparison.newly_failing.len()
+    );
     for key in &comparison.newly_failing {
         let _ = writeln!(std::io::stdout(), "  {}", describe(key));
     }
@@ -204,7 +208,11 @@ pub(crate) fn run(baseline: &Path, candidate: &Path) -> Result<()> {
         let _ = writeln!(std::io::stdout(), "  {}", describe(key));
     }
     if comparison.missing.len() > LISTED {
-        let _ = writeln!(std::io::stdout(), "  ... and {} more", comparison.missing.len() - LISTED);
+        let _ = writeln!(
+            std::io::stdout(),
+            "  ... and {} more",
+            comparison.missing.len() - LISTED
+        );
     }
     comparison.verdict()
 }

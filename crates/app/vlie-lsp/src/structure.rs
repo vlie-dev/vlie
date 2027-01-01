@@ -14,8 +14,8 @@ use gen_lsp_types::{
     SelectionRangeRequest, SymbolInformation, SymbolKind, Uri,
 };
 use {
-    vlie_ide_symbol_queries::{FoldKind, Symbol},
     vlie_ide_navigation_targets::structure_links::LinkTarget,
+    vlie_ide_symbol_queries::{FoldKind, Symbol},
 };
 
 use crate::convert::Converter;

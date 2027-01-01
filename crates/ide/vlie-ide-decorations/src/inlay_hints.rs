@@ -18,11 +18,11 @@ use std::sync::Arc;
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{
     BindingId, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, LiteralKind, Pat, PatId,
     Stmt, UnaryOp,
 };
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
@@ -423,7 +423,8 @@ impl<'db> Hinter<'_, 'db> {
             let names = part.names.and_then(|tid| {
                 SymbolId::of_in(
                     self.db,
-                    vlie_declaration_index::ClassViewKey::of_file(self.db, self.func.file(self.db)).declared(),
+                    vlie_declaration_index::ClassViewKey::of_file(self.db, self.func.file(self.db))
+                        .declared(),
                     &DefKind::Type(tid),
                 )
             });
@@ -466,7 +467,8 @@ impl<'db> Hinter<'_, 'db> {
             if literals.is_empty() {
                 continue;
             }
-            let Some(member) = vlie_ide_symbol_queries::callables::call_member(&inference, expr) else {
+            let Some(member) = vlie_ide_symbol_queries::callables::call_member(&inference, expr)
+            else {
                 continue;
             };
             let decl = crate::navigation::type_decl(self.db, view, member.owner);

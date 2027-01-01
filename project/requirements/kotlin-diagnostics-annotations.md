@@ -12,7 +12,8 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin/tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-hir-kotlin/src/hir/optin/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/kotlin_opt_in.rs,
   tests/diagnostics/kotlin/15-annotations/CapturedAliasReceiverIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/OptInUsageError_class_opt_in.kt,

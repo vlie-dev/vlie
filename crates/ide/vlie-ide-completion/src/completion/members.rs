@@ -13,8 +13,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, SourceFile, TypeId, WellKnownType};
 
@@ -47,9 +47,14 @@ impl<'db> Site<'db> {
         let imports = self
             .imports
             .get_or_init(|| vlie_name_resolution::file_import_map(self.db, self.file));
-        let resolved =
-            vlie_inference_bodies::member_parameters(self.db, imports, self.receiver, declarer, index)
-                .map(|read| read.types);
+        let resolved = vlie_inference_bodies::member_parameters(
+            self.db,
+            imports,
+            self.receiver,
+            declarer,
+            index,
+        )
+        .map(|read| read.types);
         let (params, mut variables): (Vec<TypeRef>, Vec<Name>) = if is_body_class(self.db, declarer)
         {
             match vlie_hir_queries::local_or_anon_members(self.db, declarer)
@@ -170,7 +175,8 @@ pub(super) fn members<'db>(
     let singleton = kotlin
         && matches!(
             type_decl(db, view, owner).kind(db),
-            vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+            vlie_declaration_types::DeclKind::Object
+                | vlie_declaration_types::DeclKind::CompanionObject
         );
     let mut taken = Taken::default();
     for (depth, tid) in std::iter::once(owner)

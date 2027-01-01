@@ -23,13 +23,13 @@ pub mod source;
 mod source_scopes;
 
 use smol_str::SmolStr;
+use vlie_binary_declarations::JavaTypeAnnotation;
 use vlie_core::{
     JavaAnnotationReportLevel, JavaNullabilitySettings, JavaNullness, JavaQualifier,
     JavaScopeDefault, JavaScopeDefaults, JavaTypePosition, KotlincChange,
 };
-use vlie_item_tree::{Annotation, MemberItem, TypeRef};
 use vlie_declaration_index::ClassViewKey;
-use vlie_binary_declarations::JavaTypeAnnotation;
+use vlie_item_tree::{Annotation, MemberItem, TypeRef};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind, WarningEnhancementOrigin};
@@ -54,7 +54,10 @@ impl<'a, 'db> NullabilityScope<'a, 'db> {
     }
 
     /// Type declaration of `owner` in this scope's class view.
-    pub fn type_decl(&self, owner: TypeId<'db>) -> std::sync::Arc<vlie_declaration_index::TypeDecl> {
+    pub fn type_decl(
+        &self,
+        owner: TypeId<'db>,
+    ) -> std::sync::Arc<vlie_declaration_index::TypeDecl> {
         vlie_declaration_index::type_decl_in(self.db, self.view, owner)
     }
 
@@ -125,7 +128,8 @@ pub fn enhance_java_member_signature<'db>(
     ret: &mut Option<Type<'db>>,
 ) {
     if ctx.fim.language == vlie_core::Language::Java
-        || vlie_declaration_index::declaring_language(ctx.db, ctx.view, owner) != Some(vlie_core::Language::Java)
+        || vlie_declaration_index::declaring_language(ctx.db, ctx.view, owner)
+            != Some(vlie_core::Language::Java)
     {
         return;
     }
@@ -141,7 +145,9 @@ pub fn enhance_java_member_signature<'db>(
             }
             let tree = ctx.declarations(sf);
             let owner_fim = vlie_name_resolution::file_import_map(ctx.db, sf);
-            let Some(class_item) = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db)) else {
+            let Some(class_item) =
+                vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db))
+            else {
                 return;
             };
             let Some(member) = class_item.members.get(member_index as usize) else {
@@ -255,7 +261,8 @@ pub fn enhance_java_field_type<'db>(
     ty: Type<'db>,
 ) -> Type<'db> {
     if ctx.fim.language == vlie_core::Language::Java
-        || vlie_declaration_index::declaring_language(ctx.db, ctx.view, owner) != Some(vlie_core::Language::Java)
+        || vlie_declaration_index::declaring_language(ctx.db, ctx.view, owner)
+            != Some(vlie_core::Language::Java)
     {
         return ty;
     }
@@ -270,7 +277,9 @@ pub fn enhance_java_field_type<'db>(
             }
             let tree = ctx.declarations(sf);
             let owner_fim = vlie_name_resolution::file_import_map(ctx.db, sf);
-            let Some(class_item) = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db)) else {
+            let Some(class_item) =
+                vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db))
+            else {
                 return ty;
             };
             let Some(MemberItem::Field(field)) = class_item.members.get(member_index as usize)

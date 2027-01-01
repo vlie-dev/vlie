@@ -7,8 +7,8 @@ use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_core::{JavaVersion, Language};
 use vlie_declaration_types::DeclKind;
-use vlie_item_tree::{MemberItem, Modifiers, Visibility};
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::{MemberItem, Modifiers, Visibility};
 use vlie_parse_queries::ast::java::{make, modifier_annotations};
 use vlie_parse_queries::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, SourceFile, VlieDatabase, WellKnownAnnotation};
@@ -163,7 +163,8 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     // permits it for interface implementations. A superclass match suffices.
     if vlie_salsa::resolve_target_versions(db, file.file_id(db)).java < JavaVersion(6)
         && overridden.iter().all(|(owner, _)| {
-            let kind = vlie_declaration_index::type_decl_from(db, file.file_id(db), *owner).kind(db);
+            let kind =
+                vlie_declaration_index::type_decl_from(db, file.file_id(db), *owner).kind(db);
             kind.is_interface_like() || kind == DeclKind::AnnotationDecl
         })
     {

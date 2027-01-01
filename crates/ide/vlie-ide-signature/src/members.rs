@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{MemberDecl, MemberDeclKind};
-use vlie_item_tree::{MemberItem, Name};
 use vlie_hir_queries::MemberId;
+use vlie_item_tree::{MemberItem, Name};
 use vlie_salsa::{Db, TypeId};
 
 use vlie_ide_symbol_queries::navigation::type_decl;

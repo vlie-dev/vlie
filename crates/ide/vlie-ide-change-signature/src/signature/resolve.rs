@@ -44,7 +44,8 @@ pub(super) fn resolve_signature<'db>(
         .zip(&old_param_varargs)
         .map(|(written, &is_vararg)| {
             let (owner, index) = (primary.owner, primary.member.index);
-            let ty = vlie_inference_bodies::resolve_member_type_ref(db, &fim, owner, index, written)?;
+            let ty =
+                vlie_inference_bodies::resolve_member_type_ref(db, &fim, owner, index, written)?;
             // The declaration of `T...` has the type `T[]`.
             match ty.kind(db) {
                 TypeKind::Array(element) if is_vararg => Some(*element),
@@ -151,7 +152,13 @@ fn resolve_old_return_type<'db>(
     }
     let item = member_function_item(db, primary.member)?;
     let ret_ref = item.return_type?;
-    vlie_inference_bodies::resolve_member_type_ref(db, fim, primary.owner, primary.member.index, &ret_ref)
+    vlie_inference_bodies::resolve_member_type_ref(
+        db,
+        fim,
+        primary.owner,
+        primary.member.index,
+        &ret_ref,
+    )
 }
 
 fn resolve_return_type<'db>(
@@ -339,8 +346,9 @@ fn resolve_throws<'db>(
         })
         .collect();
     let extends = |sub, sup| super::exceptions::extends(db, primary.view, sub, sup);
-    let throwable = vlie_declaration_index::resolve_type_id_in_view(db, primary.view, "java.lang", "Throwable")
-        .map(|class| applied(db, class));
+    let throwable =
+        vlie_declaration_index::resolve_type_id_in_view(db, primary.view, "java.lang", "Throwable")
+            .map(|class| applied(db, class));
     let mut resolved = ResolvedThrows::default();
     let mut declared = Vec::with_capacity(list.len());
     for raw in list {
@@ -378,10 +386,16 @@ fn resolve_type_in_member<'db>(
     type_ref: &TypeRef,
     raw: &str,
 ) -> Result<Type<'db>, Refusal> {
-    vlie_inference_bodies::resolve_member_type_ref(db, fim, entry.owner, entry.member.index, type_ref)
-        .ok_or_else(|| {
-            Refusal::InvalidOption(format_smolstr!("type `{raw}` does not resolve in scope"))
-        })
+    vlie_inference_bodies::resolve_member_type_ref(
+        db,
+        fim,
+        entry.owner,
+        entry.member.index,
+        type_ref,
+    )
+    .ok_or_else(|| {
+        Refusal::InvalidOption(format_smolstr!("type `{raw}` does not resolve in scope"))
+    })
 }
 
 fn existing_item_type_refs(db: &dyn Db, entry: &FamilyMember<'_>) -> Vec<TypeRef> {

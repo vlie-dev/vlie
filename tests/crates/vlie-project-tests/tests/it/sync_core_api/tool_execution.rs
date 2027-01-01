@@ -5,8 +5,8 @@ mod tests {
     use std::path::PathBuf;
     use std::process::{Command, ExitStatus, Output, Stdio};
     use std::time::{Duration, Instant};
-    use vlie_sync_core::{BuildTool, SyncError, SyncOptions};
     use vlie_sync_core::tool::*;
+    use vlie_sync_core::{BuildTool, SyncError, SyncOptions};
 
     fn output(stdout: &str, stderr: &str) -> Output {
         Output {

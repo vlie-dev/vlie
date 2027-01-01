@@ -8,8 +8,8 @@ use vlie_sync_core::config::{
     DependencyRef, ModuleConfig, ModuleDepConfig, ProjectConfig, SourceFilter, SourceRootConfig,
 };
 
-use vlie_sync_core::nested::merge_build;
 use vlie_sync_core::nested::confine_to_root;
+use vlie_sync_core::nested::merge_build;
 
 /// The Kotlin compiler settings of `version`, with nothing else set.
 fn kotlin(version: &str) -> CompilerConfig {

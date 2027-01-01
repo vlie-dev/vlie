@@ -308,7 +308,8 @@ path identify the same files.
 - status: approved
 - revised: 2026-12-30
 - verification: evaluation
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,

@@ -16,7 +16,6 @@ use vlie_salsa::{Db, JarEntry};
 
 use vlie_declaration_index::{TypeDecl, type_decl, workspace_type_index};
 
-
 /// Looks up the `TypeDecl` for the top-level class named `name`
 /// via the workspace type index.
 pub(super) fn decl_for(db: &dyn Db, name: &str) -> Arc<TypeDecl> {

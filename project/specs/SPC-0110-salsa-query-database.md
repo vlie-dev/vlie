@@ -98,14 +98,14 @@ implements `Deref` and `DerefMut` to it for tests.
 `vlie-extension-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
 `smol_str`, and `tracing` (`crates/base/vlie-salsa/Cargo.toml`). It
 depends on no parser, HIR, or semantic crate (`REQ-9101`). Domain
-tracked queries (`lexed`, `diet_cst`, `full_cst` in `vlie-parse-queries`,
-`item_tree` in `vlie-declaration-index`, and later-stage queries in their owning
-crates) live outside `vlie-salsa` to prevent upward dependencies from
-the database crate onto domain types. The trade-off is that
-`vlie-parse-queries` depends directly on `vlie-salsa` and `salsa`, so the
-parser cannot be built or reused without Salsa and callers needing
-database-backed parses must depend on `vlie-parse-queries` rather than
-`vlie-salsa` alone.
+tracked queries (`lexed`, `diet_cst`, `full_cst` in
+`vlie-parse-queries`, `item_tree` in `vlie-declaration-index`, and
+later-stage queries in their owning crates) live outside `vlie-salsa` to
+prevent upward dependencies from the database crate onto domain types.
+The trade-off is that `vlie-parse-queries` depends directly on
+`vlie-salsa` and `salsa`, so the parser cannot be built or reused
+without Salsa and callers needing database-backed parses must depend on
+`vlie-parse-queries` rather than `vlie-salsa` alone.
 
 ### Inputs and interned types
 
@@ -166,10 +166,11 @@ the declaring-file query both use it (SPC-0700).
   (`base_content_hash`, `content_hash`, `language`, `source`,
   `tokens: Arc<[vlie_diagnostics::Token]>`, `offsets`, `diagnostics`,
   and opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
-  `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parse-queries`
-  (`REQ-9101`, `REQ-6215`). `VlieDatabase::rebuild_into` preserves
-  `text` (keeping `Lazy` inputs unloaded), `reparse_base`,
-  `raw_undecodable`, and `shared` alongside the other per-file fields.
+  `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on
+  `vlie-parse-queries` (`REQ-9101`, `REQ-6215`).
+  `VlieDatabase::rebuild_into` preserves `text` (keeping `Lazy` inputs
+  unloaded), `reparse_base`, `raw_undecodable`, and `shared` alongside
+  the other per-file fields.
 - **Singleton inputs tracked via `Handles`**: `Workspace`
   (`files: Arc<[FileId]>` in deterministic discovery order, and
   `copy_keepers: BTreeSet<FileId>`, the members a copy that decodes to
@@ -321,11 +322,11 @@ bootstrap, and project reloads); read-only request handlers clone
 `VlieDatabase` directly rather than using a `Snapshot<T>` wrapper
 (`REQ-1031`, `REQ-8302`). LSP request handlers
 (`crates/app/vlie-lsp-session/src/executor/requests.rs::on_snapshot`
-taking `Fn(&VlieDatabase)`) and service functions (the IDE owner crates taking
-`&VlieDatabase` where the answer depends on the availability level, and
-`&dyn Db` elsewhere) receive immutable references, enforcing `REQ-1031`
-and `REQ-1230` at compile time while only the LSP main loop or CLI main
-thread holds `&mut VlieDatabase`.
+taking `Fn(&VlieDatabase)`) and service functions (the IDE owner crates
+taking `&VlieDatabase` where the answer depends on the availability
+level, and `&dyn Db` elsewhere) receive immutable references, enforcing
+`REQ-1031` and `REQ-1230` at compile time while only the LSP main loop
+or CLI main thread holds `&mut VlieDatabase`.
 
 Because a Salsa write waits until every other handle on the same
 database drops, a writer thread never holds a cloned `VlieDatabase`
@@ -431,18 +432,18 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   red nodes and wrappers are `Rc`-backed (`!Send + !Sync`) and unstable
   across revisions; Salsa 0.28's `Send + Sync` storage bounds enforce
   this transitively at compile time. Queries instead return owned data
-  and stable pointers — `CstPtr` (owned identity in `vlie-hir-queries`, resolved
-  in `O(depth)` via `CstPtr::node_in_file` with the owning body's base
-  offset), `FileAstId` (`vlie-declaration-index`, resolved via `declaration_node`),
-  `Arc<rowan::GreenNode>` (re-rooted via `ParseResult::cst`), and
-  `TextRange`/`SyntaxKind` — paying the cost of re-resolving nodes in
-  consuming queries. Consumers materialize a transient `SyntaxNode` view
-  on demand (via `ParseResult::cst`) for short operations such as
-  lowering, formatting, or cursor lookup, paying the small
-  view-construction cost in exchange for `Send + Sync`, revision-safe
-  `GreenNode` sharing. No `AstPtr` type exists in the codebase. No type
-  reaching a Salsa query, input, or `VlieDatabase` contains `Rc`,
-  `RefCell`, or `Cell` (`REQ-3513`).
+  and stable pointers — `CstPtr` (owned identity in `vlie-hir-queries`,
+  resolved in `O(depth)` via `CstPtr::node_in_file` with the owning
+  body's base offset), `FileAstId` (`vlie-declaration-index`, resolved
+  via `declaration_node`), `Arc<rowan::GreenNode>` (re-rooted via
+  `ParseResult::cst`), and `TextRange`/`SyntaxKind` — paying the cost of
+  re-resolving nodes in consuming queries. Consumers materialize a
+  transient `SyntaxNode` view on demand (via `ParseResult::cst`) for
+  short operations such as lowering, formatting, or cursor lookup,
+  paying the small view-construction cost in exchange for `Send + Sync`,
+  revision-safe `GreenNode` sharing. No `AstPtr` type exists in the
+  codebase. No type reaching a Salsa query, input, or `VlieDatabase`
+  contains `Rc`, `RefCell`, or `Cell` (`REQ-3513`).
 - **Full-parse observations**: `FullParseObservations` holds the latest
   slow full parse per file and its content hash outside Salsa, shared by
   database clones and preserved across input rebuilds. Observation reads
@@ -505,9 +506,9 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   invalidates while equal slots share one hash-verified text.
   `PathGlobs` compares the patterns its compiled matcher is a pure
   function of, because the matcher type has no equality to derive from.
-  `BitSet`, the dataflow state of `vlie-cfg-queries`, compares its width and its
-  whole canonical tree, as a derive would, and is hand-written only to
-  count the nodes a comparison visits in `flow_state_words`.
+  `BitSet`, the dataflow state of `vlie-cfg-queries`, compares its width
+  and its whole canonical tree, as a derive would, and is hand-written
+  only to count the nodes a comparison visits in `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
   declaration kind structurally, including the reading compilation for
   view-dependent declarations. Only the derived member cache is
@@ -550,8 +551,9 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `TypeKind::TypeParam` prints its owner's origin, name and index,
   together with tracked probe outputs for its declared type parameters
   and bounds (reading `type_decl` directly for `Source` and
-  `MethodTypeParams` owners, and `vlie_hir_queries::inner_method_type_params`
-  for `InnerMethodTypeParams` owners), so a stale method type-parameter
+  `MethodTypeParams` owners, and
+  `vlie_hir_queries::inner_method_type_params` for
+  `InnerMethodTypeParams` owners), so a stale method type-parameter
   owner or bound changes the observable. Cases edit a generic method by
   shifting its `member_index` (inserting and removing a sibling member),
   renaming it in place, reusing its `(member_index, name)` slot with a
@@ -608,26 +610,28 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `InferenceResult`, `InferenceExtras`, and `BodyLoweringFacts`, plus
   the `BindingId` of a local's `DefId`), and
   `completed_capture_relation` (owned capture relations with
-  `BindingId`, `ExprId`, and `ScopeIdx` indices) in `vlie-inference-bodies`;
-  `body_constants` (`ExprId` and `BindingId` keys),
-  `visible_names_in_scope` (its interned `ScopeIdx` argument and the
-  `BindingId` of a local or captured candidate), `body_uses` (`ScopeIdx`
-  keys and `SmolStr` names) and `scope_answers` (its `ScopeIdx`
-  argument, `BindingId` answers and `SmolStr` keys) in `vlie-name-resolution`;
-  `body_flow_graph` (`la_arena::Idx<T>` keys in owned graph blocks,
-  nested graphs and operations), `not_effectively_final_locals`
-  (`BindingId` keys), `single_write_analysis` (`BindingId` and
-  `MemberId` keys), `collection_mutation_analysis` (`BindingId` keys),
-  and `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg-queries`;
-  `file_references` (the `BindingId` of a `DefKind::Local` key and
-  `TextRange` values) in `vlie-analysis`; and `confirmed_references`
-  (`OnceLock<Box<[KeyedReference]>>` with owned stable keys and ranges),
-  and `reference_lens_targets` (`OnceLock<LensTargets>` with owned file
-  ids and byte ranges) in the IDE owner crates. Every other tracked query
-  derives or accepts its value: `file_import_map`, `member_closure`,
-  which keeps each member as a `ClosureMember` of declaring type and
-  member index and spells it as `ResolvedName::Member` outside the memo,
-  and `workspace_named_subtypes`, an `FxHashMap` of interned `TypeId`s,
+  `BindingId`, `ExprId`, and `ScopeIdx` indices) in
+  `vlie-inference-bodies`; `body_constants` (`ExprId` and `BindingId`
+  keys), `visible_names_in_scope` (its interned `ScopeIdx` argument and
+  the `BindingId` of a local or captured candidate), `body_uses`
+  (`ScopeIdx` keys and `SmolStr` names) and `scope_answers` (its
+  `ScopeIdx` argument, `BindingId` answers and `SmolStr` keys) in
+  `vlie-name-resolution`; `body_flow_graph` (`la_arena::Idx<T>` keys in
+  owned graph blocks, nested graphs and operations),
+  `not_effectively_final_locals` (`BindingId` keys),
+  `single_write_analysis` (`BindingId` and `MemberId` keys),
+  `collection_mutation_analysis` (`BindingId` keys), and
+  `nullability_flow` (`ExprId` and `BindingId` keys) in
+  `vlie-cfg-queries`; `file_references` (the `BindingId` of a
+  `DefKind::Local` key and `TextRange` values) in `vlie-analysis`; and
+  `confirmed_references` (`OnceLock<Box<[KeyedReference]>>` with owned
+  stable keys and ranges), and `reference_lens_targets`
+  (`OnceLock<LensTargets>` with owned file ids and byte ranges) in the
+  IDE owner crates. Every other tracked query derives or accepts its
+  value: `file_import_map`, `member_closure`, which keeps each member as
+  a `ClosureMember` of declaring type and member index and spells it as
+  `ResolvedName::Member` outside the memo, and
+  `workspace_named_subtypes`, an `FxHashMap` of interned `TypeId`s,
   among them. Every opt-out carries a `// SAFETY:` comment directly
   above its attribute, past doc comments and other attributes, that
   names the blocking type in backticks without leaning on another

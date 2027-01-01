@@ -3,7 +3,9 @@
 
 mod tests {
     use vlie_core::Language;
-    use vlie_fixtures::{build_modules, carries_javac_verdict, declared_module, split_multi_file_fixture};
+    use vlie_fixtures::{
+        build_modules, carries_javac_verdict, declared_module, split_multi_file_fixture,
+    };
 
     /// An explicitly configured Kotlin compilation supplies javac's class path.
     #[test]
@@ -147,7 +149,9 @@ mod tests {
         let bytes = |text| {
             let source = format!("// ===== file: classpath/lib.jar =====\n{text}");
             split_multi_file_fixture(&source, Language::Java)[0]
-                .prebuilt_jar().unwrap().1
+                .prebuilt_jar()
+                .unwrap()
+                .1
         };
         assert_eq!(bytes("0a F5\n"), Some(vec![0x0a, 0xf5]));
         for text in ["+5", "0a+5", "-5", "0", "0g"] {

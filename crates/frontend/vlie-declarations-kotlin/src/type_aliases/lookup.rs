@@ -15,9 +15,9 @@ use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
-use vlie_declaration_types::{CompanionFact, DeclKind};
 use vlie_declaration_index::decl_queries::{ClassViewKey, companion_type_id_in, type_decl_in};
 use vlie_declaration_index::declaration_resolver::{TypeParameterScope, supertypes_in};
+use vlie_declaration_types::{CompanionFact, DeclKind};
 use vlie_item_tree::item_tree::{ImportItem, Name};
 use vlie_item_tree::queries::file_header;
 

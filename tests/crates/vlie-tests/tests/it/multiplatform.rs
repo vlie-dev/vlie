@@ -1368,7 +1368,8 @@ fn common_metadata_klib_types_stay_compatible_with_platform_stdlib() {
         vlie_test_support::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
         return;
     };
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let sets: &[(&str, &str, &[&str])] = &[
         ("commonMain", "common", &[]),
         ("jsMain", "js", &["commonMain"]),

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io::{Cursor, Write};
-use zip::ZipArchive;
-use vlie_binary_archives::{JarClassIndex, JarReader, manifest_class_path};
 use vlie_binary_archives::jar::{JarReadError, KotlinFacades, read_bounded};
+use vlie_binary_archives::{JarClassIndex, JarReader, manifest_class_path};
+use zip::ZipArchive;
 
 #[test]
 fn a_malformed_module_mapping_requires_class_scanning() {
@@ -29,8 +29,8 @@ fn a_malformed_module_mapping_requires_class_scanning() {
 /// `a/B.class` at version 11 only, with `manifest` as its manifest.
 fn versioned_jar(manifest: &str) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, body) in [
         ("META-INF/MANIFEST.MF", manifest),
         ("a/A.class", ""),
@@ -95,8 +95,8 @@ fn plain_jar_ignores_versioned_entries() {
 #[test]
 fn class_index_does_not_open_unrelated_zip_entries() {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("unused.txt", options).unwrap();
     zip.write_all(b"unused").unwrap();
     zip.start_file("p/Good.class", options).unwrap();
@@ -145,8 +145,8 @@ fn jar_with_stale_unicode_path() -> Vec<u8> {
     const PLACEHOLDER: u16 = 0x4242;
     let mut field = vec![1u8, 0, 0, 0, 0];
     field.extend_from_slice(b"b/B.class");
-    let mut options = zip::write::FullFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let mut options =
+        zip::write::FullFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     options.add_extra_field(PLACEHOLDER, &field, false).unwrap();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     zip.start_file("a/A.class", options).unwrap();
@@ -200,8 +200,8 @@ fn manifest_class_path_decodes_local_uri_references() {
 #[test]
 fn duplicate_zip_entries_serve_the_last_class_once() {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("p/A.class", options).unwrap();
     zip.write_all(b"old!").unwrap();
     zip.start_file("p/B.class", options).unwrap();
@@ -223,8 +223,8 @@ fn duplicate_zip_entries_serve_the_last_class_once() {
 /// A `ct.sym` holding `entries` as empty files.
 fn ct_sym(entries: &[&str]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for name in entries {
         zip.start_file(*name, options).unwrap();
     }
@@ -277,8 +277,18 @@ fn ct_sym_reads_both_the_moduleless_and_the_module_layout() {
 
 #[test]
 fn ct_sym_release_letter_supports_6_and_7() {
-    let bytes = ct_sym(&["6/a/Six.sig", "7/a/Seven.sig", "8/a/Eight.sig", "P/a/TwentyFive.sig"]);
-    for (release, class) in [(6, "a.Six"), (7, "a.Seven"), (8, "a.Eight"), (25, "a.TwentyFive")] {
+    let bytes = ct_sym(&[
+        "6/a/Six.sig",
+        "7/a/Seven.sig",
+        "8/a/Eight.sig",
+        "P/a/TwentyFive.sig",
+    ]);
+    for (release, class) in [
+        (6, "a.Six"),
+        (7, "a.Seven"),
+        (8, "a.Eight"),
+        (25, "a.TwentyFive"),
+    ] {
         let index = JarClassIndex::build_from_ct_sym(Cursor::new(bytes.clone()), release).unwrap();
         assert!(index.contains(class));
         assert_eq!(index.len(), 1);

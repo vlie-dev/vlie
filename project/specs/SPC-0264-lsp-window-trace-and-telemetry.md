@@ -27,9 +27,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                |
+| Field          | Value                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                        |
 | Owning modules | `crates/app/vlie-lsp-session/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied-logging/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
@@ -120,10 +120,10 @@ progress from a lost daemon connection before replaying the editor state
   stderr and preserves the explicit CLI warning and status reports. A
   finite workspace turn on the editor main loop enters the command's
   context for its duration.
-- **Stderr log (`crates/app/vlied-logging/src/logging.rs::init`, `REQ-9955`)**:
-  The engine installs one subscriber before dispatch. For LSP and daemon
-  modes it attaches `ClientLog`; the subscriber writes plain, non-ANSI
-  text with timestamps and targets to stderr by default.
+- **Stderr log (`crates/app/vlied-logging/src/logging.rs::init`,
+  `REQ-9955`)**: The engine installs one subscriber before dispatch. For
+  LSP and daemon modes it attaches `ClientLog`; the subscriber writes
+  plain, non-ANSI text with timestamps and targets to stderr by default.
   `--log-format json` selects structured stderr records with span
   context; client notifications keep their existing format. Stdout
   remains reserved for JSON-RPC. Finite commands default to the plain
@@ -257,12 +257,12 @@ progress from a lost daemon connection before replaying the editor state
   without running its build. Whatever the user answers, and in an
   untrusted folder, the model's stale diagnostic remains until a sync
   (SPC-0262, REQ-1132). `sync.rs` forwards `ServerState::client_trust`
-  into `SyncOptions::with_trust_policy` so `vlie_sync_dispatch::sync` enforces
-  the same trust gate before running Gradle, Maven, or Bazel. All sync
-  requests read the workspace `[sync]` settings (SPC-0770), including
-  offline mode and the build timeout. Bazel re-sync uses the shared
-  incremental extraction mechanism in SPC-0160 when the published model
-  and changed build files permit it.
+  into `SyncOptions::with_trust_policy` so `vlie_sync_dispatch::sync`
+  enforces the same trust gate before running Gradle, Maven, or Bazel.
+  All sync requests read the workspace `[sync]` settings (SPC-0770),
+  including offline mode and the build timeout. Bazel re-sync uses the
+  shared incremental extraction mechanism in SPC-0160 when the published
+  model and changed build files permit it.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
   of the session at `initialized`, and each folder
   `workspace/didChangeWorkspaceFolders` adds, are checked as they join,
@@ -272,13 +272,14 @@ progress from a lost daemon connection before replaying the editor state
   an answer to an earlier request is ignored whenever it arrives, with
   its settings. If the latest request fails, or the client has no
   `workspace/configuration`, the settings in force decide. A folder is a
-  candidate when `vlie_sync_dispatch::needs_first_sync` holds (a `pom.xml`,
-  `build.gradle(.kts)`, `settings.gradle(.kts)`, `MODULE.bazel`,
-  `WORKSPACE.bazel`, or `WORKSPACE` file at its root and no
-  `.vlie/project.json`), and it is offered unless a sync of it already
-  runs. With `vlie.sync` `"automatic"` a trusted folder starts its sync
-  at once, with the usual progress. Any other folder, an untrusted one
-  included, gets one `window/showMessageRequest` with message
+  candidate when `vlie_sync_dispatch::needs_first_sync` holds (a
+  `pom.xml`, `build.gradle(.kts)`, `settings.gradle(.kts)`,
+  `MODULE.bazel`, `WORKSPACE.bazel`, or `WORKSPACE` file at its root and
+  no `.vlie/project.json`), and it is offered unless a sync of it
+  already runs. With `vlie.sync` `"automatic"` a trusted folder starts
+  its sync at once, with the usual progress. Any other folder, an
+  untrusted one included, gets one `window/showMessageRequest` with
+  message
   `<folder path> has not been synced; its dependencies are unknown.` and
   the actions `Sync` and `Not now`. `Sync` runs `sync::request`, the
   path of `vlie.sync`, which refuses an untrusted folder through

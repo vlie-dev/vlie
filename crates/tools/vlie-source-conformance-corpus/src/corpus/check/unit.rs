@@ -109,7 +109,9 @@ fn silent_error_nodes(
 fn lexer_diagnostics(unit: &SourceUnit) -> Vec<vlie_diagnostics::Diagnostic> {
     match unit.language {
         Language::Java => vlie_parse_queries::lexer::java::token_stream(&unit.source).diagnostics,
-        Language::Kotlin => vlie_parse_queries::lexer::kotlin::token_stream(&unit.source).diagnostics,
+        Language::Kotlin => {
+            vlie_parse_queries::lexer::kotlin::token_stream(&unit.source).diagnostics
+        }
         _ => Vec::new(),
     }
 }
@@ -133,7 +135,11 @@ fn parse_unit(unit: &SourceUnit) -> Option<ParsedUnit> {
     match unit.language {
         Language::Java => Some(check_parse(
             unit,
-            &vlie_parse_queries::parse_java_at(&unit.name, &unit.source, vlie_parse_queries::ParseMode::Full),
+            &vlie_parse_queries::parse_java_at(
+                &unit.name,
+                &unit.source,
+                vlie_parse_queries::ParseMode::Full,
+            ),
         )),
         Language::Kotlin => Some(check_parse(
             unit,
@@ -222,7 +228,10 @@ pub(super) mod tests {
     fn a_tree_that_loses_text_is_a_round_trip_failure_with_its_reconstruction() {
         let (_, unit) = project_and_unit(Language::Kotlin, "fun a() {}\nfun b() {}");
         // Parse a prefix of the source, as a lexer that dropped a token would.
-        let parse = vlie_parse_queries::parse_kotlin("fun a() {}\nfun b(", vlie_parse_queries::ParseMode::Full);
+        let parse = vlie_parse_queries::parse_kotlin(
+            "fun a() {}\nfun b(",
+            vlie_parse_queries::ParseMode::Full,
+        );
         let parsed = check_parse(&unit, &parse);
         assert_eq!(
             parsed.roundtrip_failure.as_deref(),
@@ -251,5 +260,4 @@ pub(super) mod tests {
         assert!(silent_error_nodes(1, Some(4), false).is_none());
         assert!(silent_error_nodes(0, None, false).is_none());
     }
-
 }

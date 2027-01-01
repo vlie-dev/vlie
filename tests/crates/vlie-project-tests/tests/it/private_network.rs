@@ -13,10 +13,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_test_support::lacks;
 use vlie_sync_dispatch::{
     CaptureMode, DownloadFailureKind, SyncEnvironment, SyncError, SyncOptions, sync,
 };
+use vlie_test_support::lacks;
 
 use self::fixture::{
     HOST, Network, PROXY_PASSWORD, REPOSITORY_PASSWORD, SECRETS, WRONG_PASSWORD, gradle_files,

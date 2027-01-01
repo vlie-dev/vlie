@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::ffi::OsString;
 use clap::{CommandFactory, Parser};
 use proptest::prelude::*;
+use std::ffi::OsString;
 use vlie::cli::*;
 use vlie::terminal::TerminalState;
 use vlie::usage::UsageError;
@@ -148,8 +148,8 @@ fn the_log_takes_f_for_follow() {
             }
         })
     ));
-    let cli = Cli::try_parse_from(["vlie", "daemon", "status", "-f", "json"])
-        .expect("the format parses");
+    let cli =
+        Cli::try_parse_from(["vlie", "daemon", "status", "-f", "json"]).expect("the format parses");
     assert!(cli.format == OutputFormat::Json);
 }
 
@@ -389,7 +389,12 @@ fn parsed_value<T: Clone + Send + Sync + 'static>(
         .get_value_parser()
         .clone();
     let matches = clap::Command::new("value")
-        .arg(clap::Arg::new("value").long("value").required(true).value_parser(parser))
+        .arg(
+            clap::Arg::new("value")
+                .long("value")
+                .required(true)
+                .value_parser(parser),
+        )
         .try_get_matches_from(["value", &format!("--value={input}")])?;
     Ok(matches.get_one::<T>("value").unwrap().clone())
 }
@@ -414,7 +419,9 @@ fn quiet_and_verbose_conflict_across_subcommand_boundaries() {
         assert_eq!(
             stderr
                 .lines()
-                .filter(|line| *line == "vlie: the argument '--quiet' cannot be used with '--verbose'")
+                .filter(
+                    |line| *line == "vlie: the argument '--quiet' cannot be used with '--verbose'"
+                )
                 .count(),
             6,
             "{stderr}"
@@ -540,7 +547,9 @@ fn value_parsers_reject_malformed_inputs() {
     assert!(build_system("ant").is_err());
 
     let overlay = |input| {
-        parsed_value::<(std::path::PathBuf, std::path::PathBuf)>(&command, "check", "overlay", input)
+        parsed_value::<(std::path::PathBuf, std::path::PathBuf)>(
+            &command, "check", "overlay", input,
+        )
     };
     assert!(overlay("A.java=in.java").is_ok());
     assert!(overlay("A.kt=-").is_ok());
@@ -555,10 +564,12 @@ fn value_parsers_reject_malformed_inputs() {
     assert!(script_arg("=v").is_err());
     assert!(script_arg("plain").is_err());
 
-    let refactor_option = |input| {
-        parsed_value::<(String, String)>(&command, "refactor", "option", input)
-    };
-    assert_eq!(refactor_option("k=v").unwrap(), ("k".to_owned(), "v".to_owned()));
+    let refactor_option =
+        |input| parsed_value::<(String, String)>(&command, "refactor", "option", input);
+    assert_eq!(
+        refactor_option("k=v").unwrap(),
+        ("k".to_owned(), "v".to_owned())
+    );
     assert!(refactor_option("=v").is_err());
     assert!(refactor_option("plain").is_err());
 }

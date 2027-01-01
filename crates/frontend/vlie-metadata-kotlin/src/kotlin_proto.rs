@@ -2075,5 +2075,4 @@ mod tests {
         assert_eq!(old_flags(2054), 518);
         assert_eq!(old_flags(6), 6);
     }
-
 }

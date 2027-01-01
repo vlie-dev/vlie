@@ -30,7 +30,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | `cargo xtask codegen` generates `ast/java/generated.rs` and `ast/kotlin/generated.rs` from `java.ungram` and `kotlin.ungram` with `rustfmt` normalization and CI drift checks (`REQ-9462`) |
-| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parse-queries` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                                |
+| Owning crates  | `vlie-ast-java` (`src/`), `vlie-ast-kotlin` (`src/`), `vlie-parse-queries` (`src/grammar/`), `vlie-syntax` (`parser/support.rs`), `vlie-xtask-verify` (`codegen/`)                         |
 | Related specs  | `SPC-0110` (Salsa database), `SPC-0400` (parsing pipeline), `SPC-0450` (TreeSink and lossless CST), `SPC-0470` (parse queries)                                                             |
 
 ## Scope
@@ -177,13 +177,13 @@ two accessors of a node return the same child.
 
 ### Java CST construction
 
-`vlie_parse_queries::ast::java::make` constructs typed Java CST fragments for
-structural edits (`REQ-8359`). It uses `rowan::GreenNodeBuilder`
-directly and assigns new single-space trivia to the same innermost node
-as the parser. Reused children retain internal trivia and receive new
-leading layout. Callers supply children valid in their destination
-grammar slots. The formatter normalizes the enclosing edit after
-insertion.
+`vlie_parse_queries::ast::java::make` constructs typed Java CST
+fragments for structural edits (`REQ-8359`). It uses
+`rowan::GreenNodeBuilder` directly and assigns new single-space trivia
+to the same innermost node as the parser. Reused children retain
+internal trivia and receive new leading layout. Callers supply children
+valid in their destination grammar slots. The formatter normalizes the
+enclosing edit after insertion.
 
 - `Identifier::new` validates a source identifier with Java's lexer and
   the target release. The name context distinguishes ordinary names,
@@ -228,8 +228,8 @@ trees and no parse errors or `ERROR` nodes.
 
 ### Kotlin CST construction
 
-`vlie_parse_queries::ast::kotlin::make` builds typed fragments for Kotlin
-source and scripts (`REQ-8359`). Constructors use
+`vlie_parse_queries::ast::kotlin::make` builds typed fragments for
+Kotlin source and scripts (`REQ-8359`). Constructors use
 `rowan::GreenNodeBuilder` directly. They accept checked identifiers,
 typed syntactic fields, and existing typed children. Reused children
 must be valid in their destination grammar slots. Construction retains
@@ -423,14 +423,15 @@ take are internal to the crate; the others are public.
 
 ### Consumers and `ERROR` nodes
 
-`vlie-declaration-index` collectors, `vlie-hir-queries` lowering, `vlie-parse-queries` syntax checks,
-and the semantic checks of `vlie-analysis` consume the typed AST.
-Because typed enum-child accessors skip `SyntaxKind::ERROR` nodes
-(returning `None` or omitting malformed operands), HIR expression and
-statement lowering reads positional operands and bodies (`BinaryExpr`
-lhs/rhs, call arguments, `if`/`while`/`do` bodies) via documented raw
-`node.children` walks so recovery-wrapped operands keep their source
-pointers (`REQ-1808`). Kotlin expression-operand lowering
+`vlie-declaration-index` collectors, `vlie-hir-queries` lowering,
+`vlie-parse-queries` syntax checks, and the semantic checks of
+`vlie-analysis` consume the typed AST. Because typed enum-child
+accessors skip `SyntaxKind::ERROR` nodes (returning `None` or omitting
+malformed operands), HIR expression and statement lowering reads
+positional operands and bodies (`BinaryExpr` lhs/rhs, call arguments,
+`if`/`while`/`do` bodies) via documented raw `node.children` walks so
+recovery-wrapped operands keep their source pointers (`REQ-1808`).
+Kotlin expression-operand lowering
 (`crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/expr/mod.rs`)
 stays fully raw on `node.children`/`children_with_tokens`, and across
 CST consumers kind dispatchers, predicate lookups, soft-keyword scans,

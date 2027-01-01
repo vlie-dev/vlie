@@ -34,11 +34,11 @@ use vlie_vfs::{
 };
 
 use crate::bridge::Client;
-use vlie_lsp_watch::{ConfigWatch, InputWatch, NativeTargets};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::window;
 use crate::workspace::files_changed;
+use vlie_lsp_watch::{ConfigWatch, InputWatch, NativeTargets};
 
 mod registration;
 
@@ -590,7 +590,8 @@ struct TrustCheck {
 /// Poll the external trust list off the server loop and wake it only when
 /// the installed decision differs from the current decision.
 fn start_trust_checks(state: &mut ServerState) {
-    if state.client_trust != vlie_sync_dispatch::TrustPolicy::UserList || state.project_config().is_none()
+    if state.client_trust != vlie_sync_dispatch::TrustPolicy::UserList
+        || state.project_config().is_none()
     {
         return;
     }
@@ -651,20 +652,23 @@ pub fn register(router: &mut Router<ServerState>) {
 }
 
 fn extension_config_watch(state: &ServerState) -> ConfigWatch {
-        let files = state
-            .workspace
-            .db
-            .extension_config_files()
-            .map(|input| {
-                vlie_workspace_extensions::ExtensionConfig {
-                    root: input.root(&state.workspace.db).clone(),
-                    files: input.files(&state.workspace.db).clone(),
-                    imported: input.imported(&state.workspace.db).clone(),
-                }
-                .watched_paths()
-            })
-            .unwrap_or_default();
-    ConfigWatch::extensions(vlie_workspace_extensions::ConfigNames::of_db(&state.workspace.db), files)
+    let files = state
+        .workspace
+        .db
+        .extension_config_files()
+        .map(|input| {
+            vlie_workspace_extensions::ExtensionConfig {
+                root: input.root(&state.workspace.db).clone(),
+                files: input.files(&state.workspace.db).clone(),
+                imported: input.imported(&state.workspace.db).clone(),
+            }
+            .watched_paths()
+        })
+        .unwrap_or_default();
+    ConfigWatch::extensions(
+        vlie_workspace_extensions::ConfigNames::of_db(&state.workspace.db),
+        files,
+    )
 }
 
 fn config_watch(state: &ServerState) -> ConfigWatch {
@@ -755,7 +759,10 @@ fn install_recovered_extensions(state: &mut ServerState, result: Option<Recovere
     }
 }
 
-fn install_extension_config(state: &mut ServerState, config: vlie_workspace_extensions::ExtensionConfig) {
+fn install_extension_config(
+    state: &mut ServerState,
+    config: vlie_workspace_extensions::ExtensionConfig,
+) {
     use salsa::Setter;
     match state.workspace.db.extension_config_files() {
         Some(input)
@@ -796,9 +803,6 @@ mod tests {
     use vlie_vfs::ChangeKind;
 
     use super::*;
-
-
-
 
     /// REQ-9862: a batch the watcher or the scanner buffered while a folder
     /// was removed carries the generation before the reload, so it never
@@ -1108,9 +1112,13 @@ mod tests {
         begin(&mut state);
         assert!(is_extension_config(&state, &imported));
         assert!(
-            vlie_lsp_watch::extension_config_watchers(&state.roots, false, &state.workspace.watch.config.read())
-                .iter()
-                .any(|pattern| pattern.to_string().contains("shared"))
+            vlie_lsp_watch::extension_config_watchers(
+                &state.roots,
+                false,
+                &state.workspace.watch.config.read()
+            )
+            .iter()
+            .any(|pattern| pattern.to_string().contains("shared"))
         );
         assert!(
             state
@@ -1351,9 +1359,6 @@ always = true
             "expected unknown-group notice to clear once fixed"
         );
     }
-
-
-
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.
     #[test]

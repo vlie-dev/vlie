@@ -566,7 +566,8 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     let mut supplied_package_index = false;
     for (path, bytes) in class_files.iter().filter_map(|f| f.class_path_class()) {
         supplied_package_index |= path.ends_with(".kotlin_module");
-        embedded_kotlin |= supplied_package_index || vlie_library_index::has_kotlin_metadata(&bytes);
+        embedded_kotlin |=
+            supplied_package_index || vlie_library_index::has_kotlin_metadata(&bytes);
         let target = class_dir.join(path);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
@@ -919,7 +920,9 @@ fn archive_has_kotlin_bytecode(bytes: &[u8]) -> bool {
         }
         if name.ends_with(".class") {
             let mut class = Vec::new();
-            if entry.read_to_end(&mut class).is_ok() && vlie_library_index::has_kotlin_metadata(&class) {
+            if entry.read_to_end(&mut class).is_ok()
+                && vlie_library_index::has_kotlin_metadata(&class)
+            {
                 return true;
             }
         }

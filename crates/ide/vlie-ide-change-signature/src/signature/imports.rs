@@ -144,6 +144,7 @@ fn names_others<'db>(db: &'db dyn Db, family: &[FamilyMember<'db>], name: &str) 
         decl.members_by_name(db, &vlie_item_tree::Name::new(name))
             .iter()
             .any(other)
-            || vlie_declaration_index::declared_nested_type_id_in(db, entry.view, entry.owner, name).is_some()
+            || vlie_declaration_index::declared_nested_type_id_in(db, entry.view, entry.owner, name)
+                .is_some()
     })
 }

@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
-use vlie_project_model::convention::{SourceLanguage, SourceRootEntry, SourceRootKind, detect_source_roots};
+use vlie_project_model::convention::{
+    SourceLanguage, SourceRootEntry, SourceRootKind, detect_source_roots,
+};
 
 fn create_dir(dir: &Path, subdir: &str) {
     fs::create_dir_all(dir.join(subdir)).unwrap();

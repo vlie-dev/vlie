@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_declarations_kotlin::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 use vlie_declaration_types::ItemLoc;
+use vlie_declarations_kotlin::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 use vlie_item_tree::{Item, MemberItem, Name, TypeRef, queries::item_tree};
 use vlie_salsa::TestDb;
 
@@ -90,9 +90,7 @@ fn unnamed_outer_class_stops_item_loc_class_path() {
         panic!("expected top-level class");
     };
     std::sync::Arc::make_mut(top).name = None;
-    assert!(
-        item_loc_class_path(&unnamed_top, &ItemLoc::top_level(0).nested(mid_idx)).is_empty()
-    );
+    assert!(item_loc_class_path(&unnamed_top, &ItemLoc::top_level(0).nested(mid_idx)).is_empty());
 
     // Unnamed intermediate class stops at Outer instead of skipping to Outer.Inner.
     let mut unnamed_mid = base;

@@ -27,7 +27,9 @@ pub(super) fn delegated_members<'db>(
         return Vec::new();
     }
     let supertypes = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, ty);
-    let declared = vlie_declaration_index::type_decl_in(db, view, class).members(db).len();
+    let declared = vlie_declaration_index::type_decl_in(db, view, class)
+        .members(db)
+        .len();
     let of_any = any_members(db, view, class);
     let mut comparer = Comparer::new(db, view, class);
     let mut generated: Vec<DelegatedMember<'db>> = Vec::new();

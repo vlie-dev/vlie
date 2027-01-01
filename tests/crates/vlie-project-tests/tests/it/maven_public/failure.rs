@@ -5,16 +5,14 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use vlie_sync_core::{BuildTool, ProjectConfig, SyncError, SyncOptions};
 use vlie_sync_core::model_file::load_project_config;
+use vlie_sync_core::{BuildTool, ProjectConfig, SyncError, SyncOptions};
 
 fn sync_maven(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
     let options = options
         .clone()
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    vlie_sync_core::sync_alone(root, &options, || {
-        vlie_sync_maven::extract(root, &options)
-    })
+    vlie_sync_core::sync_alone(root, &options, || vlie_sync_maven::extract(root, &options))
 }
 
 /// The effective POM `help:effective-pom` writes for a module at each of
@@ -84,7 +82,6 @@ fn declare_dependency(root: &Path) {
     );
     std::fs::write(fixture, pom).unwrap();
 }
-
 
 /// REQ-1142: a POM Maven can't read fails the sync with Maven's `[ERROR]`
 /// lines, and writes no model.

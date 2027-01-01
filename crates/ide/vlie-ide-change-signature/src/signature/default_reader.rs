@@ -10,10 +10,10 @@ use std::sync::Arc;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::JavaFeature;
 use vlie_declaration_types::{MemberDecl, MemberDeclKind};
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::{DefKind, DetachedBody, Expr, ExprId, InferenceResult, MemberId};
-use vlie_parse_queries::SyntaxNode;
+use vlie_item_tree::Modifiers;
 use vlie_name_resolution::FileImportMap;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_type_model::{PrimitiveType, Type, TypeKind};
@@ -399,7 +399,8 @@ impl<'a, 'db> Reader<'a, 'db> {
         if vlie_inference_bodies::tests_non_reifiable_type(self.db, body, self.types, test) {
             self.features.push(JavaFeature::ReifiableTypesInstanceof);
         }
-        if vlie_inference_bodies::tests_unconditional_pattern(self.db, view, body, self.types, test) {
+        if vlie_inference_bodies::tests_unconditional_pattern(self.db, view, body, self.types, test)
+        {
             self.features
                 .push(JavaFeature::UnconditionalInstanceofPattern);
         }

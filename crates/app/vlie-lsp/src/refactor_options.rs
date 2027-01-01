@@ -338,13 +338,13 @@ mod tests {
     use salsa::{Database, Durability};
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
     use vlie_core::{ContentHash, Language};
+    use vlie_ide_edit::formatting::FormatOptions;
+    use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
     use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
     use {
         vlie_ide_edit::fix_api::{ActionKind, FixData, FixProvider},
         vlie_ide_quick_fixes::fixes::FixRegistry,
     };
-    use vlie_ide_edit::formatting::FormatOptions;
-    use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 
     use super::*;
 

@@ -10,9 +10,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use vlie_declarations_kotlin::{AliasError, ExpandedAliasType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_DEPTH, MAX_ALIAS_EXPANSION_NODES, expand_type_alias, expand_type_alias_loc_resolved, expanded_alias_decl, type_alias_named};
-use vlie_item_tree::{Name, TypeRef};
 use vlie_declaration_index::resolve_type_id_from;
+use vlie_declarations_kotlin::{
+    AliasError, ExpandedAliasType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_DEPTH,
+    MAX_ALIAS_EXPANSION_NODES, expand_type_alias, expand_type_alias_loc_resolved,
+    expanded_alias_decl, type_alias_named,
+};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_name_resolution as _;
 use vlie_salsa::{Language, TestDb};
 use vlie_type_model::Nullability;

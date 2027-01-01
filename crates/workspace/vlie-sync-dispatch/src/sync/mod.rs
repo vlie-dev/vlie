@@ -18,25 +18,24 @@ use vlie_sync_core::driver::{Extracted, SyncBackend};
 pub use vlie_sync_core::capture;
 pub use vlie_sync_core::{
     BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
-    CompilationReference, CompilerConfig, CompilerOutput, DEFAULT_BUILD_TIMEOUT,
-    DependencyConfig, DependencyRef, DownloadFailure, DownloadFailureKind, EnvironmentError,
-    EnvironmentImport, FailedBuild, JavaModulePlacement, Launcher, LauncherInspection,
-    LauncherJvm, MODEL_FEATURES, ModelInspection, ModelSyncOutcome, ModelViolation,
-    ModuleConfig, ModuleCoordinates, ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig,
-    ProjectConfigError, Proxy, SourceFilter, SourceRootConfig, SyncCheckMode, SyncEnvironment,
-    SyncError, SyncOptions, SyncStart, excluded_by, inspect_launcher, inspect_launcher_jvm,
-    inspect_launcher_jvm_in, inspect_model, last_capture_mode, load_project_config,
-    needs_automatic_sync, needs_first_sync, selected_jdk_in, settings_file, tool_proxy,
-    trust_grant_remedy, try_reuse_template, untrusted_refusal, variable_proxy,
-    write_project_config,
-};
-pub use vlie_sync_inputs::{
-    BuildInput, BuildInputs, Freshness, InputChange, StaleInput, build_file_for,
-    build_input_path, check_model, collect_build_file_hashes, folder_holding, hash_build_input,
-    is_build_input, model_freshness, referenced_build_inputs, stale_anchors,
+    CompilationReference, CompilerConfig, CompilerOutput, DEFAULT_BUILD_TIMEOUT, DependencyConfig,
+    DependencyRef, DownloadFailure, DownloadFailureKind, EnvironmentError, EnvironmentImport,
+    FailedBuild, JavaModulePlacement, Launcher, LauncherInspection, LauncherJvm, MODEL_FEATURES,
+    ModelInspection, ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates,
+    ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, ProjectConfigError, Proxy,
+    SourceFilter, SourceRootConfig, SyncCheckMode, SyncEnvironment, SyncError, SyncOptions,
+    SyncStart, excluded_by, inspect_launcher, inspect_launcher_jvm, inspect_launcher_jvm_in,
+    inspect_model, last_capture_mode, load_project_config, needs_automatic_sync, needs_first_sync,
+    selected_jdk_in, settings_file, tool_proxy, trust_grant_remedy, try_reuse_template,
+    untrusted_refusal, variable_proxy, write_project_config,
 };
 #[cfg(test)]
 use vlie_sync_core::{jdk, options};
+pub use vlie_sync_inputs::{
+    BuildInput, BuildInputs, Freshness, InputChange, StaleInput, build_file_for, build_input_path,
+    check_model, collect_build_file_hashes, folder_holding, hash_build_input, is_build_input,
+    model_freshness, referenced_build_inputs, stale_anchors,
+};
 
 /// Multi-tool sync backend dispatching to `vlie-sync-gradle`,
 /// `vlie-sync-maven`, and `vlie-sync-bazel`.

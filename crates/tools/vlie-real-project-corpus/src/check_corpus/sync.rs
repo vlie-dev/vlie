@@ -387,10 +387,15 @@ mod tests {
         std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n// v2\n").unwrap();
         ensure_synced(&project, &root, false).unwrap();
         assert_eq!(run_count(), 2, "changed build files sync in preparation");
-        let model = vlie_sync_dispatch::load_project_config(&root).unwrap().unwrap();
+        let model = vlie_sync_dispatch::load_project_config(&root)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             model.build_files,
-            Some(vlie_sync_dispatch::collect_build_file_hashes(&root, Some(&model))),
+            Some(vlie_sync_dispatch::collect_build_file_hashes(
+                &root,
+                Some(&model)
+            )),
             "the check that follows finds the model current"
         );
         assert!(synced_by(&root, SYNC_FINGERPRINT));
@@ -526,7 +531,11 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
                 error.as_ref().is_some_and(|e| e.contains("script blew up")),
                 "{run}: {error:?}"
             );
-            assert!(vlie_sync_dispatch::load_project_config(&root).unwrap().is_some());
+            assert!(
+                vlie_sync_dispatch::load_project_config(&root)
+                    .unwrap()
+                    .is_some()
+            );
         }
     }
 
@@ -568,7 +577,10 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
             build_properties: &[],
         };
         let result = ensure_synced(&project, root, true);
-        assert!(matches!(result, Err(vlie_sync_dispatch::SyncError::NoBuild)));
+        assert!(matches!(
+            result,
+            Err(vlie_sync_dispatch::SyncError::NoBuild)
+        ));
         assert!(!root.join(".vlie/project.json").exists());
         assert!(!stamp_path(root).exists());
     }

@@ -320,7 +320,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(20));
     }
 
-
     fn selection(tests: &[&str]) -> ClientTestArgs {
         ClientTestArgs {
             quiet: true,
@@ -404,6 +403,4 @@ mod tests {
             ("out", "err")
         );
     }
-
-
 }

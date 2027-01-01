@@ -6,18 +6,21 @@
 
 use std::sync::Arc;
 
-use vlie_salsa::{Db, FileId, TypeId};
 use vlie_binary_declarations::MemberKind;
 use vlie_binary_declarations::kotlin_model::{
-    KotlinClassifier, KotlinMemberInfo, KotlinModality, KotlinProperty,
-    KotlinPropertyRole, KotlinType, KotlinTypeProjection,
+    KotlinClassifier, KotlinMemberInfo, KotlinModality, KotlinProperty, KotlinPropertyRole,
+    KotlinType, KotlinTypeProjection,
 };
+use vlie_salsa::{Db, FileId, TypeId};
 use vlie_type_model::constant::{Constant, UnsignedType};
 
 use vlie_item_tree::item_tree::{Name, TypeRef};
 
-use vlie_declaration_types::kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration, declared, parameter, decode_function_type_parts, is_suspend_function_type};
 use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl};
+use vlie_declaration_types::kotlin_types::{
+    KotlinDeclaration, KotlinMemberDeclaration, declared, decode_function_type_parts,
+    is_suspend_function_type, parameter,
+};
 
 impl TypeDecl {
     /// What the class's metadata declares the member at `index` to be;
@@ -355,7 +358,8 @@ pub(super) fn restore_erased_supertype(
     stub: &vlie_binary_declarations::ClassStub,
     written: &vlie_binary_declarations::TypeRef,
 ) -> Option<vlie_binary_declarations::TypeRef> {
-    let (vlie_binary_declarations::TypeRef::Single(base) | vlie_binary_declarations::TypeRef::Generic { base, .. }) = written
+    let (vlie_binary_declarations::TypeRef::Single(base)
+    | vlie_binary_declarations::TypeRef::Generic { base, .. }) = written
     else {
         return None;
     };
@@ -378,9 +382,9 @@ fn restore_erased_argument(
         TypeArg::SuperWildcard { bound } => {
             restore_erased_type(bound, ty).map(|bound| TypeArg::SuperWildcard { bound })
         }
-        TypeArg::Wildcard { bound: None } if !ty.is_raw => {
-            Some(vlie_metadata_kotlin::kotlin_metadata_stub_type_argument(metadata))
-        }
+        TypeArg::Wildcard { bound: None } if !ty.is_raw => Some(
+            vlie_metadata_kotlin::kotlin_metadata_stub_type_argument(metadata),
+        ),
         TypeArg::Wildcard { bound: None } => None,
     }
 }

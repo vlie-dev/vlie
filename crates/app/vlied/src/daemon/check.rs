@@ -18,9 +18,9 @@ use vlie_lsp::logging::Scope;
 
 use super::call::{Body, Running};
 use super::host::{CanonicalRoot, DaemonHost};
-use vlied_transport::pipes;
 use super::session::{Session, Stop};
 use vlied_logging::trace::RequestTrace;
+use vlied_transport::pipes;
 
 /// Start a command on its retained workspace when its launch permits sharing.
 pub(super) fn start(

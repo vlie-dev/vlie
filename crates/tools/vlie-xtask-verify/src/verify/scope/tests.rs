@@ -113,7 +113,10 @@ fn maps_a_wit_edit_to_the_extension_data_model_and_runtime() {
     let scope = ChangeScope::classify(&graph, vec!["wit/vlie-ext.wit".to_owned()], true);
     assert_eq!(
         scope.changed_crates,
-        BTreeSet::from(["vlie-extension-abi".to_owned(), "vlie-extension-wasm".to_owned()])
+        BTreeSet::from([
+            "vlie-extension-abi".to_owned(),
+            "vlie-extension-wasm".to_owned()
+        ])
     );
 }
 
@@ -158,7 +161,10 @@ fn a_root_dependency_edit_tests_everything_in_every_tier() {
         assert!(scope.run_all_crates && scope.run_all_diagnostics && scope.run_layers);
         assert_eq!(scope.affected_crates, graph.all_packages);
         assert_eq!(scope.changed_crates(&graph), graph.all_packages);
-        assert_eq!(scope.test_crates(Tier::Fast), scope.test_crates(Tier::Commit));
+        assert_eq!(
+            scope.test_crates(Tier::Fast),
+            scope.test_crates(Tier::Commit)
+        );
         scope.widen(&graph);
         assert_eq!(scope.affected_crates, graph.all_packages);
     }
@@ -231,7 +237,13 @@ fn a_pull_request_tests_all_transitive_dependents() {
     // tests of `vlie-sync-dispatch` start Bazel.
     assert_eq!(
         crates("crates/syntax/vlie-parse-queries/src/lib.rs"),
-        ["vlie-declaration-index", "vlie-lsp", "vlie-parse-queries", "vlie-sync-dispatch", TESTSUITE]
+        [
+            "vlie-declaration-index",
+            "vlie-lsp",
+            "vlie-parse-queries",
+            "vlie-sync-dispatch",
+            TESTSUITE
+        ]
     );
     // A crate that changed itself is tested whatever it starts.
     assert_eq!(
@@ -323,7 +335,10 @@ fn a_change_to_a_file_the_rust_tests_read_runs_them() -> Result<()> {
         for language in ["java", "kotlin"] {
             let file = file.as_str().replace("{language}", language);
             let file = format!("editors/{file}");
-            assert!(test_readers(&file).contains(&"vlie-ide-semantic-tokens"), "{file}");
+            assert!(
+                test_readers(&file).contains(&"vlie-ide-semantic-tokens"),
+                "{file}"
+            );
             files.insert(file);
         }
     }
@@ -426,7 +441,11 @@ fn a_change_tests_the_crates_whose_sources_name_the_file() {
         (
             "extensions/lombok/lombok.star",
             vec!["vlie-extension-starlark"],
-            vec!["vlie-extension-starlark", "vlie-ide-quick-fixes", "vlie-lsp"],
+            vec![
+                "vlie-extension-starlark",
+                "vlie-ide-quick-fixes",
+                "vlie-lsp",
+            ],
         ),
         (
             "tests/crates/vlie-ide-tests/tests/sweep/Shapes.java",

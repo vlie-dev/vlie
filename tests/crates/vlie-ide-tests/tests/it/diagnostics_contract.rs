@@ -9,8 +9,8 @@ use smol_str::SmolStr;
 use vlie_analysis::CompilationDiagnostic;
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
-use vlie_salsa::{DiagnosticsConfig, JavacOptions, TestDb};
 use vlie_ide_diagnostic_reports::*;
+use vlie_salsa::{DiagnosticsConfig, JavacOptions, TestDb};
 
 #[test]
 fn merging_preserves_the_most_severe_views_payload() {
@@ -203,8 +203,7 @@ fn obsolete_level_reports(files: &[AppFile<'_>], folders: &[Folder<'_>]) -> Vec<
         Arc::from([]),
     );
     db.db_mut().set_compiler_options(options);
-    let globs =
-        |globs: &[&str]| PathGlobs::compile(globs.iter().map(|&g| g.to_owned()).collect());
+    let globs = |globs: &[&str]| PathGlobs::compile(globs.iter().map(|&g| g.to_owned()).collect());
     let configs = folders
         .iter()
         .map(|&(root, exclude, entries, floor)| {
@@ -386,9 +385,7 @@ fn report_compilations_filters_modules_and_preserves_workspace_advisories() {
     use salsa::Setter as _;
     use std::collections::BTreeSet;
     use vlie_core::Language;
-    use vlie_salsa::{
-        ClasspathCompleteness, ClasspathInput, CompilerOptions, ModuleAssignments,
-    };
+    use vlie_salsa::{ClasspathCompleteness, ClasspathInput, CompilerOptions, ModuleAssignments};
 
     let mut db = TestDb::new();
     let (_, core_id) = db.add_file_at("/ws/core/Core.java", "class Core {}", Language::Java);

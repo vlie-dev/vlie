@@ -4,7 +4,6 @@
 use gen_lsp_types::Uri;
 use vlie_lsp_scheduling::superseding::Superseding;
 
-
 #[test]
 fn equivalent_library_uris_share_one_completion() {
     let tracker = Superseding::default();

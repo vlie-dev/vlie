@@ -5,9 +5,11 @@
 
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
-use vlie_declaration_visibility::{compilation_id_distance, compilation_of_file, filter_module_visible};
+use vlie_declaration_visibility::{
+    compilation_id_distance, compilation_of_file, filter_module_visible,
+};
 use vlie_item_tree::queries::item_tree;
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use super::indexed_file_types;
 use super::{ClassViewKey, class_item_for_fqn};
@@ -65,8 +67,9 @@ fn visible_declarations<'db>(
                 DeclOrigin::Source(owner) => {
                     vlie_salsa::can_read_internal(db, from, owner)
                         || db.lookup_file(owner).is_none_or(|source| {
-                            class_item_for_fqn(item_tree(db, source), tid.fqn_ref(db))
-                                .is_none_or(|class| class.visibility != vlie_item_tree::Visibility::Internal)
+                            class_item_for_fqn(item_tree(db, source), tid.fqn_ref(db)).is_none_or(
+                                |class| class.visibility != vlie_item_tree::Visibility::Internal,
+                            )
                         })
                 }
                 _ => true,
@@ -84,12 +87,10 @@ fn visible_declarations<'db>(
     // compilation owns sees as the compilation its class view reads
     // through, so a lookup and a view of one file agree.
     let in_compilation: SmallVec<[TypeId<'db>; 1]>;
-    let candidates = match db.file_compilations().and_then(|compilations| {
-        Some((
-            compilations,
-            compilation_of_file(db, from)?,
-        ))
-    }) {
+    let candidates = match db
+        .file_compilations()
+        .and_then(|compilations| Some((compilations, compilation_of_file(db, from)?)))
+    {
         Some((compilations, from_comp)) => {
             let mut ranked: SmallVec<[((u32, u32), TypeId<'db>); 1]> = candidates
                 .iter()

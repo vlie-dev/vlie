@@ -110,8 +110,9 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         let c = if c.rel == Rel::Compatible && !is_ground {
             match (c.lhs.kind(db), c.rhs.kind(db)) {
                 (TypeKind::Primitive(p), _) => {
-                    let lhs =
-                        vlie_type_relations::subtype_checker::primitives::boxed_type(*p, db, sess.view);
+                    let lhs = vlie_type_relations::subtype_checker::primitives::boxed_type(
+                        *p, db, sess.view,
+                    );
                     return self.reduce_with(db, sess, Constraint { lhs, ..c }, out, unchecked);
                 }
                 (_, TypeKind::Primitive(p)) => Constraint {
@@ -566,7 +567,10 @@ fn fresh_type_variable<'db>(
 }
 
 /// `java.lang.Object` at Java's platform nullability, when it can be read.
-fn object_type<'db>(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>) -> Option<Type<'db>> {
+fn object_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+) -> Option<Type<'db>> {
     vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object").map(|base| {
         Type::new(
             db,
@@ -777,8 +781,12 @@ fn resolve_java<'db>(
     if var.throws
         && steps >= StepSet::All
         && !proper_lower
-        && let Some(runtime) =
-            vlie_declaration_index::resolve_type_id_in_view(db, sess.view, "java.lang", "RuntimeException")
+        && let Some(runtime) = vlie_declaration_index::resolve_type_id_in_view(
+            db,
+            sess.view,
+            "java.lang",
+            "RuntimeException",
+        )
     {
         let runtime = Type::new(
             db,
@@ -836,7 +844,12 @@ pub fn java_glb<'db>(
     // (REQ-2403).
     let mut keyed: Vec<(String, Type<'db>)> = uppers
         .iter()
-        .map(|&ty| (vlie_inference_constraints::constraints::canonical_type_key(db, ty), ty))
+        .map(|&ty| {
+            (
+                vlie_inference_constraints::constraints::canonical_type_key(db, ty),
+                ty,
+            )
+        })
         .collect();
     keyed.sort_by(|a, b| a.0.cmp(&b.0));
     keyed.dedup_by(|a, b| a.1 == b.1);

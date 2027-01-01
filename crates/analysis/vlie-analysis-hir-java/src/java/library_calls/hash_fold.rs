@@ -5,9 +5,9 @@
 //! hand.
 
 use rowan::TextRange;
-use vlie_item_tree::MemberItem;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, TypeName};
 use vlie_hir_queries::{BinaryOp, DefKind, Expr, ExprId, LiteralKind, Pat, Stmt, StmtId};
+use vlie_item_tree::MemberItem;
 use vlie_type_model::{PrimitiveType, TypeKind};
 
 use super::tables::{OBJECT_HASH_CODE, OBJECTS_HASH_CODE, WRAPPER_HASH_CODE};
@@ -152,10 +152,7 @@ pub(super) fn manual_hash_combination(cx: &HirContext<'_, '_>) -> Option<Diagnos
 /// Where the declaration whose declarator starts at `declarator` begins: the
 /// range of a local variable statement holds the declarator, so its modifiers
 /// and type, `final int`, lie before it.
-fn declaration_start(
-    content: &str,
-    declarator: rowan::TextSize,
-) -> Option<rowan::TextSize> {
+fn declaration_start(content: &str, declarator: rowan::TextSize) -> Option<rowan::TextSize> {
     let mut start = usize::from(declarator);
     while let Some(before) = content.get(..start).map(str::trim_end) {
         let word_start = before

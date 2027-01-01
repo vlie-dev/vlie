@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_item_tree::{ImportItem, Name, TypeRef};
-use vlie_salsa::TestDb;
 use vlie_name_resolution::{import_map_with, resolve_type_ref_to_id};
+use vlie_salsa::TestDb;
 
 fn named_import(path: &[&str], alias: Option<&str>) -> ImportItem {
     ImportItem::Named {
@@ -47,8 +47,7 @@ fn kotlin_hypothetical_import_map_matches_shared_classifier_rules() {
     );
 
     // 2. Conflicting star imports -> Ambiguous -> None.
-    let conflicting_star =
-        import_map_with(db, use_sf, &[star_import(&["a"]), star_import(&["b"])]);
+    let conflicting_star = import_map_with(db, use_sf, &[star_import(&["a"]), star_import(&["b"])]);
     assert_eq!(
         resolve_type_ref_to_id(db, &conflicting_star, &type_ref("Dup")),
         None,
@@ -58,8 +57,7 @@ fn kotlin_hypothetical_import_map_matches_shared_classifier_rules() {
     // 3. Star-imported typealias expands to its target class.
     let star_alias = import_map_with(db, use_sf, &[star_import(&["a"])]);
     assert_eq!(
-        resolve_type_ref_to_id(db, &star_alias, &type_ref("Alias"))
-            .map(|id| id.fqn(db).display()),
+        resolve_type_ref_to_id(db, &star_alias, &type_ref("Alias")).map(|id| id.fqn(db).display()),
         Some("a.Target".to_string()),
         "star-imported typealias must resolve to its target class"
     );

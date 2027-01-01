@@ -7,9 +7,11 @@ use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_salsa::{AvailabilityLevel, TestDb};
 
+use vlie_ide_semantic_tokens::{
+    SemanticToken, TOKEN_MODIFIERS, TokenType, modifier, semantic_tokens,
+};
 use vlie_ide_symbol_queries::archive::LibraryDocument;
 use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_ide_semantic_tokens::{SemanticToken, TOKEN_MODIFIERS, TokenType, modifier, semantic_tokens};
 
 /// The bits of a declaration that is its definition too.
 const DEFINED: u32 = modifier::DECLARATION | modifier::DEFINITION;
@@ -766,7 +768,11 @@ fn a_dotted_name_is_a_token_for_each_name() {
             let within = TextRange::new(start.into(), end.into());
             let expected: Vec<_> = all
                 .iter()
-                .filter(|t| within.intersect(t.range).is_some_and(|both| !both.is_empty()))
+                .filter(|t| {
+                    within
+                        .intersect(t.range)
+                        .is_some_and(|both| !both.is_empty())
+                })
                 .copied()
                 .collect();
             let found = semantic_tokens(db.db(), &document, Some(within));

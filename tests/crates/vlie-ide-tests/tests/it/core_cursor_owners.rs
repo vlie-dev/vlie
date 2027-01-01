@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rowan::TextSize;
 use vlie_core::Language;
 use vlie_hir_queries::Expr;
-use vlie_ide_symbol_queries::cursor_scope::{bodies_at, bodies_around};
+use vlie_ide_symbol_queries::cursor_scope::{bodies_around, bodies_at};
 use vlie_parse_queries::positioning::token_at_offset;
 use vlie_salsa::{Db, SourceFile, TestDb};
 
@@ -162,8 +162,7 @@ fn an_edit_of_the_file_moves_its_owner_ranges() {
 /// help reads that body instead of lowering the whole file.
 #[test]
 fn the_body_of_every_call_is_found_at_its_node() {
-    for (language, text, calls) in [(Language::Java, JAVA, 19), (Language::Kotlin, KOTLIN, 28)]
-    {
+    for (language, text, calls) in [(Language::Java, JAVA, 19), (Language::Kotlin, KOTLIN, 28)] {
         let mut test = TestDb::new();
         let file = test.add_file_lang(text, language).0;
         test.seal_workspace();

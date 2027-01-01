@@ -49,4 +49,3 @@ pub enum CompletionCandidateKind<'db> {
         member_index: u32,
     },
 }
-

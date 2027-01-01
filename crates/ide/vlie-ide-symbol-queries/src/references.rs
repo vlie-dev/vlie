@@ -83,8 +83,15 @@ pub fn class_constructors<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<De
     vlie_declaration_index::type_decl(db, owner)
         .members(db)
         .iter()
-        .filter(|member| matches!(member.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }))
-        .map(|member| DefKind::Constructor(vlie_hir_queries::MemberId::new(owner, member.member_index)))
+        .filter(|member| {
+            matches!(
+                member.kind,
+                vlie_declaration_types::MemberDeclKind::Constructor { .. }
+            )
+        })
+        .map(|member| {
+            DefKind::Constructor(vlie_hir_queries::MemberId::new(owner, member.member_index))
+        })
         .collect()
 }
 
@@ -264,7 +271,10 @@ fn search_references_in<'db>(
                                 .members_by_name(db, &vlie_item_tree::Name::new(name.as_str()))
                                 .iter()
                                 .filter(|d| {
-                                    matches!(d.kind, vlie_declaration_types::MemberDeclKind::Property { .. })
+                                    matches!(
+                                        d.kind,
+                                        vlie_declaration_types::MemberDeclKind::Property { .. }
+                                    )
                                 })
                                 .count()
                                 > 1

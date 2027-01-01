@@ -116,8 +116,10 @@ fn startup_report_names_reference_size_and_missing_warm_sample() {
 fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data() {
     let project = tempfile::tempdir().unwrap();
     let library_cache = project.path().join(".vlie/cache/workspace-bench");
-    let store_base =
-        vlie_item_tree::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
+    let store_base = vlie_item_tree::persist::workspace_store_dir_in(
+        project.path(),
+        &library_cache.join("vlie"),
+    );
     let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
     let other_format = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
     let other_cache = vlie_library_index::default_cache_dir(Some(project.path()));

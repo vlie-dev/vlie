@@ -15,10 +15,10 @@ use serde_json::json;
 use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
 use crate::sync_bazel_full as sync;
 use vlie_sync_core::config::{ClasspathItem, CompilationConfig, ProjectConfig};
-use vlie_sync_inputs::hashes::collect_build_file_hashes;
 use vlie_sync_core::model_file::load_project_config;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use vlie_sync_core::sync_alone;
+use vlie_sync_inputs::hashes::collect_build_file_hashes;
 
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
@@ -51,8 +51,6 @@ fn trusted_options(root: &Path) -> SyncOptions {
     SyncOptions::new(root.to_path_buf())
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted)
 }
-
-
 
 /// REQ-9519, REQ-9520: BEP NDJSON parsing extracts `.vlie-target.json` paths
 /// from both percent-encoded `file://` URIs and `pathPrefix` + `name`,
@@ -1415,7 +1413,6 @@ esac
     assert!(msg.contains("//first/opaque/..."), "{msg}");
     assert!(msg.contains("//second/opaque:lib"), "{msg}");
 }
-
 
 /// REQ-9519, REQ-9520: configured Kotlin worker options and generated sources
 /// are imported alongside the Java compilation of a mixed target.

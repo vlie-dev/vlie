@@ -72,8 +72,10 @@ pub fn inner_member_item<'db>(
         .cst_ptr
         .node_in_file(&cst_root, crate::body_base_offset(db, declaring))?;
     let mut member = match node.kind() {
-        SyntaxKind::CONSTRUCTOR_DECL => vlie_item_tree::java_constructor_item_from_node(file_id, &node)
-            .map(vlie_item_tree::MemberItem::Constructor),
+        SyntaxKind::CONSTRUCTOR_DECL => {
+            vlie_item_tree::java_constructor_item_from_node(file_id, &node)
+                .map(vlie_item_tree::MemberItem::Constructor)
+        }
         SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
             vlie_item_tree::kotlin_constructor_item_from_node(file_id, &node)
                 .map(vlie_item_tree::MemberItem::Constructor)

@@ -30,13 +30,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| Theme             | `27` (`version-gates`, compiler rule)                                                                        |
-| Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)        |
-| Reserved codes    | `0`                                                                                                          |
-| Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
-| Gold fixtures     | `52` fixtures in the theme directory                                                                         |
+| Metric            | Value                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `27` (`version-gates`, compiler rule)                                                                                       |
+| Implemented codes | `10` (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`; severity: `10` errors, `0` warnings)                       |
+| Reserved codes    | `0`                                                                                                                         |
+| Counterparts      | `10` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                           |
+| Gold fixtures     | `52` fixtures in the theme directory                                                                                        |
 | Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg-queries` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope

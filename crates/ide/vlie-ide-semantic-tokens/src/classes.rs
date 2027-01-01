@@ -4,10 +4,10 @@
 //! The class of a resolved symbol and what its declaration says about it
 //! (SPC-0320).
 
-use vlie_item_tree::{Annotation, Modifiers};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::{Annotation, Modifiers};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 

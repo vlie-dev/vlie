@@ -3,8 +3,8 @@
 
 mod tests {
     use std::path::Path;
-    use vlie_sync_core::{BuildTool, SyncEnvironment};
     use vlie_sync_core::network::*;
+    use vlie_sync_core::{BuildTool, SyncEnvironment};
 
     fn write(path: &Path, text: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -88,8 +88,14 @@ mod tests {
         write(&user, &proxy_of("user"));
         assert_eq!(proxy(BuildTool::Maven, &environment, &root).0, "user:1");
 
-        write(&root.join(".mvn/maven.config"), "-s\nsome dir/a.xml\n--global-settings other dir/b.xml\n-B -q");
-        let (_, arguments) = options(BuildTool::Maven, &environment, &root).into_iter().find(|(source, _)| source.ends_with("maven.config")).unwrap();
+        write(
+            &root.join(".mvn/maven.config"),
+            "-s\nsome dir/a.xml\n--global-settings other dir/b.xml\n-B -q",
+        );
+        let (_, arguments) = options(BuildTool::Maven, &environment, &root)
+            .into_iter()
+            .find(|(source, _)| source.ends_with("maven.config"))
+            .unwrap();
         assert_eq!(
             arguments,
             [
@@ -168,8 +174,16 @@ mod tests {
         assert!(found.iter().any(|s| s == "pw123"), "{found:?}");
 
         let netrc_dir = tempfile::tempdir().unwrap();
-        write(&netrc_dir.path().join(".netrc"), "machine repo.example login password password \"my secret pass\" account acct1\n");
-        let netrc_env: SyncEnvironment = [("HOME", netrc_dir.path()), ("USERPROFILE", netrc_dir.path())].into_iter().collect();
+        write(
+            &netrc_dir.path().join(".netrc"),
+            "machine repo.example login password password \"my secret pass\" account acct1\n",
+        );
+        let netrc_env: SyncEnvironment = [
+            ("HOME", netrc_dir.path()),
+            ("USERPROFILE", netrc_dir.path()),
+        ]
+        .into_iter()
+        .collect();
         let secrets = settings_secrets(&netrc_env, netrc_dir.path(), |_| false);
         assert_eq!(secrets, vec!["my secret pass", "acct1"]);
     }

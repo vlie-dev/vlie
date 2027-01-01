@@ -7,9 +7,9 @@
 use vlie_test_support as _;
 
 mod adapter_contract;
-mod command_contract;
 mod agent_setup_agents;
 mod agent_setup_patch;
 mod agent_setup_skills;
+mod command_contract;
 mod patch_contract;
 mod skills_contract;

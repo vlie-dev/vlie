@@ -98,7 +98,8 @@ pub(crate) fn check_hir(project: &CorpusProject) -> HirCheckResult {
 
         for (label, item_loc, member_idx) in specs {
             match catch_salsa_panic(|| {
-                let func = vlie_hir_queries::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
+                let func =
+                    vlie_hir_queries::FunctionLoc::of_member(&db, file_id, item_loc, member_idx);
                 let result = vlie_hir_queries::function_body(&db, func);
                 let missing = count_unwrapped_hir_missing(&result.body, &result.source_map);
                 let diags: Vec<Diagnostic> = result
@@ -188,7 +189,9 @@ fn collect_function_specs(db: &dyn Db, sf: SourceFile, language: Language) -> Ve
     {
         let item_loc = vlie_hir_queries::ItemLoc::top_level(index as u32);
         match item {
-            vlie_item_tree::Item::Class(class) => collect_class_specs(class, "", &item_loc, &mut specs),
+            vlie_item_tree::Item::Class(class) => {
+                collect_class_specs(class, "", &item_loc, &mut specs)
+            }
             vlie_item_tree::Item::Function(f) if language == Language::Kotlin => {
                 specs.push((f.name.as_str().to_string(), item_loc, 0));
             }

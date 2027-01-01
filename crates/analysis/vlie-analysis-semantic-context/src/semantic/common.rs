@@ -6,8 +6,8 @@
 //! language's module owns it.
 
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassItem, Name, TypeRef};
 use vlie_declaration_types::DeclKind;
+use vlie_item_tree::{ClassItem, Name, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -70,7 +70,10 @@ fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
         .map(|n| vlie_item_tree::Name::new(n.as_str()))
         .collect();
     qualifier.reverse(); // ancestors() is innermost-first; a qualifier is outermost-first
-    Some(TypeRef::named(qualifier, vlie_item_tree::Name::new(own.as_str())))
+    Some(TypeRef::named(
+        qualifier,
+        vlie_item_tree::Name::new(own.as_str()),
+    ))
 }
 
 /// Whether `node` is a Kotlin anonymous object or a declaration local to
@@ -183,7 +186,10 @@ pub fn class_item_of<'db>(cx: &SemanticContext<'db>, tid: TypeId<'_>) -> Option<
 /// The classes of its compilation unit that the source type `tid` permits
 /// where no `permits` clause is read (JLS 8.1.6), none for a type that
 /// isn't declared in source.
-pub fn implied_permits_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Box<[vlie_item_tree::TypeRef]> {
+pub fn implied_permits_of(
+    cx: &SemanticContext<'_>,
+    tid: TypeId<'_>,
+) -> Box<[vlie_item_tree::TypeRef]> {
     let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
         return Box::default();
     };

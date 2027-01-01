@@ -100,7 +100,8 @@ pub(super) fn filter_callable<'db>(
                 // A local or anonymous class has no declaration in the
                 // declaration index; its members are read from its body.
                 vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. } => {
-                    vlie_hir_queries::local_or_anon_member_method(db, *owner, *member_index).is_some()
+                    vlie_hir_queries::local_or_anon_member_method(db, *owner, *member_index)
+                        .is_some()
                 }
                 // Keyed on the carried `member_index`, not the position in
                 // the list: a `MemberDecl` list skips the members that
@@ -161,7 +162,8 @@ pub(super) fn filter_variables<'db>(
                 // A local or anonymous class's members are read from its
                 // body, as `filter_callable` reads them.
                 vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. } => {
-                    vlie_hir_queries::local_or_anon_member_method(db, *owner, *member_index).is_none()
+                    vlie_hir_queries::local_or_anon_member_method(db, *owner, *member_index)
+                        .is_none()
                 }
                 _ => !vlie_declaration_index::type_decl_from(db, from, *owner)
                     .member(db, *member_index)

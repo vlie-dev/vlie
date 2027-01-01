@@ -79,10 +79,8 @@ resolve every candidate file from scratch.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon_public.rs,
-  src/client/relay/lsp.rs,
-  src/client/relay/mirror.rs,
+  src/daemon.rs, tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  src/client/relay/lsp.rs, src/client/relay/mirror.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
   crates/app/vlied/src/daemon.rs,
   tests/crates/vlied-tests/tests/it/logging_contract.rs,
@@ -157,8 +155,8 @@ have been loaded.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs,
-  tests/crates/vlie-tests/tests/it/daemon_public.rs, crates/app/vlied-logging/src/log.rs,
+  src/daemon.rs, tests/crates/vlie-tests/tests/it/daemon_public.rs,
+  crates/app/vlied-logging/src/log.rs,
   crates/app/vlied-logging/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the

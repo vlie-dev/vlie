@@ -25,23 +25,31 @@ fn widens_through_outer_and_intersection_and_handles_deep_types() {
     db.seal_workspace();
     let db = db.db();
     let file_id = sf.file_id(db);
-    let func = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(5), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(5),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db, func);
     let fim = file_import_map(db, sf);
     let ctx = InferenceContext::new(db, func, bwsm, fim);
 
-    let holder = vlie_declaration_index::resolve_type_id(db, "", "Holder").expect("Holder resolves");
-    let outer_id = vlie_declaration_index::resolve_type_id(db, "", "Outer").expect("Outer resolves");
+    let holder =
+        vlie_declaration_index::resolve_type_id(db, "", "Holder").expect("Holder resolves");
+    let outer_id =
+        vlie_declaration_index::resolve_type_id(db, "", "Outer").expect("Outer resolves");
     let inner_id = TypeId::new(
         db,
         DeclOrigin::Source(file_id),
         FqName::from_segments("", &["Outer", "Inner"]),
     );
-    let serializable =
-        vlie_declaration_index::resolve_type_id(db, "", "Serializable").expect("Serializable resolves");
-    let mutable_list =
-        vlie_declaration_index::resolve_type_id(db, "", "MutableList").expect("MutableList resolves");
-    let read_list = vlie_declaration_index::resolve_type_id(db, "", "ReadList").expect("ReadList resolves");
+    let serializable = vlie_declaration_index::resolve_type_id(db, "", "Serializable")
+        .expect("Serializable resolves");
+    let mutable_list = vlie_declaration_index::resolve_type_id(db, "", "MutableList")
+        .expect("MutableList resolves");
+    let read_list =
+        vlie_declaration_index::resolve_type_id(db, "", "ReadList").expect("ReadList resolves");
 
     let callee_owner = TypeId::new(
         db,

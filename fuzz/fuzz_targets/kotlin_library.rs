@@ -13,8 +13,8 @@
 use std::io::{Cursor, Write as _};
 
 use libfuzzer_sys::fuzz_target;
-use vlie_fuzz::on_analysis_stack;
 use vlie_binary_archives::{JarReader, ProjectStructure};
+use vlie_fuzz::on_analysis_stack;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 

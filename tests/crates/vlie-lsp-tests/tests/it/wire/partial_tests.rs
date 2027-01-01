@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use async_lsp::ErrorCode;
+use async_lsp::ResponseError;
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
-use async_lsp::ResponseError;
 
 enum StreamRequest {}
 
@@ -47,7 +47,8 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
                     let attempted = worker_attempted.clone();
                     tokio::spawn(async move {
                         release.notified().await;
-                        vlie_lsp_session::delivery::stream_partial(&stream, &[location("late")]).unwrap();
+                        vlie_lsp_session::delivery::stream_partial(&stream, &[location("late")])
+                            .unwrap();
                         attempted.notify_one();
                     });
                 }

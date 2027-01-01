@@ -17,15 +17,10 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, JarId, TypeId};
 
-use vlie_declaration_types::ItemLoc;
 use crate::decl_provider::TypeDecl;
+use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::Item;
 
-pub(crate) use vlie_declaration_visibility::class_views;
-pub use vlie_declaration_visibility::{
-    ArchiveSet, ClassView, ClassViewKey, CompilationView, SourceView, ViewDependence, archives_in,
-    class_copy_named, class_view,
-};
 pub use self::facades::classpath_facades;
 pub use self::facades::{classpath_package_member, classpath_package_members, source_facade_parts};
 pub use self::method_owners::{
@@ -43,11 +38,18 @@ pub use self::source_index::{
     is_importable_from_in, package_declares_types, package_exists, resolve_type_id,
     resolve_type_id_from, resolve_type_id_in_view,
 };
-pub(crate) use vlie_declaration_visibility::compilation_distance;
 pub use self::visibility::visible_types;
-pub use vlie_workspace_type_index::{TypeIndex, source_facade, source_facade_name, workspace_type_index};
+pub(crate) use vlie_declaration_visibility::class_views;
+pub(crate) use vlie_declaration_visibility::compilation_distance;
 pub use vlie_declaration_visibility::compilation_sees;
+pub use vlie_declaration_visibility::{
+    ArchiveSet, ClassView, ClassViewKey, CompilationView, SourceView, ViewDependence, archives_in,
+    class_copy_named, class_view,
+};
 pub(crate) use vlie_item_tree::file_types::indexed_file_types;
+pub use vlie_workspace_type_index::{
+    TypeIndex, source_facade, source_facade_name, workspace_type_index,
+};
 
 /// Why javac can't read the class file of `tid` in the compilation of the
 /// file `from`, so a use reports `cant.access`, at the file's source level
@@ -564,7 +566,8 @@ pub fn classpath_class_unloadable(db: &dyn Db, from: FileId, tid: TypeId<'_>) ->
     // salsa-memoized and disk-cached, so the common (loadable) case is not
     // re-parsed on every import.
     let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
-    vlie_library_index::lookup_class_stub(db, jar_id, interned).is_none_or(|stub| stub.parse_failed())
+    vlie_library_index::lookup_class_stub(db, jar_id, interned)
+        .is_none_or(|stub| stub.parse_failed())
 }
 
 /// Whether `tid`, of which the view reads no copy, is a member class that the
@@ -663,7 +666,8 @@ fn bytecode_class_stub(
     let jars = classpath.jars(db);
     let jar_id = jars.get(jar_index as usize)?.jar_id(db);
     let interned_path = vlie_salsa::InternedPath::new(db, SmolStr::clone(class_path));
-    vlie_library_index::lookup_class_stub(db, jar_id, interned_path).filter(|stub| !stub.parse_failed())
+    vlie_library_index::lookup_class_stub(db, jar_id, interned_path)
+        .filter(|stub| !stub.parse_failed())
 }
 
 /// The source file declaring `type_id` when it is an auxiliary class: a

@@ -112,7 +112,8 @@ pub fn declared_names<'db>(
         for member in type_decl(db, view, owner).members(db).iter() {
             let stored = matches!(
                 member.kind,
-                vlie_declaration_types::MemberDeclKind::Field { .. } | vlie_declaration_types::MemberDeclKind::Property { .. }
+                vlie_declaration_types::MemberDeclKind::Field { .. }
+                    | vlie_declaration_types::MemberDeclKind::Property { .. }
             );
             let parameter = parameters.get(member.name.as_str()).filter(|_| stored);
             let name = parameter.cloned().or_else(|| {
@@ -131,4 +132,3 @@ pub fn declared_names<'db>(
     }
     out
 }
-

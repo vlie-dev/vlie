@@ -163,8 +163,7 @@ public class Second extends First {
 #[test]
 fn override_family_refuses_library_overridden_method() {
     let dir = tempfile::tempdir().unwrap();
-    let jar =
-        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Api", &[("work", "(I)V")]);
+    let jar = vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Api", &[("work", "(I)V")]);
     let src = "package p;\nclass Box extends lib.Api {\n    public void work(int a) {}\n}\n";
     let mut db = TestDb::new();
     let (file, _) = db.add_file_at("p/Box.java", src, Language::Java);

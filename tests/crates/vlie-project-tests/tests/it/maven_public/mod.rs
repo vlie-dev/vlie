@@ -55,10 +55,7 @@ impl vlie_sync_core::SyncBackend for MavenOnlyBackend {
     }
 }
 
-fn sync_maven_full(
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<ProjectConfig, SyncError> {
+fn sync_maven_full(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
     vlie_sync_core::sync_locked(
         root,
         options,
@@ -66,7 +63,6 @@ fn sync_maven_full(
         &MavenOnlyBackend,
     )
 }
-
 
 #[cfg(unix)]
 mod recovery_public;

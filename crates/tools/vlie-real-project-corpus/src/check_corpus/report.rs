@@ -174,7 +174,11 @@ pub fn run(args: &ReportArgs) -> Result<ExitCode> {
         render(&commits, &rows, run_url, args.summary_limit),
     )?;
     let _ = writeln!(std::io::stdout(), "{}", summary_line(&rows));
-    let _ = writeln!(std::io::stdout(), "Wrote the report beside {}", json.display());
+    let _ = writeln!(
+        std::io::stdout(),
+        "Wrote the report beside {}",
+        json.display()
+    );
 
     Ok(ExitCode::from(exit_status(&rows)))
 }

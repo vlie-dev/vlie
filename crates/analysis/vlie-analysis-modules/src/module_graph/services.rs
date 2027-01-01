@@ -31,7 +31,8 @@ pub(super) fn emit_unresolved_service_types(
     let fim = vlie_name_resolution::import_map::file_import_map(db, file);
     let resolves = |segments: &[(SmolStr, rowan::TextRange)]| {
         let names: Vec<&str> = segments.iter().map(|(name, _)| name.as_str()).collect();
-        vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &named_ref(&names.join("."))).is_some()
+        vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &named_ref(&names.join(".")))
+            .is_some()
     };
     for directive in body
         .children()
@@ -107,8 +108,10 @@ pub(super) fn emit_invalid_service<'db>(
 ) {
     use vlie_inference_bodies::SubtypeChecker;
     let fim = vlie_name_resolution::import_map::file_import_map(db, file);
-    let mut checker =
-        SubtypeChecker::new(db, vlie_declaration_index::ClassViewKey::of_file(db, file.file_id(db)));
+    let mut checker = SubtypeChecker::new(
+        db,
+        vlie_declaration_index::ClassViewKey::of_file(db, file.file_id(db)),
+    );
 
     let own_module = graph.owning_module_index(db, file);
     for directive in body
@@ -122,7 +125,8 @@ pub(super) fn emit_invalid_service<'db>(
                 && let Some(tid) =
                     vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &named_ref(service))
                 && !inaccessible.types.contains(&tid)
-                && vlie_declaration_index::type_decl_from(db, file.file_id(db), tid).kind(db) == DeclKind::Enum
+                && vlie_declaration_index::type_decl_from(db, file.file_id(db), tid).kind(db)
+                    == DeclKind::Enum
             {
                 let at = first_operand_range(&directive).unwrap_or_else(|| directive.text_range());
                 out.push(Diagnostic::with_args(
@@ -139,7 +143,8 @@ pub(super) fn emit_invalid_service<'db>(
         let Some((service, impls)) = split_operands(&operands) else {
             continue;
         };
-        let Some(svc_tid) = vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &named_ref(&service))
+        let Some(svc_tid) =
+            vlie_name_resolution::resolve_type_ref_to_id(db, &fim, &named_ref(&service))
         else {
             continue; // unresolved service → skip (conservative)
         };
@@ -226,7 +231,9 @@ pub(super) fn emit_invalid_service<'db>(
             let is_abstract_kind = matches!(
                 decl.kind(db),
                 DeclKind::Interface | DeclKind::FunInterface | DeclKind::AnnotationDecl
-            ) || decl.modifiers(db).contains(vlie_item_tree::Modifiers::ABSTRACT);
+            ) || decl
+                .modifiers(db)
+                .contains(vlie_item_tree::Modifiers::ABSTRACT);
             let is_subtype =
                 impl_tid == svc_tid || is_subtype_id(db, &mut checker, impl_tid, svc_tid);
             if is_abstract_kind || !is_subtype {
@@ -302,7 +309,10 @@ fn provided_implementation_ranges(directive: &SyntaxNode) -> Vec<rowan::TextRang
 }
 
 /// The item-tree class of `tid` when a source file declares it.
-fn source_class_item(db: &dyn Db, tid: vlie_salsa::TypeId<'_>) -> Option<vlie_item_tree::ClassItem> {
+fn source_class_item(
+    db: &dyn Db,
+    tid: vlie_salsa::TypeId<'_>,
+) -> Option<vlie_item_tree::ClassItem> {
     let DeclOrigin::Source(file) = tid.origin(db) else {
         return None;
     };

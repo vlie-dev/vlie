@@ -11,8 +11,8 @@ use vlie_declarations_kotlin::{
     type_alias_decl, type_alias_in_declaration_scope, type_alias_in_scope, type_alias_named,
 };
 use vlie_item_tree::{Name, TypeRef, Visibility};
-use vlie_type_model::Nullability;
 use vlie_salsa::{Db, FileId, TestDb};
+use vlie_type_model::Nullability;
 
 /// A database whose classpath is the Kotlin standard library, `None` when
 /// none is installed.
@@ -131,8 +131,12 @@ fn declaration_alias_expansion_tracks_type_parameter_shadowing() {
     let expands = |db: &dyn Db| {
         let class = vlie_declaration_index::resolve_type_id_from(db, file, "", "C").unwrap();
         let ty = TypeRef::named(Vec::new(), Name::new("R"));
-        vlie_declaration_index::decl_provider::expand_alias_in(db, TypeScope::in_classes(db, file, &[class]), &ty)
-            .is_some()
+        vlie_declaration_index::decl_provider::expand_alias_in(
+            db,
+            TypeScope::in_classes(db, file, &[class]),
+            &ty,
+        )
+        .is_some()
     };
     assert!(!expands(fixture.db()));
     fixture.set_file_text(source, "typealias R = String\nclass C<T>");
@@ -234,7 +238,8 @@ fn class_header_alias_scope_respects_capture_boundaries() {
         ("Captured", &[][..], None),
         ("Own", &["R"][..], None),
     ] {
-        let owner = vlie_declaration_index::declared_nested_type_id_in(db, view, outer, name).unwrap();
+        let owner =
+            vlie_declaration_index::declared_nested_type_id_in(db, view, outer, name).unwrap();
         let scope = TypeScope::for_header(db, file, owner, &enclosing, own_parameters);
         assert_eq!(
             type_alias_in_declaration_scope(db, scope, &named),
@@ -252,8 +257,9 @@ fn class_header_alias_scope_respects_capture_boundaries() {
 #[test]
 fn library_alias_declarations_preserve_metadata_visibility() {
     let mut fixture = TestDb::new();
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-callables.jar");
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-callables.jar",
+    );
     let pool = vlie_salsa::ClasspathInput::new(
         fixture.db(),
         Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])]),
@@ -273,9 +279,14 @@ fn library_alias_declarations_preserve_metadata_visibility() {
     let hidden = vlie_declaration_index::decl_queries::classpath_facades(db, package, view)
         .find_map(|facade| {
             let declaration = vlie_declaration_index::type_decl_in(db, view, facade);
-            let index = declaration.kotlin_type_aliases().iter()
+            let index = declaration
+                .kotlin_type_aliases()
+                .iter()
                 .position(|alias| alias.name == "HiddenNames")?;
-            Some(TypeAliasLoc::Library { facade, index: u32::try_from(index).expect("alias index") })
+            Some(TypeAliasLoc::Library {
+                facade,
+                index: u32::try_from(index).expect("alias index"),
+            })
         })
         .expect("internal alias is recorded in metadata");
     assert_eq!(

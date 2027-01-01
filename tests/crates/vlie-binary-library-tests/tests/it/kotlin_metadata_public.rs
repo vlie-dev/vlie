@@ -4,8 +4,12 @@
 //! Kotlin metadata payload decoding and class enrichment.
 
 use smol_str::SmolStr;
-use vlie_binary_declarations::class_stub::{ClassStub, KotlinClassKind, MemberKind, MemberStub, MemberSignature, TypeRef, Visibility};
-use vlie_metadata_kotlin::kotlin_metadata::{MetadataAnnotation, decode_proto_bytes, enrich_class_stub_with_kotlin_metadata_with_discarded};
+use vlie_binary_declarations::class_stub::{
+    ClassStub, KotlinClassKind, MemberKind, MemberSignature, MemberStub, TypeRef, Visibility,
+};
+use vlie_metadata_kotlin::kotlin_metadata::{
+    MetadataAnnotation, decode_proto_bytes, enrich_class_stub_with_kotlin_metadata_with_discarded,
+};
 
 fn enrich_class_stub_with_kotlin_metadata(stub: &mut ClassStub, meta: MetadataAnnotation) {
     enrich_class_stub_with_kotlin_metadata_with_discarded(stub, meta, &[]);

@@ -78,7 +78,10 @@ fn find_method_indices(tree: &vlie_item_tree::ItemTree, method_name: &str) -> (u
     (0, 0)
 }
 
-fn find_kotlin_function_indices(tree: &vlie_item_tree::ItemTree, function_name: &str) -> (u32, u32) {
+fn find_kotlin_function_indices(
+    tree: &vlie_item_tree::ItemTree,
+    function_name: &str,
+) -> (u32, u32) {
     for (top_idx, item) in tree.items.iter().enumerate() {
         match item {
             vlie_item_tree::Item::Class(c) => {

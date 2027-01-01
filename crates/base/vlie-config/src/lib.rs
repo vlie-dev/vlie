@@ -273,5 +273,3 @@ impl DaemonConfig {
         self
     }
 }
-
-

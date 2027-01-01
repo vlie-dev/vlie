@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use vlie_item_tree::persist::PerFileIndex;
 use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
 use vlie_parse_queries::SyntaxNode;
-use vlie_source_index::{DeclarationPart, walk_declarations};
 use vlie_salsa::{Db, SourceFile};
+use vlie_source_index::{DeclarationPart, walk_declarations};
 use vlie_store::Table;
 use vlie_syntax_kind::SyntaxKind;
 use xxhash_rust::xxh3::Xxh3;
@@ -107,7 +107,8 @@ pub fn declaration_hash_of_text(
     if language != Language::Java && !language.is_kotlin() {
         return DeclarationHash(Xxh3::new().digest());
     }
-    let parsed = vlie_parse_queries::parse_text(path, text, language, vlie_parse_queries::ParseMode::Diet);
+    let parsed =
+        vlie_parse_queries::parse_text(path, text, language, vlie_parse_queries::ParseMode::Diet);
     hash_declarations(&parsed.cst())
 }
 
@@ -405,5 +406,4 @@ mod tests {
         assert_ne!(workspace_declaration_fingerprint(db.db()), before);
         JOINED.with(|j| assert_eq!(*j.borrow(), [SmolStr::new(":a")]));
     }
-
 }

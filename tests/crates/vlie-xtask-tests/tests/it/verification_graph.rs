@@ -39,29 +39,54 @@ unix = "1"
 [target.'cfg(windows)'.dev-dependencies]
 windows = "1"
 "#;
-    write(root, "Cargo.toml", r#"
+    write(
+        root,
+        "Cargo.toml",
+        r#"
 [package]
 name = "outer"
 [workspace]
 members = ["a", "normal", "renamed", "dev", "build", "unix", "windows", "vlie"]
 [dependencies]
 a = { path = "a" }
-"#);
+"#,
+    );
     write(root, "a/Cargo.toml", manifest);
-    for name in ["normal", "renamed", "dev", "build", "unix", "windows", "vlie"] {
-        write(root, &format!("{name}/Cargo.toml"), &format!("[package]\nname = {name:?}\n"));
+    for name in [
+        "normal", "renamed", "dev", "build", "unix", "windows", "vlie",
+    ] {
+        write(
+            root,
+            &format!("{name}/Cargo.toml"),
+            &format!("[package]\nname = {name:?}\n"),
+        );
     }
     write(root, "vlie/src/main.rs", "");
     let graph = WorkspaceGraph::load(root).unwrap();
     // Testing a directly needs every dependency; using its library through
     // another package needs the production dependencies only.
     let direct = graph.tested_dependency_closure(&names(&["a"])).unwrap();
-    assert_eq!(direct, names(&["a", "build", "dev", "normal", "renamed", "unix", "windows", "vlie"]));
+    assert_eq!(
+        direct,
+        names(&[
+            "a", "build", "dev", "normal", "renamed", "unix", "windows", "vlie"
+        ])
+    );
     let library = graph.tested_dependency_closure(&names(&["outer"])).unwrap();
-    assert_eq!(library, names(&["outer", "a", "build", "normal", "renamed", "unix"]));
+    assert_eq!(
+        library,
+        names(&["outer", "a", "build", "normal", "renamed", "unix"])
+    );
     assert_eq!(graph.test_tools["a"], [TestTool::Gradle, TestTool::Jdk11]);
-    assert_eq!(graph.test_programs("a").unwrap(), BTreeMap::from([("vlie", "vlie")]));
-    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\n[package.metadata.vlie]\ntools = []\n");
+    assert_eq!(
+        graph.test_programs("a").unwrap(),
+        BTreeMap::from([("vlie", "vlie")])
+    );
+    write(
+        root,
+        "a/Cargo.toml",
+        "[package]\nname = \"a\"\n[package.metadata.vlie]\ntools = []\n",
+    );
     assert!(WorkspaceGraph::load(root).is_err());
 }
 
@@ -69,7 +94,13 @@ a = { path = "a" }
 fn the_tests_of_a_package_are_named_or_found() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
-    for file in ["counts.rs", "layers.rs", "it/main.rs", "nested/main.rs", "notes.txt"] {
+    for file in [
+        "counts.rs",
+        "layers.rs",
+        "it/main.rs",
+        "nested/main.rs",
+        "notes.txt",
+    ] {
         write(root, &format!("tests/{file}"), "");
     }
     let manifest = r#"
@@ -85,22 +116,46 @@ name = "meta"
 path = "tests/it/main.rs"
 "#;
     write(root, "Cargo.toml", manifest);
-    write(root, "consumer/Cargo.toml", "[package]\nname = \"consumer\"\n");
+    write(
+        root,
+        "consumer/Cargo.toml",
+        "[package]\nname = \"consumer\"\n",
+    );
     let graph = WorkspaceGraph::load(root).unwrap();
-    assert_eq!(graph.integration_targets["a"], ["counts", "layers", "meta", "nested"]);
+    assert_eq!(
+        graph.integration_targets["a"],
+        ["counts", "layers", "meta", "nested"]
+    );
     for file in ["src/main.rs", "src/bin/auto.rs", "src/bin/custom.rs"] {
         write(root, file, "");
     }
-    write(root, "Cargo.toml", &format!("{manifest}\n[[bin]]\nname = \"named\"\npath = \"src/bin/custom.rs\"\n"));
-    write(root, "consumer/Cargo.toml", r#"
+    write(
+        root,
+        "Cargo.toml",
+        &format!("{manifest}\n[[bin]]\nname = \"named\"\npath = \"src/bin/custom.rs\"\n"),
+    );
+    write(
+        root,
+        "consumer/Cargo.toml",
+        r#"
 [package]
 name = "consumer"
 [package.metadata.vlie]
 test-binaries = ["a", "auto", "named"]
-"#);
+"#,
+    );
     let graph = WorkspaceGraph::load(root).unwrap();
-    assert_eq!(graph.test_programs("consumer").unwrap(), BTreeMap::from([("a", "a"), ("auto", "a"), ("named", "a")]));
-    write(root, "consumer/Cargo.toml", &fs::read_to_string(root.join("consumer/Cargo.toml")).unwrap().replace("named", "custom"));
+    assert_eq!(
+        graph.test_programs("consumer").unwrap(),
+        BTreeMap::from([("a", "a"), ("auto", "a"), ("named", "a")])
+    );
+    write(
+        root,
+        "consumer/Cargo.toml",
+        &fs::read_to_string(root.join("consumer/Cargo.toml"))
+            .unwrap()
+            .replace("named", "custom"),
+    );
     assert!(WorkspaceGraph::load(root).is_err());
 }
 

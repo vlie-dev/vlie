@@ -30,9 +30,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                           |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Owning crates / modules | `crates/ide/vlie-ide-declaration-rendering/src/render.rs`, `crates/ide/vlie-ide-declaration-rendering/src/hover.rs`, `crates/ide/vlie-ide-declaration-rendering/src/hover/`, `crates/ide/vlie-ide-signature/src/lib.rs`, `crates/ide/vlie-ide-declaration-rendering/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
@@ -59,9 +59,9 @@ keyword renders the class name with the constructor parameters.
 
 ## Boundary
 
-`vlie-ide-declaration-rendering` and `vlie-ide-signature` exposes plain (non-Salsa) entry points returning
-byte-offset data that `crates/app/vlie-lsp/src/assist.rs` converts to
-LSP responses:
+`vlie-ide-declaration-rendering` and `vlie-ide-signature` exposes plain
+(non-Salsa) entry points returning byte-offset data that
+`crates/app/vlie-lsp/src/assist.rs` converts to LSP responses:
 
 - `hover(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<HoverResult>`
   (`crates/ide/vlie-ide-declaration-rendering/src/hover.rs`)
@@ -135,8 +135,8 @@ same rules as below. The rest of the behavior below applies at
 - In read-only library documents (`Document::Library`), `library_hover`
   resolves declared names and type references in headers or imports
   through `library_symbol_at`
-  (`crates/ide/vlie-ide-declaration-rendering/src/library.rs`) and renders via
-  `declaration_hover` against the document's archive view.
+  (`crates/ide/vlie-ide-declaration-rendering/src/library.rs`) and
+  renders via `declaration_hover` against the document's archive view.
 - Both `hover` and `library_symbol_at` always set `HoverResult.range` to
   the range of the single hovered token, an identifier or a Kotlin
   operator (`REQ-1368`) — never `None` and never the enclosing qualified
@@ -227,24 +227,25 @@ same rules as below. The rest of the behavior below applies at
 
 `doc_comment(db, file, ast_id) -> Option<Arc<str>>` is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
-`crates/ide/vlie-ide-declaration-rendering/src/hover.rs`, found through `def_location`,
-whose result is the declaration's documentation as CommonMark. It reads
-`vlie_parse_queries::queries::diet_cst` (the diet tree, which keeps a
-declaration's leading trivia and spares a full parse of a closed file)
-and takes the comment `vlie_parse_queries::doc_comment::attached_comment`
-names: a `/** ... */` comment, or, in a Java file only, a run of JEP 467
-`///` Markdown lines, in a declaration's leading trivia, or a
-`DOC_COMMENT` immediately preceding its first token. A Kotlin file reads
-KDoc (`/** ... */`) alone, so a `///` line there is an ordinary comment.
+`crates/ide/vlie-ide-declaration-rendering/src/hover.rs`, found through
+`def_location`, whose result is the declaration's documentation as
+CommonMark. It reads `vlie_parse_queries::queries::diet_cst` (the diet
+tree, which keeps a declaration's leading trivia and spares a full parse
+of a closed file) and takes the comment
+`vlie_parse_queries::doc_comment::attached_comment` names: a
+`/** ... */` comment, or, in a Java file only, a run of JEP 467 `///`
+Markdown lines, in a declaration's leading trivia, or a `DOC_COMMENT`
+immediately preceding its first token. A Kotlin file reads KDoc
+(`/** ... */`) alone, so a `///` line there is an ordinary comment.
 Hover (`declaration_hover`), `symbol_documentation` and signature help
 share the one memoized query; no query stores comment text in
 `ItemTree`. A comment edit re-executes `doc_comment` for a declaration
 read after it and the diet parse and `item_tree` extraction of the file,
 where `item_tree` backdates and the queries that read declarations alone
 stay memoized. For an open file `full_cst` and the queries over it also
-run again. `vlie_ide_workspace_indexes::set_memo_capacity` sizes its capacity with the
-other 128-capacity queries. The open-file hover path at
-`AvailabilityLevel::OpenFilesParsed` converts the comment of the
+run again. `vlie_ide_workspace_indexes::set_memo_capacity` sizes its
+capacity with the other 128-capacity queries. The open-file hover path
+at `AvailabilityLevel::OpenFilesParsed` converts the comment of the
 `full_cst` node directly. So does `hover_linked` with a `LinkUri` for a
 workspace declaration, whose links depend on the client's targets and
 stay out of the memo. Link resolution requires a first comment token; if
@@ -369,16 +370,16 @@ documentation.
   the last one, or when it has no name and follows one that stands out
   of its parameter's position. A Java method has the parameter names and
   the defaults of the Kotlin function it overrides, a mapped builtin's
-  included (`vlie_inference_bodies::kotlin_value_parameters`), and its label shows
-  those names. Kotlin names no other parameter of a Java method and none
-  of a function type. A default that an override inherits counts as its
-  own. A Kotlin lambda written after the parentheses, with a label or
-  annotations or without, is passed to the last parameter, and no
-  argument without a name in the parentheses is. An empty place that
-  another one follows counts as an argument without a name.
-  `Signature.active_parameter` is the parameter of that overload that
-  the argument at the cursor, or the one an empty place is waiting for,
-  is passed to, and `None` where no parameter takes it.
+  included (`vlie_inference_bodies::kotlin_value_parameters`), and its
+  label shows those names. Kotlin names no other parameter of a Java
+  method and none of a function type. A default that an override
+  inherits counts as its own. A Kotlin lambda written after the
+  parentheses, with a label or annotations or without, is passed to the
+  last parameter, and no argument without a name in the parentheses is.
+  An empty place that another one follows counts as an argument without
+  a name. `Signature.active_parameter` is the parameter of that overload
+  that the argument at the cursor, or the one an empty place is waiting
+  for, is passed to, and `None` where no parameter takes it.
 - **Overload lookup and active signature**:
 - Resolves the enclosing call expression, the one a `?.` wraps and a
   Kotlin lambda written after the parentheses included, via
@@ -413,15 +414,15 @@ documentation.
   imports by default. An import alias selects a function by its declared
   name. A call through a package's name, `p.q.go()`, lists the functions
   named `go` in `p.q` that are no extension, imported or not.
-- `vlie_inference_bodies::extension_overloads` keeps the extensions that take the
-  receiver, and puts before the top-level ones those that a class in
-  scope declares, which inference's scoped lookup finds. An extension
-  takes the receiver when inference solves its type parameters for it,
-  with their bounds, the receiver type's arguments and nullability:
-  `<T : Any> T.f()` takes no `String?`, and `<T> Pair<String, T>.g()`
-  takes no `Pair<Int, Boolean>`. An extension whose receiver type is
-  unresolved takes any value. A receiver of unknown type lists no
-  extension.
+- `vlie_inference_bodies::extension_overloads` keeps the extensions that
+  take the receiver, and puts before the top-level ones those that a
+  class in scope declares, which inference's scoped lookup finds. An
+  extension takes the receiver when inference solves its type parameters
+  for it, with their bounds, the receiver type's arguments and
+  nullability: `<T : Any> T.f()` takes no `String?`, and
+  `<T> Pair<String, T>.g()` takes no `Pair<Int, Boolean>`. An extension
+  whose receiver type is unresolved takes any value. A receiver of
+  unknown type lists no extension.
 - Before the methods, a Kotlin call lists what else its name stands for
   (`signature/values.rs`), a local function or a value that the call's
   scope or inference finds:
@@ -437,10 +438,10 @@ documentation.
     function alone.
   - any other value, by the `invoke` operators of its class and the
     `invoke` operator extensions in scope
-    (`vlie_inference_bodies::operator_functions`). A call that writes `.invoke`
-    itself lists the functions without the modifier too. Those of the
-    object or the companion object that a class's name stands for come
-    after the constructors.
+    (`vlie_inference_bodies::operator_functions`). A call that writes
+    `.invoke` itself lists the functions without the modifier too. Those
+    of the object or the companion object that a class's name stands for
+    come after the constructors.
 - Before inference, no local function or value is listed.
 - A Kotlin call of the value of a Java getter's property,
   `r.callback(1)` (`REQ-9917`), shows no signature: the getter it

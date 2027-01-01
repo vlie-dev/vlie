@@ -17,8 +17,8 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use rowan::{TextRange, TextSize};
 use salsa::plumbing::AsId;
-use vlie_salsa::{Language, SourceFile, TestDb};
 use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_salsa::{Language, SourceFile, TestDb};
 
 type Logs = Arc<Mutex<Option<Vec<String>>>>;
 
@@ -34,7 +34,8 @@ fn run_every_class(db: &TestDb, file: SourceFile, at: TextSize) -> [(&'static st
     vlie_ide_symbol_queries::folding_ranges(db, &document);
     vlie_ide_symbol_queries::selection_ranges(db, &document, &[at]);
     // One document's semantics.
-    let definition = !vlie_ide_navigation_targets::navigation_ext::definition(db, file, at).is_empty();
+    let definition =
+        !vlie_ide_navigation_targets::navigation_ext::definition(db, file, at).is_empty();
     vlie_ide_navigation_targets::navigation_ext::type_definition(db, file, at);
     vlie_ide_symbol_queries::highlights(db, &document, at);
     vlie_ide_decorations::inlay_hints::inlay_hints(db, file, whole, Default::default());
@@ -697,9 +698,10 @@ fn warm_completion_does_not_relex_the_whole_document() {
         let mut db = TestDb::new();
         let file = db.add_file_lang(&text, language).0;
         db.seal_workspace();
-        let whole = vlie_parse_queries::token_cache::TokenSnapshot::lex(language, Arc::from(text.as_str()))
-            .tokens()
-            .len() as u64;
+        let whole =
+            vlie_parse_queries::token_cache::TokenSnapshot::lex(language, Arc::from(text.as_str()))
+                .tokens()
+                .len() as u64;
         let first = vlie_ide_completion::completion(db.db(), file, at);
         assert!(
             first.items.iter().any(|item| item.label == "value"),
@@ -779,7 +781,10 @@ fn logged_queries(events: &[String], key_filter: Option<&str>) -> Vec<String> {
 /// A downstream memo that reads only HIR and sites. It stays memoized
 /// when both of those results backdate.
 #[salsa::tracked]
-fn body_layout_probe<'db>(db: &'db dyn vlie_salsa::Db, func: vlie_hir_queries::FunctionLoc<'db>) -> usize {
+fn body_layout_probe<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: vlie_hir_queries::FunctionLoc<'db>,
+) -> usize {
     let body = vlie_hir_queries::function_body(db, func);
     let sites = vlie_hir_queries::body_sites(db, func);
     body.body.exprs.len() + sites.kotlin().local_class_scopes().len()
@@ -911,7 +916,8 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
             );
             assert!(!hints.is_empty(), "{language:?}: missing later-body hint");
             let use_at = warm_at(text) + TextSize::of("first(");
-            let definitions = vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, use_at);
+            let definitions =
+                vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, use_at);
             let name_at = TextSize::of(&text[..text.find("y = q").expect("local declaration")]);
             assert_eq!(definitions.len(), 1, "{language:?}: local definition");
             let vlie_ide_symbol_queries::Destination::Workspace(target) = &definitions[0] else {

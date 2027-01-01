@@ -4,10 +4,15 @@
 //! Which declaration of a document a compiled member is the compiled form of.
 
 use rustc_hash::FxHashMap;
-use vlie_core::Language;
-use vlie_item_tree::{CONSTRUCTOR_NAME, ClassItem, ConstructorItem, EnumConstantItem, FieldItem, FileAstId, FunctionItem, Item, ItemTree, MemberItem, ParamItem, PropertyItem, TypeParam, TypeRef};
 use vlie_binary_declarations::kotlin_model::KotlinValueParameter;
-use vlie_binary_declarations::{KotlinClassifier, KotlinMemberInfo, KotlinType, MemberKind, MemberStub};
+use vlie_binary_declarations::{
+    KotlinClassifier, KotlinMemberInfo, KotlinType, MemberKind, MemberStub,
+};
+use vlie_core::Language;
+use vlie_item_tree::{
+    CONSTRUCTOR_NAME, ClassItem, ConstructorItem, EnumConstantItem, FieldItem, FileAstId,
+    FunctionItem, Item, ItemTree, MemberItem, ParamItem, PropertyItem, TypeParam, TypeRef,
+};
 
 use super::render::matches_kotlin_type;
 

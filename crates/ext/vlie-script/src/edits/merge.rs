@@ -6,9 +6,9 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
-use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_ide_edit::imports::ImportBlock;
 use vlie_ide_edit::transaction::{FileEdit, FileEdits, RefactoringTransaction, TextEdit, apply};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use super::Primitive;
 use crate::run::Run;

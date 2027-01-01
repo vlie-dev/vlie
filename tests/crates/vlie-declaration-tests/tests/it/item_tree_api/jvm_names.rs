@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_item_tree::{ClassKind, Item, ItemTree, PropertyItem, Visibility};
-use vlie_item_tree::jvm_names::*;
-use vlie_item_tree::{MemberItem, extract_item_tree};
 use vlie_core::{FileId, Language};
+use vlie_item_tree::jvm_names::*;
+use vlie_item_tree::{ClassKind, Item, ItemTree, PropertyItem, Visibility};
+use vlie_item_tree::{MemberItem, extract_item_tree};
 
 fn tree(source: &str) -> ItemTree {
     use vlie_parse_queries::AstNode;
@@ -252,8 +252,7 @@ fn companion_lateinit_and_use_site_jvm_static_targets() {
 
 #[test]
 fn a_companion_member_is_static_only_with_jvm_static() {
-    let t =
-        tree("class A { companion object { @JvmStatic fun make() = A(); fun plain() = 1 } }\n");
+    let t = tree("class A { companion object { @JvmStatic fun make() = A(); fun plain() = 1 } }\n");
     let Item::Class(outer) = &t.items[0] else {
         panic!("expected a class");
     };

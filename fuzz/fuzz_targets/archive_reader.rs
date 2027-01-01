@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
-use vlie_fuzz::on_analysis_stack;
 use vlie_binary_archives::{CompositeArchive, JarClassIndex};
+use vlie_fuzz::on_analysis_stack;
 
 fuzz_target!(|data: &[u8]| on_analysis_stack(data, read));
 

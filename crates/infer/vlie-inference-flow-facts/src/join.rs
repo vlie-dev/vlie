@@ -7,10 +7,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::{Db, WellKnownType};
-use vlie_type_views::kotlin_view;
 use vlie_type_hierarchy::kotlin_nullability;
-use vlie_type_relations::SubtypeChecker;
 use vlie_type_model::{Nullability, Type, TypeKind};
+use vlie_type_relations::SubtypeChecker;
+use vlie_type_views::kotlin_view;
 
 use super::facts::{NarrowingVec, excludes_null};
 use super::{NarrowTarget, Narrowing};

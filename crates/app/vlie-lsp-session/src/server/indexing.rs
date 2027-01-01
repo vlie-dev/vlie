@@ -300,7 +300,8 @@ impl ServerState {
                         store.hold(&held);
                         let uncached = scan.uncached_entries();
                         let entries = uncached.as_deref().unwrap_or(&held);
-                        let presence = vlie_item_tree::persist::probe_paths(&store, entries, &indexes);
+                        let presence =
+                            vlie_item_tree::persist::probe_paths(&store, entries, &indexes);
                         Some((store, presence))
                     })
                     .collect();

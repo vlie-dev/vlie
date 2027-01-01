@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextRange;
-use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_ide_symbol_queries::Destination;
 use vlie_ide_declaration_rendering::documentation_targets::document_link_destination;
 use vlie_ide_navigation_targets::structure_links::document_links;
+use vlie_ide_symbol_queries::Destination;
+use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_salsa::{SourceFile, TestDb};
 
 #[test]
@@ -21,8 +21,7 @@ fn text_blocks_and_doc_comments_have_distinct_links() {
         unreachable!()
     };
     for ((range, _), name) in links.iter().skip(1).zip(["A", "f", "A"]) {
-        let Some(Destination::Workspace(target)) =
-            document_link_destination(db.db(), file, *range)
+        let Some(Destination::Workspace(target)) = document_link_destination(db.db(), file, *range)
         else {
             panic!("no declaration for {:?}", &text[*range])
         };
@@ -33,8 +32,7 @@ fn text_blocks_and_doc_comments_have_distinct_links() {
     let file = db.add_java(text).0;
     db.seal_workspace();
     let links = document_links(db.db(), &SyntaxDocument::File(file));
-    let Some(Destination::Workspace(target)) =
-        document_link_destination(db.db(), file, links[0].0)
+    let Some(Destination::Workspace(target)) = document_link_destination(db.db(), file, links[0].0)
     else {
         panic!("missing method")
     };

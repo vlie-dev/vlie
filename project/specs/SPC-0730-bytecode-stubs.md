@@ -33,27 +33,28 @@ states:
 
 ## Status
 
-| Aspect                   | State           | Details                                                                                                                                                                                                                                                                                              |
-| ------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation           | **Implemented** | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                               |
-| Owning crate and modules | `vlie-library-index`    | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
+| Aspect                   | State                | Details                                                                                                                                                                                                                                                                                              |
+| ------------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation           | **Implemented**      | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                               |
+| Owning crate and modules | `vlie-library-index` | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
 
 ## Scope
 
-This specification defines `vlie-library-index`'s representation of a compiled
-class (`ClassStub` and `MemberStub`), how `parse_class_from_bytes`
-extracts JVM class-file facts and generic signatures, and how Kotlin
-`@kotlin.Metadata`, `.kotlin_builtins` resources, `.kotlin_module`
-files, metadata `.klib` archives and Kotlin Multiplatform composite
-metadata archives are decoded at the stub boundary, including which
-source sets of a composite archive a metadata compilation sees. Archive
-indexing, multi-release selection, persistent caching, prefetching, and
-Salsa stub queries belong to `SPC-0740`; presenting stubs through
-`DeclProvider` (`BytecodeTypeDecl`) belongs to `SPC-0720`.
+This specification defines `vlie-library-index`'s representation of a
+compiled class (`ClassStub` and `MemberStub`), how
+`parse_class_from_bytes` extracts JVM class-file facts and generic
+signatures, and how Kotlin `@kotlin.Metadata`, `.kotlin_builtins`
+resources, `.kotlin_module` files, metadata `.klib` archives and Kotlin
+Multiplatform composite metadata archives are decoded at the stub
+boundary, including which source sets of a composite archive a metadata
+compilation sees. Archive indexing, multi-release selection, persistent
+caching, prefetching, and Salsa stub queries belong to `SPC-0740`;
+presenting stubs through `DeclProvider` (`BytecodeTypeDecl`) belongs to
+`SPC-0720`.
 
 ## Boundary
 
-| Input                             | Current extraction in `vlie-library-index`                                                                                                                                                                                                                                                                                                                                                     |
+| Input                             | Current extraction in `vlie-library-index`                                                                                                                                                                                                                                                                                                                                             |
 | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.class` / `.sig` file            | Class header and version, `InnerClasses`, `Signature`, `Exceptions`, `PermittedSubclasses`, `Record`, `ConstantValue`, `Deprecated` / `@Deprecated`, `@PreviewFeature`, `@ValueBased`, `@Documented`, `@Target`, `@SafeVarargs`, `@Restricted`, `@RequiresIdentity`, `jdk.Profile+Annotation`, `@Supported*`, annotation enum/type/retention read notes, fields, methods, constructors |
 | JAR / multi-release JAR           | Archive entries, manifest `Class-Path` and `Multi-Release` version selection, `module-info.class` / `Automatic-Module-Name`, `META-INF/services/*` (`SPC-0740`)                                                                                                                                                                                                                        |
@@ -87,12 +88,12 @@ implementation with a straight-line array initializer, resolved `ldc` or
 `ldc_w` pairs and a final `areturn`. An unsupported or truncated
 initializer supplies no packages and no cached answer.
 
-`vlie-library-index::jimage` is owned directly in Vlie with no external jimage
-crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1 headers and
-tables in either little-endian or big-endian byte order, caches the
-sorted index per path and `FileStamp` in a process-global cache of the
-16 most recently read images, and excludes preview-flagged locations
-(`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as
+`vlie-library-index::jimage` is owned directly in Vlie with no external
+jimage crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1
+headers and tables in either little-endian or big-endian byte order,
+caches the sorted index per path and `FileStamp` in a process-global
+cache of the 16 most recently read images, and excludes preview-flagged
+locations (`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as
 `/<module>/META-INF/preview/` entries from both listing and lookup
 (`REQ-6036, REQ-6037`). The index is limited to 64 MiB and 1,048,576
 table slots. The reader allows 64 MiB of expanded name components and 64
@@ -154,9 +155,9 @@ flowchart LR
 
 ### `ClassStub` and `MemberStub` model
 
-`crates/frontend/vlie-binary-declarations/src/class_stub.rs` defines the serialized
-stub model (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 94`):
+`crates/frontend/vlie-binary-declarations/src/class_stub.rs` defines the
+serialized stub model (persisted in `vlie-store`'s `stubs` table via
+`rkyv`, `CACHE_FORMAT_VERSION = 94`):
 
 | Type                  | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -214,10 +215,10 @@ Design invariants for the stub model:
   special-casing). The declared result and thrown types stay intact.
 
 - **Enclosing generic arguments (`outer`):** `TypeRef::Generic.outer`
-  (and `TypeKind::Applied.outer` in `vlie-type-model`) stores enclosing-class
-  generic arguments separately rather than flattening them into the
-  inner class's `args` list, preventing silent parameter-to-argument
-  index misalignment across inference sites.
+  (and `TypeKind::Applied.outer` in `vlie-type-model`) stores
+  enclosing-class generic arguments separately rather than flattening
+  them into the inner class's `args` list, preventing silent
+  parameter-to-argument index misalignment across inference sites.
 - **Single-pass decoding:** All type-checking attributes are decoded in
   a single `lookup_class_stub` pass rather than split into a lazy second
   query, avoiding decoding class bytes twice and splitting disk-cache
@@ -227,8 +228,8 @@ Design invariants for the stub model:
 ### Class-file and generic signature parsing
 
 `parse_class_from_bytes` in
-`crates/frontend/vlie-class-file/src/class_parser.rs` parses raw class bytes
-with `cafebabe`:
+`crates/frontend/vlie-class-file/src/class_parser.rs` parses raw class
+bytes with `cafebabe`:
 
 - **Attribute resilience (`REQ-8662`):** Unknown attributes are
   tolerated by ignoring them in the attribute match loop, whatever their
@@ -304,21 +305,21 @@ with `cafebabe`:
   between classpath uses (`J06009`) and annotation-processor-generated
   class roots (`J33047`).
 - **Generic signatures (`REQ-8663`):**
-  `crates/frontend/vlie-class-file/src/signature.rs` parses JVM `Signature`
-  attributes (JVMS 4.7.9.1) for classes, methods, and fields, preserving
-  bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` /
-  `? extends` / `? super` wildcards, array dimensions, generic `throws`
-  clauses (overriding erased `Exceptions`), and enclosing class type
-  arguments on inner-class suffixes (`Lp/Outer<TT;>.Inner<TU;>;`).
-  Descriptors serve as the fallback when no `Signature` attribute is
-  present or when its signature fails to parse. The reader rejects an
-  array with more than 255 dimensions (JVMS 4.3.2), type structure
-  nested 128 levels deep, a missing method result or delimiter, and
-  trailing field-signature data. A superclass and its interfaces must be
-  class types. Fields, bounds and concrete type arguments require
-  reference types. Only a method result may be void. Throws signatures
-  name classes or type variables. Empty identifiers, name segments and
-  argument lists fail decoding.
+  `crates/frontend/vlie-class-file/src/signature.rs` parses JVM
+  `Signature` attributes (JVMS 4.7.9.1) for classes, methods, and
+  fields, preserving bounded/multi-bounded type parameters,
+  `TypeRef::TypeVariable`, `?` / `? extends` / `? super` wildcards,
+  array dimensions, generic `throws` clauses (overriding erased
+  `Exceptions`), and enclosing class type arguments on inner-class
+  suffixes (`Lp/Outer<TT;>.Inner<TU;>;`). Descriptors serve as the
+  fallback when no `Signature` attribute is present or when its
+  signature fails to parse. The reader rejects an array with more than
+  255 dimensions (JVMS 4.3.2), type structure nested 128 levels deep, a
+  missing method result or delimiter, and trailing field-signature data.
+  A superclass and its interfaces must be class types. Fields, bounds
+  and concrete type arguments require reference types. Only a method
+  result may be void. Throws signatures name classes or type variables.
+  Empty identifiers, name segments and argument lists fail decoding.
 - **Member filtering and access:** `ACC_SYNTHETIC` fields and methods,
   `ACC_BRIDGE` methods, and `<clinit>` initializers are dropped during
   parsing. `ACC_ENUM` fields become `MemberKind::EnumConstant`.
@@ -368,8 +369,8 @@ with `cafebabe`:
   classes) or `EnclosingMethod` (for local/anonymous classes), remaining
   `None` for top-level classes even when their simple name contains `$`.
 - **Integration coverage (`REQ-8939`):**
-  `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs` tests
-  committed hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
+  `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs`
+  tests committed hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
   alongside JDK `jimage`/`ct.sym` and three real Kotlin JARs
   (`kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
   `kotlinx-serialization-core-jvm`), each parsing at least ten classes.
@@ -588,8 +589,8 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
 - **Rationale:** properties come from metadata rather than `getX`/`setX`
   naming, which misclassifies Java beans, `isX` methods and `@JvmName`
   accessors.
-- `vlie-declaration-index`'s `map_stub_member` maps `MemberKind::Property` to
-  `MemberDeclKind::Property`.
+- `vlie-declaration-index`'s `map_stub_member` maps
+  `MemberKind::Property` to `MemberDeclKind::Property`.
 - A Kotlin JVM enum class also has a generated static, public, final
   `val entries: kotlin.enums.EnumEntries<Owner>` property. The compiler
   omits it from the serialized property list, so reconciliation builds

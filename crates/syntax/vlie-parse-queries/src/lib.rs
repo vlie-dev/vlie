@@ -98,8 +98,8 @@ pub use vlie_syntax::line_index;
 pub mod parser;
 pub use vlie_syntax::positioning;
 pub mod queries;
-pub use vlie_syntax::structural;
 pub use vlie_lexing::token_cache;
+pub use vlie_syntax::structural;
 
 pub use lexer::java::token_stream;
 pub use lexer::kotlin_literal::{identifier_name, kotlin_string_ref_name};

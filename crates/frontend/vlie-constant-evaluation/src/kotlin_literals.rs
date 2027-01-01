@@ -44,10 +44,7 @@ pub fn is_of_integer_literals<'db>(
 }
 
 /// A literal with a `u` suffix can take an unsigned type from context.
-pub fn unsigned_literal<'db>(
-    bwsm: &BodyWithSourceMap<'db>,
-    expr: ExprId<'db>,
-) -> Option<u64> {
+pub fn unsigned_literal<'db>(bwsm: &BodyWithSourceMap<'db>, expr: ExprId<'db>) -> Option<u64> {
     match &bwsm.body.exprs[expr] {
         Expr::Literal(literal) if let LiteralKind::UInt(value) = literal.kind => Some(value),
         _ => None,

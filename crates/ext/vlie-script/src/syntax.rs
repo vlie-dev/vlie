@@ -66,7 +66,11 @@ impl std::fmt::Display for NodeValue {
 }
 
 fn root(db: &VlieDatabase, file: SourceFile) -> SyntaxNode {
-    SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, file).green().clone())
+    SyntaxNode::new_root(
+        vlie_parse_queries::queries::full_cst(db, file)
+            .green()
+            .clone(),
+    )
 }
 
 impl NodeValue {

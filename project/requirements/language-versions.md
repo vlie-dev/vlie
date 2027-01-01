@@ -89,7 +89,8 @@ old.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   tests/crates/vlie-salsa-tests/tests/it/kotlinc_options.rs,

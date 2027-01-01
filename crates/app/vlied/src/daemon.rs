@@ -260,7 +260,9 @@ async fn accept_calls(
             );
         }
         if stopping && clients.is_empty() && !flushed && flushing.is_none() {
-            flushing = Some(tokio::task::spawn_blocking(vlie_library_index::drain_stub_cache));
+            flushing = Some(tokio::task::spawn_blocking(
+                vlie_library_index::drain_stub_cache,
+            ));
         }
         let left = if stopping || pressed {
             retry
@@ -518,5 +520,4 @@ mod tests {
         });
         assert_eq!(why, "received SIGTERM");
     }
-
 }

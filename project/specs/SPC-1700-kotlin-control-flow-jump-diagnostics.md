@@ -23,13 +23,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                 |
-| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                               |
-| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                        |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                          |
-| Gold fixtures     | one or more for each condition under Conditions                                                            |
+| Metric            | Value                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                |
+| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                              |
+| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                       |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                         |
+| Gold fixtures     | one or more for each condition under Conditions                                                                           |
 | Emitting crates   | `vlie-parse-queries` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg-queries` (`src/kotlin_jumps.rs`) |
 
 ## Scope
@@ -53,14 +53,14 @@ jumps crossing non-inline lambdas. It defines ten error codes
   Kotlin-only built-in pass, walking each HIR body alongside
   `InferenceResult` using a task worklist and an explicit frame stack of
   loops, local/anonymous functions, and lambdas (SPC-0620). The pass
-  lives in `vlie-cfg-queries` rather than in `vlie-parse-queries` syntax analysis
-  (determining lambda transparency requires resolved callee `inline`,
-  `noinline`, and `crossinline` modifiers, which would break the
-  CST-only contract of syntax analysis), in `vlie-inference-bodies` (keeping call
-  typing separate from control-flow frame tracking), or in a separate
-  crate (a single flow-stage check does not justify a dedicated crate).
-  Java is gated off because Java's structural syntax check treats every
-  lambda body as an opaque scope.
+  lives in `vlie-cfg-queries` rather than in `vlie-parse-queries` syntax
+  analysis (determining lambda transparency requires resolved callee
+  `inline`, `noinline`, and `crossinline` modifiers, which would break
+  the CST-only contract of syntax analysis), in `vlie-inference-bodies`
+  (keeping call typing separate from control-flow frame tracking), or in
+  a separate crate (a single flow-stage check does not justify a
+  dedicated crate). Java is gated off because Java's structural syntax
+  check treats every lambda body as an opaque scope.
 - When two stages can detect the same Kotlin condition, one canonical
   diagnostic (by default the earlier structural syntax-analysis check)
   owns it and later stages stay silent so one root cause produces one
@@ -186,16 +186,18 @@ category and `Counterpart::Kotlinc` in
   `Noinline`, `Crossinline`, `Inline`), and demotes
   `Inline`/`Crossinline` to `NonInline` when the resolved declared
   parameter type is not a non-nullable Kotlin functional type
-  (`vlie_inference_bodies::is_kotlin_function_type`, covering function types and
-  explicit `kotlin.FunctionN`/`SuspendFunctionN` classes), falling back
-  to explicit-receiver source top-level class method lookup when neither
-  resolution table has an entry, and defaulting `None` to opaque.
+  (`vlie_inference_bodies::is_kotlin_function_type`, covering function
+  types and explicit `kotlin.FunctionN`/`SuspendFunctionN` classes),
+  falling back to explicit-receiver source top-level class method lookup
+  when neither resolution table has an entry, and defaulting `None` to
+  opaque.
 - `Walker::check_call` also checks every call inside a clean body that
   references an enclosing `inline` function's or `inline` property
   setter's inlinable non-`crossinline`, non-nullable functional
-  parameter (classified by `vlie_inference_bodies::is_kotlin_function_type` and
-  collected from `func` and any enclosing `inline` ancestor across
-  object-literal or local-class boundaries via `FunctionLoc::parent`):
+  parameter (classified by
+  `vlie_inference_bodies::is_kotlin_function_type` and collected from
+  `func` and any enclosing `inline` ancestor across object-literal or
+  local-class boundaries via `FunctionLoc::parent`):
   - Invoking the parameter implicitly (`block(...)` or `a block b`,
     resolved via `infer.value_callee`, anchored on the `ValueCall`
     convention site), explicitly (`block.invoke(...)`, anchored on the
@@ -327,11 +329,12 @@ category and `Counterpart::Kotlinc` in
 - **Trigger**: `LoopJumpTarget` finds the loop of a `break` with a
   function, an anonymous function, an accessor or a class body between
   them. Otherwise `Walker::check_jump`
-  (`crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs`) walks the active
-  frame stack outward for a Kotlin `Expr::Break` (labeled or unlabeled),
-  stopping at `Frame::LocalFunction` or the matching `Frame::Loop`, and
-  emits `K19010` when it finds a matching enclosing loop after crossing
-  at least one `Frame::Lambda { transparent: false }`. (REQ-6510)
+  (`crates/analysis/vlie-cfg-queries/src/kotlin_jumps.rs`) walks the
+  active frame stack outward for a Kotlin `Expr::Break` (labeled or
+  unlabeled), stopping at `Frame::LocalFunction` or the matching
+  `Frame::Loop`, and emits `K19010` when it finds a matching enclosing
+  loop after crossing at least one
+  `Frame::Lambda { transparent: false }`. (REQ-6510)
 - **Stage and range**: syntax and flow analysis; anchored on the break
   expression.
 - **Message template**:

@@ -1,19 +1,19 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_test_support as _;
 #[cfg(unix)]
 use std::collections::BTreeMap;
 use std::fs;
+use vlie_test_support as _;
 
 use std::path::Path;
-use vlie_sync_inputs::{BuildInput, InputChange, hash_build_input};
 #[cfg(unix)]
 use vlie_project_model::model::ProjectConfig;
+use vlie_sync_inputs::{BuildInput, InputChange, hash_build_input};
 #[cfg(unix)]
 use vlie_sync_inputs::{
-    Freshness, StaleInput, check_model, collect_build_file_hashes,
-    model_freshness, referenced_build_inputs, stale_anchors,
+    Freshness, StaleInput, check_model, collect_build_file_hashes, model_freshness,
+    referenced_build_inputs, stale_anchors,
 };
 
 /// The digest of `input`, which is a regular file.
@@ -88,7 +88,10 @@ fn a_fifo_or_socket_is_refused_without_blocking() {
     let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     for path in [fifo, socket] {
         assert_eq!(hash_build_input(&path), BuildInput::NotRegular, "{path:?}");
-        assert!(vlie_project_model::regular_file::read(&path).is_err(), "{path:?}");
+        assert!(
+            vlie_project_model::regular_file::read(&path).is_err(),
+            "{path:?}"
+        );
     }
 }
 
@@ -369,4 +372,3 @@ fn a_device_or_named_pipe_is_not_a_regular_file() {
     let _server = unsafe { OwnedHandle::from_raw_handle(handle) };
     assert_eq!(hash_build_input(Path::new(&name)), BuildInput::NotRegular);
 }
-

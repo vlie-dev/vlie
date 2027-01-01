@@ -11,15 +11,15 @@ use serde_json::{Value, json};
 use vlie_analysis::{DriverEvent, Jobs};
 use vlie_core::FileId;
 use vlie_diagnostics::Diagnostic;
-use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_ide_diagnostic_reports::Demand;
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
-use vlie_lsp_session::delivery::*;
-use vlie_lsp_scheduling::revisions::Reruns;
-use vlie_lsp_session::executor::{Snapshots, on_job, spawn_resuming_job};
-use vlie_lsp_scheduling::priority::Budget;
-use vlie_lsp_protocol::uri;
 use super::Wire;
+use vlie_lsp_protocol::uri;
+use vlie_lsp_scheduling::priority::Budget;
+use vlie_lsp_scheduling::revisions::Reruns;
+use vlie_lsp_session::delivery::*;
+use vlie_lsp_session::executor::{Snapshots, on_job, spawn_resuming_job};
 use vlie_lsp_tests::wire::hold_until_cancelled;
 
 /// The jobs the scenario's client asks for, as a 16-CPU host has.
@@ -383,7 +383,10 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
                 "rounds": rounds, "syntax_reused": syntax_reused,
                 "semantic_reused": semantic_reused,
             });
-            vlie_lsp_session::window::log_info(&state.client, format!("held batch converged: {report}"));
+            vlie_lsp_session::window::log_info(
+                &state.client,
+                format!("held batch converged: {report}"),
+            );
         });
     });
     // A pull client, so the open warms one file serially and no

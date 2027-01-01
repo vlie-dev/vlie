@@ -48,19 +48,19 @@ states:
 
 ## Status
 
-| Attribute      | Value                                                                                                                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | **Implemented** — Java (through Java 27) and Kotlin lexers, `JavaCursor`, `LineIndex`, literal decoders, and lexical diagnostics are live                                                        |
+| Attribute      | Value                                                                                                                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — Java (through Java 27) and Kotlin lexers, `JavaCursor`, `LineIndex`, literal decoders, and lexical diagnostics are live                                                                               |
 | Owning crates  | `vlie-lexing` (`lexer/`), `vlie-syntax` (`line_index.rs`), `vlie-parse-queries` (`src/queries.rs`), `vlie-vfs` (`src/encoding.rs`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/kind.rs`) |
 
 ## Scope
 
-This specification defines how `vlie-parse-queries` turns UTF-8 Java (through
-Java 27, `SPC-0180`) and Kotlin source text into a lossless token stream
-and lexical diagnostics. Lexers classify bytes and understand no
-grammar. Incremental re-lexing belongs to `SPC-0420`, `TokenSource` to
-`SPC-0430`, and full diagnostic rule cards to `SPC-1020` and the Kotlin
-theme-00 catalog. Part of `SPC-0400`.
+This specification defines how `vlie-parse-queries` turns UTF-8 Java
+(through Java 27, `SPC-0180`) and Kotlin source text into a lossless
+token stream and lexical diagnostics. Lexers classify bytes and
+understand no grammar. Incremental re-lexing belongs to `SPC-0420`,
+`TokenSource` to `SPC-0430`, and full diagnostic rule cards to
+`SPC-1020` and the Kotlin theme-00 catalog. Part of `SPC-0400`.
 
 ## Boundary
 
@@ -93,10 +93,11 @@ pub struct LexOutput {
 
 - `Token` is defined in `crates/syntax/vlie-syntax-kind/src/token.rs`
   and re-exported by `vlie-parse-queries` (`vlie_parse_queries::Token`,
-  `vlie_parse_queries::lexer::Token`). It is 8 bytes (a 16-bit `SyntaxKind` and
-  a 32-bit byte length), checked by a compile-time assertion in
-  `crates/syntax/vlie-syntax-kind/src/token.rs`, and stores no text
-  (`REQ-8995`); callers slice the source using cumulative byte offsets.
+  `vlie_parse_queries::lexer::Token`). It is 8 bytes (a 16-bit
+  `SyntaxKind` and a 32-bit byte length), checked by a compile-time
+  assertion in `crates/syntax/vlie-syntax-kind/src/token.rs`, and stores
+  no text (`REQ-8995`); callers slice the source using cumulative byte
+  offsets.
 - Only a character no token starts with gets `SyntaxKind::ERROR`.
   Malformed literals with diagnostics (such as unterminated strings or
   bad numbers) retain their nominal token kind and report through
@@ -145,10 +146,10 @@ string templates and clears any pending interpolation prefix.
 
 ### Shared infrastructure (`lexer/cursor.rs`, `lexer/kotlin_helpers.rs`)
 
-`vlie-parse-queries` intentionally shares only the output types (`Token`,
-`LexOutput`) across Java and Kotlin while keeping per-language cursors
-and literal, whitespace, and identifier scanners separate, because
-Java's JLS §3.3 Unicode-escape decoding and Kotlin's stateful
+`vlie-parse-queries` intentionally shares only the output types
+(`Token`, `LexOutput`) across Java and Kotlin while keeping per-language
+cursors and literal, whitespace, and identifier scanners separate,
+because Java's JLS §3.3 Unicode-escape decoding and Kotlin's stateful
 string-template and literal grammar diverge enough that shared literal
 helpers would require per-language flags and compromise clarity and
 throughput. Each contested lexical boundary (`REQ-1511`, `REQ-1512`,
@@ -211,10 +212,10 @@ Kotlin's `dollar_count` and comment-nesting stack).
   crate `crates/base/vlie-core/src/lib.rs` alongside
   `is_java_identifier_chars` and are re-exported by `vlie-core` (as
   `is_java_identifier` and the character predicates) and consumed by
-  `vlie-extension-abi` so every crate shares one JLS 3.8 implementation. The
-  categories are those of Unicode 16, which JDK 25 reads, so a letter
-  that Unicode 17 adds starts no identifier although JDK 26 and 27
-  accept it. Between tokens, `is_illegal_char` rejects NUL,
+  `vlie-extension-abi` so every crate shares one JLS 3.8 implementation.
+  The categories are those of Unicode 16, which JDK 25 reads, so a
+  letter that Unicode 17 adds starts no identifier although JDK 26 and
+  27 accept it. Between tokens, `is_illegal_char` rejects NUL,
   `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and `U+007F` as
   `ERROR` (`J00002`); form feed (`U+000C`) is whitespace, and a trailing
   `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE` per JLS §3.5.

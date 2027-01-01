@@ -3,15 +3,15 @@
 
 //! Java constraint policy tests.
 
-use vlie_inference_constraints_java::JavaPolicy;
-use vlie_type_relations::override_return::raw_unchecked_conversion;
 use vlie_inference_constraints::constraints::raw;
 use vlie_inference_constraints::{
     Bound, BoundSource, Constraint, InferencePolicy, InferenceSession, Reduced, Rel, Resolution,
     StepSet,
 };
+use vlie_inference_constraints_java::JavaPolicy;
 use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
 use vlie_type_model::{InferVarFlavour, Type, TypeArg, TypeKind};
+use vlie_type_relations::override_return::raw_unchecked_conversion;
 
 fn tid<'db>(db: &'db dyn Db, name: &str) -> TypeId<'db> {
     TypeId::new(db, DeclOrigin::Error, FqName::from_segments("p", &[name]))
@@ -41,7 +41,10 @@ fn a_constraint_with_a_variable_on_the_left_becomes_an_upper_bound() {
     ));
     assert_eq!(out.bounds.len(), 1);
     assert_eq!(out.bounds[0].0, a);
-    assert_eq!(out.bounds[0].1.kind, vlie_inference_constraints::BoundKind::Upper);
+    assert_eq!(
+        out.bounds[0].1.kind,
+        vlie_inference_constraints::BoundKind::Upper
+    );
     assert_eq!(out.bounds[0].1.ty, foo);
 }
 
@@ -66,7 +69,10 @@ fn a_constraint_with_a_variable_on_the_right_becomes_a_lower_bound() {
         },
         &mut out,
     ));
-    assert_eq!(out.bounds[0].1.kind, vlie_inference_constraints::BoundKind::Lower);
+    assert_eq!(
+        out.bounds[0].1.kind,
+        vlie_inference_constraints::BoundKind::Lower
+    );
 }
 
 #[test]
@@ -105,7 +111,10 @@ fn matching_parameterizations_reduce_their_arguments_invariantly() {
         &mut out,
     ));
     assert_eq!(out.bounds.len(), 1);
-    assert_eq!(out.bounds[0].1.kind, vlie_inference_constraints::BoundKind::Equal);
+    assert_eq!(
+        out.bounds[0].1.kind,
+        vlie_inference_constraints::BoundKind::Equal
+    );
 }
 
 #[test]
@@ -218,7 +227,10 @@ fn a_subclass_argument_reduces_against_its_parameterization_of_the_parameter_cla
         "expected exactly `α = Foo`, got {out:?}"
     );
     assert_eq!(out.bounds[0].0, a);
-    assert_eq!(out.bounds[0].1.kind, vlie_inference_constraints::BoundKind::Equal);
+    assert_eq!(
+        out.bounds[0].1.kind,
+        vlie_inference_constraints::BoundKind::Equal
+    );
     assert_eq!(out.bounds[0].1.ty, foo);
 }
 
@@ -276,17 +288,17 @@ fn incorporation_gives_one_bound_set_whatever_order_the_bounds_arrive_in() {
             !sess.inconsistent && !sess.unsettled,
             "the bounds are consistent in order {order:?}"
         );
-        let sets: Vec<rustc_hash::FxHashSet<(vlie_inference_constraints::BoundKind, Type<'_>)>> = vars
-            .iter()
-            .map(|v| {
-                sess.var(*v)
-                    .expect("declared above")
-                    .bounds
-                    .all()
-                    .map(|b| (b.kind, b.ty))
-                    .collect()
-            })
-            .collect();
+        let sets: Vec<rustc_hash::FxHashSet<(vlie_inference_constraints::BoundKind, Type<'_>)>> =
+            vars.iter()
+                .map(|v| {
+                    sess.var(*v)
+                        .expect("declared above")
+                        .bounds
+                        .all()
+                        .map(|b| (b.kind, b.ty))
+                        .collect()
+                })
+                .collect();
         (sets, vars)
     };
     let (forward, vars) = bound_sets(&[0, 1, 2, 3, 4]);
@@ -352,7 +364,10 @@ fn a_covariant_wildcard_parameter_gives_a_lower_bound_not_an_equality() {
         "expected exactly `Foo <: α`, got {out:?}"
     );
     assert_eq!(out.bounds[0].0, a);
-    assert_eq!(out.bounds[0].1.kind, vlie_inference_constraints::BoundKind::Lower);
+    assert_eq!(
+        out.bounds[0].1.kind,
+        vlie_inference_constraints::BoundKind::Lower
+    );
     assert_eq!(out.bounds[0].1.ty, foo);
 }
 
@@ -368,7 +383,11 @@ fn ground_equality_ignores_a_nullability_only_difference() {
     let db = db.db();
     let sess = InferenceSession::new(vlie_declaration_index::ClassViewKey::POOL);
     let foo = raw(db, tid(db, "Foo"));
-    let foo_platform = Type::new(db, foo.kind(db).clone(), vlie_type_model::Nullability::Unknown);
+    let foo_platform = Type::new(
+        db,
+        foo.kind(db).clone(),
+        vlie_type_model::Nullability::Unknown,
+    );
     let mut out = Reduced::default();
     assert!(
         JavaPolicy.reduce(
@@ -473,7 +492,10 @@ fn a_primitive_argument_is_boxed_before_it_bounds_a_variable() {
         "expected exactly `Integer <: α`, got {out:?}"
     );
     assert_eq!(out.bounds[0].0, a);
-    assert_eq!(out.bounds[0].1.kind, vlie_inference_constraints::BoundKind::Lower);
+    assert_eq!(
+        out.bounds[0].1.kind,
+        vlie_inference_constraints::BoundKind::Lower
+    );
     let TypeKind::Applied { base, .. } = out.bounds[0].1.ty.kind(db) else {
         panic!(
             "the lower bound must be the boxed class, got {:?}",
@@ -973,7 +995,11 @@ fn release_stuck_incorporates_under_enclosing_owner() {
             source: BoundSource::Argument(0),
         },
     ));
-    sess.solve(db, &JavaPolicy, vlie_inference_constraints::CompletionMode::Full);
+    sess.solve(
+        db,
+        &JavaPolicy,
+        vlie_inference_constraints::CompletionMode::Full,
+    );
     assert!(
         sess.is_unchecked(0),
         "enclosing bound `V extends List<Item>` must charge owner 0, got owners {:?}",

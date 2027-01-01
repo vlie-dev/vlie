@@ -5,9 +5,9 @@
 
 use rustc_hash::FxHashSet;
 use vlie_salsa::Db;
-use vlie_type_views::type_keys::collect_type_variable_owners;
-use vlie_type_relations::SubtypeChecker;
 use vlie_type_model::Type;
+use vlie_type_relations::SubtypeChecker;
+use vlie_type_views::type_keys::collect_type_variable_owners;
 
 /// Whether `sub` is a subtype of `sup` in code that has their type variables
 /// in scope, where each stands for one unknown type.

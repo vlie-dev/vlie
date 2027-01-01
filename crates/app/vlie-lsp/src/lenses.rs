@@ -13,9 +13,11 @@
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Command, Location, Uri};
 use serde_json::json;
-use vlie_salsa::VlieDatabase;
-use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets_shared, library_code_lenses};
+use vlie_ide_decorations::lenses::{
+    LensKind, code_lenses, lens_targets_shared, library_code_lenses,
+};
 use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
 use crate::document::Document;

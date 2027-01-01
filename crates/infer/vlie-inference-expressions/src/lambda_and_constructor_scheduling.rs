@@ -20,7 +20,9 @@ use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::ex
 use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::finish_lambda_body;
 use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::infer_lambda_body;
 use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::resolve_call_targets;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
 use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::bind_lambda_implicit_scope;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::begin_lambda_body;
 use vlie_inference_functional::reference_targets::lambda_block_return_value_type;
 use vlie_inference_functional::reference_targets::refine_sam_return_type_arg;
 /// The codes a lambda body that misses its target's result is reported under.
@@ -37,8 +39,6 @@ use vlie_inference_receiver_lookup::callback_signatures::parameter_type;
 use vlie_inference_receiver_lookup::callback_signatures::uses_contextual_function_result;
 use vlie_inference_references_kotlin::callback_candidate_filtering::bind_lambda_context_params;
 use vlie_inference_references_kotlin::callback_candidate_filtering::filter_signature_candidates;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::begin_lambda_body;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
 use vlie_inference_type_attribution::functional_targets::kotlin_sam_target;
 use vlie_inference_type_attribution::functional_targets::sam_constructor_parameter;
 use vlie_inference_type_attribution::functional_targets::standalone_result;
@@ -706,7 +706,9 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // Case C: defer — fresh Var params, push to the deferred list, record a
     // fresh Var. The body is not scheduled here; Phase 2 re-infers it.
     let entry = ctx.refinements.reserve_lambda_entry(expr_id);
-    vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_assigned_narrowings(ctx, body);
+    vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_assigned_narrowings(
+        ctx, body,
+    );
     let param_vars: Vec<InferTy<'_>> = params.iter().map(|_| ctx.table.fresh_var()).collect();
     for (pat_id, var) in params.iter().zip(param_vars.iter()) {
         infer_pat::<Walk>(ctx, *pat_id, var.clone());

@@ -47,7 +47,9 @@ pub(super) fn shadowing<'db>(
                 .max()?;
             let source = db.lookup_file(body_owner.file(db))?;
             let root = vlie_parse_queries::SyntaxNode::new_root(
-                vlie_parse_queries::queries::full_cst(db, source).green().clone(),
+                vlie_parse_queries::queries::full_cst(db, source)
+                    .green()
+                    .clone(),
             );
             let declared_end = declared.file_range(body_base).end();
             let after = TextRange::new(declared_end, end.max(declared_end));
@@ -89,7 +91,9 @@ pub(super) fn shadowing<'db>(
                     continue;
                 };
                 let root = vlie_parse_queries::SyntaxNode::new_root(
-                    vlie_parse_queries::queries::full_cst(db, source).green().clone(),
+                    vlie_parse_queries::queries::full_cst(db, source)
+                        .green()
+                        .clone(),
                 );
                 let mut simple = Vec::new();
                 for (i, &(_, range)) in group.iter().enumerate() {

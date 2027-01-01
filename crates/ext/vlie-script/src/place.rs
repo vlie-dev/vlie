@@ -12,9 +12,9 @@ use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::structs::StructRef;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use vlie_core::FileId;
-use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_ide_symbol_queries::Destination;
 use vlie_ide_declaration_rendering::library::LibraryDocument;
+use vlie_ide_symbol_queries::Destination;
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::api::{Type, field, record};
 use crate::run::{Run, refuse};
@@ -75,7 +75,12 @@ impl Place {
         self.snapshot_version
     }
 
-    fn new(path: SmolStr, lines: &vlie_parse_queries::LineIndex, text: &str, range: TextRange) -> Place {
+    fn new(
+        path: SmolStr,
+        lines: &vlie_parse_queries::LineIndex,
+        text: &str,
+        range: TextRange,
+    ) -> Place {
         let (line, column) = position(lines, text, range.start());
         let (end_line, end_column) = position(lines, text, range.end());
         Place {

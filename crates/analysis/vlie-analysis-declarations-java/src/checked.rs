@@ -11,9 +11,9 @@
 //! is unresolvable the classifier returns `None` and every rule skips.
 
 use smol_str::SmolStr;
-use vlie_item_tree::{DeclarationNodeTable, Name, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::SubtypeChecker;
+use vlie_item_tree::{DeclarationNodeTable, Name, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_parse_queries::positioning::declaration_header;
 use vlie_salsa::TypeId;
@@ -196,7 +196,11 @@ impl SemanticVisitor for OverrideThrowsVisitor {
                 continue;
             }
             let overridden = overridden.get_or_insert_with(|| {
-                vlie_inference_bodies::overridden_methods(cx.db(), cx.file().file_id(cx.db()), this_tid)
+                vlie_inference_bodies::overridden_methods(
+                    cx.db(),
+                    cx.file().file_id(cx.db()),
+                    this_tid,
+                )
             });
             let Some(targets) = overridden
                 .as_ref()
@@ -205,14 +209,23 @@ impl SemanticVisitor for OverrideThrowsVisitor {
             else {
                 continue; // overrides nothing, or can't be judged
             };
-            let Some(own) =
-                vlie_inference_bodies::member_parameters(db, &fim, this_tid, this_tid, index as u32)
-            else {
+            let Some(own) = vlie_inference_bodies::member_parameters(
+                db,
+                &fim,
+                this_tid,
+                this_tid,
+                index as u32,
+            ) else {
                 continue;
             };
-            let Some(thrown) =
-                vlie_inference_bodies::member_throws(db, &fim, this_tid, &own, this_tid, index as u32)
-            else {
+            let Some(thrown) = vlie_inference_bodies::member_throws(
+                db,
+                &fim,
+                this_tid,
+                &own,
+                this_tid,
+                index as u32,
+            ) else {
                 continue;
             };
             let allowed: Vec<_> = targets

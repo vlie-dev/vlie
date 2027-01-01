@@ -261,5 +261,4 @@ mod tests {
         bytes[9] += 1;
         assert_eq!(NamePool::read(&bytes).unwrap().class_names().count(), 1);
     }
-
 }

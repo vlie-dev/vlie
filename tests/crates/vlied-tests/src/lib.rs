@@ -91,6 +91,7 @@ pub fn gate_project(major: u16, toolchain: u16) -> tempfile::TempDir {
         home.display()
     );
     std::fs::create_dir_all(tmp.path().join(".vlie")).expect("write gate project fixture");
-    std::fs::write(tmp.path().join(".vlie/project.json"), model).expect("write gate project fixture");
+    std::fs::write(tmp.path().join(".vlie/project.json"), model)
+        .expect("write gate project fixture");
     tmp
 }

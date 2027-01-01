@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use crate::load::{Loaded, load};
 use crate::Session;
+use crate::load::{Loaded, load};
 
 /// Waves run most expensive file first, and the report still follows the
 /// caller's order, with the files' costs unseen, recalled, and through a

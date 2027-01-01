@@ -25,7 +25,9 @@ use anyhow::{Context, Result, bail};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie_fixtures::inferred_types::TypeRecord;
-use vlie_sync_dispatch::{ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig};
+use vlie_sync_dispatch::{
+    ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig,
+};
 
 use super::check::{check_command, check_diagnostics};
 use super::javac::{FullPathJavac, Printed, failure, key_of, level_of, write_argfile};

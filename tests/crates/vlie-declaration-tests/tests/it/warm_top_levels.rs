@@ -7,9 +7,13 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_item_tree::persist::{CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist};
-use vlie_declaration_index::{SourceCallable, TypeAliasLoc, source_callables_named, source_package_members};
+use vlie_declaration_index::{
+    SourceCallable, TypeAliasLoc, source_callables_named, source_package_members,
+};
 use vlie_declarations_kotlin::package_type_alias;
+use vlie_item_tree::persist::{
+    CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist,
+};
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 use vlie_store::Store;
 

@@ -32,8 +32,8 @@ use vlie_hir_queries::{
     BinaryOp, Body, Expr, ExprId, FunctionLoc, HirNode, LiteralKind, MatchArm, Pat, PatId,
     each_child,
 };
-use vlie_parse_queries::SyntaxNode;
 use vlie_name_resolution::constant::BodyConstants;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;

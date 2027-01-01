@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use vlie::handoff::Handoff;
 use vlie_ipc::{Endpoint, EndpointState};
 
-use vlied_transport::listen::Listen;
 use crate::streams::report;
+use vlied_transport::listen::Listen;
 
 /// The argument that makes an engine process the daemon.
 pub(crate) const SERVE_ARG: &str = "--serve";
@@ -113,7 +113,9 @@ fn spawn(endpoint: &Endpoint, listen: Option<&Listen>) -> io::Result<Child> {
         .current_dir(endpoint.run_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(vlied_logging::log::stderr(&vlie::daemon::log_path(endpoint))?);
+        .stderr(vlied_logging::log::stderr(&vlie::daemon::log_path(
+            endpoint,
+        ))?);
     // On Unix the process leaves the session itself, once it runs.
     #[cfg(windows)]
     {

@@ -31,10 +31,10 @@ use vlie_vfs::Vfs;
 use self::turns::Turns;
 pub use self::write_back::IndexWrite;
 use crate::executor::{Resuming, Snapshots};
-use vlie_lsp_scheduling::revisions::SnapshotVersion;
 use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
 use vlie_lsp_protocol::permits;
 mod turns;

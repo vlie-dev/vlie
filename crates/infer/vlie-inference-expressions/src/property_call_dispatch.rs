@@ -16,6 +16,10 @@ use vlie_inference_call_completion_kotlin::function_value_dispatch::invoked_by_e
 use vlie_inference_call_completion_kotlin::function_value_dispatch::invoked_by_scoped_extension;
 use vlie_inference_call_completion_kotlin::function_value_dispatch::invokes_itself;
 use vlie_inference_call_completion_kotlin::function_value_dispatch::value_call;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::accessible_property;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::competing_extension_property;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_value_before;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::own_property;
 use vlie_inference_functional::function_value_checks::record_property;
 use vlie_inference_functional::function_value_checks::report_nullable_function;
 /// The type of `call` as a call of a property `receiver` has: the value of a
@@ -25,10 +29,6 @@ use vlie_inference_functional::function_value_checks::report_nullable_function;
 use vlie_inference_invocation_java::function_receiver_calls::receiver_function_params;
 use vlie_inference_invocation_java::function_receiver_calls::takes_receiver;
 use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::accessible_property;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::competing_extension_property;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_value_before;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::own_property;
 
 /// The type of the bare `call` as a call of the value of the property a Java
 /// getter gives an implicit receiver, where that comes before `callees`, the
@@ -432,7 +432,11 @@ pub fn property_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     property: &JavaProperty<'db>,
 ) -> Option<InferTy<'db>> {
     let result = value_call::<Walk>(ctx, call, property.ty(ctx))?;
-    vlie_inference_candidate_mapping_kotlin::java_property_value::call_value(ctx, call.expr_id, property);
+    vlie_inference_candidate_mapping_kotlin::java_property_value::call_value(
+        ctx,
+        call.expr_id,
+        property,
+    );
     Some(result)
 }
 

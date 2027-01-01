@@ -11,8 +11,8 @@ use std::time::SystemTime;
 
 use rustc_hash::FxHashSet;
 
-use vlie_project_model::model::ProjectConfig;
 use super::hashes;
+use vlie_project_model::model::ProjectConfig;
 
 /// The build files of one build root as they were at one moment: what a
 /// sync's build tool is about to read, or what the model it produced names.

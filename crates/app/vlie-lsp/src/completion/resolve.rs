@@ -65,7 +65,9 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                         // A local's offset means nothing on a changed text.
                         local
                             .filter(|_| data.is_current(file.content(db)))
-                            .and_then(|offset| vlie_ide_declaration_rendering::hover(db, file, offset.into()))
+                            .and_then(|offset| {
+                                vlie_ide_declaration_rendering::hover(db, file, offset.into())
+                            })
                             .map(|found| found.markdown)
                     };
                     // The import is made on the text as it is now, which the

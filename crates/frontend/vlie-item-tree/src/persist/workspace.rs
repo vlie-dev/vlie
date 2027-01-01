@@ -125,7 +125,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn workspace_store_identity_tracks_project_versions() {
         let root = tempfile::tempdir().unwrap();

@@ -10,14 +10,14 @@
 //! [`pairs`] matches the two sides one to one, so finding the declaration of
 //! a member and the member of a declaration undo each other.
 
-use vlie_item_tree::{FileAstId, FunctionItem, Item, Modifiers, TypeRef, WildcardBound};
-use vlie_hir_queries::{DefKind, MemberId};
-use vlie_salsa::Db;
 use vlie_binary_declarations::kotlin_model::{
     KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
     KotlinValueParameter, KotlinVariance,
 };
 use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
+use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{FileAstId, FunctionItem, Item, Modifiers, TypeRef, WildcardBound};
+use vlie_salsa::Db;
 use vlie_type_model::Nullability;
 
 use super::render::rendered_kotlin_members;
@@ -81,10 +81,12 @@ pub(super) fn symbols<'db>(
                     let id = MemberId::new(owner, u32::try_from(index).ok()?);
                     super::symbol_of(id, stub.members.get(index)?)
                 }
-                Declared::TypeAlias(index) => DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library {
-                    facade: owner,
-                    index: u32::try_from(index).ok()?,
-                }),
+                Declared::TypeAlias(index) => {
+                    DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library {
+                        facade: owner,
+                        index: u32::try_from(index).ok()?,
+                    })
+                }
             };
             Some((ast_id, symbol))
         })

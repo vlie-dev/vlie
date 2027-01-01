@@ -259,14 +259,16 @@ pub fn enclosing_class_type_param<'db>(
     // Source Kotlin names cannot capture parameters across a non-inner
     // class. Class-file signatures already encode explicit type variables.
     let parameters = match class.origin(db) {
-        vlie_salsa::DeclOrigin::Source(file) => vlie_declaration_index::TypeParameterScope::for_file(db, file),
+        vlie_salsa::DeclOrigin::Source(file) => {
+            vlie_declaration_index::TypeParameterScope::for_file(db, file)
+        }
         _ => vlie_declaration_index::TypeParameterScope::All,
     };
     let mut parameters = parameters.outside(db, view, class);
-    let enclosing =
-        std::iter::successors(vlie_declaration_index::enclosing_class_type_id_in(db, view, class), |c| {
-            vlie_declaration_index::enclosing_class_type_id_in(db, view, *c)
-        });
+    let enclosing = std::iter::successors(
+        vlie_declaration_index::enclosing_class_type_id_in(db, view, class),
+        |c| vlie_declaration_index::enclosing_class_type_id_in(db, view, *c),
+    );
     for enclosing in enclosing {
         if !parameters.includes() {
             break;
@@ -421,9 +423,12 @@ fn guard_enter_node(cell: &std::cell::Cell<AliasExpansionGuard>) -> Option<NodeD
     Some(NodeDepthGuard(cell))
 }
 
-fn wildcard_object_type<'db>(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>) -> Type<'db> {
-    let base =
-        vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object").unwrap_or_else(|| {
+fn wildcard_object_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+) -> Type<'db> {
+    let base = vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")
+        .unwrap_or_else(|| {
             vlie_salsa::TypeId::new(
                 db,
                 vlie_salsa::DeclOrigin::Error,
@@ -490,7 +495,9 @@ fn resolve_type_ref_impl_bounded<'db>(
             type_args,
             ..
         } => {
-            if let Some(aliased) = vlie_declarations_kotlin::expand_type_alias(db, file_import_map.file, type_ref) {
+            if let Some(aliased) =
+                vlie_declarations_kotlin::expand_type_alias(db, file_import_map.file, type_ref)
+            {
                 if !guard_enter_alias(guard) {
                     return Type::new_error(db);
                 }
@@ -498,7 +505,8 @@ fn resolve_type_ref_impl_bounded<'db>(
                 guard_leave_alias(guard);
                 return resolved;
             }
-            let type_id = vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref);
+            let type_id =
+                vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref);
             match type_id {
                 Some(tid) => {
                     let resolve_arg =
@@ -713,7 +721,9 @@ fn resolve_type_ref_with_owner_bounded<'db>(
                 return resolved;
             }
             let type_id = nested
-                .or_else(|| vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref))
+                .or_else(|| {
+                    vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref)
+                })
                 .or_else(|| {
                     owner.and_then(|o| {
                         resolve_qualified_in_lexical_scope(
@@ -790,7 +800,9 @@ fn resolve_type_ref_with_owner_bounded<'db>(
             Some((vlie_item_tree::WildcardBound::Extends, t)) => {
                 resolve_type_ref_with_owner_bounded(db, file_import_map, t, owner, guard)
             }
-            None | Some((vlie_item_tree::WildcardBound::Super, _)) => wildcard_object_type(db, view),
+            None | Some((vlie_item_tree::WildcardBound::Super, _)) => {
+                wildcard_object_type(db, view)
+            }
         },
         TypeRef::Intersection(parts) => {
             let tys: Box<[Type<'db>]> = parts
@@ -895,7 +907,12 @@ fn expand_member_alias<'db>(
         return None;
     }
     let enclosing = vlie_declarations_kotlin::class_and_enclosing(db, owner);
-    vlie_declarations_kotlin::expand_enclosing_type_alias(db, file_import_map.file, &enclosing, type_ref)
+    vlie_declarations_kotlin::expand_enclosing_type_alias(
+        db,
+        file_import_map.file,
+        &enclosing,
+        type_ref,
+    )
 }
 
 /// A simple type name resolved in `owner`'s own lexical scope: `owner`'s
@@ -923,7 +940,8 @@ fn resolve_nested_in_lexical_scope<'db>(
         if let Some(tid) = vlie_hir_queries::local_or_anon_member_type(db, o, name) {
             return Some(tid);
         }
-        if let Some(tid) = vlie_name_resolution::resolve_nested_type_in(db, view, o, name).type_id() {
+        if let Some(tid) = vlie_name_resolution::resolve_nested_type_in(db, view, o, name).type_id()
+        {
             return Some(tid);
         }
         // Strictly shrinks the class path each step, so this terminates.
@@ -1115,9 +1133,12 @@ fn qualified_signature_type_id<'db>(
             .map(|s| s.as_str())
             .collect::<Vec<_>>()
             .join(".");
-        let Some(class) =
-            vlie_declaration_index::resolve_type_id_in_view(db, view, &package, parts[split].as_str())
-        else {
+        let Some(class) = vlie_declaration_index::resolve_type_id_in_view(
+            db,
+            view,
+            &package,
+            parts[split].as_str(),
+        ) else {
             continue;
         };
         if let Some(resolved) =
@@ -1127,7 +1148,8 @@ fn qualified_signature_type_id<'db>(
         }
     }
     if view.source_view() == vlie_declaration_index::SourceView::Declared
-        && let Some(tid) = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name.as_str())
+        && let Some(tid) =
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name.as_str())
     {
         let package = qualifier
             .iter()
@@ -1263,8 +1285,11 @@ fn resolve_signature_type_ref<'db>(
                     return tp;
                 }
                 if nested.is_none()
-                    && let Some(aliased) =
-                        vlie_declarations_kotlin::expand_type_alias(db, file_import_map.file, type_ref)
+                    && let Some(aliased) = vlie_declarations_kotlin::expand_type_alias(
+                        db,
+                        file_import_map.file,
+                        type_ref,
+                    )
                 {
                     if !guard_enter_alias(scope.alias_guard) {
                         return Type::new_error(db);
@@ -1288,8 +1313,8 @@ fn resolve_signature_type_ref<'db>(
                     })
                     .flatten();
                 nested.or(qualified_local).or_else(|| {
-                    vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(
-                        || {
+                    vlie_name_resolution::resolve_type_ref_to_id(db, file_import_map, type_ref)
+                        .or_else(|| {
                             lexical.and_then(|o| {
                                 resolve_qualified_in_lexical_scope(
                                     db,
@@ -1301,8 +1326,7 @@ fn resolve_signature_type_ref<'db>(
                                     name,
                                 )
                             })
-                        },
-                    )
+                        })
                 })
             } else {
                 if qualifier.is_empty()
@@ -1399,7 +1423,9 @@ fn resolve_signature_type_ref<'db>(
         TypeRef::Primitive(p) => primitive_type(db, *p),
         TypeRef::Wildcard { bound } => match bound {
             Some((vlie_item_tree::WildcardBound::Extends, t)) => resolve(t),
-            None | Some((vlie_item_tree::WildcardBound::Super, _)) => wildcard_object_type(db, view),
+            None | Some((vlie_item_tree::WildcardBound::Super, _)) => {
+                wildcard_object_type(db, view)
+            }
         },
         TypeRef::Error => Type::new_error(db),
     }

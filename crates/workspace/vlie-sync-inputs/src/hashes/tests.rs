@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs;
 use super::*;
+use std::fs;
 
 fn write(root: &Path, rel: &str, content: &str) {
     let path = root.join(rel);

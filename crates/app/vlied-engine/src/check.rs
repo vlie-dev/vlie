@@ -686,9 +686,12 @@ pub fn run_loaded_check(
                 .spawn(move || {
                     let indexes = declaration_indexes();
                     let files = sources(&db_snapshot, &ids);
-                    if let Err(e) =
-                        vlie_item_tree::persist::persist(&db_snapshot, &store_clone, &files, &indexes)
-                    {
+                    if let Err(e) = vlie_item_tree::persist::persist(
+                        &db_snapshot,
+                        &store_clone,
+                        &files,
+                        &indexes,
+                    ) {
                         tracing::warn!("could not persist the file indexes: {e}");
                     }
                     store_clone.hold_files(&db_snapshot, &files);

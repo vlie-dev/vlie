@@ -8,10 +8,14 @@ use std::num::NonZeroUsize;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::VlieDatabase;
 use vlied_engine::load::{Loaded, load};
-use vlied_engine::waves::{RebuildCeiling, WaveInput, Waves, collect_with_timings_sweeping, collect_with_waves};
+use vlied_engine::waves::{
+    RebuildCeiling, WaveInput, Waves, collect_with_timings_sweeping, collect_with_waves,
+};
 use vlied_engine::{FileDiagnostic, Session};
 use vlied_tests::gate_project;
 
+/// A large shared index raises the next rebuild threshold independently
+/// for structs and memos (REQ-9897).
 #[test]
 fn rebuild_waits_until_usage_exceeds_both_the_ceiling_and_twice_the_baseline() {
     let ceiling = RebuildCeiling {

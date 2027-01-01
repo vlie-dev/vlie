@@ -6,7 +6,10 @@ use std::path::Path;
 use vlie_lsp_session::server::ServerState;
 
 fn replay_source(state: &mut ServerState, path: &Path) {
-    state.workspace.synced_while_indexing.insert(path.to_path_buf());
+    state
+        .workspace
+        .synced_while_indexing
+        .insert(path.to_path_buf());
     vlie_lsp_session::workspace::resync_after_indexing(state);
 }
 
@@ -342,7 +345,9 @@ fn module_selection_isolates_duplicate_module_ids_and_deepest_root() {
 
     let mut working_sets = vlie_lsp_protocol::working_set::WorkingSets::default();
     for root in [&root_a, &nested, &root_b] {
-        let model = vlie_sync_dispatch::load_project_config(root).unwrap().unwrap();
+        let model = vlie_sync_dispatch::load_project_config(root)
+            .unwrap()
+            .unwrap();
         working_sets.push(
             root.clone(),
             vlie_workspace::WorkingSet::from_config(&model),

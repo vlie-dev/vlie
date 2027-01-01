@@ -12,10 +12,19 @@ fn every_descriptor_with_a_compiler_counterpart_is_in_the_map() {
             Counterpart::VlieOnly => assert!(map.is_vlie_only(code), "{code}"),
             Counterpart::Javac(keys) => {
                 for key in keys {
-                    let (bare, fragment, kind) = if let Some((bare, fragment)) = key.split_once('(') {
-                        (bare, Some(fragment.strip_suffix(')').expect("fragment suffix")), None)
+                    let (bare, fragment, kind) = if let Some((bare, fragment)) = key.split_once('(')
+                    {
+                        (
+                            bare,
+                            Some(fragment.strip_suffix(')').expect("fragment suffix")),
+                            None,
+                        )
                     } else if let Some((bare, kind)) = key.split_once('[') {
-                        (bare, None, Some(kind.strip_suffix(']').expect("symbol suffix")))
+                        (
+                            bare,
+                            None,
+                            Some(kind.strip_suffix(']').expect("symbol suffix")),
+                        )
                     } else {
                         (*key, None, None)
                     };
@@ -36,7 +45,6 @@ fn every_descriptor_with_a_compiler_counterpart_is_in_the_map() {
         }
     }
 }
-
 
 /// ADR-0395 step 3: a descriptor key narrowed by a symbol kind maps only
 /// the diagnostics whose first argument is of that kind, and a key only

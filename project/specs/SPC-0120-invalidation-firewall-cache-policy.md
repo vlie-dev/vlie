@@ -10,9 +10,9 @@ states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — `ItemTree` firewall, LMDB warm-start bypass, LRU caps, pool/scale sizing, `gc_sweep`, and fixpoint eviction guard live                                     |
+| Dimension            | Current state                                                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented** — `ItemTree` firewall, LMDB warm-start bypass, LRU caps, pool/scale sizing, `gc_sweep`, and fixpoint eviction guard live                                                                                       |
 | Owning crates        | `vlie-parse-queries` (`src/queries.rs`), `vlie-declaration-index` (`decl_queries.rs`), `vlie-hir-queries`, `vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`, `vlie-analysis`, `vlie-core` (`memo_capacity`) |
 
 ## Scope
@@ -36,14 +36,14 @@ persistence lives in `SPC-0175`.
 | 1e2   | `full_parser_diagnostics`                                                                        | LRU `max(128, 8 * workers) * scale`                                                                      | Errors-only projection of `full_cst`; backdates when an edit leaves the parser errors equal (`REQ-8153`)                                                                                                                             |
 | 1f    | `syntax_check_diagnostics`                                                                       | LRU `max(128, 8 * workers) * scale`                                                                      | Built-in CST structural checks from `full_cst`; open or analyzed files only                                                                                                                                                          |
 | 1g    | `syntax_diagnostics`                                                                             | LRU `max(128, 8 * workers) * scale`                                                                      | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics`                                                                                                              |
-| 2     | `item_tree`                                                                                      | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/frontend/vlie-item-tree/src/queries.rs`)                                                                                                                                                  |
-| 2a    | `file_package`                                                                                   | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/frontend/vlie-item-tree/src/queries.rs`)                                                                                                         |
-| 3     | `function_body`, `file_has_contract_candidate`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, per-file contract text pre-scan, source contract extraction, and syntax sites (`crates/frontend/vlie-hir-queries/src/lib.rs`, `crates/frontend/vlie-hir-queries/src/contracts.rs`)                                            |
-| 3a    | `declaration_ptrs`, `declaration_starts`, `body_base_offset_value`                               | LRU `max(128, 8 * workers) * scale`                                                                      | File declaration CST pointers, declaration starts, and per-body base offset projection (`crates/frontend/vlie-hir-queries/src/bodies.rs`)                                                                                                    |
+| 2     | `item_tree`                                                                                      | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/frontend/vlie-item-tree/src/queries.rs`)                                                                                                                                                      |
+| 2a    | `file_package`                                                                                   | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/frontend/vlie-item-tree/src/queries.rs`)                                                                                                             |
+| 3     | `function_body`, `file_has_contract_candidate`, `function_contract`, `body_sites`, `body_syntax` | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, per-file contract text pre-scan, source contract extraction, and syntax sites (`crates/frontend/vlie-hir-queries/src/lib.rs`, `crates/frontend/vlie-hir-queries/src/contracts.rs`)                            |
+| 3a    | `declaration_ptrs`, `declaration_starts`, `body_base_offset_value`                               | LRU `max(128, 8 * workers) * scale`                                                                      | File declaration CST pointers, declaration starts, and per-body base offset projection (`crates/frontend/vlie-hir-queries/src/bodies.rs`)                                                                                            |
 | 3b    | `flow_plan`, `flow_skeleton`                                                                     | LRU `max(128, 8 * workers) * scale`                                                                      | Type-independent control-flow projection and its graph. Equal plans after type-only edits keep the skeleton cached.                                                                                                                  |
 | 4     | `inference_acyclic`, `inference_cyclic`, `inference_complete`                                    | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                                                                                                                                 |
-| 4a    | `body_inference_with_facts` (`body_lowering_facts`)                                              | LRU `max(128, 8 * workers) * scale`; opt-in only                                                         | Opt-in single-pass per-body inference + lowering facts and coercions (`crates/infer/vlie-inference-lowering-facts/src/lowering_facts.rs`); never enters a cycle and never executes during batch `vlie check`                                   |
-| 5     | `body_flow_graph`                                                                                | LRU `max(128, 8 * workers) * scale`                                                                      | Materialized diagnostic blocks and operations from the structural and typed flow stages (`crates/analysis/vlie-cfg-queries/src/flow_body.rs`)                                                                                                |
+| 4a    | `body_inference_with_facts` (`body_lowering_facts`)                                              | LRU `max(128, 8 * workers) * scale`; opt-in only                                                         | Opt-in single-pass per-body inference + lowering facts and coercions (`crates/infer/vlie-inference-lowering-facts/src/lowering_facts.rs`); never enters a cycle and never executes during batch `vlie check`                         |
+| 5     | `body_flow_graph`                                                                                | LRU `max(128, 8 * workers) * scale`                                                                      | Materialized diagnostic blocks and operations from the structural and typed flow stages (`crates/analysis/vlie-cfg-queries/src/flow_body.rs`)                                                                                        |
 
 ## Behaviour
 
@@ -168,13 +168,13 @@ of a second method, annotated members, a defaulted parameter and a
 sibling type, re-executes zero queries keyed by another document
 (`REQ-9880`). `item_tree_body_edit_no_change` and
 `item_tree_kotlin_body_edit_no_change`
-(`crates/frontend/vlie-item-tree/src/queries.rs`) check the same
-edit's `ItemTree` equality directly. Because `ItemTree` discards body
-trivia and doc comment text (aside from the Java `@deprecated` block-tag
-bit), trivia-only edits inside bodies and comment-only edits anywhere
-that do not toggle `@deprecated` leave `ItemTree` and declaration
-readers (`file_import_map`, `resolution_diagnostics`, `type_decl`,
-supertypes, override tables, and `module_graph`) unchanged (`REQ-1371`).
+(`crates/frontend/vlie-item-tree/src/queries.rs`) check the same edit's
+`ItemTree` equality directly. Because `ItemTree` discards body trivia
+and doc comment text (aside from the Java `@deprecated` block-tag bit),
+trivia-only edits inside bodies and comment-only edits anywhere that do
+not toggle `@deprecated` leave `ItemTree` and declaration readers
+(`file_import_map`, `resolution_diagnostics`, `type_decl`, supertypes,
+override tables, and `module_graph`) unchanged (`REQ-1371`).
 `item_tree_doc_comment_edit_no_change` and
 `item_tree_deprecated_doc_tag_edit_changes`
 (`crates/frontend/vlie-item-tree/src/queries.rs`) check that a
@@ -199,10 +199,11 @@ tracked cyclic and completing passes. When changing a type leaves the
 projected control structure equal, `flow_plan` backdates and
 `flow_skeleton` remains memoized as well.
 `type_only_edit_reuses_the_flow_skeleton`
-(`crates/frontend/vlie-hir-queries/src/flow/tests.rs`) counts graph construction
-only in tests and compares the mutated graph with a fresh database. The
-third-stage `materialized_flow_matches_fresh_database_after_type_edit`
-test (`crates/analysis/vlie-cfg-queries/src/flow_body.rs`) checks memo reuse
+(`crates/frontend/vlie-hir-queries/src/flow/tests.rs`) counts graph
+construction only in tests and compares the mutated graph with a fresh
+database. The third-stage
+`materialized_flow_matches_fresh_database_after_type_edit` test
+(`crates/analysis/vlie-cfg-queries/src/flow_body.rs`) checks memo reuse
 before an edit and compares the edited diagnostic graph with a fresh
 database (`REQ-8538`). Flow diagnostics and body uses can re-execute.
 `declaration_ptrs` caches each file's declaration `CstPtr`s indexed by
@@ -260,8 +261,8 @@ report, so building a valid stored file's import map parses nothing.
   above 16 workers an LRU of 64 becomes smaller than simultaneously live
   parses, and workloads that revisit files (such as editors) require
   `memo_scale > 1`. `[analysis] diet_trees` overrides the diet-tree cap
-  via `vlie_parse_queries::queries::set_diet_capacity` (`0` disables eviction).
-  `vlie check` and `vlie lsp` apply the configured
+  via `vlie_parse_queries::queries::set_diet_capacity` (`0` disables
+  eviction). `vlie check` and `vlie lsp` apply the configured
   `[analysis] diet_trees` and `memo_scale`. The same budget sizes
   `import_spans`, `decl_name_ranges`, and `suppressions`. The persisted
   type-name index can serve a warm workspace without loading item trees.
@@ -367,35 +368,35 @@ and a shared capture-relation query:
   pass without duplicate walks.
 
 `vlie_analysis::set_memo_capacity(db, budget)` and
-`vlie_ide_workspace_indexes::set_memo_capacity(db, budget)` size every registered
-LRU-bounded query via `MemoBudget`: `Pool { threads, scale }` scales
-caps with the configured jobs ceiling for the session (`4` per worker
-for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap queries, `64`
-for `member_closure` and `confirmed_references`), `Restore` reapplies
-configured caps, and `Flush` sets each bounded cap to `1` for idle
-sweeps.
+`vlie_ide_workspace_indexes::set_memo_capacity(db, budget)` size every
+registered LRU-bounded query via `MemoBudget`: `Pool { threads, scale }`
+scales caps with the configured jobs ceiling for the session (`4` per
+worker for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap
+queries, `64` for `member_closure` and `confirmed_references`),
+`Restore` reapplies configured caps, and `Flush` sets each bounded cap
+to `1` for idle sweeps.
 
 Cross-file query cache policies:
 
-| Query                      | Crate           | Cache policy        | Role                                                                                                                                           |
-| :------------------------- | :-------------- | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file_import_map`          | `vlie-name-resolution`  | LRU 128             | Per-file import map read across files                                                                                                          |
-| `member_closure`           | `vlie-name-resolution`  | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, parameter keying, and field scope (unrestricted vs instance-only) |
-| `inherited_methods`        | `vlie-inference-bodies`    | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                                          |
-| `decl_name_ranges`         | `vlie-hir-queries`      | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                                                    |
-| `file_header`              | `vlie-declaration-index`      | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                                                |
-| `import_spans`             | `vlie-declaration-index`      | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                                                    |
-| `classpath_facade_members` | `vlie-declaration-index`      | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                                        |
-| `file_references`          | `vlie-analysis` | LRU 128             | Shared per-file semantic reference index                                                                                                       |
-| `doc_reference_targets`    | `vlie-analysis` | LRU 128             | What each documentation reference of a Java file names                                                                                         |
-| `declaration_hashes`       | the IDE owner crates  | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
-| `doc_comment`              | the IDE owner crates  | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |
-| `source_docs`              | the IDE owner crates  | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
-| `body_hints`               | the IDE owner crates  | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
-| `owner_ranges`             | the IDE owner crates  | LRU 128             | Declaration ranges of one file with the bodies they own, read again when the file changes, for lookups by position                             |
-| `file_usages`              | the IDE owner crates  | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
-| `confirmed_references`     | the IDE owner crates  | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
-| `ranked_symbols`           | the IDE owner crates  | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
+| Query                      | Crate                    | Cache policy        | Role                                                                                                                                           |
+| :------------------------- | :----------------------- | :------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file_import_map`          | `vlie-name-resolution`   | LRU 128             | Per-file import map read across files                                                                                                          |
+| `member_closure`           | `vlie-name-resolution`   | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, parameter keying, and field scope (unrestricted vs instance-only) |
+| `inherited_methods`        | `vlie-inference-bodies`  | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                                          |
+| `decl_name_ranges`         | `vlie-hir-queries`       | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                                                    |
+| `file_header`              | `vlie-declaration-index` | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                                                |
+| `import_spans`             | `vlie-declaration-index` | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                                                    |
+| `classpath_facade_members` | `vlie-declaration-index` | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                                        |
+| `file_references`          | `vlie-analysis`          | LRU 128             | Shared per-file semantic reference index                                                                                                       |
+| `doc_reference_targets`    | `vlie-analysis`          | LRU 128             | What each documentation reference of a Java file names                                                                                         |
+| `declaration_hashes`       | the IDE owner crates     | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
+| `doc_comment`              | the IDE owner crates     | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |
+| `source_docs`              | the IDE owner crates     | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
+| `body_hints`               | the IDE owner crates     | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
+| `owner_ranges`             | the IDE owner crates     | LRU 128             | Declaration ranges of one file with the bodies they own, read again when the file changes, for lookups by position                             |
+| `file_usages`              | the IDE owner crates     | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
+| `confirmed_references`     | the IDE owner crates     | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
+| `ranked_symbols`           | the IDE owner crates     | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
 
 The `inherited_methods` query uses `max(512, 32 * workers) * scale` for
 pool sizing and restoration. Its callers share a result across files in

@@ -29,8 +29,16 @@ pub(crate) fn all_diagnostics(
             .iter()
             .cloned(),
     );
-    out.extend(vlie_inference_bodies::type_diagnostics(db, file).iter().cloned());
-    out.extend(vlie_cfg_queries::file_flow_diagnostics(db, file).iter().cloned());
+    out.extend(
+        vlie_inference_bodies::type_diagnostics(db, file)
+            .iter()
+            .cloned(),
+    );
+    out.extend(
+        vlie_cfg_queries::file_flow_diagnostics(db, file)
+            .iter()
+            .cloned(),
+    );
     out.extend(
         vlie_analysis_semantic_context::semantic::run_semantic_checks(db, file, semantic::checks())
             .iter()
@@ -43,8 +51,8 @@ pub(crate) fn all_diagnostics(
             vlie_analysis_hir_kotlin::hir::body_checks(),
             vlie_analysis_hir_kotlin::hir::file_checks(),
         )
-            .iter()
-            .cloned(),
+        .iter()
+        .cloned(),
     );
     vlie_analysis_symbols::trim_ranges(db, file, &mut out, syntax_len);
     let suppressions = vlie_analysis_suppression::suppression::suppressions(db, file);

@@ -36,8 +36,8 @@ fn member_slot<'db>(
     method_name: &str,
 ) -> (vlie_salsa::TypeId<'db>, u32) {
     let view = vlie_declaration_index::ClassViewKey::of_file(db, file_id);
-    let tid =
-        vlie_declaration_index::resolve_type_id_in_view(db, view, "", class_name).expect("test class resolved");
+    let tid = vlie_declaration_index::resolve_type_id_in_view(db, view, "", class_name)
+        .expect("test class resolved");
     let decl = vlie_declaration_index::type_decl_in(db, view, tid);
     let member_index = decl
         .members(db)
@@ -69,7 +69,12 @@ fn kotlin_nameable_parameters_source_vararg_named_and_positional() {
     let db_ref = db.db();
     let candidate = member_slot(db_ref, file_id, "Api", "takes");
 
-    let pos_fn = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let pos_fn = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let (pos_call, pos_typed) = call_and_placeholder(db_ref, pos_fn, "takes");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(
@@ -83,7 +88,12 @@ fn kotlin_nameable_parameters_source_vararg_named_and_positional() {
         "positional vararg elements should leave `tail` nameable"
     );
 
-    let named_fn = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let named_fn = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let (named_call, named_typed) = call_and_placeholder(db_ref, named_fn, "takes");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(
@@ -97,7 +107,12 @@ fn kotlin_nameable_parameters_source_vararg_named_and_positional() {
         "named vararg taking IntArray should fit and leave `tail` nameable"
     );
 
-    let bad_fn = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(3), 0);
+    let bad_fn = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(3),
+        0,
+    );
     let (bad_call, bad_typed) = call_and_placeholder(db_ref, bad_fn, "takes");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(
@@ -136,28 +151,48 @@ fn kotlin_nameable_parameters_mixed_named_and_positional() {
     let db_ref = db.db();
     let candidate = member_slot(db_ref, file_id, "Api", "mixed");
 
-    let f1 = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let f1 = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let (c1, t1) = call_and_placeholder(db_ref, f1, "mixed");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(db_ref, f1, c1, &[candidate], t1),
         Some(vec![vec![1, 2]])
     );
 
-    let f2 = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let f2 = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let (c2, t2) = call_and_placeholder(db_ref, f2, "mixed");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(db_ref, f2, c2, &[candidate], t2),
         Some(vec![vec![1]])
     );
 
-    let f3 = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(3), 0);
+    let f3 = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(3),
+        0,
+    );
     let (c3, t3) = call_and_placeholder(db_ref, f3, "mixed");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(db_ref, f3, c3, &[candidate], t3),
         Some(vec![vec![0, 2]])
     );
 
-    let f4 = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(4), 0);
+    let f4 = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(4),
+        0,
+    );
     let (c4, t4) = call_and_placeholder(db_ref, f4, "mixed");
     assert_eq!(
         crate::infer_compat::kotlin_nameable_parameters(db_ref, f4, c4, &[candidate], t4),

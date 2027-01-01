@@ -112,7 +112,9 @@ impl Plan<'_, '_> {
         let compiled: Vec<(FileId, SourceFile)> = self
             .files
             .iter()
-            .filter(|&&file| file != module && vlie_declaration_index::compilation_sees(db, module, file))
+            .filter(|&&file| {
+                file != module && vlie_declaration_index::compilation_sees(db, module, file)
+            })
             .filter_map(|&file| Some((file, db.lookup_file(file)?)))
             .collect();
         let mut seen = FxHashSet::default();

@@ -29,9 +29,7 @@ pub mod structure_links;
 pub mod target;
 
 use vlie_ide_declaration_rendering::{library, render};
-use vlie_ide_symbol_queries::{
-    document, range_tree, references, semantic, symbol,
-};
+use vlie_ide_symbol_queries::{document, range_tree, references, semantic, symbol};
 
 pub(crate) mod hierarchy {
     pub use vlie_ide_symbol_queries::hierarchy::*;

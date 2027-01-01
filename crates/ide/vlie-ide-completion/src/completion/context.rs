@@ -190,7 +190,9 @@ fn qualified_context<'db>(db: &'db dyn Db, file: SourceFile, before: &SyntaxToke
     };
     let value = |owner| {
         let mut value = receiver_value(db, file, &receiver, owner)?;
-        if before.text() == "?." && value.ty.nullability(db) == vlie_type_model::Nullability::Nullable {
+        if before.text() == "?."
+            && value.ty.nullability(db) == vlie_type_model::Nullability::Nullable
+        {
             value.ty = Type::new(
                 db,
                 value.ty.kind(db).clone(),
@@ -219,11 +221,15 @@ fn qualified_context<'db>(db: &'db dyn Db, file: SourceFile, before: &SyntaxToke
             qualifier: dotted_name(&crate::navigation::name_segments(&receiver)),
             types: false,
         },
-        (Some(Receiver::Array), "::") => vlie_declaration_index::resolve_type_id(db, "java.lang", "Object")
-            .map_or(Context::Untyped, |owner| Context::MethodReference {
-                owner: Some(owner),
-                value: None,
-            }),
+        (Some(Receiver::Array), "::") => {
+            vlie_declaration_index::resolve_type_id(db, "java.lang", "Object").map_or(
+                Context::Untyped,
+                |owner| Context::MethodReference {
+                    owner: Some(owner),
+                    value: None,
+                },
+            )
+        }
         (Some(Receiver::Array), _) => Context::ArrayMembers,
         (Some(Receiver::Type(owner)), "::") => Context::MethodReference {
             owner: Some(owner),

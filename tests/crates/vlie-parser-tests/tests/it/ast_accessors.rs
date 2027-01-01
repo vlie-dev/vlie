@@ -72,10 +72,14 @@ impl Language {
     fn grammar(self) -> TreeGrammar {
         TreeGrammar::new(match self {
             Self::Java => {
-                include_str!("../../../../../crates/syntax/vlie-parse-queries/src/grammar/java.ungram")
+                include_str!(
+                    "../../../../../crates/syntax/vlie-parse-queries/src/grammar/java.ungram"
+                )
             }
             Self::Kotlin => {
-                include_str!("../../../../../crates/syntax/vlie-parse-queries/src/grammar/kotlin.ungram")
+                include_str!(
+                    "../../../../../crates/syntax/vlie-parse-queries/src/grammar/kotlin.ungram"
+                )
             }
         })
     }

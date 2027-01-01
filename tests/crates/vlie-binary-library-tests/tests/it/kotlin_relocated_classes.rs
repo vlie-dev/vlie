@@ -6,7 +6,9 @@
 use std::io::Read;
 use std::path::Path;
 use vlie_binary_declarations::class_stub::{ClassStub, MemberKind};
-use vlie_binary_declarations::kotlin_model::{KotlinAnnotationValue, KotlinMemberInfo, KotlinProperty};
+use vlie_binary_declarations::kotlin_model::{
+    KotlinAnnotationValue, KotlinMemberInfo, KotlinProperty,
+};
 use vlie_class_file::parse_class_from_bytes;
 
 fn read_jar_class(jar_name: &str, entry_path: &str) -> ClassStub {
@@ -21,7 +23,10 @@ fn read_jar_class(jar_name: &str, entry_path: &str) -> ClassStub {
     parse_class_from_bytes(&bytes).expect("parse class stub")
 }
 
-fn tag_ids<'a>(anns: &'a [vlie_binary_declarations::kotlin_model::KotlinAnnotation], class: &str) -> Vec<&'a str> {
+fn tag_ids<'a>(
+    anns: &'a [vlie_binary_declarations::kotlin_model::KotlinAnnotation],
+    class: &str,
+) -> Vec<&'a str> {
     anns.iter()
         .filter(|a| a.class == class)
         .filter_map(|a| {
@@ -36,7 +41,9 @@ fn tag_ids<'a>(anns: &'a [vlie_binary_declarations::kotlin_model::KotlinAnnotati
 }
 
 /// The annotations on the getter of `property` (`@get:`).
-fn getter_annotations(property: &KotlinProperty) -> &[vlie_binary_declarations::kotlin_model::KotlinAnnotation] {
+fn getter_annotations(
+    property: &KotlinProperty,
+) -> &[vlie_binary_declarations::kotlin_model::KotlinAnnotation] {
     property
         .getter
         .as_ref()

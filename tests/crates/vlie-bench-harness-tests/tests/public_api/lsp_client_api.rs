@@ -7,8 +7,8 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vlie_bench_harness::lsp_client::{Client, WaitError};
 use vlie_bench_harness::lsp_client::test_support::{connected, frame, read_frame};
+use vlie_bench_harness::lsp_client::{Client, WaitError};
 
 fn connected_streams() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback test listener");
@@ -316,8 +316,7 @@ fn a_large_answer_is_not_parsed_before_the_next_read() {
     let bytes = frame(&json!({"id": 1, "result": numbers}));
     let started = Instant::now();
     let parsed: Value =
-        serde_json::from_slice(&bytes[bytes.iter().position(|b| *b == b'{').unwrap()..])
-            .unwrap();
+        serde_json::from_slice(&bytes[bytes.iter().position(|b| *b == b'{').unwrap()..]).unwrap();
     let parsing = started.elapsed();
     assert_eq!(parsed["id"], 1);
     let chunks: Vec<Vec<u8>> = bytes.chunks(32 * 1024).map(<[u8]>::to_vec).collect();

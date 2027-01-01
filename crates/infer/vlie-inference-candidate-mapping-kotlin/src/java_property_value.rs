@@ -3,8 +3,8 @@
 
 //! Java property value.
 
-use vlie_hir_queries::ExprId;
 use crate::java_property_lookup::JavaPropertyOps as _;
+use vlie_hir_queries::ExprId;
 
 use vlie_inference_context::context::InferenceContext;
 

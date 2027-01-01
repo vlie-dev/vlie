@@ -10,8 +10,8 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_sync_dispatch::{FormatConfigs, FormatSection};
 use vlie_ide_edit::formatting::ImportLayout;
+use vlie_sync_dispatch::{FormatConfigs, FormatSection};
 
 use crate::bridge::Client;
 

@@ -172,7 +172,10 @@ pub fn collect_kotlin_functions<'a>(
 // ── Body and scopes formatters ──────────────────────────────────────────────
 // Ported from crates/vlie-hir-queries/tests/it/common/debug.rs.
 
-fn format_source(ptr: Option<&Option<vlie_hir_queries::CstPtr>>, body_base: rowan::TextSize) -> String {
+fn format_source(
+    ptr: Option<&Option<vlie_hir_queries::CstPtr>>,
+    body_base: rowan::TextSize,
+) -> String {
     match ptr {
         Some(Some(ptr)) => format!(
             " @Some(CstPtr {{ range: {:?}, kind: {:?} }})",

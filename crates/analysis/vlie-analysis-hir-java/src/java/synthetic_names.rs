@@ -42,10 +42,10 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::constant::Constant;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
+use vlie_analysis_declarations_java::construction::early_construction_context;
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_semantic_context::semantic::common::declared_class;
-use vlie_analysis_declarations_java::construction::early_construction_context;
 
 /// J05016 for an inner class's kept enclosing-instance field that a field of
 /// a superclass clashes with.
@@ -84,7 +84,8 @@ impl HirFileCheck for SyntheticNameConflictCheck {
             if !matches!(class.origin(db), DeclOrigin::Source(_)) {
                 continue;
             }
-            let Some(enclosing) = vlie_declaration_index::enclosing_instance_class_in(db, cx.view(), class)
+            let Some(enclosing) =
+                vlie_declaration_index::enclosing_instance_class_in(db, cx.view(), class)
             else {
                 continue;
             };
@@ -114,14 +115,16 @@ impl HirFileCheck for SyntheticNameConflictCheck {
                 {
                     continue;
                 }
-                let Some(class) = vlie_hir_queries::local_class_type_id(db, &body.body, declaring, index)
+                let Some(class) =
+                    vlie_hir_queries::local_class_type_id(db, &body.body, declaring, index)
                 else {
                     continue;
                 };
                 if !vlie_hir_queries::is_inner_body_class(db, class) {
                     continue;
                 }
-                let Some(enclosing) = vlie_inference_bodies::lexically_enclosing_class(db, class) else {
+                let Some(enclosing) = vlie_inference_bodies::lexically_enclosing_class(db, class)
+                else {
                     continue;
                 };
                 let Some(at) = info
@@ -143,7 +146,8 @@ impl HirFileCheck for SyntheticNameConflictCheck {
             for (index, info) in body.body.anonymous_classes.iter().enumerate() {
                 let index = index as u32;
                 let class = vlie_hir_queries::anonymous_class_type_id(db, declaring, index);
-                let Some(enclosing) = vlie_inference_bodies::lexically_enclosing_class(db, class) else {
+                let Some(enclosing) = vlie_inference_bodies::lexically_enclosing_class(db, class)
+                else {
                     continue;
                 };
                 // javac's tree of an anonymous class stands at its body's `{`.
@@ -323,7 +327,8 @@ fn field_clashes<'db>(
     let db = cx.db();
     let fim = cx.import_map();
     let matches = |ty| {
-        vlie_inference_bodies::parameter_erasure(db, cx.view(), ty).and_then(|ty| class_of_type(db, ty))
+        vlie_inference_bodies::parameter_erasure(db, cx.view(), ty)
+            .and_then(|ty| class_of_type(db, ty))
             == Some(enclosing)
     };
     if let Some(members) = vlie_hir_queries::local_or_anon_members(db, class) {
@@ -350,10 +355,18 @@ fn field_clashes<'db>(
         Nullability::NotNull,
     );
     cx.type_decl(class).members(db).iter().any(|member| {
-        matches!(member.kind, vlie_declaration_types::MemberDeclKind::Field { .. })
-            && member.name.as_str() == name
-            && vlie_inference_bodies::member_field_type(db, &fim, receiver, class, member.member_index)
-                .is_some_and(matches)
+        matches!(
+            member.kind,
+            vlie_declaration_types::MemberDeclKind::Field { .. }
+        ) && member.name.as_str() == name
+            && vlie_inference_bodies::member_field_type(
+                db,
+                &fim,
+                receiver,
+                class,
+                member.member_index,
+            )
+            .is_some_and(matches)
     })
 }
 
@@ -695,7 +708,11 @@ fn member_inherits<'db>(
     let db = cx.db();
     let package_of = |class: TypeId<'db>| {
         vlie_hir_queries::declaring_body(db, class)
-            .and_then(|(func, _)| vlie_name_resolution::enclosing_type_ids(db, func).first().copied())
+            .and_then(|(func, _)| {
+                vlie_name_resolution::enclosing_type_ids(db, func)
+                    .first()
+                    .copied()
+            })
             .unwrap_or(class)
             .fqn_ref(db)
             .package
@@ -711,7 +728,11 @@ fn member_inherits<'db>(
         if class == owner {
             return true;
         }
-        pending.extend(vlie_inference_bodies::direct_supertypes(db, cx.view(), class));
+        pending.extend(vlie_inference_bodies::direct_supertypes(
+            db,
+            cx.view(),
+            class,
+        ));
     }
     false
 }
@@ -719,8 +740,11 @@ fn member_inherits<'db>(
 /// The class the member `func` is a body of, including body classes.
 fn owner_of<'db>(cx: &SemanticContext<'db>, func: FunctionLoc<'db>) -> Option<TypeId<'db>> {
     let db = cx.db();
-    vlie_hir_queries::inner_class_type_id(db, func)
-        .or_else(|| vlie_name_resolution::enclosing_type_ids(db, func).first().copied())
+    vlie_hir_queries::inner_class_type_id(db, func).or_else(|| {
+        vlie_name_resolution::enclosing_type_ids(db, func)
+            .first()
+            .copied()
+    })
 }
 
 /// The member of its class the body `func` belongs to.
@@ -755,8 +779,12 @@ fn is_static_member<'db>(cx: &SemanticContext<'db>, func: FunctionLoc<'db>) -> b
                 .is_some_and(|m| m.modifiers.contains(vlie_item_tree::Modifiers::STATIC));
     }
     match member_of(cx, func) {
-        Some(vlie_item_tree::MemberItem::Method(m)) => m.modifiers.contains(vlie_item_tree::Modifiers::STATIC),
-        Some(vlie_item_tree::MemberItem::Field(f)) => f.modifiers.contains(vlie_item_tree::Modifiers::STATIC),
+        Some(vlie_item_tree::MemberItem::Method(m)) => {
+            m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+        }
+        Some(vlie_item_tree::MemberItem::Field(f)) => {
+            f.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+        }
         Some(vlie_item_tree::MemberItem::Initializer(i)) => i.is_static,
         Some(vlie_item_tree::MemberItem::Constructor(_)) => false,
         // Only a default constructor supplies an instance without a member item.
@@ -784,7 +812,11 @@ fn supertype_closure<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> FxHa
     let mut stack = vec![class];
     while let Some(current) = stack.pop() {
         if seen.insert(current) {
-            stack.extend(vlie_inference_bodies::direct_supertypes(db, cx.view(), current));
+            stack.extend(vlie_inference_bodies::direct_supertypes(
+                db,
+                cx.view(),
+                current,
+            ));
         }
     }
     seen

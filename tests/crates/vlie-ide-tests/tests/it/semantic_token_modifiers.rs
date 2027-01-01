@@ -5,9 +5,9 @@
 //! `.kts` fixtures (SPC-0320), read through the public service.
 
 use rowan::{TextRange, TextSize};
-use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
-use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_ide_semantic_tokens::{SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES, semantic_tokens};
+use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
 const JAVA: &str = r#"package p;
 

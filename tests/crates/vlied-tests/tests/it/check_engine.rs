@@ -9,7 +9,9 @@ use vlie_diagnostics::{DiagnosticKind, Severity};
 
 use vlie_vfs::Vfs;
 use vlied_engine::check::*;
-use vlied_engine::{CallCancellation, CheckScope, FileDiagnostic, WorkspaceSession, open_store, version};
+use vlied_engine::{
+    CallCancellation, CheckScope, FileDiagnostic, WorkspaceSession, open_store, version,
+};
 
 fn sample_check_timings(jobs: usize) -> CheckTimings {
     use std::time::Duration;
@@ -392,7 +394,11 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
         .unwrap();
     use vlie_store::Table;
     assert_eq!(
-        vlie_item_tree::persist::present_masks(&store, &[entry], &vlie_ide_workspace_indexes::workspace_indexes()),
+        vlie_item_tree::persist::present_masks(
+            &store,
+            &[entry],
+            &vlie_ide_workspace_indexes::workspace_indexes()
+        ),
         [Table::ItemTree.bit() | Table::TypeIndex.bit()],
         "vlie check should persist the item tree and the types alone"
     );

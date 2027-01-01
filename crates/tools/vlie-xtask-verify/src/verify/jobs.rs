@@ -462,9 +462,6 @@ pub(super) mod tests {
         crates.iter().map(|c| c.krate.as_str()).collect()
     }
 
-
-
-
     #[test]
     fn a_change_gets_the_tests_of_the_crates_it_selects() {
         let (_, graph) = workspace();
@@ -477,13 +474,39 @@ pub(super) mod tests {
         // The client and the engine start each other. Every existing caller
         // must be present even if additional indirect consumers are selected.
         for (path, required) in [
-            ("src/main.rs", &["vlie", "vlie-oracle-tests", "vlied", "vlied-engine", "vlied-output", "vlied-tests"][..]),
-            ("crates/app/vlied/src/lib.rs", &["vlie", "vlie-bench", "vlie-oracle-tests", "vlie-test-mocks", "vlied", "vlied-tests"][..]),
-            (".github/actions/upload-files/upload.mjs", &["vlie-xtask", "vlie-xtask-release", "vlie-xtask-tests"][..]),
+            (
+                "src/main.rs",
+                &[
+                    "vlie",
+                    "vlie-oracle-tests",
+                    "vlied",
+                    "vlied-engine",
+                    "vlied-output",
+                    "vlied-tests",
+                ][..],
+            ),
+            (
+                "crates/app/vlied/src/lib.rs",
+                &[
+                    "vlie",
+                    "vlie-bench",
+                    "vlie-oracle-tests",
+                    "vlie-test-mocks",
+                    "vlied",
+                    "vlied-tests",
+                ][..],
+            ),
+            (
+                ".github/actions/upload-files/upload.mjs",
+                &["vlie-xtask", "vlie-xtask-release", "vlie-xtask-tests"][..],
+            ),
         ] {
             let crates = selected(&[path]);
             for krate in required {
-                assert!(crates.iter().any(|name| name == krate), "{path}: {krate}: {crates:?}");
+                assert!(
+                    crates.iter().any(|name| name == krate),
+                    "{path}: {krate}: {crates:?}"
+                );
             }
         }
         assert!(selected(&["guide/src/index.md"]).is_empty());
@@ -507,8 +530,14 @@ pub(super) mod tests {
         ] {
             assert!(def.iter().any(|name| name == krate), "{krate}: {def:?}");
         }
-        let declaration_change = scope(&graph, &["crates/frontend/vlie-declaration-index/src/lib.rs"]);
-        assert_eq!(def.into_iter().collect::<BTreeSet<_>>(), declaration_change.pull_request_crates(&graph));
+        let declaration_change = scope(
+            &graph,
+            &["crates/frontend/vlie-declaration-index/src/lib.rs"],
+        );
+        assert_eq!(
+            def.into_iter().collect::<BTreeSet<_>>(),
+            declaration_change.pull_request_crates(&graph)
+        );
         let everything = scope(&graph, &[".config/nextest.toml"]).pull_request_crates(&graph);
         assert_eq!(everything, graph.all_packages);
     }
@@ -528,7 +557,11 @@ pub(super) mod tests {
                 graph.all_packages.len(),
                 "{file}"
             );
-            assert_eq!(selected.fixtures, selection::all(&root).expect("fixtures"), "{file}");
+            assert_eq!(
+                selected.fixtures,
+                selection::all(&root).expect("fixtures"),
+                "{file}"
+            );
             assert!(selected.layers, "{file}");
         }
         assert!(select("guide/src/index.md").crates.is_empty());
@@ -539,7 +572,10 @@ pub(super) mod tests {
     fn the_suite_is_tested_with_the_crates_it_uses() {
         let (_, graph) = workspace();
         for (krate, path) in [
-            ("vlie-ide-quick-fixes", "crates/ide/vlie-ide-quick-fixes/src/lib.rs"),
+            (
+                "vlie-ide-quick-fixes",
+                "crates/ide/vlie-ide-quick-fixes/src/lib.rs",
+            ),
             (
                 "vlie-test-support",
                 "tests/crates/vlie-test-support/src/lib.rs",
@@ -606,11 +642,7 @@ pub(super) mod tests {
         assert_eq!(names(&tested_crates(&list, &graph, None)), ["test-driver"]);
     }
 
-
-
     /// Whether `matches` holds for the text of a source file below `dir`.
-
-
 
     #[test]
     fn a_few_fixtures_get_one_job() {

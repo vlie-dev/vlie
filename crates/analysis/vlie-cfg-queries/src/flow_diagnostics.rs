@@ -95,10 +95,13 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             let fim = vlie_name_resolution::file_import_map(db, sf);
             let expected_exhaustive: FxHashSet<ExprId<'db>> =
                 infer.java_exhaustive_switches().iter().copied().collect();
-            let scopes =
-                vlie_name_resolution::completion::scopes_in_force(db, &fim, func, &bwsm, &|switch| {
-                    expected_exhaustive.contains(&switch)
-                });
+            let scopes = vlie_name_resolution::completion::scopes_in_force(
+                db,
+                &fim,
+                func,
+                &bwsm,
+                &|switch| expected_exhaustive.contains(&switch),
+            );
             let Some(cfg) = ({
                 let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
                 crate::body_flow_graph(db, func)
@@ -249,8 +252,13 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // normally in both judgements, so no parse gate holds them back.
             // One 14.22 walk of the block and of each lambda body and switch
             // expression arm serves every judgement below.
-            let walks =
-                vlie_name_resolution::completion::body_walks(db, &fim, func, &bwsm, &expected_exhaustive);
+            let walks = vlie_name_resolution::completion::body_walks(
+                db,
+                &fim,
+                func,
+                &bwsm,
+                &expected_exhaustive,
+            );
             collect_completion_diagnostics(db, func, &bwsm, &walks, &mut out);
 
             // J50002 / J50003: error recovery around a `Missing` node can
@@ -400,7 +408,8 @@ fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool 
     // An anonymous class's method is declared inside its creating method's
     // body, so its own declaration is read, not the creating method's.
     if func.inner_class(db).is_some() {
-        return vlie_hir_queries::anonymous_method_item(db, func).is_some_and(|f| f.return_type.is_some());
+        return vlie_hir_queries::anonymous_method_item(db, func)
+            .is_some_and(|f| f.return_type.is_some());
     }
     let Some(sf) = db.lookup_file(func.file(db)) else {
         return false;

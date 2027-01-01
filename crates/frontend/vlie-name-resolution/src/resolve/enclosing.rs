@@ -9,8 +9,8 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smallvec::{SmallVec, smallvec};
 use smol_str::SmolStr;
-use vlie_item_tree::Name;
 use vlie_hir_queries::{BindingId, BodyWithSourceMap, FunctionLoc, ImplicitReceiverKind, ScopeIdx};
+use vlie_item_tree::Name;
 use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -176,12 +176,15 @@ pub(super) fn anonymous_class_scope<'db>(
         let mut outermost = class;
         for layer in class_layers(&creator_body.body, class) {
             let owner = match layer {
-                InnerClass::Anonymous(anon_idx) => {
-                    Some(vlie_hir_queries::anonymous_class_type_id(db, creator, anon_idx))
-                }
-                InnerClass::Local(local_index) => {
-                    vlie_hir_queries::local_class_type_id(db, &creator_body.body, creator, local_index)
-                }
+                InnerClass::Anonymous(anon_idx) => Some(vlie_hir_queries::anonymous_class_type_id(
+                    db, creator, anon_idx,
+                )),
+                InnerClass::Local(local_index) => vlie_hir_queries::local_class_type_id(
+                    db,
+                    &creator_body.body,
+                    creator,
+                    local_index,
+                ),
             };
             if let Some(owner) = owner {
                 if is_kotlin && want_values && !kotlin_call_classifiers {
@@ -499,18 +502,24 @@ pub(super) fn members_of_enclosing<'db>(
         }
         if is_kotlin && include_types {
             let alias = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new(name));
-            let found = vlie_declarations_kotlin::enclosing_type_alias_named(db, from_file, &[owner], &alias)
-                .filter(|&alias| {
-                    !kotlin_call_classifiers
-                        || vlie_declarations_kotlin::type_alias_api_availability(db, from_file, alias).available_at(
+            let found = vlie_declarations_kotlin::enclosing_type_alias_named(
+                db,
+                from_file,
+                &[owner],
+                &alias,
+            )
+            .filter(|&alias| {
+                !kotlin_call_classifiers
+                    || vlie_declarations_kotlin::type_alias_api_availability(db, from_file, alias)
+                        .available_at(
                             vlie_salsa::kotlin_api_version(db, from_file),
                             vlie_declaration_index::KotlinApiUseSite::Read,
                         )
-                })
-                .and_then(|alias| kotlin_scopes::aliased_class(db, from_file, alias))
-                .map(|class| smallvec![ResolvedName::Type(class)])
-                .map(keep)
-                .unwrap_or_default();
+            })
+            .and_then(|alias| kotlin_scopes::aliased_class(db, from_file, alias))
+            .map(|class| smallvec![ResolvedName::Type(class)])
+            .map(keep)
+            .unwrap_or_default();
             if !found.is_empty() {
                 return found;
             }
@@ -531,15 +540,16 @@ fn extend_nested_types<'db>(
     out: &mut SmallVec<[ResolvedName<'db>; 1]>,
 ) {
     let view = vlie_declaration_index::ClassViewKey::of_file(db, from_file);
-    let nested: SmallVec<[TypeId<'db>; 1]> =
-        if let Some(own) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, name) {
-            smallvec![own]
-        } else {
-            crate::inherited_nested_types_in(db, view, owner, name)
-                .into_iter()
-                .map(|(class, _)| class)
-                .collect()
-        };
+    let nested: SmallVec<[TypeId<'db>; 1]> = if let Some(own) =
+        vlie_declaration_index::declared_nested_type_id_in(db, view, owner, name)
+    {
+        smallvec![own]
+    } else {
+        crate::inherited_nested_types_in(db, view, owner, name)
+            .into_iter()
+            .map(|(class, _)| class)
+            .collect()
+    };
     out.extend(
         nested
             .into_iter()

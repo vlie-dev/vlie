@@ -3,7 +3,6 @@
 
 use vlie_lsp_scheduling::priority::PriorityLayer;
 
-
 /// REQ-1300, REQ-8796: the background budget is one smaller than the
 /// job count, at least one, and never more than half the guard's limit
 /// of 16 live snapshots, so a 16-CPU host's background work leaves an

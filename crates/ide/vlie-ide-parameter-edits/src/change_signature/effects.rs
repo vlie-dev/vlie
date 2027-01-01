@@ -10,8 +10,8 @@
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
-use vlie_item_tree::{Item, MemberItem, Modifiers};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{Item, MemberItem, Modifiers};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken, positioning::significant_range};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind::{self, *};
@@ -272,9 +272,9 @@ impl Evaluation<'_> {
             THIS_EXPR | SUPER_EXPR | KT_THIS_EXPR | KT_SUPER_EXPR
         ) || self.names_type(&receiver)
             || node.kind() == KT_DOT_EXPR
-                && self
-                    .ty(&receiver)
-                    .is_some_and(|ty| ty.nullability(self.db) == vlie_type_model::Nullability::NotNull);
+                && self.ty(&receiver).is_some_and(|ty| {
+                    ty.nullability(self.db) == vlie_type_model::Nullability::NotNull
+                });
         if !known {
             effects |= Effects::THROW;
         }
@@ -483,7 +483,10 @@ impl Evaluation<'_> {
             .binding_source(*binding)
             .and_then(Option::as_ref)
             .and_then(|ptr| {
-                ptr.node_in_file(self.root, vlie_hir_queries::body_base_offset(self.db, *body_owner))
+                ptr.node_in_file(
+                    self.root,
+                    vlie_hir_queries::body_base_offset(self.db, *body_owner),
+                )
             });
         let Some(declaration) = declaration else {
             // The implicit `it` of a lambda has no declaration.

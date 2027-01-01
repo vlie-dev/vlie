@@ -25,9 +25,9 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_core::FileId;
 use vlie_item_tree::persist::PerFileIndex;
 use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
+use vlie_library_index::{LibrarySymbolEntry, LibrarySymbolIndex};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_store::Table;
-use vlie_library_index::{LibrarySymbolEntry, LibrarySymbolIndex};
 
 use vlie_ide_symbol_queries::scope::SearchScope;
 use vlie_ide_symbol_queries::structure::{Symbol, SymbolKind, document_symbols};
@@ -124,12 +124,14 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {
     let package = vlie_ide_symbol_queries::navigation::file_package(db, file);
     let file_id = file.file_id(db);
     let mut out = Vec::new();
-    let mut stack: Vec<(Symbol, SmolStr)> =
-        document_symbols(db, &vlie_ide_symbol_queries::document::SyntaxDocument::File(file))
-            .into_iter()
-            .rev()
-            .map(|symbol| (symbol, package.clone()))
-            .collect();
+    let mut stack: Vec<(Symbol, SmolStr)> = document_symbols(
+        db,
+        &vlie_ide_symbol_queries::document::SyntaxDocument::File(file),
+    )
+    .into_iter()
+    .rev()
+    .map(|symbol| (symbol, package.clone()))
+    .collect();
     while let Some((symbol, container)) = stack.pop() {
         let Symbol {
             name,
@@ -649,8 +651,10 @@ fn rank(
                         },
                     );
                 };
-                let archived =
-                    vlie_item_tree::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
+                let archived = vlie_item_tree::persist::with_archived::<OutlineIndex, _>(
+                    db,
+                    source,
+                    |outline| {
                         if let Some(s) = outline.0.get().get(slot)
                             && kind.is_none_or(|kind| {
                                 rkyv::deserialize::<SymbolKind, rkyv::rancor::Error>(&s.kind)
@@ -659,7 +663,8 @@ fn rank(
                         {
                             rank(s.name.as_str(), TextRange::from(&s.range).start());
                         }
-                    });
+                    },
+                );
                 if archived.is_none()
                     && let Some(s) = file_symbols(db, source).get(slot)
                     && kind.is_none_or(|kind| s.kind == kind)
@@ -923,5 +928,4 @@ mod tests {
         assert_eq!(score("İstanbulCity", "İC", &"İC".to_lowercase()), 900);
         assert!(!camel_case_matches("NullPointer", ""));
     }
-
 }

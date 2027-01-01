@@ -644,8 +644,10 @@ impl ServerState {
             .find(|folder| Vfs::canonical_path(folder) == canonical)
             .ok_or(SessionError::Closed)?;
         // The command follows the user's list, whatever policy the editor set.
-        let trusted =
-            vlie_sync_dispatch::is_workspace_trusted_in(&canonical, self.trust_config_dir().as_deref());
+        let trusted = vlie_sync_dispatch::is_workspace_trusted_in(
+            &canonical,
+            self.trust_config_dir().as_deref(),
+        );
         // The editor and the command may name the folder by different paths.
         let of_folder = self
             .workspace

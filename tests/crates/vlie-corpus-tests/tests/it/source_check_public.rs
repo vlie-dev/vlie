@@ -47,7 +47,9 @@ struct CheckOutput {
 
 impl CheckOutput {
     fn report(&self) -> &Value {
-        self.report.as_ref().unwrap_or_else(|| panic!("no report: {}", self.stderr))
+        self.report
+            .as_ref()
+            .unwrap_or_else(|| panic!("no report: {}", self.stderr))
     }
 
     fn project(&self) -> &Value {
@@ -121,9 +123,11 @@ fn load_reads_a_valid_allowlist() {
         return;
     }
     let scratch = Scratch::new();
-    scratch.allowlist(r#"{"schema_version": 1, "entries": [
+    scratch.allowlist(
+        r#"{"schema_version": 1, "entries": [
         {"match": "kotlin/foo.kt", "suppress": ["diagnostics"], "reason": "intentionally invalid"}
-    ]}"#);
+    ]}"#,
+    );
     let source = scratch.source("kotlin/foo.kt", "fun f() = return 1");
     let output = scratch.run(&source);
     assert!(output.unit()["diagnostics"].as_array().unwrap().is_empty());
@@ -156,7 +160,11 @@ fn load_rejects_non_cache_paths_in_both_match_forms() {
             });
             scratch.allowlist(&json.to_string());
             let result = scratch.run(scan);
-            assert!(!result.success && result.stderr.contains("invalid allowlist"), "{json}: {}", result.stderr);
+            assert!(
+                !result.success && result.stderr.contains("invalid allowlist"),
+                "{json}: {}",
+                result.stderr
+            );
         }
     }
 }
@@ -192,9 +200,11 @@ fn load_rejects_an_entry_without_reason() {
     }
     let scratch = Scratch::new();
     let path = Path::new("missing.java");
-    scratch.allowlist(r#"{"schema_version": 1, "entries": [
+    scratch.allowlist(
+        r#"{"schema_version": 1, "entries": [
         {"match": "kotlin/foo.kt", "suppress": ["diagnostics"]}
-    ]}"#);
+    ]}"#,
+    );
     let result = scratch.run(path);
     assert!(!result.success && result.stderr.contains("reason"));
 }
@@ -281,7 +291,8 @@ fn load_rejects_unknown_fields_missing_entries_bad_version_and_invalid_suppressi
         let result = scratch.run(path);
         assert!(
             !result.success && result.stderr.contains("invalid allowlist"),
-            "expected Err for {label}: {json}: {}", result.stderr
+            "expected Err for {label}: {json}: {}",
+            result.stderr
         );
     }
 }
@@ -317,14 +328,29 @@ fn mixed_bundle_dispatches_diagnostics_and_hir_by_unit_language() {
         return;
     }
     let scratch = Scratch::new();
-    let file = scratch.file("bundle.java", "// FILE: A.java\nclass A { void m() {} int x = ; }\n\
-            // FILE: B.kt\nfun f() = return 1\nfun g() {}\n");
+    let file = scratch.file(
+        "bundle.java",
+        "// FILE: A.java\nclass A { void m() {} int x = ; }\n\
+            // FILE: B.kt\nfun f() = return 1\nfun g() {}\n",
+    );
     let output = scratch.run(&file);
     let report = output.project();
     let units = report["units"].as_array().unwrap();
     assert_eq!(units.len(), 2);
-    assert!(units[0]["diagnostics"].as_array().unwrap().iter().any(|d| d["code"].as_str().unwrap().starts_with('J')));
-    assert!(units[1]["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "K20002"));
+    assert!(
+        units[0]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"].as_str().unwrap().starts_with('J'))
+    );
+    assert!(
+        units[1]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "K20002")
+    );
     assert_eq!(report["hir_functions"], 3);
 }
 
@@ -339,7 +365,10 @@ fn a_tree_that_keeps_every_byte_round_trips_for_each_language() {
     ] {
         let scratch = Scratch::new();
         let file = scratch.file(name, source);
-        assert!(scratch.run(&file).unit()["roundtrip_failure"].is_null(), "{name}");
+        assert!(
+            scratch.run(&file).unit()["roundtrip_failure"].is_null(),
+            "{name}"
+        );
     }
 }
 
@@ -375,9 +404,22 @@ fn allowlist_suppression_counts_withheld_diagnostics() {
     let open = scratch.run(&file);
     scratch.allowlist(SUPPRESSION);
     let suppressed = scratch.run(&file);
-    assert!(suppressed.unit()["diagnostics"].as_array().unwrap().is_empty());
-    assert_eq!(suppressed.unit()["diagnostics_suppressed"], open.unit()["diagnostics"].as_array().unwrap().len());
-    assert!(suppressed.unit()["diagnostics_suppressed"].as_u64().unwrap() > 0);
+    assert!(
+        suppressed.unit()["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        suppressed.unit()["diagnostics_suppressed"],
+        open.unit()["diagnostics"].as_array().unwrap().len()
+    );
+    assert!(
+        suppressed.unit()["diagnostics_suppressed"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
 }
 
 #[test]
@@ -388,7 +430,9 @@ fn the_first_parse_error_survives_allowlist_suppression() {
     let scratch = Scratch::new();
     let file = scratch.source("java/a.java", INVALID_JAVA);
     let open = scratch.run(&file);
-    let first = open.unit()["first_parse_error"].as_u64().expect("the source has parse errors");
+    let first = open.unit()["first_parse_error"]
+        .as_u64()
+        .expect("the source has parse errors");
     assert_eq!(open.unit()["parse_errors_allowlisted"], false);
     scratch.allowlist(SUPPRESSION);
     let listed = scratch.run(&file);
@@ -418,7 +462,12 @@ fn a_unit_with_a_parse_error_counts_its_error_nodes() {
     let file = scratch.file("A.java", INVALID_JAVA);
     let report = scratch.run(&file);
     assert!(!report.unit()["first_parse_error"].is_null());
-    assert!(report.unit()["structural_failures"].as_array().unwrap().is_empty());
+    assert!(
+        report.unit()["structural_failures"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let clean = scratch.file("A.java", "class A {}");
     assert_eq!(scratch.run(&clean).unit()["error_nodes"], 0);
 }
@@ -433,7 +482,12 @@ fn a_passing_project_writes_no_failure_artifacts() {
     let result = scratch.run(&source);
     assert!(result.success, "{}", result.stderr);
     assert!(result.unit()["roundtrip_failure"].is_null());
-    assert!(result.unit()["structural_failures"].as_array().unwrap().is_empty());
+    assert!(
+        result.unit()["structural_failures"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     assert!(!scratch.dir.path().join("failures").exists());
 }
 
@@ -466,9 +520,16 @@ fn a_scan_that_checks_no_unit_fails() {
     let scratch = Scratch::new();
     let first = scratch.source("kotlin/a.kts", "println(1)");
     let second = scratch.source("kotlin/b.kt", "// FILE: b.kts\nprintln(1)\n");
-    for (path, reason) in [(first, "unsupported file extension"), (second, "kts-only-bundle")] {
+    for (path, reason) in [
+        (first, "unsupported file extension"),
+        (second, "kts-only-bundle"),
+    ] {
         let result = scratch.run(&path);
-        assert!(!result.success && result.stderr.contains(reason), "{}", result.stderr);
+        assert!(
+            !result.success && result.stderr.contains(reason),
+            "{}",
+            result.stderr
+        );
     }
 }
 
@@ -505,12 +566,17 @@ fn an_allowlisted_invalid_file_is_not_a_false_positive() {
         return;
     }
     let scratch = Scratch::new();
-    scratch.allowlist(r#"{"schema_version": 1, "entries": [
+    scratch.allowlist(
+        r#"{"schema_version": 1, "entries": [
         {"match": "java/A.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
-    ]}"#);
+    ]}"#,
+    );
     let file = scratch.source("java/A.java", "class A { int y = ; }");
     let result = scratch.run(&file);
-    assert_eq!(result.project()["javac"]["outcome"], "allowlisted_false_positive");
+    assert_eq!(
+        result.project()["javac"]["outcome"],
+        "allowlisted_false_positive"
+    );
 }
 
 #[test]
@@ -519,7 +585,10 @@ fn a_split_bundle_is_not_compared_with_javac() {
         return;
     }
     let scratch = Scratch::new();
-    let file = scratch.source("java/A.java", "// FILE: A.java\nclass A {}\n// FILE: B.java\nclass B {}\n");
+    let file = scratch.source(
+        "java/A.java",
+        "// FILE: A.java\nclass A {}\n// FILE: B.java\nclass B {}\n",
+    );
     let result = scratch.run(&file);
     assert_eq!(result.project()["units"].as_array().unwrap().len(), 2);
     assert!(result.project()["javac"].is_null());

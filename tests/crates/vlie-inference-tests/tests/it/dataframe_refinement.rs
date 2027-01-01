@@ -228,8 +228,9 @@ fun use() {
                         panic!("expected a generated key schema")
                     };
                     let member = vlie_hir_queries::MemberId::new(*base, 0);
-                    let (origin_file, range) = vlie_inference_bodies::schema_source_location(db, member)
-                        .expect("group key retains the original column declaration");
+                    let (origin_file, range) =
+                        vlie_inference_bodies::schema_source_location(db, member)
+                            .expect("group key retains the original column declaration");
                     assert_eq!(origin_file, file);
                     // Body source maps include trivia; navigation uses the
                     // significant range of the original expression.
@@ -250,8 +251,9 @@ fun use() {
             .map(|diagnostic| {
                 (
                     diagnostic.code(),
-                    negative_text[diagnostic.range + vlie_hir_queries::body_base_offset(db, function)]
-                        .trim(),
+                    negative_text
+                        [diagnostic.range + vlie_hir_queries::body_base_offset(db, function)]
+                    .trim(),
                 )
             })
             .collect();
@@ -273,8 +275,9 @@ fun use() {
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.code() == "K06004"
-                && negative_text[diagnostic.range + vlie_hir_queries::body_base_offset(db, function)]
-                    .trim()
+                && negative_text
+                    [diagnostic.range + vlie_hir_queries::body_base_offset(db, function)]
+                .trim()
                     == "labels")
     );
 }
@@ -371,8 +374,11 @@ fn dataframe_schema_identity_backdates_cross_file_reader() {
             initial_id,
             "schema type identity survives a source shift"
         );
-        let (_, range) = vlie_inference_bodies::schema_source_location(db, vlie_hir_queries::MemberId::new(id, 0))
-            .expect("column source after edit");
+        let (_, range) = vlie_inference_bodies::schema_source_location(
+            db,
+            vlie_hir_queries::MemberId::new(id, 0),
+        )
+        .expect("column source after edit");
         assert_eq!(&shifted[range], "\"labels\"");
         assert_eq!(
             usize::from(range.start()),

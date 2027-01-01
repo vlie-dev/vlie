@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use super::sync_gradle;
-use vlie_test_support::lacks;
 use vlie_sync_core::{ProjectConfig, SyncOptions};
+use vlie_test_support::lacks;
 
 /// Syncs a Gradle build and returns its model with the warnings reported.
 fn sync_with_warnings(root: &Path) -> (ProjectConfig, Vec<String>) {

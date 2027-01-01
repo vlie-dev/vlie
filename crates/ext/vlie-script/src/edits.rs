@@ -16,10 +16,10 @@ use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_core::FileId;
 use vlie_extension_starlark::Stability;
-use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_ide_rename::file_moves::{FileMove, PackageName, moved_files};
 use vlie_ide_edit::imports::ImportBlock;
 use vlie_ide_edit::transaction::RefactoringTransaction;
+use vlie_ide_rename::file_moves::{FileMove, PackageName, moved_files};
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::api::{Me, Method, Param, Pass, Type};
 use crate::declaration::DeclarationValue;

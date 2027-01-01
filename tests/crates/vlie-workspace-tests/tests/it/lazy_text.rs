@@ -141,7 +141,9 @@ fn lazy_database_matches_eager_analysis_and_skips_reads_on_persisted_hits() {
         vlie_store::Store::shared(store_dir.path()).unwrap(),
         &root,
     );
-    let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
+    let indexes = [vlie_item_tree::persist::erased::<
+        vlie_item_tree::persist::ItemTreeIndex,
+    >()];
     assert_eq!(
         vlie_item_tree::persist::persist(&eager_db, &store, &eager_units, &indexes).unwrap(),
         eager_units.len()
@@ -1008,7 +1010,9 @@ fn temporary_sources_preserve_and_release_persisted_reader_leases() {
         .iter()
         .filter_map(|&id| db.lookup_file(id))
         .collect();
-    let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
+    let indexes = [vlie_item_tree::persist::erased::<
+        vlie_item_tree::persist::ItemTreeIndex,
+    >()];
     let store = vlie_item_tree::persist::CheckoutStore::new(
         vlie_store::Store::shared(store_dir.path()).unwrap(),
         &root,

@@ -6,8 +6,8 @@
 
 use rowan::TextRange;
 use vlie_analysis::body_classes::{enclosing_body_class_at, is_class_body};
-use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_type_model::TypeKind;
 
@@ -119,7 +119,9 @@ impl<'db> NamePlace<'_, 'db> {
         members?;
         let class = enclosing_body_class_at(db, file, at)?;
         let written = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new(name));
-        let ty = vlie_inference_bodies::resolve_body_class_member_type(db, view, self.map, class, &written);
+        let ty = vlie_inference_bodies::resolve_body_class_member_type(
+            db, view, self.map, class, &written,
+        );
         match ty.kind(db) {
             TypeKind::Applied { base, .. } if !ty.has_error(db) => Some(*base),
             _ => None,

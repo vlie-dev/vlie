@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::Language;
-use vlie_salsa::SourceFile;
 use vlie_item_tree::{Item, Modifiers};
+use vlie_salsa::SourceFile;
 use vlie_salsa::TestDb;
 
 #[test]

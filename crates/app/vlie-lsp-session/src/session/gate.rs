@@ -14,9 +14,9 @@
 
 use std::time::Instant;
 
+use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
-use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
 
 use super::SessionError;
 use crate::guard::Update;

@@ -43,9 +43,9 @@ LSP 3.18 wire definitions:
 
 This specification defines Java and Kotlin semantic highlighting: the
 LSP legend (`tokenTypes` and `tokenModifiers`), lexical and semantic
-classification in `vlie_ide_semantic_tokens::semantic_tokens`, and relative 5-tuple
-encoding, `full/delta` diffing, `range` filtering, and refresh triggers
-in `vlie_lsp::semantic`.
+classification in `vlie_ide_semantic_tokens::semantic_tokens`, and
+relative 5-tuple encoding, `full/delta` diffing, `range` filtering, and
+refresh triggers in `vlie_lsp::semantic`.
 
 LSP framing belongs to `SPC-0260`, shared reference indexing
 (`file_references`) belongs to `SPC-0290`, and library document
@@ -64,7 +64,8 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ### Legend and LSP options
 
 `vlie_lsp::semantic::options` advertises `"full": {"delta": true}`,
-`"range": true`, and the legend from `vlie_ide_semantic_tokens::TOKEN_TYPES` and
+`"range": true`, and the legend from
+`vlie_ide_semantic_tokens::TOKEN_TYPES` and
 `vlie_ide_semantic_tokens::TOKEN_MODIFIERS`:
 
 | Index | Token type      | Current use                                                                 | Source fact                                           |
@@ -123,26 +124,27 @@ flowchart TD
  SORT --> ENC["vlie-lsp: encode 5-tuples / range split / SemanticCache delta"]
 ```
 
-`vlie_ide_semantic_tokens::semantic_tokens(db, document, within)` is a plain
-(non-Salsa) function returning non-overlapping `Vec<SemanticToken>` in
-source order: those that overlap `within`, or all of them. A token
-overlaps when it shares text with `within`, and it is returned whole, so
-the result for a range equals the full result restricted to such tokens,
-and an empty range gets none. The passes cover the whole tokens at the
-range's edges and the result is filtered after ordering, so a short
-template entry, `"$name"`, splits the same way as in a full result. For
-a range, the lexical pass walks only the CST subtrees that share text
-with it, the outline overlays only the declarations whose selection
-range does, `def_class` runs only for symbols with a reference range
-that does and for the functions an operator calls, because a closing
-bracket is written outside the range its call is recorded at, and the
-finality query runs only for bodies with a local named there, so a range
-request builds no control-flow graph for any other body. `file_symbols`,
-`file_references` and a library document's `document_symbols` outline
-still cover the whole file, so Salsa dependencies are the same with and
-without a range. Splitting lexical CST classification from the semantic
-overlay enables progressive highlighting as soon as `full_cst` exists
-while letting resolved semantic facts refine identifiers after indexing.
+`vlie_ide_semantic_tokens::semantic_tokens(db, document, within)` is a
+plain (non-Salsa) function returning non-overlapping
+`Vec<SemanticToken>` in source order: those that overlap `within`, or
+all of them. A token overlaps when it shares text with `within`, and it
+is returned whole, so the result for a range equals the full result
+restricted to such tokens, and an empty range gets none. The passes
+cover the whole tokens at the range's edges and the result is filtered
+after ordering, so a short template entry, `"$name"`, splits the same
+way as in a full result. For a range, the lexical pass walks only the
+CST subtrees that share text with it, the outline overlays only the
+declarations whose selection range does, `def_class` runs only for
+symbols with a reference range that does and for the functions an
+operator calls, because a closing bracket is written outside the range
+its call is recorded at, and the finality query runs only for bodies
+with a local named there, so a range request builds no control-flow
+graph for any other body. `file_symbols`, `file_references` and a
+library document's `document_symbols` outline still cover the whole
+file, so Salsa dependencies are the same with and without a range.
+Splitting lexical CST classification from the semantic overlay enables
+progressive highlighting as soon as `full_cst` exists while letting
+resolved semantic facts refine identifiers after indexing.
 
 1. **Pass 1 — Lexical (`lexical`)**: walks every token in
    `document.root(db)` (with `within`, every token that overlaps it)
@@ -194,10 +196,11 @@ while letting resolved semantic facts refine identifiers after indexing.
   carry. A local is `readonly` or else `mutable`: a Kotlin one as it is
   declared, a Java one when it is declared `final` or is effectively
   final (JLS 4.12.4), which
-  `vlie_cfg_queries::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
-  decides. A local function takes `async` and `extension` as it writes
-  them. A record component's name keeps its property class. A Kotlin use
-  whose binding names no syntax node gets no semantic class.
+  `vlie_cfg_queries::not_effectively_final_locals(db, body_owner)`
+  (`SPC-0620`) decides. A local function takes `async` and `extension`
+  as it writes them. A record component's name keeps its property class.
+  A Kotlin use whose binding names no syntax node gets no semantic
+  class.
 - **Resolved references**: at `FullSemantic`, iterates
   `file_references(db, file)` (`SPC-0290`) and classifies each resolved
   `DefKind` via `def_class`, including `DefKind::Package` as

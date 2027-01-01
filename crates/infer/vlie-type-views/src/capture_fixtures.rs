@@ -58,7 +58,8 @@ impl<'db> MutualCaptures<'db> {
 }
 
 fn class<'db>(db: &'db dyn Db, file: SourceFile, name: &str) -> TypeId<'db> {
-    vlie_declaration_index::resolve_type_id_from(db, file.file_id(db), "", name).expect("a declared class")
+    vlie_declaration_index::resolve_type_id_from(db, file.file_id(db), "", name)
+        .expect("a declared class")
 }
 
 fn applied<'db, const N: usize>(

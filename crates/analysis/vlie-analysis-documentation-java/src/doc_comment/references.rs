@@ -24,11 +24,11 @@ use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
 use super::{name_range, name_text, parameters, type_parameters};
+use vlie_analysis_declarations_java::checked::resolve_fqn;
 use vlie_analysis_documentation::documentation::java::{
     DocReferenceTargets, JavaDocScope, JavaDocTarget, doc_reference_targets,
 };
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
-use vlie_analysis_declarations_java::checked::resolve_fqn;
 
 /// The declarations of a file that carry a documentation comment javac
 /// reads, each with that comment and its start. The variables of one field
@@ -337,7 +337,10 @@ impl<'db> Reader<'_, 'db> {
             } => {
                 let db = self.cx.db();
                 let from = self.cx.file().file_id(db);
-                Some(vlie_name_resolution::constant::field_constant(db, from, *owner, *index).is_some())
+                Some(
+                    vlie_name_resolution::constant::field_constant(db, from, *owner, *index)
+                        .is_some(),
+                )
             }
             _ => Some(false),
         }

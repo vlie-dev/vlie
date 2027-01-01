@@ -430,9 +430,14 @@ fn sam_descriptor_adaptation_erases_raw_targets_and_preserves_partial_wildcard_b
         },
         Nullability::NotNull,
     );
-    let star_adapt =
-        SamDescriptorAdaptation::new(db, view, bounded_id, &[vlie_type_model::TypeArg::Star], None)
-            .expect("wildcard adaptation");
+    let star_adapt = SamDescriptorAdaptation::new(
+        db,
+        view,
+        bounded_id,
+        &[vlie_type_model::TypeArg::Star],
+        None,
+    )
+    .expect("wildcard adaptation");
     assert!(!star_adapt.is_raw());
     let adapted_bounded_param = star_adapt.adapt(db, view, m_param);
     assert!(

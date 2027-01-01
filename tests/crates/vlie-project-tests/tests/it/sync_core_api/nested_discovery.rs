@@ -3,9 +3,9 @@
 
 mod tests {
     use std::path::{Path, PathBuf};
-    use vlie_sync_core::{ProjectConfig, SyncError, SyncOptions};
     use vlie_sync_core::config::{CompilationConfig, ModuleConfig, SourceRootConfig};
     use vlie_sync_core::nested::{nested_build_roots, record_nested_failure};
+    use vlie_sync_core::{ProjectConfig, SyncError, SyncOptions};
 
     fn config(build_system: &str) -> ProjectConfig {
         ProjectConfig {
@@ -239,7 +239,13 @@ mod tests {
         ];
         outer.modules.push(maven);
 
-        record_nested_failure(&mut outer, Path::new("/r"), "nested/plugin", &SyncError::NoBuild, &SyncOptions::new(PathBuf::from("/r")));
+        record_nested_failure(
+            &mut outer,
+            Path::new("/r"),
+            "nested/plugin",
+            &SyncError::NoBuild,
+            &SyncOptions::new(PathBuf::from("/r")),
+        );
 
         assert!(outer.modules[0].compilations[0].classpath_incomplete);
         assert!(outer.modules[1].compilations[0].classpath_incomplete);

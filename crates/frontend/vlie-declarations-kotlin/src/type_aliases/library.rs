@@ -11,13 +11,15 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_binary_declarations::kotlin_model::{
     KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
+use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_type_model::Nullability;
 
-use vlie_declaration_index::decl_queries::{ClassViewKey, declared_nested_type_id_in, type_decl_in};
+use vlie_declaration_index::decl_queries::{
+    ClassViewKey, declared_nested_type_id_in, type_decl_in,
+};
 use vlie_item_tree::item_tree::Name;
 
 use super::expanded::{
@@ -186,7 +188,8 @@ impl<'db> LibraryLowerCtx<'_, 'db> {
                 };
                 values.push(lowered);
             }
-            let Some(decoded) = vlie_declaration_types::decode_function_type_parts(ty, values) else {
+            let Some(decoded) = vlie_declaration_types::decode_function_type_parts(ty, values)
+            else {
                 return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
             };
             let func = Arc::new(ExpandedAliasType::Function(Arc::new(
@@ -354,12 +357,15 @@ fn resolve_class_segments<'db>(
     top_simple: &str,
     nested_segments: &[&str],
 ) -> TypeId<'db> {
-    if let Some(top) = vlie_declaration_index::resolve_type_id_from(db, from, package, top_simple).or_else(|| {
-        vlie_declaration_index::kotlin_builtin_type_id_from(db, from, top_simple)
-            .filter(|id| id.fqn(db).package == package)
-    }) && let Some(resolved) = nested_segments.iter().try_fold(top, |owner, seg| {
-        declared_nested_type_id_in(db, view, owner, seg)
-    }) {
+    if let Some(top) = vlie_declaration_index::resolve_type_id_from(db, from, package, top_simple)
+        .or_else(|| {
+            vlie_declaration_index::kotlin_builtin_type_id_from(db, from, top_simple)
+                .filter(|id| id.fqn(db).package == package)
+        })
+        && let Some(resolved) = nested_segments.iter().try_fold(top, |owner, seg| {
+            declared_nested_type_id_in(db, view, owner, seg)
+        })
+    {
         return resolved;
     }
 
@@ -410,12 +416,15 @@ fn resolve_metadata_class_id<'db>(
         .map(|tail| tail.split('$').filter(|s| !s.is_empty()).collect())
         .unwrap_or_default();
 
-    if let Some(top) = vlie_declaration_index::resolve_type_id_from(db, from, package, top_simple).or_else(|| {
-        vlie_declaration_index::kotlin_builtin_type_id_from(db, from, top_simple)
-            .filter(|id| id.fqn(db).package == package)
-    }) && let Some(resolved) = nested_segments.iter().try_fold(top, |owner, seg| {
-        declared_nested_type_id_in(db, view, owner, seg)
-    }) {
+    if let Some(top) = vlie_declaration_index::resolve_type_id_from(db, from, package, top_simple)
+        .or_else(|| {
+            vlie_declaration_index::kotlin_builtin_type_id_from(db, from, top_simple)
+                .filter(|id| id.fqn(db).package == package)
+        })
+        && let Some(resolved) = nested_segments.iter().try_fold(top, |owner, seg| {
+            declared_nested_type_id_in(db, view, owner, seg)
+        })
+    {
         return resolved;
     }
 
@@ -424,10 +433,12 @@ fn resolve_metadata_class_id<'db>(
         for split in 0..dot_parts.len() - 1 {
             let pkg = dot_parts[..split].join(".");
             let top_name = dot_parts[split];
-            let Some(top) = vlie_declaration_index::resolve_type_id_from(db, from, &pkg, top_name).or_else(|| {
-                vlie_declaration_index::kotlin_builtin_type_id_from(db, from, top_name)
-                    .filter(|id| id.fqn(db).package == pkg)
-            }) else {
+            let Some(top) = vlie_declaration_index::resolve_type_id_from(db, from, &pkg, top_name)
+                .or_else(|| {
+                    vlie_declaration_index::kotlin_builtin_type_id_from(db, from, top_name)
+                        .filter(|id| id.fqn(db).package == pkg)
+                })
+            else {
                 continue;
             };
             if let Some(resolved) = dot_parts[split + 1..].iter().try_fold(top, |owner, seg| {

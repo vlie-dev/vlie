@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use vlie_bench_harness::facts::{Facts, derive};
 use vlie_bench_harness::facts::schema::{Pos, Span};
+use vlie_bench_harness::facts::{Facts, derive};
 
 const SAMPLE: &str = include_str!("../fixtures/facts-sample.jsonl");
 

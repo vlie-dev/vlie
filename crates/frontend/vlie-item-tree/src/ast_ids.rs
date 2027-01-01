@@ -272,8 +272,6 @@ mod tests {
         }
     }
 
-
-
     #[test]
     fn java_type_annotations_belong_to_the_nested_type() {
         let source = "class C { List<@NonNull String> items; }";
@@ -284,6 +282,4 @@ mod tests {
         assert_eq!(annotation.name.as_str(), "NonNull");
         assert!(source[*range].ends_with("String"));
     }
-
-
 }

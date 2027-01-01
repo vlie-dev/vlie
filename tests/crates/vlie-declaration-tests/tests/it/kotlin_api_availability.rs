@@ -5,10 +5,13 @@
 
 use smol_str::SmolStr;
 use vlie_core::KotlinVersion;
-use vlie_salsa::TestDb;
-use vlie_declaration_index::{ClassViewKey, KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion, source_api_availability, source_property_api_availability};
+use vlie_declaration_index::{
+    ClassViewKey, KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion,
+    source_api_availability, source_property_api_availability,
+};
 use vlie_item_tree::item_tree::{Annotation, AnnotationArgument, Item, Name};
 use vlie_item_tree::queries::item_tree;
+use vlie_salsa::TestDb;
 
 fn src_ann(
     qualifier: Option<&[&str]>,
@@ -192,7 +195,8 @@ fn stdlib_builtins_and_classfile_declarations_expose_api_availability() {
 
     // `.kotlin_builtins` class declaration: `@SinceKotlin("2.1") class AtomicInt`.
     let atomic_int =
-        vlie_declaration_index::classpath_type_id(db, "kotlin.concurrent.atomics", "AtomicInt").unwrap();
+        vlie_declaration_index::classpath_type_id(db, "kotlin.concurrent.atomics", "AtomicInt")
+            .unwrap();
     let atomic_decl = vlie_declaration_index::type_decl(db, atomic_int);
     assert_eq!(
         atomic_decl.kotlin_api_availability(db).property,

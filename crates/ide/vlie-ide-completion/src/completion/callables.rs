@@ -9,12 +9,12 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::Item;
 use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
 use vlie_inference_bodies::ExtensionKind;
+use vlie_item_tree::Item;
+use vlie_name_completion::CompletionCandidateKind;
 use vlie_parse_queries::positioning::significant_token_before;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
-use vlie_name_completion::CompletionCandidateKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;
@@ -197,7 +197,8 @@ fn item<'db>(
     let mut parameters = Vec::new();
     let (kind, detail, snippet, symbol) = match kind {
         ExtensionKind::Function => {
-            let (_, params) = vlie_ide_declaration_rendering::render::call_parameters(db, view, member, true);
+            let (_, params) =
+                vlie_ide_declaration_rendering::render::call_parameters(db, view, member, true);
             parameters = params
                 .iter()
                 .map(|(_, ty)| type_ref_text(ty, true))
@@ -347,7 +348,8 @@ pub(super) fn object_members<'db>(
         let kind = crate::navigation::type_decl(db, site.access.view, owner).kind(db);
         matches!(
             kind,
-            vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+            vlie_declaration_types::DeclKind::Object
+                | vlie_declaration_types::DeclKind::CompanionObject
         )
         .then_some(owner)
     });

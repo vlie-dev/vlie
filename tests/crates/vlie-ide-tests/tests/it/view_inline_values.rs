@@ -111,8 +111,7 @@ fn statement_and_closing_brace_stops_keep_the_current_scope() {
 
 #[test]
 fn an_inner_method_names_its_captures() {
-    let text =
-        "class A { void f(int x) {\n class B { int g(int y) {\n return x + y;\n } }\n } }";
+    let text = "class A { void f(int x) {\n class B { int g(int y) {\n return x + y;\n } }\n } }";
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();

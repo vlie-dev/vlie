@@ -4,8 +4,8 @@
 mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use vlie_sync_core::{ProjectConfig, SyncOptions};
     use vlie_sync_core::capture::{CaptureKit, collect, drop_recompiled, load_captured};
+    use vlie_sync_core::{ProjectConfig, SyncOptions};
 
     /// The plugin turns itself off on a javac whose internals it can't
     /// reach, here one started without the exports it reads, and the sync's

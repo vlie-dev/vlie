@@ -176,9 +176,12 @@ async fn panicking_request_handler_answers_internal_error_and_server_keeps_servi
                 panic!("sync handler exploded");
             })
             .request::<SnapshotPanic, _>(|state, _| {
-                vlie_lsp_session::executor::request_snapshot::<SnapshotPanic, Value, _>(state, |_| {
-                    panic!("snapshot worker exploded");
-                })
+                vlie_lsp_session::executor::request_snapshot::<SnapshotPanic, Value, _>(
+                    state,
+                    |_| {
+                        panic!("snapshot worker exploded");
+                    },
+                )
             });
     });
 

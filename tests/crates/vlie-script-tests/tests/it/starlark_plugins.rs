@@ -828,7 +828,6 @@ fn a_class_a_configuration_file_reaches_is_a_candidate() {
     assert!(matches!(&out.facts[..], [Fact::Report { message, .. }] if message == "a = b"));
 }
 
-
 /// REQ-8810: no name that reaches the file system, network, clock, random
 /// numbers, environment, or processes is bound in a plugin.
 #[test]
@@ -1082,7 +1081,10 @@ fn a_large_return_value_is_measured_when_the_call_ends() {
 /// REQ-8813: an entry file of more than `MAX_SOURCE_BYTES` is refused.
 #[test]
 fn an_entry_file_past_the_size_limit_is_refused() {
-    let source = format!("#{}\n", "x".repeat(vlie_extension_starlark::manifest::MAX_SOURCE_BYTES));
+    let source = format!(
+        "#{}\n",
+        "x".repeat(vlie_extension_starlark::manifest::MAX_SOURCE_BYTES)
+    );
     assert!(matches!(
         Extension::from_files(MANIFEST, &source),
         Err(LoadError::TooLarge)
@@ -1162,7 +1164,9 @@ fn nesting_without_brackets_is_refused_before_parsing() {
 fn an_f_string_is_refused_before_parsing() {
     for (prefix, quote) in [("f", "\""), ("fr", "'"), ("f", "\"\"\"")] {
         let source = format!("Y = 1\nX = {prefix}{quote}{{{}", "[".repeat(500_000));
-        let Err(LoadError::Starlark(message)) = vlie_extension_starlark::sandbox::parse("f.star", &source) else {
+        let Err(LoadError::Starlark(message)) =
+            vlie_extension_starlark::sandbox::parse("f.star", &source)
+        else {
             panic!("{prefix}{quote} was read");
         };
         assert!(message.contains("f.star:2"), "{message}");
@@ -1233,8 +1237,6 @@ fn a_long_file_of_shallow_statements_is_not_deep() {
     let source = format!("{functions}X = [{items}]\n");
     assert!(vlie_extension_starlark::sandbox::parse("long.star", &source).is_ok());
 }
-
-
 
 #[test]
 fn kotlin_api_round_trip() {
@@ -1518,7 +1520,9 @@ description = "How many to transform."
     assert_eq!(transform.args.args().len(), 1);
     assert_eq!(
         transform.applies_to.unwrap(),
-        [vlie_extension_abi::FilePrecondition::Name("p.Clock.now".into())]
+        [vlie_extension_abi::FilePrecondition::Name(
+            "p.Clock.now".into()
+        )]
     );
     assert!(matches!(
         Manifest::parse(&source.replace("transform-callers", "callers")),

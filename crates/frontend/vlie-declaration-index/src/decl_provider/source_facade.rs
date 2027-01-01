@@ -10,7 +10,9 @@ use smol_str::format_smolstr;
 use vlie_core::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName};
 
-use vlie_item_tree::item_tree::{Annotation, FunctionItem, Item, ItemTree, Modifiers, Name, Visibility};
+use vlie_item_tree::item_tree::{
+    Annotation, FunctionItem, Item, ItemTree, Modifiers, Name, Visibility,
+};
 
 use super::kotlin_api::{
     KotlinApiAvailability, source_api_availability, source_property_api_availability,

@@ -17,23 +17,23 @@ mod signature;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_parse_queries::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
 use vlie_binary_declarations::kotlin_model::{
     KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinValueParameter,
 };
+use vlie_parse_queries::SyntaxNode;
+use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
 
-use vlie_declaration_types::{MemberDecl, MemberDeclKind, kotlin_metadata_type_ref};
+use signature::{Binding, Erased, Fit, Scope};
+use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_index::decl_provider::TypeDecl;
 use vlie_declaration_index::declaration_resolver::{DirectSupertypes, supertypes_in};
+use vlie_declaration_types::ItemLoc;
+use vlie_declaration_types::{MemberDecl, MemberDeclKind, kotlin_metadata_type_ref};
+use vlie_item_tree::DeclarationNodeTable;
 use vlie_item_tree::item_tree::{
     ClassItem, FunctionItem, ItemTree, MemberItem, Modifiers, Name, ParamItem, PropertyItem,
     TypeParam, TypeRef, Visibility,
 };
-use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::DeclarationNodeTable;
-use vlie_declaration_types::ItemLoc;
-use signature::{Binding, Erased, Fit, Scope};
 
 /// What an override is: a function, which a supertype declares under its
 /// name, or a property, which a Java or class-file supertype declares as its
@@ -506,7 +506,8 @@ impl Candidates<'_, '_> {
     fn overridden(&self) -> Option<MemberDecl> {
         let kind = self.overriding.kind;
         let name = self.overriding.name;
-        let getter = (kind == OverrideKind::Property).then(|| vlie_item_tree::jvm_names::getter_name(name));
+        let getter =
+            (kind == OverrideKind::Property).then(|| vlie_item_tree::jvm_names::getter_name(name));
         std::iter::once(name)
             .chain(getter.as_deref())
             .find_map(|wanted_name| {
@@ -702,7 +703,8 @@ impl<'db> Written<'db> {
         };
         Self {
             file: source.map(|(file, _)| file),
-            tree: source.map(|(_, source)| &**vlie_declaration_index::declarations_in(db, key, source)),
+            tree: source
+                .map(|(_, source)| &**vlie_declaration_index::declarations_in(db, key, source)),
             kotlin: source.is_some_and(|(_, source)| source.language(db).is_kotlin()),
         }
     }

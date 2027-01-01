@@ -30,7 +30,6 @@ fn compute_fix_with_options(
     compute_refactoring_with_options(PROVIDERS, db, file, data, options, refactor_options)
 }
 
-
 #[path = "extract_local/constants.rs"]
 mod constants;
 #[path = "extract_local/movement.rs"]
@@ -62,8 +61,7 @@ fn extracts_before_statement_and_avoids_existing_name() {
         db.seal_workspace();
         let actions = ExtractLocal.offer_range(db.db(), file, range(text, "12 + 30"));
         let action = &actions[0].1;
-        let tx =
-            compute_fix(db.db(), file, action, &FormatOptions::default()).unwrap();
+        let tx = compute_fix(db.db(), file, action, &FormatOptions::default()).unwrap();
         assert_eq!(
             vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits),
             expected
@@ -96,8 +94,7 @@ fn replaces_repeated_literal_arithmetic_in_one_block() {
             .iter()
             .find(|(title, _)| title.contains("replace all"))
             .unwrap();
-        let tx =
-            compute_fix(db.db(), file, &all.1, &FormatOptions::default()).unwrap();
+        let tx = compute_fix(db.db(), file, &all.1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits);
         assert_eq!(edited.matches("12 + 30").count(), 1, "{edited}");
     }
@@ -208,8 +205,7 @@ fn a_getter_supplies_the_name_and_settings_control_final() {
         file,
         TextRange::at((selected as u32).into(), rowan::TextSize::of("getFoo()")),
     );
-    let tx =
-        compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+    let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
     let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
     assert!(edited.contains("int foo2 = getFoo();"), "{edited}");
     assert!(!edited.contains("final int foo2"), "{edited}");
@@ -272,11 +268,10 @@ fn var_is_only_available_for_an_unwritable_type_at_a_supported_release() {
             "Java {release}, use_var={enabled}"
         );
         if expected {
-            let tx =
-                compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default())
-                    .unwrap();
+            let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
             assert!(
-                vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits).contains("final var ")
+                vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits)
+                    .contains("final var ")
             );
         }
     }
@@ -304,8 +299,7 @@ fn extraction_preserves_internal_and_surrounding_comments() {
     let (db, file) = TestDb::single_java(source);
     let actions =
         ExtractLocal.offer_range(db.db(), file, range(source, "12 /* keep this too */ + 30"));
-    let tx =
-        compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+    let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
     let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
     assert_eq!(
         edited,
@@ -333,8 +327,7 @@ fn replaces_repeated_reads_within_one_statement() {
             .iter()
             .find(|(title, _)| title.contains("replace all"))
             .unwrap();
-        let tx =
-            compute_fix(db.db(), file, &action.1, &FormatOptions::default()).unwrap();
+        let tx = compute_fix(db.db(), file, &action.1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits);
         assert_eq!(edited.matches("n + 1").count(), 1, "{edited}");
     }
@@ -396,8 +389,7 @@ fn an_outer_evaluation_dominates_nested_occurrences() {
                 .iter()
                 .find(|(title, _)| title.contains("replace all"))
                 .unwrap_or_else(|| panic!("{source}: {actions:?}"));
-            let tx = compute_fix(db.db(), file, &all.1, &FormatOptions::default())
-                .unwrap();
+            let tx = compute_fix(db.db(), file, &all.1, &FormatOptions::default()).unwrap();
             let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
             assert_eq!(edited.matches("n + 1").count(), 1, "{edited}");
             assert!(
@@ -444,8 +436,7 @@ fn extracts_from_kotlin_call_statements_and_script_statements() {
         let file = db.add_file_lang(source, language).0;
         db.seal_workspace();
         let actions = ExtractLocal.offer_range(db.db(), file, range(source, "12 + 30"));
-        let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default())
-            .unwrap();
+        let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
         assert!(edited.contains("val int = 12 + 30"), "{edited}");
         assert!(edited.contains("consume(int)"), "{edited}");
@@ -463,8 +454,7 @@ fn replace_all_setting_changes_the_default_action() {
         });
     let actions = ExtractLocal.offer_range(db.db(), file, range(source, "n + 1"));
     assert_eq!(actions.len(), 1);
-    let tx =
-        compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
+    let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
     assert_eq!(
         vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits)
             .matches("n + 1")
@@ -515,8 +505,7 @@ fn extraction_preserves_kotlin_numeric_and_generic_contexts_and_imports() {
         db.seal_workspace();
         let actions = ExtractLocal.offer_range(db.db(), file, range(source, selected));
         assert!(!actions.is_empty(), "{source}");
-        let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default())
-            .unwrap();
+        let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
         assert!(edited.starts_with("import p.Helper"), "{edited}");
         if language.is_kotlin() {
@@ -530,8 +519,7 @@ fn extraction_preserves_kotlin_numeric_and_generic_contexts_and_imports() {
     ] {
         let (db, file) = TestDb::single_kotlin(source);
         let actions = ExtractLocal.offer_range(db.db(), file, range(source, "12"));
-        let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default())
-            .unwrap();
+        let tx = compute_fix(db.db(), file, &actions[0].1, &FormatOptions::default()).unwrap();
         let edited = vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits);
         assert!(edited.contains(": Long = 12"), "{edited}");
     }
@@ -584,14 +572,9 @@ fn option_overrides_rename_and_validate_options() {
         let actions = ExtractLocal.offer_range(db.db(), file, range(text, "12 + 30"));
         let action = &actions[0].1;
 
-        let tx = compute_fix_with_options(
-            db.db(),
-            file,
-            action,
-            &FormatOptions::default(),
-            &options,
-        )
-        .unwrap();
+        let tx =
+            compute_fix_with_options(db.db(), file, action, &FormatOptions::default(), &options)
+                .unwrap();
         let edited = vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits);
         assert!(edited.contains(expected_decl), "{edited}");
         assert!(edited.contains("return sum"), "{edited}");
@@ -760,7 +743,9 @@ fn use_var_option_controls_anonymous_class_offer_and_error() {
         &opt_true,
     )
     .unwrap();
-    assert!(vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits).contains("final var "));
+    assert!(
+        vlie_ide_edit::transaction::apply(source, &tx.file_edits[0].edits).contains("final var ")
+    );
 
     // With config `use_var = true`, passing `--option use_var=false` returns InvalidOption.
     db.db_mut()

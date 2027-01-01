@@ -231,8 +231,9 @@ fn collect_bare_callables<'db>(
         match shape {
             UseShape::Call(Some((func, call))) => {
                 let targets: Vec<_> = non_extensions.iter().map(|(_, target)| *target).collect();
-                let accepted =
-                    vlie_inference_bodies::callables_applicable_to_call(db, func, call, None, &targets);
+                let accepted = vlie_inference_bodies::callables_applicable_to_call(
+                    db, func, call, None, &targets,
+                );
                 for ((found, _), matched) in non_extensions.into_iter().zip(accepted) {
                     if matched {
                         out.push(ImportCandidate::new(&found.package, &found.name, true));
@@ -261,7 +262,13 @@ fn collect_bare_callables<'db>(
     for receiver in receivers {
         let matches = match shape {
             UseShape::Call(Some((call_func, call))) if call_func == func => {
-                vlie_inference_bodies::callables_applicable_to_call(db, func, call, Some(receiver), &targets)
+                vlie_inference_bodies::callables_applicable_to_call(
+                    db,
+                    func,
+                    call,
+                    Some(receiver),
+                    &targets,
+                )
             }
             _ => vlie_inference_bodies::extensions_accepting(db, func, receiver, &targets),
         };
@@ -551,7 +558,8 @@ fn implicit_receivers_at<'db>(
     let gap = TextRange::empty(range.start());
     let cursor = crate::cursor_scope::cursor_scope(db, file, root, gap)?;
     let inferred = vlie_inference_bodies::inference(db, cursor.func);
-    let receivers = vlie_inference_bodies::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred);
+    let receivers =
+        vlie_inference_bodies::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred);
     (!receivers.is_empty()).then_some((cursor.func, receivers))
 }
 

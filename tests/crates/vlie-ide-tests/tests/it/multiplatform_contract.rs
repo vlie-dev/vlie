@@ -11,27 +11,27 @@ use vlie_core::{Language, TargetPlatform};
 use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFile, TestDb};
 
 use vlie_ide_completion::completion::{CompletionItem, completion};
-use vlie_ide_symbol_queries::document::SyntaxDocument;
-use {
-    vlie_ide_edit::fix_api::ActionKind,
-    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
-};
+use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets};
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_navigation_targets::navigation_ext::declaration;
-use vlie_ide_symbol_queries::implementation::implementation;
-use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets};
-use vlie_ide_symbol_queries::moniker::{MonikerKind, moniker};
-use {
-    vlie_ide_symbol_queries::navigation::{Destination, symbol_at},
-    vlie_ide_navigation_targets::navigation_ext::definition,
-};
-use vlie_ide_symbol_queries::references::find_references;
 use vlie_ide_rename::rename::rename;
 use vlie_ide_signature::signature_help;
+use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_ide_symbol_queries::implementation::implementation;
+use vlie_ide_symbol_queries::moniker::{MonikerKind, moniker};
+use vlie_ide_symbol_queries::references::find_references;
 use {
     vlie_ide_declaration_rendering::documentation_targets::document_link_destination,
     vlie_ide_navigation_targets::structure_links::document_links,
     vlie_ide_symbol_queries::structure::highlights,
+};
+use {
+    vlie_ide_edit::fix_api::ActionKind,
+    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+};
+use {
+    vlie_ide_navigation_targets::navigation_ext::definition,
+    vlie_ide_symbol_queries::navigation::{Destination, symbol_at},
 };
 
 const COMMON: &str = "common";
@@ -563,13 +563,18 @@ fn a_type_alias_has_one_identity_in_refining_views() {
         let file = views.view(path, JVM).0;
         let at = TextSize::try_from(file.content(db).rfind(name).unwrap()).unwrap();
         let symbol = symbol_at(db, file, at).unwrap();
-        let vlie_hir_queries::DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Source { file, .. }) = symbol
+        let vlie_hir_queries::DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Source {
+            file,
+            ..
+        }) = symbol
         else {
             panic!("expected source alias");
         };
         assert_eq!(file, views.view("Shared.kt", COMMON).1);
         let target = vlie_ide_navigation_targets::target::canonical_target(db, symbol).unwrap();
-        assert!(vlie_ide_navigation_targets::target::resolve_target(db, &target).ok() == Some(symbol));
+        assert!(
+            vlie_ide_navigation_targets::target::resolve_target(db, &target).ok() == Some(symbol)
+        );
     }
 }
 

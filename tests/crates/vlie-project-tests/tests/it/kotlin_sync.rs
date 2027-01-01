@@ -22,7 +22,10 @@ fn v2_release_survives_kotlin_schema_upgrade() {
     let compiler = config.modules[0].compiler.as_ref().unwrap();
     assert_eq!(compiler.java_release, Some(17));
     assert_eq!(compiler.java_source, None);
-    assert_eq!(config.version, vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION);
+    assert_eq!(
+        config.version,
+        vlie_sync_dispatch::sync::PROJECT_CONFIG_VERSION
+    );
     assert_eq!(config.working_set, ["app"]);
 }
 

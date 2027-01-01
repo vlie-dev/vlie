@@ -17,6 +17,7 @@ use vlie_inference_receiver_lookup::java_accessor_shapes::Getters;
 use vlie_declaration_types::FieldScope;
 use vlie_inference_candidate_mapping_kotlin::value_member_lookup::select_field_for_use;
 use vlie_inference_candidate_mapping_kotlin::value_member_lookup::select_field_on_receiver_for_use;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast;
 use vlie_inference_functional::body_scope_type_lookup::bounds_fully_resolved;
 use vlie_inference_functional::body_scope_type_lookup::check_top_level_visible;
 use vlie_inference_functional::body_scope_type_lookup::class_name_type;
@@ -37,7 +38,6 @@ use vlie_inference_references_kotlin::path_and_field_attribution::package_qualif
 use vlie_inference_references_kotlin::path_and_field_attribution::record_selected_field;
 use vlie_inference_references_kotlin::path_and_field_attribution::report_missing_package_member;
 use vlie_inference_references_kotlin::path_and_field_attribution::resolve_field_on_narrowed;
-use vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast;
 use vlie_inference_type_attribution::member_type_projection::PackageProperty;
 use vlie_inference_type_attribution::member_type_projection::enum_constant_member;
 use vlie_inference_type_attribution::member_type_projection::every_class_is_declared;

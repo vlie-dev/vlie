@@ -3,7 +3,10 @@
 
 mod tests {
     use vlie_core::Language;
-    use vlie_fixtures::{KotlinTestSectionKind, parse_kotlin_testdata, split_kotlin_testdata_sections, strip_kotlin_diagnostic_markers};
+    use vlie_fixtures::{
+        KotlinTestSectionKind, parse_kotlin_testdata, split_kotlin_testdata_sections,
+        strip_kotlin_diagnostic_markers,
+    };
 
     #[test]
     fn strips_kotlin_diagnostic_markers_preserving_lines() {

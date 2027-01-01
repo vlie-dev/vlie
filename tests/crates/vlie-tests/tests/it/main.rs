@@ -8,12 +8,6 @@
 
 use vlie_test_support as _;
 
-mod cli_public;
-mod daemon_public;
-mod environment_public;
-mod handoff_public;
-mod terminal_public;
-mod usage_public;
 mod agent_cli;
 mod agent_daemon;
 mod agent_daemon_status;
@@ -24,13 +18,17 @@ mod baseline_cli;
 mod build_id;
 mod check_cli;
 mod check_limit;
+mod cli_public;
 mod daemon;
 mod daemon_e2e;
+mod daemon_public;
 mod doctor_cli;
 mod engine;
 mod engine_fixture;
+mod environment_public;
 mod exit_codes;
 mod fix_cli;
+mod handoff_public;
 mod init_cli;
 mod inspection_cli;
 mod ipc_protocol;
@@ -53,8 +51,10 @@ mod script_surfaces;
 mod skills_check;
 mod smoke;
 mod sync_cli;
+mod terminal_public;
 mod trust_cli;
 mod unsaved_buffers;
+mod usage_public;
 #[cfg(windows)]
 mod windows_engine;
 

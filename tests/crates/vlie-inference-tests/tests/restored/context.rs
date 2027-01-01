@@ -311,7 +311,8 @@ fn resolve_signature_type_ref_keeps_class_header_scope_separate_from_member_scop
         "expected Outer.E via enclosing inner class scope, got {e_resolved:?}"
     );
 
-    let missing_ref = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new("MissingNested"));
+    let missing_ref =
+        vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new("MissingNested"));
     let unresolved = crate::infer_compat::context::resolve_type_ref_with_type_params(
         db,
         &fim,

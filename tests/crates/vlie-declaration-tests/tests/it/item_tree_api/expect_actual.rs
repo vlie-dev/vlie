@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 
 use vlie_salsa::TestDb;
 
-use vlie_salsa::CompilationId;
+use vlie_item_tree::expect_actual::{
+    ExpectActualKind, expected_constructor_defaults, workspace_expect_actual_index,
+};
 use vlie_item_tree::{Item, queries::item_tree};
-use vlie_item_tree::expect_actual::{ExpectActualKind, expected_constructor_defaults, workspace_expect_actual_index};
+use vlie_salsa::CompilationId;
 
 #[test]
 fn intermediate_sets_refine_only_their_own_ancestors() {
@@ -164,9 +166,8 @@ fn expected_constructor_defaults_follow_refining_expect_class() {
     let mut db = TestDb::new();
     let (_, common) =
         db.add_kotlin("package p\nexpect class Config(a: Int, b: String = \"x\", c: Int = 1)");
-    let (jvm_file, jvm) = db.add_kotlin(
-        "package p\nactual class Config actual constructor(a: Int, b: String, c: Int)",
-    );
+    let (jvm_file, jvm) = db
+        .add_kotlin("package p\nactual class Config actual constructor(a: Int, b: String, c: Int)");
     db.seal_workspace();
     let id = |name: &str| CompilationId {
         module: "app".into(),

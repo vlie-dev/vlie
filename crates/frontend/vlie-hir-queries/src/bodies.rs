@@ -5,9 +5,9 @@
 //! what diagnostics, navigation and the module graph enumerate.
 
 use vlie_core::Language;
-use vlie_item_tree::{ClassItem, FileAstId, Item, MemberItem, PropertyItem, queries::item_tree};
 use vlie_declaration_index::{ClassWalkEvent, walk_class};
 use vlie_declaration_types::ItemLoc;
+use vlie_item_tree::{ClassItem, FileAstId, Item, MemberItem, PropertyItem, queries::item_tree};
 use vlie_parse_queries::ast::java::modifier_annotations;
 use vlie_parse_queries::{AstNode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
@@ -542,7 +542,9 @@ impl<'a, 'db> MemberWalk<'a, 'db> {
                 // body of its own that calls `super()` (JLS 8.8.9).
                 ClassWalkEvent::LeaveClass(_, loc) => {
                     if self.java
-                        && vlie_extension_declarations::extensions::has_default_constructor(db, self.file, &loc)
+                        && vlie_extension_declarations::extensions::has_default_constructor(
+                            db, self.file, &loc,
+                        )
                     {
                         let owner = BodyOwner::DefaultConstructor;
                         self.out
@@ -1054,5 +1056,4 @@ annotation class A(val v: Int)
             );
         }
     }
-
 }

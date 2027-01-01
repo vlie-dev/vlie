@@ -34,23 +34,6 @@ fn type_only_edit_reuses_the_flow_skeleton() {
     assert_eq!(incremental, from_scratch);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 #[test]
 fn reachable_budget_exhaustion_falls_back_soundly_and_guards_cyclic_routes() {
     // Build 17 nested `loop { try { if (c) break; } finally { <inner> }; break; }`
@@ -229,7 +212,12 @@ fn unmatched_anonymous_class_sweep_is_sub_quadratic() {
     let n: u32 = 512;
     let mut db = vlie_salsa::TestDb::new();
     let (_, file_id) = db.add_java("class Host { void f() {} }");
-    let func = FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db.db(),
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
 
     // Build `n` deeply nested anonymous class declarations whose `NewAnonymous`
     // expressions have strictly contained ranges (1 byte shorter than each

@@ -5,15 +5,15 @@
 //! lambda, and a `return` its lambda doesn't allow.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_item_tree::queries::item_tree;
 use vlie_declaration_types::InlineParamKind;
-use vlie_item_tree::Modifiers;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{
     BindingId, BodyOwner, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId,
     FunctionLoc, HirNode, InferenceResult, InnerMember, LabelId, Pat, StmtId, each_child,
 };
 use vlie_inference_bodies::InlineCallee;
+use vlie_item_tree::Modifiers;
+use vlie_item_tree::queries::item_tree;
 use vlie_salsa::{Db, resolve_target_versions};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -679,7 +679,9 @@ fn collect_inlinable_params<'db>(
             && let Some(prop) = current
                 .property_item(db, tree)
                 .map(std::borrow::Cow::Borrowed)
-                .or_else(|| vlie_hir_queries::inner_property_item(db, current).map(std::borrow::Cow::Owned))
+                .or_else(|| {
+                    vlie_hir_queries::inner_property_item(db, current).map(std::borrow::Cow::Owned)
+                })
             && (prop.modifiers.is_inline()
                 || prop
                     .accessors

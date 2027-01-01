@@ -5,8 +5,11 @@
 
 use std::path::PathBuf;
 
+use vlie_library_index::{
+    ANY_RECEIVER, LibraryCallableKind, LibrarySymbolIndex, LibrarySymbolKind, jar_callable_index,
+    jar_symbol_index,
+};
 use vlie_salsa::{JarEntry, VlieDatabase};
-use vlie_library_index::{ANY_RECEIVER, LibraryCallableKind, LibrarySymbolIndex, LibrarySymbolKind, jar_callable_index, jar_symbol_index};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

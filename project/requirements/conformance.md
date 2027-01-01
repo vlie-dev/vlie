@@ -107,7 +107,8 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   tests/crates/vlied-tests/tests/it/toolchain_engine.rs,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java,
@@ -151,7 +152,8 @@ breaking resolution of unrelated classes in the same archive.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
+- tests:
+  [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs]
 
 `vlie-oracle oracle --kotlin-testdata` MUST parse Kotlin compiler
@@ -159,7 +161,8 @@ diagnostic tests — including multi-file `// FILE:`, multi-module
 `// MODULE:`, mixed `.kt` and `.java` tests, and compiler directives
 (`// LANGUAGE:`, `// LANGUAGE_VERSION:`, `// API_VERSION:`,
 `// OPT_IN:`, `// JVM_TARGET:`, `// TARGET_BACKEND:`) — through the same
-`vlie-fixtures` test-data parser used by `vlie-source-conformance-corpus`.
+`vlie-fixtures` test-data parser used by
+`vlie-source-conformance-corpus`.
 
 Sharing one parser eliminates drift between the parser corpus and the
 conformance oracle and lets the oracle exercise both pure-Kotlin and
@@ -358,7 +361,8 @@ agrees with Vlie by construction.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
+- tests:
+  [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
@@ -379,7 +383,8 @@ enters the repository.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
+- tests:
+  [crates/tools/vlie-real-project-corpus/src/check_corpus/baseline.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs]
 
 When a `check-corpus` run reports an error whose file, line and code its
@@ -395,7 +400,8 @@ same code went away. The owner set the false-positive tolerance to 0 on
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
+- tests:
+  [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 Every `check-corpus` project MUST be fetched at a recorded upstream
@@ -1681,7 +1687,8 @@ non-sealed, and a local class that extends a sealed class.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/model_tests.rs,
@@ -1746,7 +1753,8 @@ the project; the file stays in the workspace for navigation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
@@ -1886,7 +1894,8 @@ real errors unreported.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs]
 
 Vlie MUST type every classpath class, method and field from its
 `Signature` attribute when it has one, including the type arguments of
@@ -2046,7 +2055,8 @@ static field initializer and a static nested class, so
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs,
   crates/frontend/vlie-binary-archives/src/module_descriptor/descriptor.rs,
@@ -2138,7 +2148,8 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   crates/frontend/vlie-library-index/src/jdk_modules.rs]
 
@@ -2157,7 +2168,8 @@ path lacks a known module membership.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-modules/src/module_graph/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/module_graph_readability.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
@@ -2574,7 +2586,8 @@ reported 1,345 setup lines across the three projects.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,

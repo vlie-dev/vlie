@@ -19,8 +19,8 @@ use gen_lsp_types::{
 use rustc_hash::FxHashMap;
 use serde_json::json;
 use vlie_core::{JavaVersion, Language};
-use vlie_ide_rename::file_moves::{PackageName, java_class_name};
 use vlie_ide_edit::formatting::ImportLayout;
+use vlie_ide_rename::file_moves::{PackageName, java_class_name};
 use vlie_vfs::{ChangeKind, FileLanguage, Vfs};
 
 use crate::router::Router;

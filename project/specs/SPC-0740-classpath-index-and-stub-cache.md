@@ -51,9 +51,9 @@ states:
 
 ## Status
 
-| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Owning crates and modules | `crates/frontend/vlie-library-index/src/{queries.rs, disk_cache.rs, jdk_modules.rs, prefetch.rs, symbol_cache.rs}`, `crates/frontend/vlie-binary-archives/src/{jar.rs, jdk.rs, jimage.rs, automatic_module.rs}`, `crates/frontend/vlie-class-file/src/{class_parser.rs,class_references.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-declaration-index/src/decl_queries.rs`, `crates/frontend/vlie-declaration-visibility/src/archive_views.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
 
 ## Scope
@@ -114,9 +114,9 @@ trades predictable startup cost for mid-analysis latency and potential
 pool thundering herd, which `prefetch_archives` and the per-archive
 single-flight `OnceLock` memo mitigate.
 
-`crates/frontend/vlie-library-index/src/{queries.rs, jdk_modules.rs}` exposes
-seven `#[salsa::tracked(returns(clone))]` queries (plus the readers
-`jdk_module_descriptors_for_file` and
+`crates/frontend/vlie-library-index/src/{queries.rs, jdk_modules.rs}`
+exposes seven `#[salsa::tracked(returns(clone))]` queries (plus the
+readers `jdk_module_descriptors_for_file` and
 `jdk_module_descriptors_for_release`, and the per-compilation JDK
 archive selectors `jdk_module_archive_for_file`,
 `jdk_module_archive_for_release`, and `jdk_module_archive_for_platform`,
@@ -486,9 +486,9 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   retains healthy siblings and stays transient.
   `jdk_module_descriptors_for_release` shares the archive query with the
   file reader and uses the workspace platform for callers without a
-  file. The selection feeds `vlie-declaration-index`'s `jdk_module_import_packages`
-  and `is_internal_proprietary` queries as well as `vlie-analysis`'s
-  per-compilation module graph (`SPC-0630`).
+  file. The selection feeds `vlie-declaration-index`'s
+  `jdk_module_import_packages` and `is_internal_proprietary` queries as
+  well as `vlie-analysis`'s per-compilation module graph (`SPC-0630`).
 - **Classpath-first supertype resolution.** Bytecode supertypes resolve
   against the classpath before falling back to workspace source so a
   compiled library does not collide with newer sources in the same tree.
@@ -553,8 +553,8 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
   JAR entry. A class directory without a root `module-info.class` is no
   module.
 - **Class directory JPMS rule
-  (`crates/frontend/vlie-binary-archives/src/automatic_module.rs`):** A class
-  directory is a JPMS module only when it contains a root
+  (`crates/frontend/vlie-binary-archives/src/automatic_module.rs`):** A
+  class directory is a JPMS module only when it contains a root
   `module-info.class` (exploded module, with no automatic module name).
   The descriptor is read through an authorized handle with the same
   entry size limit as an archive descriptor.
@@ -621,7 +621,8 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   transaction, serializing concurrent threads and `vlie` processes
   without corrupt partial entries and satisfying temp-file uniqueness
   (`REQ-3516`) structurally through LMDB transactions.
-- **Current cache key implementation.** `vlie_sync_dispatch::compute_jar_hash`
+- **Current cache key implementation.**
+  `vlie_sync_dispatch::compute_jar_hash`
   (`vlie_core::ContentHash::of_classpath_entry_cached`) hashes a ZIP
   archive's central directory, which holds each entry's name, size, and
   CRC-32, with `xxh3_128` into `[u8; 16]`. A file with no
@@ -671,9 +672,9 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 ### Class-file facts and corruption checks
 
 `parse_class_from_bytes`
-(`crates/frontend/vlie-class-file/src/class_parser.rs`) decodes the bytecode
-facts required for Java and Kotlin semantic checking (detailed in
-`SPC-0730`):
+(`crates/frontend/vlie-class-file/src/class_parser.rs`) decodes the
+bytecode facts required for Java and Kotlin semantic checking (detailed
+in `SPC-0730`):
 
 - Reads generic `Signature` attributes, including enclosing-class type
   arguments on parameterized inner classes (`REQ-9770`).
@@ -719,9 +720,9 @@ facts required for Java and Kotlin semantic checking (detailed in
 ### Prefetching
 
 `vlie_stubs::Prefetch` and `prefetch_archives`
-(`crates/frontend/vlie-library-index/src/prefetch.rs`) warm per-archive indexes
-in classpath order without holding a Salsa database handle, a snapshot,
-or any syntax node; workers receive owned `JarEntry` values:
+(`crates/frontend/vlie-library-index/src/prefetch.rs`) warm per-archive
+indexes in classpath order without holding a Salsa database handle, a
+snapshot, or any syntax node; workers receive owned `JarEntry` values:
 
 - **Priority is flat classpath order.** `scan_classpath` lists the JDK
   platform archives (`ct.sym` view, jimage, or `rt.jar`, with boot
@@ -809,15 +810,15 @@ or any syntax node; workers receive owned `JarEntry` values:
 (`SPC-0120`); evicted stubs reload from the persistent LMDB cache. Stub
 and JDK module descriptor disk writes are queued to the background
 `vlie-stub-cache` writer thread
-(`crates/frontend/vlie-library-index/src/cache_writer.rs`, `SPC-0170`) rather
-than executing synchronously inside the tracked query (`REQ-3114`). Only
-`lookup_class_stub` attempts to queue stubs. A full queue refuses the
-write and leaves the memo's stub eligible for a later enqueue.
-`jar_symbol_index` skips the classes no source can name, takes built-in
-metadata stubs from the class index, and takes every other stub from the
-memo or the disk cache before it parses a class. It queues its index and
-none of the stubs it parses; a later lookup queues the stub of the class
-it requests.
+(`crates/frontend/vlie-library-index/src/cache_writer.rs`, `SPC-0170`)
+rather than executing synchronously inside the tracked query
+(`REQ-3114`). Only `lookup_class_stub` attempts to queue stubs. A full
+queue refuses the write and leaves the memo's stub eligible for a later
+enqueue. `jar_symbol_index` skips the classes no source can name, takes
+built-in metadata stubs from the class index, and takes every other stub
+from the memo or the disk cache before it parses a class. It queues its
+index and none of the stubs it parses; a later lookup queues the stub of
+the class it requests.
 
 ## Failure paths
 
@@ -834,8 +835,9 @@ it requests.
   replacement.
 - **Tests.** Hermetic `java-fixtures.jar` and `kotlin-fixtures.jar`
   tests run unconditionally in
-  `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs` and unit
-  tests in `crates/frontend/vlie-library-index/src/queries.rs` and
+  `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs`
+  and unit tests in `crates/frontend/vlie-library-index/src/queries.rs`
+  and
   `crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs`,
   `crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs`,
   and

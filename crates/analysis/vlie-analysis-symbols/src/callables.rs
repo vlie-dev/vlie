@@ -13,10 +13,10 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_declaration_index::{ClassViewKey, SourceCallable, SourceTopLevel, TypeAliasLoc};
-use vlie_item_tree::Visibility;
 use vlie_hir_queries::MemberId;
-use vlie_salsa::{Db, FileId, SourceFile, TypeId};
+use vlie_item_tree::Visibility;
 use vlie_library_index::{ANY_RECEIVER, LibraryCallable, LibraryCallableKind, LibrarySymbolIndex};
+use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 use vlie_type_model::{Type, TypeKind};
 
 use crate::navigation::view_of;
@@ -218,7 +218,10 @@ impl<'db> Archives<'db> {
             .into_iter()
             .filter_map(|at| {
                 let jar = jars.as_ref()?.get(at as usize)?;
-                Some((at, vlie_library_index::jar_callable_index(db, jar.jar_id(db))?))
+                Some((
+                    at,
+                    vlie_library_index::jar_callable_index(db, jar.jar_id(db))?,
+                ))
             })
             .collect();
         Self {
@@ -336,7 +339,8 @@ impl<'db> ReceiverKeys<'db> {
             self.add_key(&vlie_declaration_index::class_source_name(self.db, class));
         }
         for &class in &classes {
-            let interfaces = vlie_inference_bodies::undeclared_jvm_interfaces(self.db, self.view, class);
+            let interfaces =
+                vlie_inference_bodies::undeclared_jvm_interfaces(self.db, self.view, class);
             for (package, name) in interfaces {
                 if package.is_empty() {
                     self.add_key(name);
@@ -360,7 +364,9 @@ impl<'db> ReceiverKeys<'db> {
     /// class alone where the classpath has no standard library.
     fn add_builtin(&mut self, name: &str) {
         self.add(format_smolstr!("kotlin.{name}"));
-        if let Some(class) = vlie_declaration_index::kotlin_builtin_type_id_in_view(self.db, self.view, name) {
+        if let Some(class) =
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(self.db, self.view, name)
+        {
             self.add_class(class);
         }
     }
@@ -406,8 +412,9 @@ impl<'db> ReceiverKeys<'db> {
                     self.add(SmolStr::new_static("kotlin.Function"));
                 }
                 TypeKind::TypeParam { owner, index } if depth < MAX_BOUND_DEPTH => {
-                    let bounds =
-                        vlie_inference_bodies::declared_bounds_as_written(db, self.view, *owner, *index);
+                    let bounds = vlie_inference_bodies::declared_bounds_as_written(
+                        db, self.view, *owner, *index,
+                    );
                     for bound in bounds.into_iter().flatten().rev() {
                         stack.push((bound, depth + 1));
                     }
@@ -444,8 +451,9 @@ mod tests {
         db.seal_workspace();
         let db_ref = db.db();
         let view = view_of(db_ref, file);
-        let box_tid = vlie_declaration_index::resolve_type_id_from(db_ref, file.file_id(db_ref), "p", "Box")
-            .expect("Box type");
+        let box_tid =
+            vlie_declaration_index::resolve_type_id_from(db_ref, file.file_id(db_ref), "p", "Box")
+                .expect("Box type");
         let t_param = Type::new(
             db_ref,
             TypeKind::TypeParam {

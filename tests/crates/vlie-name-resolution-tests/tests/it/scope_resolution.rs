@@ -73,7 +73,15 @@ fn resolve_callee_in_body<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    vlie_name_resolution::resolve_callee_in_body(db, file_import_map, func, body, scope, name, &WrittenFacts)
+    vlie_name_resolution::resolve_callee_in_body(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        name,
+        &WrittenFacts,
+    )
 }
 
 fn resolve_path<'db>(
@@ -1628,8 +1636,8 @@ fn member_closure_generic_local_class_method_overrides_its_erased_inherited_one(
     let file = sf.file_id(db.db());
     let func = FunctionLoc::of_member(db.db(), file, ItemLoc::top_level(1), 0);
     let bws = function_body(db.db(), func);
-    let local =
-        vlie_hir_queries::local_class_type_id(db.db(), &bws.body, func, 0).expect("the local class L");
+    let local = vlie_hir_queries::local_class_type_id(db.db(), &bws.body, func, 0)
+        .expect("the local class L");
     let result = members_over_type_closure(db.db(), local, "m", file);
     assert!(
         matches!(result.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == local),
@@ -1668,7 +1676,10 @@ fn member_closure_judges_access_from_the_package_of_the_file_read_from() {
 }
 
 /// The scope a body's statement `index` is lowered in.
-fn scope_of_stmt<'db>(bws: &vlie_hir_queries::BodyWithSourceMap<'db>, index: usize) -> ScopeIdx<'db> {
+fn scope_of_stmt<'db>(
+    bws: &vlie_hir_queries::BodyWithSourceMap<'db>,
+    index: usize,
+) -> ScopeIdx<'db> {
     let (stmt, _) = bws.body.stmts.iter().nth(index).expect("the statement");
     bws.scopes.stmt_scopes[&stmt]
 }
@@ -1875,10 +1886,14 @@ fn an_anonymous_class_method_sees_the_locals_it_captures() {
     db.seal_workspace();
     let file = sf.file_id(db.db());
     let creator = FunctionLoc::of_member(db.db(), file, ItemLoc::top_level(1), 0);
-    let run = vlie_hir_queries::inner_class_bodies(db.db(), creator, vlie_hir_queries::InnerClass::Anonymous(0))
-        .into_iter()
-        .next()
-        .expect("run");
+    let run = vlie_hir_queries::inner_class_bodies(
+        db.db(),
+        creator,
+        vlie_hir_queries::InnerClass::Anonymous(0),
+    )
+    .into_iter()
+    .next()
+    .expect("run");
     let bws = function_body(db.db(), run);
     let scope = innermost_block_scope(&bws);
     let visible = visible_names_at(db.db(), run, scope, Namespace::Value, None);
@@ -1960,7 +1975,11 @@ fn visible_names_follow_the_class_layer_before_captured_locals() {
     );
     db.seal_workspace();
     let creator = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(1), 0);
-    let run = vlie_hir_queries::inner_class_bodies(db.db(), creator, vlie_hir_queries::InnerClass::Anonymous(0))[0];
+    let run = vlie_hir_queries::inner_class_bodies(
+        db.db(),
+        creator,
+        vlie_hir_queries::InnerClass::Anonymous(0),
+    )[0];
     let body = function_body(db.db(), run);
     let scope = body.scopes.root;
     let map = file_import_map(db.db(), sf);
@@ -2257,7 +2276,8 @@ fn kotlin_api_version_hides_callables_even_without_visibility_and_not_from_java(
     );
 
     // Java reader in the same compilation ignores `@SinceKotlin`.
-    let api_tid = vlie_declaration_index::resolve_type_id_from(db.db(), java_id, "p", "Api").unwrap();
+    let api_tid =
+        vlie_declaration_index::resolve_type_id_from(db.db(), java_id, "p", "Api").unwrap();
     let java_members = members_over_type_closure(db.db(), api_tid, "future", java_id);
     assert_eq!(java_members.len(), 1);
     assert!(is_kotlin_callable_available(
@@ -2285,8 +2305,8 @@ fn kotlin_local_class_override_with_mapped_param_shadows_java_supertype() {
 
     let func = func_loc(&db, kt_sf, 0);
     let body = function_body(db.db(), func);
-    let local_tid =
-        vlie_hir_queries::local_class_type_id(db.db(), &body.body, func, 0).expect("LocalGreeter TypeId");
+    let local_tid = vlie_hir_queries::local_class_type_id(db.db(), &body.body, func, 0)
+        .expect("LocalGreeter TypeId");
     let found = members_over_type_closure(db.db(), local_tid, "greet", kt_file);
     assert_eq!(
         found.len(),

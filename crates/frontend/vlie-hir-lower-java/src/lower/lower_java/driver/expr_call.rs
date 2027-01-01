@@ -491,7 +491,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .iter()
             .map(|p| {
                 let declared = java_type_ref(&p.children().find(|c| is_java_type(c.kind()))?);
-                let declared = vlie_item_tree::java_variable_arity(&declared, p).unwrap_or(declared);
+                let declared =
+                    vlie_item_tree::java_variable_arity(&declared, p).unwrap_or(declared);
                 Some(vlie_item_tree::java_trailing_dimensions(declared, p))
             })
             .collect();

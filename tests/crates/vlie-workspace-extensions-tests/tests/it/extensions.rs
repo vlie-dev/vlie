@@ -7,10 +7,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use smol_str::SmolStr;
-use vlie_item_tree::queries::item_tree;
-use vlie_item_tree::{ClassItem, ClassKind, Item, ItemTree, MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_declaration_types::ItemLoc;
 use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+use vlie_item_tree::queries::item_tree;
+use vlie_item_tree::{
+    ClassItem, ClassKind, Item, ItemTree, MemberItem, Modifiers, Name, TypeRef, Visibility,
+};
 use vlie_salsa::TestDb;
 use vlie_type_model::constant::Constant;
 

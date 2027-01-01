@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_item_tree::ItemTree;
 use vlie_hir_queries::{BindingId, DefKind, Expr, ExprId, ForEachOp, FunctionLoc, StmtId};
+use vlie_item_tree::ItemTree;
 use vlie_salsa::{Db, FileId, TypeId};
 
 use super::refs::{RefSet, RefVal};

@@ -3,14 +3,15 @@
 
 use vlie_test_support as _;
 
-use vlie_core::{KotlinFeatures, KotlinVersion, kotlinc_experimental_checkers, kotlinc_extra_warnings};
+use vlie_core::{
+    KotlinFeatures, KotlinVersion, kotlinc_experimental_checkers, kotlinc_extra_warnings,
+};
 
 #[test]
 fn compiler_arguments_turn_kotlin_features_on_and_off() {
     let feature = "ForbidParenthesizedLhsInAssignments";
-    let on = KotlinFeatures::from_compiler_args(&[
-        "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
-    ]);
+    let on =
+        KotlinFeatures::from_compiler_args(&["-XXLanguage:+ForbidParenthesizedLhsInAssignments"]);
     assert!(on.enabled(feature, KotlinVersion::LATEST));
     let off_again = KotlinFeatures::from_compiler_args(&[
         "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
@@ -58,10 +59,8 @@ fn a_named_switch_beats_an_opt_in_flag_in_either_order() {
             "{args:?}"
         );
     }
-    let last = KotlinFeatures::from_compiler_args(&[
-        "-XXLanguage:-WhenGuards",
-        "-XXLanguage:+WhenGuards",
-    ]);
+    let last =
+        KotlinFeatures::from_compiler_args(&["-XXLanguage:-WhenGuards", "-XXLanguage:+WhenGuards"]);
     assert!(last.enabled("WhenGuards", KotlinVersion::V2_1));
 }
 
@@ -103,15 +102,11 @@ fn opt_in_flags_enable_language_features_early() {
     let receivers = KotlinFeatures::from_compiler_args(&["-Xcontext-receivers"]);
     assert!(receivers.explicitly_enabled("ContextReceivers"));
     assert!(!receivers.enabled("ContextParameters", at_2_1));
-    assert!(
-        !KotlinFeatures::default().enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4)
-    );
+    assert!(!KotlinFeatures::default().enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4));
     assert!(KotlinFeatures::default().enabled("IntrinsicConstEvaluation", KotlinVersion::V2_5));
-    let intrinsic =
-        KotlinFeatures::from_compiler_args(&["-XXLanguage:+IntrinsicConstEvaluation"]);
+    let intrinsic = KotlinFeatures::from_compiler_args(&["-XXLanguage:+IntrinsicConstEvaluation"]);
     assert!(intrinsic.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4));
-    let disabled =
-        KotlinFeatures::from_compiler_args(&["-XXLanguage:-IntrinsicConstEvaluation"]);
+    let disabled = KotlinFeatures::from_compiler_args(&["-XXLanguage:-IntrinsicConstEvaluation"]);
     assert!(!disabled.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_5));
 }
 

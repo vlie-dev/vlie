@@ -11,8 +11,8 @@ use vlie_hir_queries::{
 };
 use vlie_inference_context::context::InferenceContext;
 use vlie_salsa::{Db, TypeId, WellKnownType};
-use vlie_type_relations::SubtypeChecker;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
+use vlie_type_relations::SubtypeChecker;
 
 /// Where a component of a subject's type comes from, from the one that every
 /// compiler reads to the one that none does. It decides whether a `when`
@@ -83,7 +83,9 @@ pub fn in_progress_when_coverage<'db>(
     let Expr::Match { scrutinee, .. } = &ctx.bwsm.body.exprs[id] else {
         return None;
     };
-    let origin = if vlie_inference_candidate_mapping_kotlin::captured_type::is_captured_when_subject(ctx, *scrutinee) {
+    let origin = if vlie_inference_candidate_mapping_kotlin::captured_type::is_captured_when_subject(
+        ctx, *scrutinee,
+    ) {
         Origin::Part
     } else {
         Origin::Own
@@ -178,7 +180,8 @@ fn coverage_at<'db>(
             Narrowing::IsType(_) | Narrowing::NotNull | Narrowing::Null => {}
         }
     }
-    let mut checker = SubtypeChecker::new(db, vlie_declaration_index::ClassViewKey::of_file(db, from));
+    let mut checker =
+        SubtypeChecker::new(db, vlie_declaration_index::ClassViewKey::of_file(db, from));
     let subject = subject_components(db, checker.view(), ty, inputs.origin);
     let required = required_origin(&vlie_salsa::resolve_target_versions(db, from));
     Some(
@@ -429,7 +432,8 @@ pub fn when_cases<'db>(
         if decl.kind(db) == vlie_declaration_types::DeclKind::Error {
             return WhenDomain::Unreadable;
         }
-        let Some(subclasses) = vlie_type_hierarchy::subtypes::kotlin_sealed_subtypes(db, from, root)
+        let Some(subclasses) =
+            vlie_type_hierarchy::subtypes::kotlin_sealed_subtypes(db, from, root)
         else {
             return WhenDomain::Open;
         };
@@ -452,8 +456,11 @@ pub fn when_cases<'db>(
             vlie_declaration_types::DeclKind::Error => return WhenDomain::Unreadable,
             vlie_declaration_types::DeclKind::Enum => {
                 cases.extend(decl.members(db).iter().filter_map(|member| {
-                    matches!(member.kind, vlie_declaration_types::MemberDeclKind::EnumConstant)
-                        .then_some(WhenCase::Enum(MemberId::new(id, member.member_index)))
+                    matches!(
+                        member.kind,
+                        vlie_declaration_types::MemberDeclKind::EnumConstant
+                    )
+                    .then_some(WhenCase::Enum(MemberId::new(id, member.member_index)))
                 }));
             }
             _ => match vlie_type_hierarchy::subtypes::kotlin_sealed_subtypes(db, from, id) {

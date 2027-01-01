@@ -209,12 +209,13 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
         let _ = file.persisted(db);
         return filter;
     }
-    let filter = vlie_item_tree::persist::stored::<WordFilterIndex>(db, file).unwrap_or_else(|| {
-        Arc::new(WordFilter::from_distinct(&words(
-            file.content(db),
-            language,
-        )))
-    });
+    let filter =
+        vlie_item_tree::persist::stored::<WordFilterIndex>(db, file).unwrap_or_else(|| {
+            Arc::new(WordFilter::from_distinct(&words(
+                file.content(db),
+                language,
+            )))
+        });
     if let Some(artifacts) = &shared {
         artifacts.set_word_filter(Arc::clone(&filter) as Arc<dyn std::any::Any + Send + Sync>);
     }
@@ -275,9 +276,7 @@ pub(crate) fn for_each_token<'c>(
 /// backticks, and the one a short Kotlin string-template entry reads.
 pub fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
     if kind == SyntaxKind::STRING_REF {
-        return Some(vlie_parse_queries::lexer::kotlin_literal::kotlin_string_ref_name(
-            text,
-        ));
+        return Some(vlie_parse_queries::lexer::kotlin_literal::kotlin_string_ref_name(text));
     }
     if let Some(word) = text.strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
         return (!word.is_empty()).then_some(word);

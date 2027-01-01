@@ -22,7 +22,8 @@ pub fn collide<'db>(
 }
 
 /// The subtypes of one class that have another supertype, each with its view.
-type Joining<'db> = FxHashMap<TypeId<'db>, Vec<(vlie_declaration_index::ClassViewKey<'db>, TypeId<'db>)>>;
+type Joining<'db> =
+    FxHashMap<TypeId<'db>, Vec<(vlie_declaration_index::ClassViewKey<'db>, TypeId<'db>)>>;
 
 /// A method with the parameters of the signatures it would have: its own and
 /// those of the overloads that the compiler generates for it.

@@ -112,9 +112,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `vlie-agent-setup` (`src/lib.rs`, `src/atomic_output.rs`, `src/cli.rs`, `src/agents.rs`, `src/command.rs`, `src/patch.rs`, `src/skills.rs`, `build.rs`), `crates/app/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-runtime` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
 
 ## Scope
@@ -652,17 +652,17 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   nothing (`REQ-0735`).
 - **Workspace:** With `--project` left at `.`, the workspace is the one
   the current directory lies in (`enclosing_workspace` in
-  `vlie-sync-dispatch`): the nearest directory holding `.vlie/project.json`;
-  else the nearest holding a Gradle settings file; else the nearest
-  holding a Bazel workspace marker file (`MODULE.bazel`,
-  `WORKSPACE.bazel`, or `WORKSPACE`); else the outermost of the unbroken
-  run of directories with a build descriptor that starts at the nearest
-  one; else the nearest holding `.vlie.toml`. A named `--project <DIR>`
-  is the workspace itself. Inside a workspace the text is checked
-  against its sources and classpath, after the automatic sync a file
-  check runs (`--no-sync` skips it). Outside one it is checked alone,
-  with the detected JDK and Kotlin standard library, and no file of the
-  current directory is read.
+  `vlie-sync-dispatch`): the nearest directory holding
+  `.vlie/project.json`; else the nearest holding a Gradle settings file;
+  else the nearest holding a Bazel workspace marker file
+  (`MODULE.bazel`, `WORKSPACE.bazel`, or `WORKSPACE`); else the
+  outermost of the unbroken run of directories with a build descriptor
+  that starts at the nearest one; else the nearest holding `.vlie.toml`.
+  A named `--project <DIR>` is the workspace itself. Inside a workspace
+  the text is checked against its sources and classpath, after the
+  automatic sync a file check runs (`--no-sync` skips it). Outside one
+  it is checked alone, with the detected JDK and Kotlin standard
+  library, and no file of the current directory is read.
 - **Placement:** The text is a member of the workspace at the path
   `<stdin>` in the current directory, or in the workspace root when the
   current directory lies outside it. That path has no source extension,
@@ -700,16 +700,16 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
 `--fix` invariants:
 
 - **Fixpoint loop (`REQ-8881`, `REQ-8882`, `SPC-0370`):** Delegates to
-  `vlie_ide_quick_fixes::fixes::run_fixpoint`, which collects each enabled,
-  non-suppressed diagnostic's sole safe quick fix in source order,
-  coalesces imports and defers overlapping site edits, sets the changed
-  files as in-memory overlays in the CLI database, re-analyzes, and
-  repeats until a pass changes nothing (capped at 8 passes). Compilation
-  views are grouped by their native file paths, so literal backslashes
-  in Unix filenames remain distinct from directory separators. A pass
-  that would introduce a new error-level diagnostic or parse error drops
-  that file's pass edits and halts further passes on that file
-  (`REQ-9802`).
+  `vlie_ide_quick_fixes::fixes::run_fixpoint`, which collects each
+  enabled, non-suppressed diagnostic's sole safe quick fix in source
+  order, coalesces imports and defers overlapping site edits, sets the
+  changed files as in-memory overlays in the CLI database, re-analyzes,
+  and repeats until a pass changes nothing (capped at 8 passes).
+  Compilation views are grouped by their native file paths, so literal
+  backslashes in Unix filenames remain distinct from directory
+  separators. A pass that would introduce a new error-level diagnostic
+  or parse error drops that file's pass edits and halts further passes
+  on that file (`REQ-9802`).
 - **Skipped files:** Generated-source roots
   (`vlie_salsa::is_generated`), files with error-level syntax
   diagnostics, files with partial or capped analysis, files not matching
@@ -852,11 +852,11 @@ their plain output independently of the environment filter.
   indexed file analyzes nothing and exits `0`.
 - With no scope option (working-tree changes) or `--staged` (index
   changes): reads the change set via `vlie_workspace::GitScope` and
-  computes dependents via `vlie_ide_invalidation::dependent_files`, intersecting
-  the changed files still in the workspace and their dependents with the
-  working set. Falls back to the working set and prints the reason on
-  stderr when a sync ran or when the Git reader or dependent search
-  returns a whole-workspace reason.
+  computes dependents via `vlie_ide_invalidation::dependent_files`,
+  intersecting the changed files still in the workspace and their
+  dependents with the working set. Falls back to the working set and
+  prints the reason on stderr when a sync ran or when the Git reader or
+  dependent search returns a whole-workspace reason.
 - With `--changed-since <REF>`: reads the merge-base change set via
   `vlie_workspace::GitScope::changed_since` and selects only those
   changed files, with no dependents (falling back to the working set
@@ -958,27 +958,27 @@ configuration as `vlie check` does, then runs an initial check for the
 selected scope. A native watcher and a periodic scanner submit disk
 events to the same debounced pipeline. With no scope option, each change
 batch recomputes the working-tree change set and its dependents via
-`vlie_workspace::GitScope` and `vlie_ide_invalidation::dependent_files` (falling
-back to the working set with the reason on stderr when a whole-workspace
-reason applies). With `--all`, `[PATHS...]`, or `--file`, changes to
-declarations or workspace membership recheck the selected scope. Each
-report honors `--format`, `--output`, `--quiet`, and `--limit`, which
-cuts each report by itself (`SPC-0760`). Stdout is flushed after each
-batch. SARIF and GitLab write one compact JSON document followed by a
-newline per batch, including batches with no diagnostics. With
-`--output`, each batch atomically replaces the report file with the
-complete rendered payload, with SARIF and GitLab pretty-printed. A
-single-pass check uses the same atomic replacement. Failure to publish
-the report exits `2` with `Error:` on stderr. `--min-severity` sets the
-diagnostics floor, `--jobs` sets the worker count (over `VLIE_JOBS` and
-`[analysis].jobs`), and `--file` or `[PATHS...]` limits the initial
-check and every batch while the workspace stays fully indexed. Exact
-file paths match even outside the working set, while directory targets
-match their working-set descendants. A working-set transition publishes
-a batch even when its scope becomes empty. Ctrl+C stops the watcher and
-scanner and exits the check. Each watch owns its process interrupt
-handler until it ends, and a second watch in the same process is
-refused.
+`vlie_workspace::GitScope` and `vlie_ide_invalidation::dependent_files`
+(falling back to the working set with the reason on stderr when a
+whole-workspace reason applies). With `--all`, `[PATHS...]`, or
+`--file`, changes to declarations or workspace membership recheck the
+selected scope. Each report honors `--format`, `--output`, `--quiet`,
+and `--limit`, which cuts each report by itself (`SPC-0760`). Stdout is
+flushed after each batch. SARIF and GitLab write one compact JSON
+document followed by a newline per batch, including batches with no
+diagnostics. With `--output`, each batch atomically replaces the report
+file with the complete rendered payload, with SARIF and GitLab
+pretty-printed. A single-pass check uses the same atomic replacement.
+Failure to publish the report exits `2` with `Error:` on stderr.
+`--min-severity` sets the diagnostics floor, `--jobs` sets the worker
+count (over `VLIE_JOBS` and `[analysis].jobs`), and `--file` or
+`[PATHS...]` limits the initial check and every batch while the
+workspace stays fully indexed. Exact file paths match even outside the
+working set, while directory targets match their working-set
+descendants. A working-set transition publishes a batch even when its
+scope becomes empty. Ctrl+C stops the watcher and scanner and exits the
+check. Each watch owns its process interrupt handler until it ends, and
+a second watch in the same process is refused.
 
 ### `vlie run [OPTIONS] <NAME|PATH>` and `vlie eval [OPTIONS] <CODE>`
 
@@ -1176,12 +1176,13 @@ printed.
 ### `vlie refactor [OPTIONS] [<KIND>] <RANGE>`
 
 `vlie refactor` previews or applies any registered range refactoring
-from `vlie_ide_quick_fixes::fixes::code_actions` (`SPC-0370`, `REQ-6221`). The
-`<RANGE>` operand has the form `<path>:<line>:<col>[-<line>:<col>]`,
-using 1-based lines and 1-based Unicode scalar columns. LF, CRLF, and CR
-each advance the line once. The position after the last character of a
-line, including an empty final line, may be used as a range boundary;
-omitting the end position selects an empty cursor range.
+from `vlie_ide_quick_fixes::fixes::code_actions` (`SPC-0370`,
+`REQ-6221`). The `<RANGE>` operand has the form
+`<path>:<line>:<col>[-<line>:<col>]`, using 1-based lines and 1-based
+Unicode scalar columns. LF, CRLF, and CR each advance the line once. The
+position after the last character of a line, including an empty final
+line, may be used as a range boundary; omitting the end position selects
+an empty cursor range.
 
 - **Selection:** Matches `<KIND>` against offered refactoring provider
   identifiers (such as `extract-local-variable` or
@@ -1231,17 +1232,18 @@ omitting the end position selects an empty cursor range.
 
 ### `vlie sync [OPTIONS]`
 
-`vlie sync` invokes Gradle, Maven, or Bazel via `vlie_sync_dispatch::sync`
-(attaching a stderr writer via `SyncOptions::with_progress` so Maven run
-timings, build-phase lines, and sync warnings stream to stderr) to write
-`.vlie/project.json` (`REQ-3204`, `SPC-0160`). It also honors the global
-`--verbose` / `-v` (stream build-system output, and log what the sync
-did at `info` level on stderr) and `--quiet` / `-q` (suppress
-progress/success lines on stderr) options. Library log events follow the
-common `VLIE_LOG` / `RUST_LOG` and `--verbose` filter; progress reports
-continue to use the sync callback. Bazel sync uses the incremental
-extraction mechanism in `SPC-0160` when a compatible complete model
-exists and BUILD or Starlark macro files change.
+`vlie sync` invokes Gradle, Maven, or Bazel via
+`vlie_sync_dispatch::sync` (attaching a stderr writer via
+`SyncOptions::with_progress` so Maven run timings, build-phase lines,
+and sync warnings stream to stderr) to write `.vlie/project.json`
+(`REQ-3204`, `SPC-0160`). It also honors the global `--verbose` / `-v`
+(stream build-system output, and log what the sync did at `info` level
+on stderr) and `--quiet` / `-q` (suppress progress/success lines on
+stderr) options. Library log events follow the common `VLIE_LOG` /
+`RUST_LOG` and `--verbose` filter; progress reports continue to use the
+sync callback. Bazel sync uses the incremental extraction mechanism in
+`SPC-0160` when a compatible complete model exists and BUILD or Starlark
+macro files change.
 
 In an untrusted workspace without `--trust`, `vlie sync` refuses
 immediately on stderr without prompting and exits `2` (`REQ-0669`,
@@ -1313,9 +1315,9 @@ commented out at that default (a line beginning `# `; notes begin
 `[lint.rules]` tables. `[lint].severity` and `[[lint.overrides]]` have
 no default, so they appear only in a note. Removing the `# ` from every
 such line sets each default explicitly. A unit test parses that
-uncommented template with `vlie_sync_dispatch::config::parse` and compares
-each table, including `[format]`, `[format.java]` and `[format.kotlin]`
-separately, with `FormatSettings::default()` and the
+uncommented template with `vlie_sync_dispatch::config::parse` and
+compares each table, including `[format]`, `[format.java]` and
+`[format.kotlin]` separately, with `FormatSettings::default()` and the
 `vlie_core::config_defaults` constants the resolvers apply, so a changed
 default or an added key fails it. The test also checks that the template
 omits the user-only `[daemon]` table.
@@ -2146,9 +2148,9 @@ page. The skill checker validates the page's `vlie` invocations.
 ### Agent configuration patcher
 
 The root `vlie` library provides a format-preserving configuration
-patcher in `vlie_agent_setup::patch` (`REQ-6225`). It edits JSON
-(strict RFC 8259), JSONC (comments and trailing commas), TOML, and YAML
-1.2 documents through one interface (`Format`, `PatchResult`,
+patcher in `vlie_agent_setup::patch` (`REQ-6225`). It edits JSON (strict
+RFC 8259), JSONC (comments and trailing commas), TOML, and YAML 1.2
+documents through one interface (`Format`, `PatchResult`,
 `FilePatchResult`, `read`, `upsert`, `remove`, `read_segments`,
 `upsert_segments`, `remove_segments`, `read_yaml_named_seq`,
 `upsert_yaml_named_seq`, `remove_yaml_named_seq`, `unified_diff`, and
@@ -2202,9 +2204,11 @@ comments and unrelated elements.
 
 The root `vlie` library provides a table-driven coding-agent registry in
 `vlie_agent_setup::agents` (`REQ-6225`). `AGENTS` defines 15 static
-`AgentAdapter` rows in `crates/app/vlie-agent-setup/src/agents/registry.rs` (`all()`,
+`AgentAdapter` rows in
+`crates/app/vlie-agent-setup/src/agents/registry.rs` (`all()`,
 `find(id)` with ASCII case-insensitive lookup, and `detect_all(&env)`)
-sharing one generic implementation in `crates/app/vlie-agent-setup/src/agents.rs`:
+sharing one generic implementation in
+`crates/app/vlie-agent-setup/src/agents.rs`:
 
 - **Environment and OS path resolution:** `Scope::{User, Project}`,
   `TargetOs::{Linux, MacOs, Windows}`, and `HostEnv` resolve user-level

@@ -29,4 +29,3 @@ impl Jobs {
         self.generations.get(kind).copied().unwrap_or_default()
     }
 }
-

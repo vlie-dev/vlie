@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rowan::{TextRange, TextSize};
-use vlie_salsa::{SourceFile, TestDb};
-use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_ide_semantic_tokens::{SemanticToken, TokenType, semantic_tokens};
+use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_salsa::{SourceFile, TestDb};
 
 fn tokens(db: &TestDb, file: SourceFile, within: Option<TextRange>) -> Vec<SemanticToken> {
     semantic_tokens(db.db(), &SyntaxDocument::File(file), within)

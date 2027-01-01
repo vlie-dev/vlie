@@ -8,8 +8,8 @@
 //! map reports the single-type import itself. J04006 at a type reference to a
 //! class whose own access keeps it from the file.
 
-use vlie_item_tree::{TypeRef, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{TypeRef, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::DeclOrigin;
 use vlie_syntax_kind::SyntaxKind;
@@ -210,7 +210,11 @@ fn imported_out_of_reach(
     }
     let fqn = imported.fqn(db);
     let from_package = fim.package.as_ref().map_or_else(String::new, |p| {
-        let segments: Vec<&str> = p.segments().iter().map(vlie_item_tree::Name::as_str).collect();
+        let segments: Vec<&str> = p
+            .segments()
+            .iter()
+            .map(vlie_item_tree::Name::as_str)
+            .collect();
         segments.join(".")
     });
     let same_package = fqn.package.as_str() == from_package;
@@ -233,7 +237,12 @@ fn imported_out_of_reach(
         Visibility::Protected
             if !same_package
                 && !(1..=around.len()).any(|depth| {
-                    vlie_name_resolution::class_inherits_member_type(db, &fim, &around[..depth], name)
+                    vlie_name_resolution::class_inherits_member_type(
+                        db,
+                        &fim,
+                        &around[..depth],
+                        name,
+                    )
                 }) =>
         {
             "protected"

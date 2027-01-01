@@ -4,12 +4,14 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use vlie_core::Language;
 use vlie_binary_declarations::kotlin_model::{
     KotlinClassifier, KotlinType, KotlinTypeAlias, KotlinTypeProjection, KotlinVariance,
     KotlinVisibility,
 };
-use vlie_binary_declarations::{ClassKind, ClassStub, KotlinMemberInfo, MemberKind, MemberStub, Modality, TypeRef};
+use vlie_binary_declarations::{
+    ClassKind, ClassStub, KotlinMemberInfo, MemberKind, MemberStub, Modality, TypeRef,
+};
+use vlie_core::Language;
 
 use crate::render::{TypeArguments, callable, kotlin_class_modifier, kotlin_metadata_signature};
 use vlie_ide_symbol_queries::identifier::{is_identifier, kotlin_name, kotlin_path};
@@ -156,7 +158,9 @@ fn java_class(stub: &ClassStub, depth: usize, out: &mut String) {
         let _ = writeln!(out, "{inner}{};", names.join(", "));
     }
     for member in &stub.members {
-        if member.visibility == vlie_binary_declarations::Visibility::Private || member.name.contains('$') {
+        if member.visibility == vlie_binary_declarations::Visibility::Private
+            || member.name.contains('$')
+        {
             continue;
         }
         java_member(stub, member, &inner, out);
@@ -308,7 +312,8 @@ fn java_member(stub: &ClassStub, member: &MemberStub, indent: &str, out: &mut St
 
 fn java_visibility(visibility: vlie_binary_declarations::Visibility) -> &'static str {
     match visibility {
-        vlie_binary_declarations::Visibility::Public | vlie_binary_declarations::Visibility::Internal => "public ",
+        vlie_binary_declarations::Visibility::Public
+        | vlie_binary_declarations::Visibility::Internal => "public ",
         vlie_binary_declarations::Visibility::Protected => "protected ",
         vlie_binary_declarations::Visibility::Package => "",
         vlie_binary_declarations::Visibility::Private => "private ",
@@ -727,8 +732,9 @@ mod tests {
 
     /// javac's `--release 17` output for an interface with a default, a
     /// static, a private and an abstract method (`vlie-binary-library-tests` fixture).
-    const INTERFACE: &[u8] =
-        include_bytes!("../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class");
+    const INTERFACE: &[u8] = include_bytes!(
+        "../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class"
+    );
 
     #[test]
     fn a_bytecode_default_method_renders_default() {

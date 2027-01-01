@@ -6,11 +6,11 @@
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
-use vlie_declaration_visibility::compilation_id_distance;
 use super::{
     ClassCopy, ClassViewKey, class_copy_in, classpath_type_id, is_friend_archive, type_decl,
     type_decl_in,
 };
+use vlie_declaration_visibility::compilation_id_distance;
 
 /// First public static declaration of `name` on a Kotlin facade or package part.
 pub fn classpath_package_member<'db>(
@@ -265,6 +265,11 @@ pub fn source_facade_parts<'db>(db: &'db dyn Db, facade: TypeId<'db>) -> Vec<Typ
     if !type_decl(db, facade).is_kotlin_file_facade(db) {
         return vec![facade];
     }
-    vlie_workspace_type_index::source_facade_parts_for_file(db, file, fqn.package.as_str(), name.as_str())
-        .unwrap_or_else(|| vec![facade])
+    vlie_workspace_type_index::source_facade_parts_for_file(
+        db,
+        file,
+        fqn.package.as_str(),
+        name.as_str(),
+    )
+    .unwrap_or_else(|| vec![facade])
 }

@@ -59,7 +59,11 @@ pub(super) fn package_qualifier(
     if package.is_empty() {
         return None;
     }
-    let root = SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, source).green().clone());
+    let root = SyntaxNode::new_root(
+        vlie_parse_queries::queries::full_cst(db, source)
+            .green()
+            .clone(),
+    );
     let member = crate::navigation::identifier_at(&root, reference.range.start())?;
     if member.text_range() != reference.range {
         return None;

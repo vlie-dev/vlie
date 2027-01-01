@@ -3,16 +3,15 @@
 
 use std::io;
 use std::path::Path;
-use vlie_sync_dispatch::BuildSystemOverride;
-use vlie_sync_dispatch::config::CONFIG_FILE_NAME;
-use vlied_output::init::{InitOptions, render, write};
 use vlie_core::config_defaults as defaults;
 use vlie_core::{JavaVersion, KotlinVersion};
+use vlie_sync_dispatch::BuildSystemOverride;
+use vlie_sync_dispatch::config::CONFIG_FILE_NAME;
 use vlie_sync_dispatch::config::{
-    self, AnalysisSection, Config, ExtensionsSection, LintSection, ProjectSection,
-    StarlarkSection,
+    self, AnalysisSection, Config, ExtensionsSection, LintSection, ProjectSection, StarlarkSection,
 };
 use vlie_sync_dispatch::{FormatOverrides, FormatSection, FormatSettings};
+use vlied_output::init::{InitOptions, render, write};
 
 fn parse_text(text: &str) -> Config {
     config::parse(text, Path::new(CONFIG_FILE_NAME)).expect("the template parses")
@@ -93,11 +92,10 @@ fn template_defaults_match_the_resolver_defaults() {
         refactor,
         sync,
         compiler,
-        project:
-            ProjectSection {
-                java_version,
-                kotlin_version,
-            },
+        project: ProjectSection {
+            java_version,
+            kotlin_version,
+        },
         lint:
             LintSection {
                 enabled,
@@ -153,7 +151,10 @@ fn template_defaults_match_the_resolver_defaults() {
     );
     assert_eq!(sync.gradle, Default::default());
     assert_eq!(sync.bazel, Default::default());
-    assert_eq!(schema_version, Some(vlie_sync_dispatch::SUPPORTED_SCHEMA_VERSION));
+    assert_eq!(
+        schema_version,
+        Some(vlie_sync_dispatch::SUPPORTED_SCHEMA_VERSION)
+    );
     let rename = defaults::RenameOptions::default();
     assert_eq!(
         refactor.rename.rename_accessors,

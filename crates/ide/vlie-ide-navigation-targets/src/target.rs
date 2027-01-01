@@ -134,7 +134,10 @@ fn qualify(package: &str, name: &str) -> String {
 }
 
 /// The qualified name of a source alias, from the declaring file and owner.
-pub fn source_alias_name<'db>(db: &'db dyn Db, loc: vlie_declaration_index::TypeAliasLoc<'db>) -> Option<String> {
+pub fn source_alias_name<'db>(
+    db: &'db dyn Db,
+    loc: vlie_declaration_index::TypeAliasLoc<'db>,
+) -> Option<String> {
     let (file, alias) = vlie_declarations_kotlin::source_alias_item(db, loc)?;
     let owner = match loc {
         vlie_declaration_index::TypeAliasLoc::Member { owner, .. } => {
@@ -174,7 +177,9 @@ pub fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
         if let Some(name) = source_alias_name(db, loc) {
             return vec![name.clone(), format!("{name}@typealias")];
         }
-        let Some(model) = vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, loc) else {
+        let Some(model) =
+            vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, loc)
+        else {
             return Vec::new();
         };
         let owner_name = |owner: TypeId<'db>| {
@@ -625,14 +630,20 @@ fn matching<'db>(
         // The outline deliberately omits constructors. A bare `<init>`
         // selects constructors from every declared class.
         if simple && base == vlie_item_tree::CONSTRUCTOR_NAME {
-            candidate_files
-                .extend(vlie_ide_symbol_search::workspace_symbols::workspace_types(db).map(|symbol| symbol.file));
+            candidate_files.extend(
+                vlie_ide_symbol_search::workspace_symbols::workspace_types(db)
+                    .map(|symbol| symbol.file),
+            );
         }
         for part in base.rsplit('#').take(2) {
             let name = part.rsplit('.').next().unwrap_or(part);
-            candidate_files.extend(vlie_ide_symbol_search::workspace_symbols::declaring_files(db, name));
+            candidate_files.extend(vlie_ide_symbol_search::workspace_symbols::declaring_files(
+                db, name,
+            ));
             if let Some((_, nested)) = name.rsplit_once('$') {
-                candidate_files.extend(vlie_ide_symbol_search::workspace_symbols::declaring_files(db, nested));
+                candidate_files.extend(vlie_ide_symbol_search::workspace_symbols::declaring_files(
+                    db, nested,
+                ));
             }
         }
         for file in candidate_files

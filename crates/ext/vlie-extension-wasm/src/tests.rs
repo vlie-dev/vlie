@@ -123,17 +123,6 @@ fn every_call_starts_with_fresh_state_and_repeatable_fuel() {
     assert_eq!(first.fuel, second.fuel);
 }
 
-
-
-
-
-
-
-
-
-
-
-
 #[test]
 fn expanded_instantiations_are_bounded_before_compilation() {
     let mut host = WasmHost::default();
@@ -161,12 +150,6 @@ fn expanded_instantiations_are_bounded_before_compilation() {
             .is_ok()
     );
 }
-
-
-
-
-
-
 
 #[test]
 fn repeated_component_input_is_bounded_before_compilation() {

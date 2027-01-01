@@ -123,9 +123,8 @@ fn constant_variables_fold_as_javac_folds_them() {
 /// Fields whose initializers read each other recover as not constant.
 #[test]
 fn a_loop_of_field_initializers_is_not_constant() {
-    let (mut db, sf) = TestDb::single_java(
-        "class D { static final int P = Q + 1; static final int Q = P + 1; }",
-    );
+    let (mut db, sf) =
+        TestDb::single_java("class D { static final int P = Q + 1; static final int Q = P + 1; }");
     db.seal_workspace();
     let db = db.db();
     let class = vlie_declaration_index::resolve_type_id(db, "", "D").unwrap();
@@ -196,9 +195,7 @@ class Holder {
                 initializer: Some(init),
                 ..
             } => match &bwsm.body.pats[*pat] {
-                Pat::Bind { binding, .. }
-                    if bwsm.body.bindings[*binding].name.as_str() == name =>
-                {
+                Pat::Bind { binding, .. } if bwsm.body.bindings[*binding].name.as_str() == name => {
                     Some(consts.get(*init).cloned())
                 }
                 _ => None,
@@ -257,7 +254,8 @@ class Outer {
     // 1. DeclOrigin::Local with duplicate FIELD_DECLs sharing a name.
     let local_func = method_loc("localDup");
     let local_body = function_body(db, local_func);
-    let local_tid = vlie_hir_queries::local_class_type_id(db, &local_body.body, local_func, 0).unwrap();
+    let local_tid =
+        vlie_hir_queries::local_class_type_id(db, &local_body.body, local_func, 0).unwrap();
     let local_members = vlie_hir_queries::local_or_anon_members(db, local_tid).unwrap();
     let local_x_indices: Vec<u32> = local_members
         .iter()
@@ -280,7 +278,8 @@ class Outer {
     // 2. DeclOrigin::Local enum with ENUM_CONSTANT + field sharing a name.
     let enum_func = method_loc("localEnumDup");
     let enum_body = function_body(db, enum_func);
-    let enum_tid = vlie_hir_queries::local_class_type_id(db, &enum_body.body, enum_func, 0).unwrap();
+    let enum_tid =
+        vlie_hir_queries::local_class_type_id(db, &enum_body.body, enum_func, 0).unwrap();
     let enum_members = vlie_hir_queries::local_or_anon_members(db, enum_tid).unwrap();
     let enum_field_idx = enum_members
         .iter()

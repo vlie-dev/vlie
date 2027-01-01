@@ -71,7 +71,8 @@ pub(super) type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
 /// A trusted automatic sync that can invoke build tools needs a process
 /// group of its own for cancellation.
 pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
-    vlie_sync_dispatch::is_workspace_trusted(root) && vlie_sync_dispatch::sync::needs_automatic_sync(root)
+    vlie_sync_dispatch::is_workspace_trusted(root)
+        && vlie_sync_dispatch::sync::needs_automatic_sync(root)
 }
 
 /// Whether an automatic sync of `root` has to run the build tool: the model
@@ -1849,7 +1850,9 @@ mod tests {
                 }
             })
             .collect();
-        let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
+        let indexes = [vlie_item_tree::persist::erased::<
+            vlie_item_tree::persist::ItemTreeIndex,
+        >()];
         let presence = vlie_item_tree::persist::probe_paths(&store, &entries, &indexes);
         let stored_count = report
             .files_indexed

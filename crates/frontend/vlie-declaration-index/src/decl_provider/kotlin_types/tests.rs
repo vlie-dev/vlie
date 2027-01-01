@@ -4,8 +4,8 @@
 //! Unit tests for Kotlin metadata type decoding, supertype erasure recovery,
 //! and nullness/function-type lowering.
 
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 use vlie_binary_declarations::kotlin_model::{KotlinType, KotlinTypeProjection, KotlinVariance};
+use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
 use super::*;
 
@@ -82,7 +82,10 @@ fn nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw(
         restore_erased_type(&TypeRef::simple("p.Outer$Middle$Inner"), &inner),
         Some(expected.clone()),
     );
-    assert_eq!(vlie_metadata_kotlin::kotlin_metadata_stub_type_ref(&inner), expected);
+    assert_eq!(
+        vlie_metadata_kotlin::kotlin_metadata_stub_type_ref(&inner),
+        expected
+    );
 }
 
 #[test]

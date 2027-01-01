@@ -9,10 +9,10 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_hir_queries::{DefKind, MemberId};
-use vlie_parse_queries::SyntaxNode;
+use vlie_item_tree::{FunctionItem, MemberItem, Modifiers, Visibility};
 use vlie_name_resolution::FileImportMap;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 

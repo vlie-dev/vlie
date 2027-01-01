@@ -8,9 +8,9 @@
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_item_tree::{ClassKind, Modifiers, Visibility};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::DeclKind;
+use vlie_item_tree::{ClassKind, Modifiers, Visibility};
 use vlie_name_resolution::ImportTarget;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
@@ -57,7 +57,9 @@ pub fn kotlin_sealed_subtypes<'db>(
         let types = workspace_named_subtypes_in_view(db, view, tid)
             .into_iter()
             .filter(|sub| match sub.origin_ref(db) {
-                DeclOrigin::Source(file) => vlie_declaration_index::compilation_sees(db, from, *file),
+                DeclOrigin::Source(file) => {
+                    vlie_declaration_index::compilation_sees(db, from, *file)
+                }
                 _ => false,
             })
             .collect();
@@ -160,8 +162,12 @@ fn is_closed_source<'db>(db: &'db dyn Db, file: SourceFile, tid: TypeId<'db>) ->
     }
     let sealed_closed = modifiers.is_sealed()
         && (file.language(db).is_kotlin()
-            || vlie_name_resolution::permitted_subtypes_with_completeness(db, tid, file.file_id(db))
-                .is_some_and(|(_, complete)| complete));
+            || vlie_name_resolution::permitted_subtypes_with_completeness(
+                db,
+                tid,
+                file.file_id(db),
+            )
+            .is_some_and(|(_, complete)| complete));
     match class.kind {
         // A class can implement an annotation interface (JLS 9.6).
         ClassKind::AnnotationDecl => false,

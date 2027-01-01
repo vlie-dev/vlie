@@ -9,9 +9,9 @@ use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
-use vlie_ide_invalidation::declarations::workspace_declaration_fingerprint;
 use crate::references::{ReferenceKind, file_references};
 use crate::symbol::index_key;
+use vlie_ide_invalidation::declarations::workspace_declaration_fingerprint;
 
 struct KeyedReference {
     key: SmolStr,

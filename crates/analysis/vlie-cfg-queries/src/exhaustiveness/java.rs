@@ -6,11 +6,11 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, LiteralKind,
     MatchArm, MemberId, Pat, PatId, TypeRefSource,
 };
+use vlie_item_tree::Modifiers;
 use vlie_name_resolution::import_map::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
@@ -462,19 +462,24 @@ impl<'a, 'db> Coverage<'a, 'db> {
             && let TypeKind::Primitive(to) = pattern.kind(self.db)
             && let Some(from) = self.primitive(subject)
         {
-            return Some(vlie_inference_bodies::is_unconditionally_exact_primitive(from, *to));
+            return Some(vlie_inference_bodies::is_unconditionally_exact_primitive(
+                from, *to,
+            ));
         }
         let covers = match vlie_inference_bodies::is_unconditional_pattern_match(
             self.db, self.view, subject, pattern,
         ) {
             Some(covered) => covered,
             None => {
-                let subject = vlie_inference_bodies::parameter_erasure(self.db, self.view, subject)?;
-                let pattern = vlie_inference_bodies::parameter_erasure(self.db, self.view, pattern)?;
+                let subject =
+                    vlie_inference_bodies::parameter_erasure(self.db, self.view, subject)?;
+                let pattern =
+                    vlie_inference_bodies::parameter_erasure(self.db, self.view, pattern)?;
                 if subject.has_error(self.db) || pattern.has_error(self.db) {
                     return None;
                 }
-                vlie_inference_bodies::SubtypeChecker::new(self.db, self.view).is_subtype(subject, pattern)
+                vlie_inference_bodies::SubtypeChecker::new(self.db, self.view)
+                    .is_subtype(subject, pattern)
             }
         };
         if !covers
@@ -496,8 +501,9 @@ impl<'a, 'db> Coverage<'a, 'db> {
             if !seen.insert(ty) {
                 return None;
             }
-            let bounds =
-                vlie_inference_bodies::type_parameter_upper_bounds(self.db, self.view, *owner, *index);
+            let bounds = vlie_inference_bodies::type_parameter_upper_bounds(
+                self.db, self.view, *owner, *index,
+            );
             ty = match bounds.as_slice() {
                 [upper] => upper.capture_upper_bound(self.db),
                 [] => vlie_inference_bodies::parameter_erasure(self.db, self.view, ty)?,
@@ -588,8 +594,9 @@ impl<'a, 'db> Coverage<'a, 'db> {
             }
             let abstract_type = decl.kind(self.db).is_interface_like()
                 || decl.modifiers(self.db).contains(Modifiers::ABSTRACT);
-            let permitted =
-                vlie_name_resolution::permitted_subtypes_with_completeness(self.db, base, self.from);
+            let permitted = vlie_name_resolution::permitted_subtypes_with_completeness(
+                self.db, base, self.from,
+            );
             if decl.kind(self.db) == DeclKind::Enum {
                 leaves.push(self.nominal(base));
             } else if let Some((children, complete)) = permitted {

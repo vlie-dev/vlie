@@ -159,8 +159,8 @@ fn a_java_accessor_implements_a_kotlin_property() {
         })
     };
     for property in ["name", "size"] {
-        let lens = lens_of(property)
-            .unwrap_or_else(|| panic!("{property}: {:?}", lenses_of(&db, file)));
+        let lens =
+            lens_of(property).unwrap_or_else(|| panic!("{property}: {:?}", lenses_of(&db, file)));
         assert_eq!(
             lens_targets(db.db(), &lens.symbol, lens.kind).len(),
             1,

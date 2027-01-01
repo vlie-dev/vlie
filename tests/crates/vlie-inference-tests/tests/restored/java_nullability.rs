@@ -19,7 +19,12 @@ fn null_marked_keeps_a_bare_variable_distinct_from_explicit_non_null() {
     let (file, kotlin) = fixture.add_kotlin("fun f() {}");
     fixture.seal_workspace();
     let db = fixture.db();
-    let func = vlie_hir_queries::FunctionLoc::of_member(db, kotlin, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = vlie_hir_queries::FunctionLoc::of_member(
+        db,
+        kotlin,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let ctx = InferenceContext::new(
         db,
         func,

@@ -217,7 +217,8 @@ fn implementations_include_local_classes() {
         assert!(items[0].symbol.is_none());
         // The item's selection finds the class again, and its supertypes.
         let local =
-            vlie_ide_symbol_queries::hierarchy::body_class_at(db.db(), file, at(text, "Local", 0)).unwrap();
+            vlie_ide_symbol_queries::hierarchy::body_class_at(db.db(), file, at(text, "Local", 0))
+                .unwrap();
         assert_eq!(
             vlie_ide_symbol_queries::supertypes(db.db(), local).last(),
             Some(&shape)

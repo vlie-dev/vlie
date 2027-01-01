@@ -7,8 +7,8 @@
 use rustc_hash::FxHashMap;
 use salsa::Database as _;
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::MemberItem;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
+use vlie_item_tree::MemberItem;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
@@ -124,12 +124,18 @@ pub fn surroundings<'db>(
             Some((func, index)) => match class_with_member(db, inner, func, index) {
                 Some(class) => (Some(class), None),
                 None => {
-                    let class = vlie_hir_queries::inner_class_type_id(db, func)
-                        .or_else(|| vlie_name_resolution::enclosing_type_ids(db, func).first().copied());
+                    let class = vlie_hir_queries::inner_class_type_id(db, func).or_else(|| {
+                        vlie_name_resolution::enclosing_type_ids(db, func)
+                            .first()
+                            .copied()
+                    });
                     (class, Some(func))
                 }
             },
-            None => (vlie_declaration_index::enclosing_class_type_id(db, inner), None),
+            None => (
+                vlie_declaration_index::enclosing_class_type_id(db, inner),
+                None,
+            ),
         };
         let Some(around) = around else {
             return found;
@@ -318,9 +324,14 @@ impl<'db> UseClasses<'db> {
         {
             let inferred = vlie_inference_bodies::inference(db, cursor.func);
             classes.extend(
-                vlie_inference_bodies::implicit_receivers_at(db, cursor.func, cursor.scope, &inferred)
-                    .into_iter()
-                    .filter_map(|ty| class_of(db, ty)),
+                vlie_inference_bodies::implicit_receivers_at(
+                    db,
+                    cursor.func,
+                    cursor.scope,
+                    &inferred,
+                )
+                .into_iter()
+                .filter_map(|ty| class_of(db, ty)),
             );
         }
         let node = self.root.covering_element(range);

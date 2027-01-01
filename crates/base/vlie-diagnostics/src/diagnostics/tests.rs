@@ -66,7 +66,6 @@ fn descriptor_declares_typed_parameter_schema() {
     assert_eq!(params_probe::DiagnosticKind::from_code("J00000"), None);
 }
 
-
 mod error_level {
     use crate::diagnostics::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
     use crate::diagnostics::kind::diagnostics;
@@ -162,7 +161,6 @@ fn changing_a_level_changes_no_code() {
     );
     assert_eq!(error.params(), warning.params());
 }
-
 
 /// REQ-7140, SPC-0240, SPC-0250: declared names, tool-specific forms, case
 /// sensitivity, `"all"`, `// noinspection`, and `@SuppressLint`.
@@ -320,7 +318,6 @@ fn foreign_suppression_vocabularies_and_forms() {
     assert!(!custom.matches_annotation(dead_store, "nullness"));
 }
 
-
 /// Marker membership is isolated by tool, including tools whose rule names
 /// are represented in the catalog only as their diagnostics are implemented.
 #[test]
@@ -351,4 +348,3 @@ fn marker_suppression_membership_is_tool_scoped() {
         assert!(!index.matches_marker(kind, SuppressionTool::Pmd, Some(entry.name)));
     }
 }
-

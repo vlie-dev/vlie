@@ -30,9 +30,9 @@ diagnostic in Java source (`REQ-9743`).
   and Kotlin reports a Java platform type coerced to non-null under the
   advisory code `K46001` `KPlatformTypeCoercion`.
 - `maybe_emit_platform_coercion` in
-  `crates/infer/vlie-inference-invocation-java/src/invocation_checks.rs` returns
-  immediately when `is_java(ctx)` holds, so platform-type coercion
-  checking runs for Kotlin source alone.
+  `crates/infer/vlie-inference-invocation-java/src/invocation_checks.rs`
+  returns immediately when `is_java(ctx)` holds, so platform-type
+  coercion checking runs for Kotlin source alone.
 - Advisory nullness checks for Java belong in advisory theme `46`
   (`nullness`), not compiler-rule theme `12`.
 

@@ -364,7 +364,9 @@ impl<'db> LoweringCtx<'db> {
             .descendants_with_tokens()
             .filter_map(|element| element.into_token())
             .filter_map(|token| match token.kind() {
-                SyntaxKind::IDENT => Some(SmolStr::new(vlie_parse_queries::identifier_name(token.text()))),
+                SyntaxKind::IDENT => Some(SmolStr::new(vlie_parse_queries::identifier_name(
+                    token.text(),
+                ))),
                 SyntaxKind::STRING_REF => Some(SmolStr::new(kotlin_string_ref_name(token.text()))),
                 _ => None,
             });

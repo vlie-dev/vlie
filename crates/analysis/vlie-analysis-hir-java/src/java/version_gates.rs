@@ -414,7 +414,13 @@ fn unconditional_instanceof_keywords<'db>(
         .exprs
         .iter()
         .filter(|(expr_id, _)| {
-            vlie_inference_bodies::tests_unconditional_pattern(db, cx.view(), &bwsm.body, &inference, *expr_id)
+            vlie_inference_bodies::tests_unconditional_pattern(
+                db,
+                cx.view(),
+                &bwsm.body,
+                &inference,
+                *expr_id,
+            )
         })
         .filter_map(|(expr_id, _)| instanceof_keyword(&bwsm, root, expr_id, body_base))
         .collect()

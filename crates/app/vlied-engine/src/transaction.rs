@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{ContentHash, FileId, path_from_logical};
-use vlie_salsa::Db;
 use vlie_ide_edit::transaction::{RefactoringTransaction, apply};
+use vlie_salsa::Db;
 use vlie_vfs::DiskReader;
 use vlie_workspace_writes::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteError, WriteOptions,

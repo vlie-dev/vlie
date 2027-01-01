@@ -187,8 +187,9 @@ pub fn post_expr<'db>(
             // variable's type (JLS 15.26), so `var v = x = 1;` declares an
             // `int`; a Kotlin assignment is a statement with no value.
             let java = vlie_inference_context::utils::is_java(ctx);
-            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(ctx, target)
-            {
+            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(
+                ctx, target,
+            ) {
                 vlie_inference_expressions::assignment_plugin_attribution::infer_call::<
                     crate::worklist_walk::WorklistWalk,
                 >(ctx, expr_id, target, value);
@@ -197,7 +198,11 @@ pub fn post_expr<'db>(
                 return;
             }
             maybe_emit_assign_platform_coercion(ctx, target, value);
-            vlie_inference_candidate_mapping_kotlin::setter_access::check(ctx, target, Write::Assign);
+            vlie_inference_candidate_mapping_kotlin::setter_access::check(
+                ctx,
+                target,
+                Write::Assign,
+            );
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
             if java {
                 let target_ty = ctx.expr_ty(target);
@@ -316,7 +321,9 @@ pub fn post_expr<'db>(
                         Some(_) => Write::Update,
                         None => Write::Undecided,
                     };
-                    vlie_inference_candidate_mapping_kotlin::setter_access::check(ctx, target, write);
+                    vlie_inference_candidate_mapping_kotlin::setter_access::check(
+                        ctx, target, write,
+                    );
                     ctx.record_assignment_value(expr_id, stored.clone());
                     let _ = vlie_inference_expressions::statement_attribution::narrow_to_assigned::<
                         crate::worklist_walk::WorklistWalk,
@@ -363,7 +370,11 @@ pub fn post_expr<'db>(
                     &[&ty],
                 );
             }
-            vlie_inference_candidate_mapping_kotlin::setter_access::check(ctx, target, Write::Update);
+            vlie_inference_candidate_mapping_kotlin::setter_access::check(
+                ctx,
+                target,
+                Write::Update,
+            );
             let ty = if vlie_inference_context::utils::is_java(ctx) {
                 clear_narrowings_for_target::<crate::worklist_walk::WorklistWalk>(ctx, target);
                 ty
@@ -408,8 +419,9 @@ pub fn post_expr<'db>(
                 ctx.refinements
                     .finish_loop(expr_id, &ctx.inline_loop_lambdas);
             }
-            let ty = if vlie_inference_flow_attribution_kotlin::loop_control_facts::can_exit(ctx, expr_id)
-            {
+            let ty = if vlie_inference_flow_attribution_kotlin::loop_control_facts::can_exit(
+                ctx, expr_id,
+            ) {
                 ctx.unit_type()
             } else {
                 Type::new_never(ctx.db, Nullability::NotNull)

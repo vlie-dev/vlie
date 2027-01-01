@@ -119,7 +119,8 @@ pub const BOX_SOURCE: &str = "package p;\n\
 pub fn classpath_of(db: &mut TestDb, entries: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("create classpath fixture directory");
     let jar = dir.path().join("lib.jar");
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).expect("create classpath fixture"));
+    let mut zip =
+        zip::ZipWriter::new(std::fs::File::create(&jar).expect("create classpath fixture"));
     let options = zip::write::SimpleFileOptions::default();
     for entry in entries {
         zip.start_file(format!("{entry}.class"), options)

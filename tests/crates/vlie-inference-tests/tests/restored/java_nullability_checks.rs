@@ -264,7 +264,9 @@ fn java_source_null_marked_reference_array_enhances_element_type() {
             .exprs
             .iter()
             .find_map(|(id, e)| match e {
-                vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == method => {
+                vlie_hir_queries::Expr::Call { method_name, .. }
+                    if method_name.as_str() == method =>
+                {
                     Some(id)
                 }
                 _ => None,

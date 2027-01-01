@@ -68,29 +68,29 @@ the always-on `always` lint category and `J11009` in the opt-in
 `overloads` lint category), backed by **289** gold fixtures. The table
 counts each fixture once per code it targets.
 
-- **Emitting crates:** `vlie-inference-bodies` (`J11001`–`J11008`, `J11011`,
-  `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`, `J11010`,
-  `J11013`).
+- **Emitting crates:** `vlie-inference-bodies` (`J11001`–`J11008`,
+  `J11011`, `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`,
+  `J11010`, `J11013`).
 
-| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
-| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
-| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 26       |
-| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 39       |
-| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 91       |
-| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 12       |
-| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 6        |
-| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 69       |
-| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 5        |
-| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-inference-bodies`    | 7        |
-| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis` | 25       |
-| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 13       |
-| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 3        |
-| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 1        |
-| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 1        |
-| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis` | 2        |
-| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 2        |
-| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-inference-bodies`    | 12       |
+| Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate          | Fixtures |
+| -------- | ----------------------------------------------- | ------- | ----------- | ---------- | ----------------------- | -------- |
+| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 26       |
+| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 39       |
+| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-inference-bodies` | 91       |
+| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-inference-bodies` | 12       |
+| `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-inference-bodies` | 6        |
+| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-inference-bodies` | 69       |
+| `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-inference-bodies` | 5        |
+| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-inference-bodies` | 7        |
+| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis`         | 25       |
+| `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis`         | 3        |
+| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-inference-bodies` | 13       |
+| `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-inference-bodies` | 3        |
+| `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-inference-bodies` | 1        |
+| `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-inference-bodies` | 1        |
+| `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis`         | 2        |
+| `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-inference-bodies` | 2        |
+| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-inference-bodies` | 12       |
 
 ## Scope
 
@@ -107,8 +107,8 @@ compact-form anonymous-class constructor rejections.
 
 ## Boundary
 
-- `vlie-inference-bodies` emits `J11001`–`J11008`, `J11011`, `J11012`, and
-  `J11014`–`J11017` during type inference, phased overload selection
+- `vlie-inference-bodies` emits `J11001`–`J11008`, `J11011`, `J11012`,
+  and `J11014`–`J11017` during type inference, phased overload selection
   (strict, loose, varargs), and functional-reference checking. javac's
   umbrella `cant.apply.symbol` reason fragments each map to a distinct
   code.
@@ -161,7 +161,8 @@ has its own error, and javac leaves the call out
 reference counts as no such argument.
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`, `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
+  `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
   `compiler.misc.arg.length.mismatch`)
 - **Message:**
@@ -269,8 +270,8 @@ of the first offending argument (REQ-4652).
   an unqualified call, or `new` on a creation; REQ-5649).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`, `walk/java_call.rs`,
-  `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
+  `walk/java_call.rs`, `walk/overload.rs`)
 - **javac ref:** `compiler.err.prob.found.req` (alone or with
   `compiler.misc.infer.no.conforming.assignment.exists`),
   `compiler.err.cant.apply.symbol` (with
@@ -323,7 +324,8 @@ the only one remaining. Valid explicit type arguments give a plain count
 mismatch (`J11001` for a single candidate).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`, `walk/overload.rs`)
+- **Stage:** `Infer` (`vlie-inference-bodies`: `walk/call.rs`,
+  `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
   `compiler.misc.infer.arg.length.mismatch`)
 - **Message:**
@@ -434,30 +436,31 @@ excluding constructors.
   fail to resolve keeps its error types rather than being read as raw,
   so any member whose instantiated parameter type mentions an unresolved
   type leaves that method name unchecked.
-- **Pair test (`vlie_inference_bodies::potentially_ambiguous`):** Both methods take
-  the same parameter count (a varargs method with fewer parameters is
-  padded by repeating its component type; a varargs method with more
-  parameters does not pair). At each position, the parameter types
-  (component type for varargs) are either related by subtyping in either
-  direction (JLS 4.10, including primitive subtyping and type-variable
-  bounds, excluding boxing and unchecked conversion; type arguments
-  compare by containment under JLS 4.5.1 with subtype wildcards captured
-  under JLS 5.1.10; records have `Record` as direct superclass; raw
-  supertypes erase their ancestors and non-static member types reached
-  through raw enclosing types are raw), or both are functional
-  interfaces whose function types take the same non-zero number of
-  parameters. At least one position must be of the functional-interface
-  kind. A type variable is never a functional interface. An interface is
-  functional when its declared and inherited abstract methods (excluding
-  `Object`'s `equals(Object)`, `hashCode`, and `toString`, and
-  deduplicating override-equivalent signatures under JLS 8.4.2 / 9.8)
-  reduce to one; if two same-name and same-arity methods compared during
-  override filtering or deduplication have unreadable parameter
-  erasures, or if the surviving abstract method's parameter erasures
-  cannot be read, `descriptor_arity` returns `None` and the pair is
-  skipped rather than matching unrelated methods. Two generic methods
-  with equal type-parameter counts and matching bounds compare with
-  renamed type variables; otherwise type variables remain rigid.
+- **Pair test (`vlie_inference_bodies::potentially_ambiguous`):** Both
+  methods take the same parameter count (a varargs method with fewer
+  parameters is padded by repeating its component type; a varargs method
+  with more parameters does not pair). At each position, the parameter
+  types (component type for varargs) are either related by subtyping in
+  either direction (JLS 4.10, including primitive subtyping and
+  type-variable bounds, excluding boxing and unchecked conversion; type
+  arguments compare by containment under JLS 4.5.1 with subtype
+  wildcards captured under JLS 5.1.10; records have `Record` as direct
+  superclass; raw supertypes erase their ancestors and non-static member
+  types reached through raw enclosing types are raw), or both are
+  functional interfaces whose function types take the same non-zero
+  number of parameters. At least one position must be of the
+  functional-interface kind. A type variable is never a functional
+  interface. An interface is functional when its declared and inherited
+  abstract methods (excluding `Object`'s `equals(Object)`, `hashCode`,
+  and `toString`, and deduplicating override-equivalent signatures under
+  JLS 8.4.2 / 9.8) reduce to one; if two same-name and same-arity
+  methods compared during override filtering or deduplication have
+  unreadable parameter erasures, or if the surviving abstract method's
+  parameter erasures cannot be read, `descriptor_arity` returns `None`
+  and the pair is skipped rather than matching unrelated methods. Two
+  generic methods with equal type-parameter counts and matching bounds
+  compare with renamed type variables; otherwise type variables remain
+  rigid.
 - **Responsibility:** A pair is silent when a proper supertype already
   has the same pair (or overridden/hidden counterparts) satisfying the
   pair test as its own members, regardless of suppression on that

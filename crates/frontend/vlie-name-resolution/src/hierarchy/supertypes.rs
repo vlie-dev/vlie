@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use vlie_declaration_index::{ClassViewKey, DirectSupertypes, TypeScope};
 use vlie_declaration_types::DeclKind;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{declaring_body, function_body};
+use vlie_item_tree::TypeRef;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::type_imports::HeaderScope;
@@ -80,11 +80,11 @@ pub(super) fn source_supertypes<'db>(
     if kind == DeclKind::Error {
         return DirectSupertypes::default();
     }
-    let enclosing: Vec<_> =
-        std::iter::successors(vlie_declaration_index::enclosing_class_type_id(db, owner), |&class| {
-            vlie_declaration_index::enclosing_class_type_id(db, class)
-        })
-        .collect();
+    let enclosing: Vec<_> = std::iter::successors(
+        vlie_declaration_index::enclosing_class_type_id(db, owner),
+        |&class| vlie_declaration_index::enclosing_class_type_id(db, class),
+    )
+    .collect();
     let own_params = decl.type_params(db);
     let own_names: Vec<&str> = own_params.iter().map(|tp| tp.name.as_str()).collect();
     let written = TypeScope::for_header(db, scope.file(), owner, &enclosing, &own_names);
@@ -202,7 +202,12 @@ impl<'db> Clauses<'_, 'db> {
         if self.kind == DeclKind::AnnotationDecl {
             let file = self.scope.file();
             implemented.extend(if self.java_roots {
-                vlie_declaration_index::resolve_type_id_from(self.db, file, "java.lang.annotation", "Annotation")
+                vlie_declaration_index::resolve_type_id_from(
+                    self.db,
+                    file,
+                    "java.lang.annotation",
+                    "Annotation",
+                )
             } else {
                 self.kotlin_root("Annotation")
             });

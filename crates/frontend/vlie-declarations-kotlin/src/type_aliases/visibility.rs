@@ -186,8 +186,9 @@ fn is_companion_of<'db>(
     owner_canon: TypeId<'db>,
     class: TypeId<'db>,
 ) -> bool {
-    companion_type_id_in(db, view, class)
-        .is_some_and(|companion| vlie_declaration_index::canonical_in_view(db, view, companion) == owner_canon)
+    companion_type_id_in(db, view, class).is_some_and(|companion| {
+        vlie_declaration_index::canonical_in_view(db, view, companion) == owner_canon
+    })
 }
 
 fn is_same_or_subclass<'db>(

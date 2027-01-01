@@ -24,7 +24,11 @@ const OPERANDS: [usize; 3] = [2_000, 2_001, 5_000];
 fn long_java_left_associative_chain_lowers_in_full() {
     for operands in OPERANDS {
         let node = left_chain(SyntaxKind::BINARY_EXPR, SyntaxKind::LITERAL_EXPR, operands);
-        check_chain(&node, operands, vlie_hir_lower_java::lower_java::expr::lower_expr);
+        check_chain(
+            &node,
+            operands,
+            vlie_hir_lower_java::lower_java::expr::lower_expr,
+        );
     }
 }
 
@@ -500,7 +504,8 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 2. Kotlin nested statements past MAX_DEPTH.
             let kt_while = synthetic_kotlin_nested_while(deep);
             with_ctx(|ctx| {
-                let root = vlie_hir_lower_kotlin::lower_kotlin::driver::run_stmt_or_expr(ctx, &kt_while);
+                let root =
+                    vlie_hir_lower_kotlin::lower_kotlin::driver::run_stmt_or_expr(ctx, &kt_while);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
                 let mut count = 0usize;
@@ -595,7 +600,9 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 5. Java nested annotations on local var past MAX_DEPTH.
             let java_ann = synthetic_java_nested_annotation_local(deep);
             with_ctx(|ctx| {
-                let _ = vlie_hir_lower_java::lower_java::driver::run_block_inserting(ctx, &java_ann, None);
+                let _ = vlie_hir_lower_java::lower_java::driver::run_block_inserting(
+                    ctx, &java_ann, None,
+                );
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert_eq!(ctx.annotation_values.len(), 1);
                 assert!(matches!(

@@ -9,8 +9,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_declaration_types::DeclKind;
-use vlie_item_tree::{Name, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_parse_queries::ast::java::{AnnotatedDeclarations, Annotation, modifier_annotations};
 use vlie_parse_queries::positioning::declaration_header;
 use vlie_parse_queries::{AstNode, SyntaxNode};
@@ -621,7 +621,9 @@ impl SemanticVisitor for CyclicAnnotationElementVisitor {
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         // The start is the declaration itself. Element types are resolved
         // in the scope where their names are written (JLS 6.5.5.1).
-        let Some(start) = vlie_analysis_semantic_context::semantic::common::declared_class(cx, node) else {
+        let Some(start) =
+            vlie_analysis_semantic_context::semantic::common::declared_class(cx, node)
+        else {
             return;
         };
         for method in annotation_elements(node) {
@@ -1351,7 +1353,8 @@ fn container_of<'db>(
         .descendants()
         .find(|d| d.kind() == SyntaxKind::CLASS_LITERAL_EXPR)?;
     let type_ref = super::annotation_values::qualifier_type_ref(&literal.children().next()?)?;
-    let container = vlie_name_resolution::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, &type_ref)?;
+    let container =
+        vlie_name_resolution::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, &type_ref)?;
     if !matches!(
         cx.type_decl(container).kind(cx.db()),
         DeclKind::AnnotationDecl
@@ -1389,7 +1392,11 @@ fn container_shape_fault<'db>(
     };
     let returns_array_of_repeated = match value.return_type.as_ref().map(TypeRef::unannotated) {
         Some(TypeRef::Array { element, .. }) => {
-            vlie_analysis_semantic_context::semantic::common::resolve_in_owner(cx, container.tid, element) == Some(repeated)
+            vlie_analysis_semantic_context::semantic::common::resolve_in_owner(
+                cx,
+                container.tid,
+                element,
+            ) == Some(repeated)
         }
         _ => false,
     };
@@ -1452,7 +1459,8 @@ impl SemanticVisitor for RepeatableContainerVisitor {
         let Some(name) = member_name(node) else {
             return;
         };
-        let Some(tid) = vlie_analysis_semantic_context::semantic::common::declared_class(cx, node) else {
+        let Some(tid) = vlie_analysis_semantic_context::semantic::common::declared_class(cx, node)
+        else {
             return;
         };
         let Some(container) = container_of(cx, tid, node) else {

@@ -179,7 +179,9 @@ pub fn changed<'a>(state: &mut ServerState, paths: impl IntoIterator<Item = &'a 
 fn check(root: PathBuf) -> (PathBuf, Folder) {
     // A folder without a model that loads has no last sync to be stale
     // against.
-    let model = vlie_sync_dispatch::load_project_config(&root).ok().flatten();
+    let model = vlie_sync_dispatch::load_project_config(&root)
+        .ok()
+        .flatten();
     let (freshness, inputs) = vlie_sync_dispatch::check_model(&root, model.as_ref());
     let folder = Folder {
         physical_root: vlie_sync_dispatch::build_input_path(&root),
@@ -383,7 +385,8 @@ mod tests {
                             Some("hold scan") => state.set_scan_hold(held_scan.clone()),
                             Some("folders") => state.folder_generation += 1,
                             Some("untrust") => {
-                                state.client_trust = vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
+                                state.client_trust =
+                                    vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
                             }
                             _ => state.workspace.watch.invalidate(),
                         }
@@ -481,14 +484,23 @@ mod tests {
             "/w/buildSrc/src/main/java/Plugin.java",
             "/w/.vlie/project.json",
         ] {
-            assert!(vlie_lsp_watch::is_conventional_input(Path::new(input)), "{input}");
+            assert!(
+                vlie_lsp_watch::is_conventional_input(Path::new(input)),
+                "{input}"
+            );
         }
         for pattern in BuildInputs::name_patterns() {
             let input = format!("/w/app/{}", pattern.replace('*', "x"));
-            assert!(vlie_lsp_watch::is_conventional_input(Path::new(&input)), "{input}");
+            assert!(
+                vlie_lsp_watch::is_conventional_input(Path::new(&input)),
+                "{input}"
+            );
         }
         for other in ["/w/src/App.java", "/w/src/App.kts", "/w/project.json"] {
-            assert!(!vlie_lsp_watch::is_conventional_input(Path::new(other)), "{other}");
+            assert!(
+                !vlie_lsp_watch::is_conventional_input(Path::new(other)),
+                "{other}"
+            );
         }
     }
 }

@@ -7,21 +7,23 @@
 
 use rowan::TextRange;
 use smol_str::SmolStr;
+use vlie_binary_declarations::KotlinValueParam;
 use vlie_core::FileId;
 use vlie_declaration_types::DeclKind;
-use vlie_item_tree::{Item, MemberItem, TypeRef};
-use vlie_binary_declarations::KotlinValueParam;
 use vlie_hir_queries::{BindingId, Body, DefKind, Expr, FunctionLoc, MemberId, Pat, Stmt};
-use vlie_parse_queries::SyntaxNode;
+use vlie_item_tree::{Item, MemberItem, TypeRef};
 use vlie_name_resolution::{Namespace, ResolvedName};
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Type, TypeKind};
 
+use vlie_ide_declaration_rendering::render::{
+    TypeArgument, TypeArguments, callable, declaration_text, instantiated_text, kotlin_identifier,
+};
 use vlie_ide_symbol_queries::access::Access;
 use vlie_ide_symbol_queries::implementation::class_of;
 use vlie_ide_symbol_queries::navigation::{def_target, header_name, type_decl};
-use vlie_ide_declaration_rendering::render::{TypeArgument, TypeArguments, callable, declaration_text, instantiated_text, kotlin_identifier};
 
 use super::arguments::{Lambda, Parameters};
 use super::candidates::{
@@ -381,8 +383,18 @@ fn value_type<'db>(
             declared_type(db, view, class)
         });
         return property_type(access, on, member)
-            .or_else(|| vlie_inference_bodies::member_field_type(db, &imports, on, member.owner, member.index))
-            .or_else(|| vlie_ide_symbol_queries::expression_types::inferred_property_type(db, member));
+            .or_else(|| {
+                vlie_inference_bodies::member_field_type(
+                    db,
+                    &imports,
+                    on,
+                    member.owner,
+                    member.index,
+                )
+            })
+            .or_else(|| {
+                vlie_ide_symbol_queries::expression_types::inferred_property_type(db, member)
+            });
     }
     let resolved = |imports: &_, ty: &TypeRef| {
         let ty = vlie_inference_bodies::resolve_type_ref_with_owner(db, imports, ty, None);
@@ -521,7 +533,8 @@ fn written_function_type<'db>(
             }
             TypeRef::Named { type_args, .. } => {
                 let alias = vlie_declarations_kotlin::type_alias_named(db, file, &ty)?;
-                let params = vlie_declarations_kotlin::type_alias_decl(db, file, alias)?.type_params;
+                let params =
+                    vlie_declarations_kotlin::type_alias_decl(db, file, alias)?.type_params;
                 arguments = params
                     .iter()
                     .zip(type_args)

@@ -689,7 +689,8 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
+- tests:
+  [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness/qualify.rs,
   crates/ide/vlie-ide-change-signature/src/signature/tests.rs,

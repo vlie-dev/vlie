@@ -420,7 +420,11 @@ pub(crate) fn write_json_report(path: &Path, report: &CorpusReport) -> Result<()
     }
     let json = serde_json::to_string_pretty(report).context("failed to serialize corpus report")?;
     fs::write(path, json).with_context(|| format!("failed to write {}", path.display()))?;
-    let _ = writeln!(std::io::stdout(), "\nWrote detailed report to {}", path.display());
+    let _ = writeln!(
+        std::io::stdout(),
+        "\nWrote detailed report to {}",
+        path.display()
+    );
     Ok(())
 }
 

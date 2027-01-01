@@ -6,9 +6,9 @@ use vlie_salsa::TestDb;
 use rowan::{TextRange, TextSize};
 use vlie_core::{FileId, Language};
 use vlie_hir_queries::DefKind;
-use vlie_ide_symbol_queries::navigation::named_symbols_at;
 use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_ide_rename::rename::*;
+use vlie_ide_symbol_queries::navigation::named_symbols_at;
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {
     TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
@@ -108,7 +108,8 @@ fn kotlin_internal_module_names_in_definition_references_and_rename() {
         let refs = vlie_ide_symbol_queries::find_references(db, &symbol, false);
         for call in calls {
             let offset = at(java, call, 0);
-            let targets = vlie_ide_navigation_targets::navigation_ext::definition(db, java_file, offset);
+            let targets =
+                vlie_ide_navigation_targets::navigation_ext::definition(db, java_file, offset);
             assert!(targets.iter().any(|target| matches!(target, vlie_ide_symbol_queries::Destination::Workspace(t) if t.file == kt_id && t.focus_range.start() == source)), "{call}: {targets:?}");
             assert!(
                 refs.iter()
@@ -1277,7 +1278,10 @@ fn property_override_rename_val_to_var_uses_setter_spelling() {
 
 #[test]
 fn property_override_rename_refuses_library_accessor() {
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
         assert!(std::env::var_os("CI").is_none(), "JDK unavailable");
         return;
     };
@@ -1506,11 +1510,8 @@ fn java_field_rename_follows_qualified_static_accessor_bodies() {
 #[test]
 fn invalid_name_rejected_before_accessor_override_check() {
     let dir = tempfile::tempdir().unwrap();
-    let jar = vlie_ide_tests::library_jar::library_jar(
-        dir.path(),
-        "lib/Base",
-        &[("getCount", "()I")],
-    );
+    let jar =
+        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
     let java = "import lib.Base;\n\
                 class Sub extends Base {\n\
                   int count;\n\
@@ -1727,11 +1728,8 @@ fn a_kotlin_function_takes_the_name_equals_for_other_parameters() {
 #[test]
 fn a_member_takes_no_name_it_would_override_a_library_method_by() {
     let dir = tempfile::tempdir().unwrap();
-    let jar = vlie_ide_tests::library_jar::library_jar(
-        dir.path(),
-        "lib/Base",
-        &[("getCount", "()I")],
-    );
+    let jar =
+        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Base", &[("getCount", "()I")]);
     let java = "class J extends lib.Base { public int size() { return 0; } }";
     let kotlin = "class K : lib.Base() { val size = 1 }";
     for (text, language, taken, free) in [

@@ -11,17 +11,17 @@ use vlie_salsa::Db;
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
 
 use super::bytecode::BytecodeTypeDecl;
+use super::kotlin_api::{self, KotlinApiAvailability};
+use super::{
+    DeclKind, DeclProvider, InlineParamKind, JavaMemberNullabilityInfo,
+    SYNTHETIC_ENUM_ENTRIES_INDEX, TypeParamDecl,
+};
 use vlie_declaration_types::bytecode_mapping::{
     kotlin_metadata_type_is_inlinable, map_stub_constant, stated_nullability,
     stub_type_is_primitive_or_void, stub_type_ref_to_def_type_ref,
     stub_type_ref_to_def_type_ref_with, with_top_level_nullability,
 };
-use super::kotlin_api::{self, KotlinApiAvailability};
 use vlie_declaration_types::types::synthetic_enum_entries_type_ref;
-use super::{
-    DeclKind, DeclProvider, InlineParamKind, JavaMemberNullabilityInfo,
-    SYNTHETIC_ENUM_ENTRIES_INDEX, TypeParamDecl,
-};
 
 impl BytecodeTypeDecl {
     pub(super) fn member_param_count_impl(&self, member_index: u32) -> Option<usize> {
@@ -91,7 +91,10 @@ impl BytecodeTypeDecl {
             return None;
         }
         let member = self.stub.members.get(member_index as usize)?;
-        if matches!(member.kind, vlie_binary_declarations::MemberKind::EnumConstant) {
+        if matches!(
+            member.kind,
+            vlie_binary_declarations::MemberKind::EnumConstant
+        ) {
             // An enum constant is an instance of the declaring enum in
             // both source languages, including constants read from metadata.
             return Some(stub_type_ref_to_def_type_ref_with(
@@ -119,7 +122,10 @@ impl BytecodeTypeDecl {
         member_index: u32,
     ) -> Option<vlie_type_model::constant::Constant> {
         let member = self.stub.members.get(member_index as usize)?;
-        if !matches!(member.kind, vlie_binary_declarations::MemberKind::Field { .. }) {
+        if !matches!(
+            member.kind,
+            vlie_binary_declarations::MemberKind::Field { .. }
+        ) {
             return None;
         }
         let (_, value) = self
@@ -127,7 +133,9 @@ impl BytecodeTypeDecl {
             .field_constants
             .iter()
             .find(|(name, _)| *name == member.name)?;
-        let vlie_binary_declarations::TypeRef::Single(ty) = member.signature.return_type.as_ref()? else {
+        let vlie_binary_declarations::TypeRef::Single(ty) =
+            member.signature.return_type.as_ref()?
+        else {
             return None;
         };
         map_stub_constant(ty.as_str(), value)
@@ -154,7 +162,10 @@ impl BytecodeTypeDecl {
             return None;
         }
         let member = self.stub.members.get(member_index as usize)?;
-        if matches!(member.kind, vlie_binary_declarations::MemberKind::EnumConstant) {
+        if matches!(
+            member.kind,
+            vlie_binary_declarations::MemberKind::EnumConstant
+        ) {
             return None;
         }
         Some(JavaMemberNullabilityInfo {
@@ -273,7 +284,8 @@ impl BytecodeTypeDecl {
         match m.kotlin_info.as_ref() {
             Some(vlie_binary_declarations::KotlinMemberInfo::PropertyPart { .. }) => true,
             Some(vlie_binary_declarations::KotlinMemberInfo::Function(f)) => {
-                f.member_kind == vlie_binary_declarations::kotlin_model::KotlinMemberKind::Synthesized
+                f.member_kind
+                    == vlie_binary_declarations::kotlin_model::KotlinMemberKind::Synthesized
             }
             _ => false,
         }
@@ -324,7 +336,10 @@ impl BytecodeTypeDecl {
         )
     }
 
-    pub(super) fn member_contract_impl(&self, member_index: u32) -> Arc<[vlie_declaration_types::ContractEffect]> {
+    pub(super) fn member_contract_impl(
+        &self,
+        member_index: u32,
+    ) -> Arc<[vlie_declaration_types::ContractEffect]> {
         let Some(contract) = self
             .stub
             .members
@@ -357,7 +372,10 @@ impl BytecodeTypeDecl {
             .kotlin_info
             .as_ref()?
             .function()?;
-        if !func.modifiers.contains(vlie_binary_declarations::KotlinModifiers::INLINE) {
+        if !func
+            .modifiers
+            .contains(vlie_binary_declarations::KotlinModifiers::INLINE)
+        {
             return Some(InlineParamKind::NonInline);
         }
         let param = func.value_parameters.get(param_index)?;

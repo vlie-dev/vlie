@@ -12,16 +12,16 @@ use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
 use vlie_item_tree::item_tree::{Annotation, Modifiers, Name, TypeRef, Visibility};
 
-use vlie_declaration_types::bytecode_mapping::{
-    binary_class_segments, split_stub_fqn, decoded_annotations, map_kotlin_variance, map_stub_kind, map_stub_member, map_stub_modality,
-    map_stub_visibility, stub_fqn_to_def_fqn, 
-    stub_type_ref_to_def_type_ref, stub_type_ref_to_def_type_ref_with,
-};
 use super::kotlin_api::{self, KotlinApiAvailability};
 use super::{
     BuildMembersToken, CompanionFact, DeclKind, DeclProvider, InlineParamKind,
     JavaMemberNullabilityInfo, MemberDecl, SourceLocation, SupertypeTypeArg, TypeDeclKind,
     TypeParamDecl,
+};
+use vlie_declaration_types::bytecode_mapping::{
+    binary_class_segments, decoded_annotations, map_kotlin_variance, map_stub_kind,
+    map_stub_member, map_stub_modality, map_stub_visibility, split_stub_fqn, stub_fqn_to_def_fqn,
+    stub_type_ref_to_def_type_ref, stub_type_ref_to_def_type_ref_with,
 };
 
 /// A library class declaration read from a JVM class file or `.kotlin_builtins`.
@@ -119,7 +119,9 @@ impl BytecodeTypeDecl {
             return None;
         }
         Some(match info.visibility {
-            vlie_binary_declarations::kotlin_model::KotlinVisibility::Public => vlie_binary_declarations::Visibility::Public,
+            vlie_binary_declarations::kotlin_model::KotlinVisibility::Public => {
+                vlie_binary_declarations::Visibility::Public
+            }
             vlie_binary_declarations::kotlin_model::KotlinVisibility::Internal => {
                 vlie_binary_declarations::Visibility::Internal
             }
@@ -128,7 +130,9 @@ impl BytecodeTypeDecl {
             }
             vlie_binary_declarations::kotlin_model::KotlinVisibility::Private
             | vlie_binary_declarations::kotlin_model::KotlinVisibility::PrivateToThis
-            | vlie_binary_declarations::kotlin_model::KotlinVisibility::Local => vlie_binary_declarations::Visibility::Private,
+            | vlie_binary_declarations::kotlin_model::KotlinVisibility::Local => {
+                vlie_binary_declarations::Visibility::Private
+            }
         })
     }
 }
@@ -194,10 +198,9 @@ impl DeclProvider for BytecodeTypeDecl {
         let modifiers = map_stub_modality(self.stub.modality);
         // A Kotlin class file records `sealed` in its metadata, and lists
         // what it permits only when compiled for a JVM that reads the list.
-        let kotlin_sealed =
-            self.stub.kotlin_info.as_ref().is_some_and(|info| {
-                info.modality == vlie_binary_declarations::kotlin_model::KotlinModality::Sealed
-            });
+        let kotlin_sealed = self.stub.kotlin_info.as_ref().is_some_and(|info| {
+            info.modality == vlie_binary_declarations::kotlin_model::KotlinModality::Sealed
+        });
         if self.stub.permitted_subclasses.is_empty() && !kotlin_sealed {
             modifiers
         } else {
@@ -258,11 +261,17 @@ impl DeclProvider for BytecodeTypeDecl {
         self.stub.deprecation
     }
 
-    fn member_deprecation(&self, _db: &dyn Db, member_index: u32) -> vlie_binary_declarations::Deprecation {
+    fn member_deprecation(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> vlie_binary_declarations::Deprecation {
         self.stub
             .members
             .get(member_index as usize)
-            .map_or(vlie_binary_declarations::Deprecation::None, |m| m.deprecation)
+            .map_or(vlie_binary_declarations::Deprecation::None, |m| {
+                m.deprecation
+            })
     }
 
     fn member_safe_varargs(&self, _db: &dyn Db, member_index: u32) -> bool {
@@ -288,7 +297,11 @@ impl DeclProvider for BytecodeTypeDecl {
         Some(self.stub.read_notes.clone())
     }
 
-    fn member_preview_api(&self, _db: &dyn Db, member_index: u32) -> vlie_binary_declarations::PreviewApi {
+    fn member_preview_api(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> vlie_binary_declarations::PreviewApi {
         self.stub
             .members
             .get(member_index as usize)
@@ -342,14 +355,15 @@ impl DeclProvider for BytecodeTypeDecl {
             .as_ref()
             .map(|ki| ki.type_parameters.as_slice())
             .unwrap_or_default();
-        let kotlin_by_name: Option<FxHashMap<&str, &vlie_binary_declarations::KotlinTypeParameter>> =
-            (kotlin.len() > 8).then(|| {
-                let mut map = FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
-                for k in kotlin {
-                    map.entry(k.name.as_str()).or_insert(k);
-                }
-                map
-            });
+        let kotlin_by_name: Option<
+            FxHashMap<&str, &vlie_binary_declarations::KotlinTypeParameter>,
+        > = (kotlin.len() > 8).then(|| {
+            let mut map = FxHashMap::with_capacity_and_hasher(kotlin.len(), Default::default());
+            for k in kotlin {
+                map.entry(k.name.as_str()).or_insert(k);
+            }
+            map
+        });
         let params: Vec<TypeParamDecl> = self
             .stub
             .type_params
@@ -594,7 +608,11 @@ impl DeclProvider for BytecodeTypeDecl {
         self.member_kotlin_value_params_impl(member_index)
     }
 
-    fn member_contract(&self, _db: &dyn Db, member_index: u32) -> Arc<[vlie_declaration_types::ContractEffect]> {
+    fn member_contract(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> Arc<[vlie_declaration_types::ContractEffect]> {
         self.member_contract_impl(member_index)
     }
 
@@ -638,8 +656,9 @@ fn stub_type_ref_shadowed(
                     vlie_binary_declarations::TypeArg::Wildcard { bound: None } => false,
                 })
         }
-        vlie_binary_declarations::TypeRef::Array { inner, .. } => stub_type_ref_shadowed(inner, index),
+        vlie_binary_declarations::TypeRef::Array { inner, .. } => {
+            stub_type_ref_shadowed(inner, index)
+        }
         vlie_binary_declarations::TypeRef::TypeVariable(_) => false,
     }
 }
-

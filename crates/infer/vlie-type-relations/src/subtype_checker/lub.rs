@@ -633,9 +633,14 @@ impl<'db> super::SubtypeChecker<'db> {
         if !vlie_type_views::kotlin_view::is_kotlin(view) || !view.target_platform(db).uses_jvm() {
             return None;
         }
-        let base = vlie_declaration_index::resolve_type_id_in_view(db, view, "java.io", "Serializable")?;
-        let ty =
-            vlie_type_hierarchy::supertypes::erased_class_type(db, view, base, Nullability::NotNull);
+        let base =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "java.io", "Serializable")?;
+        let ty = vlie_type_hierarchy::supertypes::erased_class_type(
+            db,
+            view,
+            base,
+            Nullability::NotNull,
+        );
         Some((base, ty))
     }
 

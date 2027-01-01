@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::Language;
-use vlie_item_tree::ImportItem;
 use vlie_diagnostics::DiagnosticKind;
+use vlie_item_tree::ImportItem;
 
 use super::super::*;
 use vlie_salsa::TestDb;

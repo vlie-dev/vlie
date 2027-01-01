@@ -17,8 +17,8 @@ use std::sync::{Arc, OnceLock};
 use rowan::TextRange;
 use vlie_core::FileId;
 use vlie_declaration_types::DeclKind;
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::Modifiers;
 use vlie_salsa::{Db, Language, SourceFile, VlieDatabase};
 
 use crate::structure::SymbolKind;

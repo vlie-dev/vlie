@@ -37,7 +37,8 @@ mutate database inputs; request handlers read from snapshots.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply.rs,
+- tests:
+  [tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply.rs,
   tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
 
 The system MUST NOT create a second `SourceFile` input for a `FileId`
@@ -466,7 +467,8 @@ backdating.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   crates/app/vlie-lsp-session/src/executor/requests.rs]
 

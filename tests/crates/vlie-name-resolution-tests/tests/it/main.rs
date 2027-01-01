@@ -8,9 +8,9 @@
 //! relinks one executable instead of one per file. `scope_lookup` stays its own
 //! binary, because it reads process-wide work counters.
 
-use vlie_test_support as _;
-use vlie_extension_declarations as _;
 use vlie_declarations_kotlin as _;
+use vlie_extension_declarations as _;
+use vlie_test_support as _;
 
 mod body_hierarchy;
 mod classpath_supertypes;

@@ -424,7 +424,8 @@ where
     let cancelled = CancelOnDrop(cancel.clone());
     let prepare = Arc::new(prepare);
     let version = state.snapshot_version();
-    let waits = (reruns.waits_for_index() && matches!(state.workspace.rebuilds.index, IndexState::Building))
+    let waits = (reruns.waits_for_index()
+        && matches!(state.workspace.rebuilds.index, IndexState::Building))
         || (reruns.waits_for_membership() && state.workspace.membership.discovery_pending());
     let permit = background.as_ref().and_then(|pool| {
         if waits {

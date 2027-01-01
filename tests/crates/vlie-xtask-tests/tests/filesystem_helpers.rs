@@ -12,7 +12,10 @@ fn copies_nested_directories() {
     let to = tempfile::tempdir().unwrap();
     let target = to.path().join("copy");
     copy_tree(from.path(), &target).unwrap();
-    assert_eq!(std::fs::read_to_string(target.join("a/b/c.txt")).unwrap(), "text");
+    assert_eq!(
+        std::fs::read_to_string(target.join("a/b/c.txt")).unwrap(),
+        "text"
+    );
 }
 
 #[cfg(unix)]
@@ -42,7 +45,11 @@ fn lookup_passes_over_a_file_that_is_not_executable() {
     for (path, expected) in [(both, Some(runnable.path().join("tool"))), (one, None)] {
         // Each child gets its own PATH, so concurrently running tests keep their environment.
         let mut child = Command::new(std::env::current_exe().unwrap());
-        child.args(["--exact", "lookup_passes_over_a_file_that_is_not_executable"])
+        child
+            .args([
+                "--exact",
+                "lookup_passes_over_a_file_that_is_not_executable",
+            ])
             .env(CHILD, "1")
             .env("PATH", path)
             .env_remove(EXPECTED);
@@ -50,6 +57,9 @@ fn lookup_passes_over_a_file_that_is_not_executable() {
             child.env(EXPECTED, expected);
         }
         let result = child.output().unwrap();
-        assert!(result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"), "{result:?}");
+        assert!(
+            result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+            "{result:?}"
+        );
     }
 }

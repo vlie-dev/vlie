@@ -10,10 +10,10 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates     | `crates/ide/vlie-ide-symbol-queries/src/structure.rs`, `crates/ide/vlie-ide-symbol-queries/src/structure/selection.rs`, `crates/ide/vlie-ide-symbol-queries/src/structure/labels.rs`, `crates/ide/vlie-ide-navigation-targets/src/structure_links.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/ide/vlie-ide-symbol-queries/src/document.rs`, `crates/app/vlie-lsp/src/structure.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/document.rs` |
-| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                                                                                      |
+| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                                                                                                                                                     |
 
 ## Scope
 
@@ -28,12 +28,12 @@ single document's syntax tree: `textDocument/selectionRange`,
 `textDocument/linkedEditingRange`, `textDocument/documentLink`, and
 `documentLink/resolve`.
 
-Although `vlie-ide-symbol-queries/src/structure.rs` and `vlie-lsp/src/structure.rs`
-also host `textDocument/documentSymbol`, `textDocument/foldingRange`,
-and `textDocument/documentHighlight`, those requests are specified by
-`SPC-0260` and `SPC-0270`. Request execution, Salsa snapshot
-cancellation, position encoding (`PositionCodec`), and latency budgets
-are specified by `SPC-0260`.
+Although `vlie-ide-symbol-queries/src/structure.rs` and
+`vlie-lsp/src/structure.rs` also host `textDocument/documentSymbol`,
+`textDocument/foldingRange`, and `textDocument/documentHighlight`, those
+requests are specified by `SPC-0260` and `SPC-0270`. Request execution,
+Salsa snapshot cancellation, position encoding (`PositionCodec`), and
+latency budgets are specified by `SPC-0260`.
 
 ## Boundary
 
@@ -86,8 +86,8 @@ flowchart LR
 
 ### Selection range (`textDocument/selectionRange`)
 
-`vlie_ide_symbol_queries::selection_ranges` computes one strictly nested chain of
-`TextRange` values per requested offset (`REQ-9846`):
+`vlie_ide_symbol_queries::selection_ranges` computes one strictly nested
+chain of `TextRange` values per requested offset (`REQ-9846`):
 
 1. Each LSP position converts to a UTF-8 byte offset via
    `PositionCodec`.

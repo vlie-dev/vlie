@@ -5,8 +5,8 @@
 
 use rowan::TextSize;
 use vlie_core::Language;
-use vlie_salsa::{ClasspathInput, JarEntry, SourceFile, TestDb};
 use vlie_ide_signature::signature_help;
+use vlie_salsa::{ClasspathInput, JarEntry, SourceFile, TestDb};
 
 /// Where the `|` of `text` is, and the text without it.
 fn cursor(text: &str) -> (TextSize, String) {

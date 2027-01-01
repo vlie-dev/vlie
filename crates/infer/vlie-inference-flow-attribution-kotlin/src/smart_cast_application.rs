@@ -5,11 +5,11 @@
 
 use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
+use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type;
+use vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn;
+use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type};
-use vlie_name_resolution::ResolvedName;
-use vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn;
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type;
 
 use vlie_inference_context::context::InferenceContext;
 
@@ -372,9 +372,7 @@ pub fn called_value_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let ty = value_callee_type(ctx, call, best)?;
     Some(match (CalledOn::found_in_scope(ctx, best), ty) {
         (Some(on), InferTy::Resolved(declared)) if !vlie_inference_context::utils::is_java(ctx) => {
-            InferTy::Resolved(member_callee_type::<Walk>(
-                ctx, call, on, declared,
-            ))
+            InferTy::Resolved(member_callee_type::<Walk>(ctx, call, on, declared))
         }
         (_, ty) => ty,
     })
@@ -396,6 +394,10 @@ pub fn unmapped_value_can_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db
         InferTy::Resolved(value) => {
             vlie_inference_functional::function_value_checks::may_have_unknown_invoke(ctx, value)
         }
-        literal => !vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_not_invokable(ctx, expr, &literal),
+        literal => {
+            !vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_not_invokable(
+                ctx, expr, &literal,
+            )
+        }
     })
 }

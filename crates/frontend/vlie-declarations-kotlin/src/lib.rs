@@ -19,7 +19,6 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-
 pub mod expanded_type;
 pub mod jvm_projection;
 pub mod override_visibility;

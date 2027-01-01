@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
 use serde_json::{Value, json};
+use std::path::Path;
 use vlie_agent_setup::patch::*;
 
 fn sample_entry() -> Value {

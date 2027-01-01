@@ -162,7 +162,10 @@ mod tests {
         assert_eq!(source_name("java/util/Map$Entry"), "java.util.Map.Entry");
         assert_eq!(source_name("Plain"), "Plain");
         assert_eq!(
-            vlie_declaration_types::jvm_mapped_name("kotlin.collections.Map.Entry", TargetPlatform::Jvm),
+            vlie_declaration_types::jvm_mapped_name(
+                "kotlin.collections.Map.Entry",
+                TargetPlatform::Jvm
+            ),
             "java.util.Map.Entry"
         );
         assert_eq!(

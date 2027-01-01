@@ -24,10 +24,10 @@ use super::named;
 use super::skills_dirs;
 use crate::agents;
 use crate::agents::Scope;
-use crate::skills;
-use crate::skills::SkillsStatus;
 use crate::cli::AgentScope;
 use crate::cli::AgentTarget;
+use crate::skills;
+use crate::skills::SkillsStatus;
 
 pub(super) fn detect(host: &Host, console: &mut Console<'_>) -> io::Result<i32> {
     let records = match crate::record::Records::load(&host.env) {
@@ -161,7 +161,8 @@ pub(super) fn status(
                 agent.id,
                 entry.path.display()
             )?;
-            let daemon_check = probe_daemon(&entry.daemon_target(host), host.build_id, &mut runtime);
+            let daemon_check =
+                probe_daemon(&entry.daemon_target(host), host.build_id, &mut runtime);
             match daemon_check {
                 DaemonCheck::Reachable(target) => {
                     writeln!(console.output, "  daemon: reachable ({target})")?;
@@ -353,11 +354,7 @@ fn probe_daemon(
                     };
                 }
             };
-            match rt.block_on(vlie_ipc::connect_at(
-                &parsed,
-                build_id,
-                token.as_ref(),
-            )) {
+            match rt.block_on(vlie_ipc::connect_at(&parsed, build_id, token.as_ref())) {
                 Ok(_channel) => DaemonCheck::Reachable(address.clone()),
                 Err(vlie_ipc::Error::Closed) => DaemonCheck::Unreachable {
                     target: address.clone(),
@@ -365,10 +362,7 @@ fn probe_daemon(
                 },
                 Err(vlie_ipc::Error::NoToken) => DaemonCheck::Unreachable {
                     target: address.clone(),
-                    reason: format!(
-                        "no token in {} or --token-file",
-                        vlie_ipc::TOKEN_FILE_VAR
-                    ),
+                    reason: format!("no token in {} or --token-file", vlie_ipc::TOKEN_FILE_VAR),
                 },
                 Err(error) => DaemonCheck::Unreachable {
                     target: address.clone(),

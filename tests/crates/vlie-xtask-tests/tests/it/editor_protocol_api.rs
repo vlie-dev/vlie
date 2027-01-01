@@ -24,7 +24,9 @@ const RESULT: &str = "VLIE_WIRE_CHECK_RESULT=";
 type Sources = BTreeMap<String, String>;
 
 fn public_child() -> bool {
-    if std::env::var_os(CHILD).is_none() { return false; }
+    if std::env::var_os(CHILD).is_none() {
+        return false;
+    }
     #[derive(Parser)]
     struct Cli {
         #[command(flatten)]
@@ -35,12 +37,20 @@ fn public_child() -> bool {
     if let Err(error) = &result {
         writeln!(std::io::stderr(), "{error:#}").unwrap();
     }
-    writeln!(std::io::stdout(), "{RESULT}{}", result.is_ok_and(|code| code == ExitCode::SUCCESS)).unwrap();
+    writeln!(
+        std::io::stdout(),
+        "{RESULT}{}",
+        result.is_ok_and(|code| code == ExitCode::SUCCESS)
+    )
+    .unwrap();
     true
 }
 
 fn checkout() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap()
 }
 
 fn live() -> Sources {
@@ -48,14 +58,25 @@ fn live() -> Sources {
     let mut files = Sources::new();
     // These are the current source owners of the wire contracts. The public
     // check independently selects the actual contract ranges from the fixture.
-    let mut folders: Vec<_> = [LSP, LSP_PROTO, LSP_RUNTIME].into_iter().map(|path| root.join(path)).collect();
+    let mut folders: Vec<_> = [LSP, LSP_PROTO, LSP_RUNTIME]
+        .into_iter()
+        .map(|path| root.join(path))
+        .collect();
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
-            if path.is_dir() { folders.push(path); }
-            else if path.extension().is_some_and(|ext| ext == "rs") {
-                let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-                files.insert(name, vlie_xtask_core::universal_newlines(&fs::read_to_string(path).unwrap()));
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let name = path
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                files.insert(
+                    name,
+                    vlie_xtask_core::universal_newlines(&fs::read_to_string(path).unwrap()),
+                );
             }
         }
     }
@@ -67,7 +88,10 @@ fn live() -> Sources {
         "crates/ide/vlie-ide-edit/src/add_override.rs",
         "crates/ide/vlie-ide-decorations/src/lenses.rs",
     ] {
-        files.insert(path.to_owned(), vlie_xtask_core::universal_newlines(&fs::read_to_string(root.join(path)).unwrap()));
+        files.insert(
+            path.to_owned(),
+            vlie_xtask_core::universal_newlines(&fs::read_to_string(root.join(path)).unwrap()),
+        );
     }
     files
 }
@@ -80,8 +104,20 @@ fn write(root: &Path, path: &str, text: &str) {
 
 fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
-        .args(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=.no-hooks"])
-        .args(args).current_dir(root).output().unwrap();
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=.no-hooks",
+        ])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");
 }
 
@@ -89,7 +125,9 @@ fn base_repository(base: &Sources) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     write(root, "Cargo.toml", "[workspace]\n");
-    for (name, source) in base { write(root, name, source); }
+    for (name, source) in base {
+        write(root, name, source);
+    }
     git(root, &["init", "-q"]);
     git(root, &["add", "."]);
     git(root, &["commit", "-qm", "wire fixture"]);
@@ -100,11 +138,22 @@ fn public_check(root: &Path) -> anyhow::Result<()> {
     let test = std::thread::current();
     let name = test.name().unwrap();
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture"]).current_dir(root).env(CHILD, "1").output().unwrap();
+        .args(["--exact", name, "--nocapture"])
+        .current_dir(root)
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let success = stdout.lines().find_map(|line| line.strip_prefix(RESULT)).unwrap();
-    if success == "true" { Ok(()) } else { anyhow::bail!("{}", String::from_utf8(output.stderr).unwrap()) }
+    let success = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix(RESULT))
+        .unwrap();
+    if success == "true" {
+        Ok(())
+    } else {
+        anyhow::bail!("{}", String::from_utf8(output.stderr).unwrap())
+    }
 }
 
 fn check(base: &Sources, current: &Sources) -> anyhow::Result<()> {
@@ -113,10 +162,15 @@ fn check(base: &Sources, current: &Sources) -> anyhow::Result<()> {
     for path in base.keys().filter(|path| !current.contains_key(*path)) {
         fs::remove_file(root.join(path)).unwrap();
     }
-    for (path, source) in current.iter().filter(|(path, source)| base.get(*path) != Some(*source)) {
+    for (path, source) in current
+        .iter()
+        .filter(|(path, source)| base.get(*path) != Some(*source))
+    {
         write(root, path, source);
     }
-    for folder in [LSP, LSP_PROTO, LSP_RUNTIME] { fs::create_dir_all(root.join(folder)).unwrap(); }
+    for folder in [LSP, LSP_PROTO, LSP_RUNTIME] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+    }
     public_check(root)
 }
 
@@ -134,7 +188,8 @@ fn rejection(base: &Sources, current: &Sources) -> String {
 }
 
 fn with_version(source: &str, version: u64) -> String {
-    regex::Regex::new(r"pub const EDITOR_PROTOCOL: u32 = (\d+);").unwrap()
+    regex::Regex::new(r"pub const EDITOR_PROTOCOL: u32 = (\d+);")
+        .unwrap()
         .replace(
             source,
             format!("pub const EDITOR_PROTOCOL: u32 = {version};"),
@@ -142,10 +197,11 @@ fn with_version(source: &str, version: u64) -> String {
         .into_owned()
 }
 
-
 #[test]
 fn new_custom_method_requires_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     let mut changed = base.clone();
     changed.insert(
@@ -157,7 +213,9 @@ fn new_custom_method_requires_a_bump() {
 
 #[test]
 fn a_test_module_method_does_not_require_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     for path in [
         "delivery/scope_tests.rs",
@@ -175,7 +233,9 @@ fn a_test_module_method_does_not_require_a_bump() {
 
 #[test]
 fn version_cannot_decrease() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     let mut changed = base.clone();
     let protocol = PROTOCOL;
@@ -185,7 +245,9 @@ fn version_cannot_decrease() {
 
 #[test]
 fn protocol_version_and_wire_ranges_survive_a_crate_move() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let protocol = "pub const EDITOR_PROTOCOL: u32 = 13;";
     let before = format!(
         "pub const CUSTOM_REQUESTS: [&str; 1] = [crate::request::TreeRequest::METHOD.as_str()];\n{protocol}"
@@ -290,7 +352,9 @@ fn protocol_version_and_wire_ranges_survive_a_crate_move() {
 
 #[test]
 fn standard_lsp_change_does_not_require_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     let mut changed = replaced(
         &base,
@@ -307,7 +371,9 @@ fn standard_lsp_change_does_not_require_a_bump() {
 
 #[test]
 fn lens_target_iteration_does_not_require_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     // A shared target memo changes how locations are obtained, while the
     // command and its serialized locations are the same.
     let base = live();
@@ -320,7 +386,9 @@ fn lens_target_iteration_does_not_require_a_bump() {
 
 #[test]
 fn completion_candidate_iteration_does_not_require_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     let changed = replaced(
         &base,
@@ -333,7 +401,9 @@ fn completion_candidate_iteration_does_not_require_a_bump() {
 
 #[test]
 fn documentation_change_does_not_require_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     let settings = format!("{LSP_PROTO}settings.rs");
     let changed = replaced(
@@ -347,7 +417,9 @@ fn documentation_change_does_not_require_a_bump() {
 
 #[test]
 fn a_method_after_a_test_only_item_requires_a_bump() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let base = live();
     for item in [
         "mod tests;",
@@ -400,7 +472,9 @@ fn a_method_after_a_test_only_item_requires_a_bump() {
 
 #[test]
 fn a_tree_without_the_sources_is_an_error_not_an_empty_surface() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let empty = base_repository(&Sources::new());
     assert!(public_check(empty.path()).is_err());
 }

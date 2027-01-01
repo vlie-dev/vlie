@@ -16,7 +16,9 @@ use vlie_salsa::{
     apply_vfs_changes,
 };
 
-use vlie_parse_queries::queries::{diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text};
+use vlie_parse_queries::queries::{
+    diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text,
+};
 use vlie_parse_queries::token_cache::TokenSnapshot;
 use vlie_parse_queries::{ParseMode, TextEdit};
 

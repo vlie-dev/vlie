@@ -1,20 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use parking_lot::Mutex;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::sync::Arc;
-use parking_lot::Mutex;
-use vlie_salsa::JarEntry;
 use vlie_binary_archives::ModuleDescriptor;
 use vlie_binary_archives::module_descriptor::decode_jdk_descriptors;
-use vlie_library_index::{jdk_module_archive_for_file, jdk_module_descriptors_for_file, jdk_module_descriptors_for_release, jdk_release_view};
+use vlie_library_index::{
+    jdk_module_archive_for_file, jdk_module_descriptors_for_file,
+    jdk_module_descriptors_for_release, jdk_release_view,
+};
+use vlie_salsa::JarEntry;
 
 /// ADR-0410 outcome 2: `java.se` requires `java.sql` transitively, and
 /// `java.sql` requires `java.xml` transitively and exports `java.sql`.
 #[test]
 fn reads_transitive_requires_and_exports_of_jdk_descriptors() {
-    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
+    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
+    else {
         return;
     };
     let descriptors = decode_jdk_descriptors(&path, None, [0; 16]).descriptors;
@@ -45,18 +49,21 @@ fn reads_transitive_requires_and_exports_of_jdk_descriptors() {
 /// `jdk.jsobject` deprecated for removal at release 25.
 #[test]
 fn descriptors_keep_resolution_flags_and_deprecation() {
-    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
+    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
+    else {
         return;
     };
     let image = decode_jdk_descriptors(&path, None, [0; 16]).descriptors;
-    let find =
-        |all: &[ModuleDescriptor], name: &str| all.iter().find(|d| d.name == name).cloned();
+    let find = |all: &[ModuleDescriptor], name: &str| all.iter().find(|d| d.name == name).cloned();
     if let Some(vector) = find(&image, "jdk.incubator.vector") {
         assert!(vector.not_resolved_by_default);
     }
     let base = find(&image, "java.base").expect("java.base descriptor");
     assert!(!base.not_resolved_by_default);
-    assert_eq!(base.deprecation, vlie_binary_declarations::Deprecation::None);
+    assert_eq!(
+        base.deprecation,
+        vlie_binary_declarations::Deprecation::None
+    );
     let Some(ct_sym) = jdk_release_view(&path, 25) else {
         return;
     };
@@ -71,14 +78,18 @@ fn descriptors_keep_resolution_flags_and_deprecation() {
         }
     }
     let jsobject = find(&at_25, "jdk.jsobject").expect("jdk.jsobject at release 25");
-    assert_eq!(jsobject.deprecation, vlie_binary_declarations::Deprecation::ForRemoval);
+    assert_eq!(
+        jsobject.deprecation,
+        vlie_binary_declarations::Deprecation::ForRemoval
+    );
 }
 
 /// A `ct.sym` descriptor carries no `ModulePackages` attribute, so its
 /// packages come from the module's class entries at the release.
 #[test]
 fn ct_sym_descriptors_know_their_packages() {
-    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
+    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
+    else {
         return;
     };
     let Some(ct_sym) = jdk_release_view(&path, 25) else {
@@ -113,7 +124,8 @@ fn ct_sym_descriptors_know_their_packages() {
 /// `StructuredTaskScope` (JEP 505).
 #[test]
 fn ct_sym_class_marked_preview_is_a_preview_api() {
-    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
+    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
+    else {
         return;
     };
     let Some(ct_sym) = jdk_release_view(&path, 25) else {
@@ -144,10 +156,8 @@ fn module_identity_matches_the_unique_release_directory() {
         for name in ["P/api/module-info.sig", other] {
             zip.start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
-            zip.write_all(include_bytes!(
-                "../fixtures/modules/api/module-info.class"
-            ))
-            .unwrap();
+            zip.write_all(include_bytes!("../fixtures/modules/api/module-info.class"))
+                .unwrap();
         }
         zip.finish().unwrap();
         let decoded = decode_jdk_descriptors(&path, Some(25), [0; 16]);
@@ -274,13 +284,12 @@ fn selects_jdk_module_descriptors_per_file_release_and_platform() {
     use vlie_core::{JavaVersion, Language, TargetVersions};
     use vlie_salsa::{ClasspathInput, JarEntry, LanguageVersions, TestDb};
 
-    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
+    let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    if jdk_release_view(&path, 17).is_none()
-        || jdk_release_view(&path, 25).is_none()
-    {
+    if jdk_release_view(&path, 17).is_none() || jdk_release_view(&path, 25).is_none() {
         vlie_test_support::lacks("ct.sym serving releases 17 and 25", false);
         return;
     }
@@ -293,7 +302,10 @@ fn selects_jdk_module_descriptors_per_file_release_and_platform() {
 
     // The pool holds the runtime image and, as the bootstrap adds it for
     // each release a compilation names, `ct.sym` at 17 and 25.
-    let jdk_entry = JarEntry::new(path.clone(), vlie_binary_archives::archive_version_fingerprint(&path));
+    let jdk_entry = JarEntry::new(
+        path.clone(),
+        vlie_binary_archives::archive_version_fingerprint(&path),
+    );
     let ct_sym = jdk_release_view(&path, 25).expect("ct.sym at 25");
     let ct_sym_hash = vlie_binary_archives::archive_version_fingerprint(&ct_sym);
     let cp = ClasspathInput::new(

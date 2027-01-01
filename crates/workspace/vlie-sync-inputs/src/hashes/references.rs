@@ -360,7 +360,6 @@ mod tests {
         assert_eq!(NamedPoms::of(split).parent.as_deref(), Some("../a/b.xml"));
     }
 
-
     /// REQ-0678: a plugin project applies Gradle's plugin for it by its short
     /// or its full id.
     #[test]

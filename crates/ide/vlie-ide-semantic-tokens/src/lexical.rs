@@ -137,7 +137,9 @@ fn deprecated_bit(declaration: &SyntaxNode) -> u32 {
         .filter(|child| child.kind() == SyntaxKind::MODIFIER_LIST)
         .flat_map(|modifiers| modifiers.children())
         .filter(|child| child.kind() == SyntaxKind::ANNOTATION)
-        .filter_map(|annotation| vlie_ide_symbol_queries::navigation::annotation_name(&annotation).pop())
+        .filter_map(|annotation| {
+            vlie_ide_symbol_queries::navigation::annotation_name(&annotation).pop()
+        })
         .any(|name| vlie_ide_symbol_queries::navigation::names(&name, "Deprecated"));
     if deprecated { modifier::DEPRECATED } else { 0 }
 }

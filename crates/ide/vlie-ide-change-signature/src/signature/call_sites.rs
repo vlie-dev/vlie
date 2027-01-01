@@ -7,8 +7,8 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_binary_declarations::KotlinValueParam;
-use vlie_item_tree::LastArgument;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::LastArgument;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind::*;

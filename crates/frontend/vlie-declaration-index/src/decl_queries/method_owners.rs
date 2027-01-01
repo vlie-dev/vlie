@@ -157,13 +157,13 @@ pub fn method_type_param_owner_in_view<'db>(
             let stub = bytecode_class_stub(db, copy.jar_index, &copy.class_path)?;
             let member = stub.members.get(member_index as usize)?;
             let name = match member.kind {
-                vlie_binary_declarations::MemberKind::Method { .. } | vlie_binary_declarations::MemberKind::Property { .. } => {
-                    member.name.clone()
-                }
+                vlie_binary_declarations::MemberKind::Method { .. }
+                | vlie_binary_declarations::MemberKind::Property { .. } => member.name.clone(),
                 vlie_binary_declarations::MemberKind::Constructor { .. } => {
                     SmolStr::new_static(vlie_item_tree::CONSTRUCTOR_NAME)
                 }
-                vlie_binary_declarations::MemberKind::Field { .. } | vlie_binary_declarations::MemberKind::EnumConstant => {
+                vlie_binary_declarations::MemberKind::Field { .. }
+                | vlie_binary_declarations::MemberKind::EnumConstant => {
                     return None;
                 }
             };

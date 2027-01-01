@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_lsp_session::workspace::resync_after_indexing;
 use std::sync::Arc;
+use vlie_lsp_session::workspace::resync_after_indexing;
 use vlie_vfs::Vfs;
 
 #[tokio::test]

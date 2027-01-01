@@ -275,7 +275,8 @@ frames must leave the engine uncorrupted.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-script-tests/tests/it/starlark_argument_schema.rs,
+- tests:
+  [tests/crates/vlie-script-tests/tests/it/starlark_argument_schema.rs,
   tests/crates/vlie-script-tests/tests/it/arguments.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs]
@@ -1608,7 +1609,8 @@ feature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
+- tests:
+  [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A plugin MUST be able to change the access level and the `static` and
 `final` modifiers of a Java class or of one of its source fields and
@@ -1849,7 +1851,8 @@ javac with Lombok reports J13007 on an override of a getter
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
+- tests:
+  [tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
 A plugin MUST be able to replace the type of a Java class's source field
 and to add annotations to the class or to one of its source members, the
@@ -2097,7 +2100,8 @@ restart.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/starlark.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/model_api/starlark.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs]
 
 The engine MUST discover Starlark rules from the directories listed in

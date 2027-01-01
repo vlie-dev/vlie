@@ -7,16 +7,16 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
+use vlie_binary_declarations::{ClassStub, MemberKind, Visibility};
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::DefKind;
-use vlie_salsa::{Db, DeclOrigin, TypeId, VlieDatabase};
-use vlie_binary_declarations::{ClassStub, MemberKind, Visibility};
 use vlie_library_index::MergedClassIndex;
+use vlie_salsa::{Db, DeclOrigin, TypeId, VlieDatabase};
 
 use super::{Resolved, matches_name, matching, name_base, qualify};
+use crate::SymbolKind;
 use crate::symbol::member_symbol;
 use vlie_analysis_symbols::symbol::owner_of;
-use crate::SymbolKind;
 use vlie_ide_symbol_search::workspace_symbols::LibrarySymbol;
 
 fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
@@ -26,7 +26,8 @@ fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
     let copy = vlie_declaration_index::class_copy_in(db, ClassViewKey::POOL, owner)?;
     let entry = db.classpath()?.jars(db).get(copy.jar_index as usize)?;
     let path = vlie_salsa::InternedPath::new(db, copy.class_path);
-    vlie_library_index::lookup_class_stub(db, entry.jar_id(db), path).filter(|stub| !stub.parse_failed())
+    vlie_library_index::lookup_class_stub(db, entry.jar_id(db), path)
+        .filter(|stub| !stub.parse_failed())
 }
 
 fn binary_owner<'db>(db: &'db dyn Db, binary: &str) -> TypeId<'db> {
@@ -67,8 +68,12 @@ pub(super) fn aliases<'db>(db: &'db dyn Db, decl: Resolved<'db>, name: &str) -> 
         return Vec::new();
     };
     let kotlin_name = match &member.kotlin_info {
-        Some(vlie_binary_declarations::KotlinMemberInfo::Function(function)) => function.name.as_str(),
-        Some(vlie_binary_declarations::KotlinMemberInfo::Property(property)) => property.name.as_str(),
+        Some(vlie_binary_declarations::KotlinMemberInfo::Function(function)) => {
+            function.name.as_str()
+        }
+        Some(vlie_binary_declarations::KotlinMemberInfo::Property(property)) => {
+            property.name.as_str()
+        }
         _ => return Vec::new(),
     };
     let fqn = owner.fqn(db);
@@ -113,8 +118,8 @@ pub(super) fn declared_part<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Resolv
         }) else {
             continue;
         };
-        if let Some(found) =
-            vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, part).member(db, index as u32)
+        if let Some(found) = vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, part)
+            .member(db, index as u32)
         {
             return member_symbol(part, &found);
         }

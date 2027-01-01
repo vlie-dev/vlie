@@ -303,7 +303,9 @@ pub(super) fn primitive(db: &dyn Db, ty: vlie_type_model::Type<'_>) -> bool {
         return false;
     }
     match ty.kind(db) {
-        vlie_type_model::TypeKind::Primitive(_) | vlie_type_model::TypeKind::IntegerLiteral(_) => true,
+        vlie_type_model::TypeKind::Primitive(_) | vlie_type_model::TypeKind::IntegerLiteral(_) => {
+            true
+        }
         vlie_type_model::TypeKind::Applied { base, .. } => {
             let name = base.fqn(db);
             name.package == "kotlin"

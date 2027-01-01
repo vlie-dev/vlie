@@ -4,7 +4,11 @@
 //! Tracked hierarchy and body resolution for Java and Kotlin local and
 //! anonymous classes (REQ-6216).
 
-use vlie_name_resolution::{Namespace, ResolvedName, UseSite, WrittenFacts, file_import_map, resolve_callee_in_body, resolve_extension_in_body, resolve_name_in_body, resolved_interfaces, resolved_nested_type, resolved_nested_types, resolved_superclass, resolved_supertypes_complete};
+use vlie_name_resolution::{
+    Namespace, ResolvedName, UseSite, WrittenFacts, file_import_map, resolve_callee_in_body,
+    resolve_extension_in_body, resolve_name_in_body, resolved_interfaces, resolved_nested_type,
+    resolved_nested_types, resolved_superclass, resolved_supertypes_complete,
+};
 use vlie_salsa::{Db, Language, TestDb, TypeId};
 
 fn ty<'db>(db: &'db dyn Db, package: &str, name: &str) -> TypeId<'db> {
@@ -124,7 +128,9 @@ fn java_local_and_anonymous_classes_resolve_imported_module_star_and_inherited_n
                     vlie_item_tree::TypeRef::Named { name, .. } if name.as_str() == "Inherited"
                 )
             })?;
-            Some(vlie_hir_queries::anonymous_class_type_id(db, func, idx as u32))
+            Some(vlie_hir_queries::anonymous_class_type_id(
+                db, func, idx as u32,
+            ))
         })
         .unwrap();
     assert_eq!(resolved_superclass(db, nested_anon), Some(inherited));

@@ -13,16 +13,15 @@ fn a_function_typed_receiver_is_in_parentheses() {
         args: Vec::new(),
         nullable: api::Nullness::NotNull,
     };
-    let function = |receiver: Option<api::Type>, params: Vec<api::Type>, ret, nullable| {
-        api::Type::Function {
+    let function =
+        |receiver: Option<api::Type>, params: Vec<api::Type>, ret, nullable| api::Type::Function {
             receiver: receiver.map(Box::new),
             params,
             ret: Box::new(ret),
             suspend: false,
             kind: api::FunctionKind::Function,
             nullable,
-        }
-    };
+        };
     let extended = |nullable| {
         let receiver = function(None, vec![named("A")], named("B"), nullable);
         let ty = function(

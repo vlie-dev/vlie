@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::sync_gradle;
 use std::path::Path;
 use vlie_sync_core::SyncOptions;
 use vlie_test_support::lacks;
-use super::sync_gradle;
 
 /// Two Gradle tests seeded from the same prepared read-only store each
 /// run in their own writable home, cannot see each other's state or the

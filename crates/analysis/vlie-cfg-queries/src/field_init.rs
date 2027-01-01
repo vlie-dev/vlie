@@ -14,9 +14,9 @@
 //! constructor's body are checked by the constructor's own flow analysis.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_item_tree::{Item, MemberItem, queries::item_tree};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
+use vlie_item_tree::{Item, MemberItem, queries::item_tree};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::{FinalViolation, SwitchCoverage, definite_assignment, final_write_violations};
@@ -35,7 +35,10 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
         .iter()
         .enumerate()
         .filter_map(|(index, item)| match item {
-            Item::Class(class) => Some((vlie_declaration_types::ItemLoc::top_level(index as u32), &**class)),
+            Item::Class(class) => Some((
+                vlie_declaration_types::ItemLoc::top_level(index as u32),
+                &**class,
+            )),
             _ => None,
         })
         .collect();
@@ -242,9 +245,11 @@ fn check<'db>(
         vlie_hir_queries::body_base_offset(db, loc),
         &facts,
     );
-    let scopes = vlie_name_resolution::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
+    let scopes =
+        vlie_name_resolution::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
     let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &switches);
-    let mut fields: FxHashMap<vlie_hir_queries::BindingId<'db>, rowan::TextRange> = FxHashMap::default();
+    let mut fields: FxHashMap<vlie_hir_queries::BindingId<'db>, rowan::TextRange> =
+        FxHashMap::default();
     for &(b, r) in &init.fields {
         fields.entry(b).or_insert(r);
     }

@@ -12,9 +12,9 @@
 
 use smol_str::SmolStr;
 use vlie_core::{FeatureStatus, JavaFeature};
-use vlie_item_tree::{PrimitiveType, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, FunctionLoc, Pat, PatId};
+use vlie_item_tree::{PrimitiveType, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;
@@ -137,21 +137,25 @@ pub(super) fn primitive_pattern_uses<'db>(
                             ]
                             .into_iter()
                             .any(|known| fqn.is(known))
-                                || vlie_declaration_index::type_decl_in(db, cx.view(), *base).kind(db)
+                                || vlie_declaration_index::type_decl_in(db, cx.view(), *base)
+                                    .kind(db)
                                     == vlie_declaration_types::DeclKind::Enum
                             {
                                 return false;
                             }
                             let boxed_name = p.boxed_class_name();
                             let simple = boxed_name.rsplit('.').next().unwrap_or(boxed_name);
-                            let Some(boxed_id) = vlie_analysis_declarations_java::checked::resolve_fqn(
-                                cx,
-                                &["java", "lang"],
-                                simple,
-                            ) else {
+                            let Some(boxed_id) =
+                                vlie_analysis_declarations_java::checked::resolve_fqn(
+                                    cx,
+                                    &["java", "lang"],
+                                    simple,
+                                )
+                            else {
                                 return true;
                             };
-                            let mut checker = vlie_inference_bodies::SubtypeChecker::new(db, cx.view());
+                            let mut checker =
+                                vlie_inference_bodies::SubtypeChecker::new(db, cx.view());
                             vlie_analysis_declarations_java::checked::subtype(
                                 db,
                                 &mut checker,
@@ -260,7 +264,8 @@ fn record_component_uses<'db>(
     let boxes_to = |checker: &mut vlie_inference_bodies::SubtypeChecker<'db>,
                     p: vlie_type_model::PrimitiveType,
                     r: vlie_salsa::TypeId<'db>| {
-        boxed(p).is_some_and(|b| vlie_analysis_declarations_java::checked::subtype(db, checker, b, r))
+        boxed(p)
+            .is_some_and(|b| vlie_analysis_declarations_java::checked::subtype(db, checker, b, r))
     };
     // Whether the reference `r` is the box of a primitive that widens to
     // `p` (JLS 5.1.2, 5.5).
@@ -281,7 +286,11 @@ fn record_component_uses<'db>(
         .filter(|q| boxed(*q) == Some(r))
         .any(|q| {
             let primitive = |t| {
-                vlie_type_model::Type::new(db, TypeKind::Primitive(t), vlie_type_model::Nullability::NotNull)
+                vlie_type_model::Type::new(
+                    db,
+                    TypeKind::Primitive(t),
+                    vlie_type_model::Nullability::NotNull,
+                )
             };
             q != p && checker.is_subtype_or_primitive_widening(primitive(q), primitive(p))
         })

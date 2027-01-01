@@ -7,8 +7,8 @@ use vlie::cli::OutputFormat;
 use vlie_core::FileId;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::{ChangeKind, ChangePipeline, FileDurability, SourceRootId, SourceRootRegistry, Vfs};
-use vlied_engine::watch::{WatchError, WatchOptions, emit_watch_output, run_check_watch};
 use vlied_engine::WatchScope;
+use vlied_engine::watch::{WatchError, WatchOptions, emit_watch_output, run_check_watch};
 
 // A process may install only one watch interrupt handler at a time.
 static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());

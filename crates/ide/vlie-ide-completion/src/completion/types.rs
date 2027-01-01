@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_item_tree::MemberItem;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::MemberItem;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use super::imports::{Imports, Offer};
@@ -199,7 +199,8 @@ pub(super) fn is_library_type(item: &CompletionItem) -> bool {
 pub(super) fn classpath_type_is_annotation(db: &dyn Db, fqn: &str) -> bool {
     let (package, name) = fqn.rsplit_once('.').unwrap_or(("", fqn));
     vlie_declaration_index::classpath_type_id(db, package, name).is_some_and(|tid| {
-        vlie_declaration_index::type_decl(db, tid).kind(db) == vlie_declaration_types::DeclKind::AnnotationDecl
+        vlie_declaration_index::type_decl(db, tid).kind(db)
+            == vlie_declaration_types::DeclKind::AnnotationDecl
     })
 }
 
@@ -241,7 +242,8 @@ pub(super) fn member_types<'db>(access: &Access<'db>, owner: TypeId<'db>) -> Vec
             if !seen.insert(name.clone()) {
                 continue;
             }
-            let Some(nested) = vlie_declaration_index::declared_nested_type_id(db, tid, &name) else {
+            let Some(nested) = vlie_declaration_index::declared_nested_type_id(db, tid, &name)
+            else {
                 continue;
             };
             let decl = type_decl(db, view, nested);

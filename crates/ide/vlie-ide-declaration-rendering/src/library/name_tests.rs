@@ -5,9 +5,9 @@
 //! found again by the name the class file gives.
 
 use super::tests::{document, member, method, stub};
-use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
 use super::*;
 use vlie_binary_declarations::TypeRef;
+use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
 
 /// The classes `names` of an archive, rendered as `language` around the first.
 fn rendered(names: &[&str], language: Language) -> LibraryDocument {
@@ -22,7 +22,8 @@ fn rendered(names: &[&str], language: Language) -> LibraryDocument {
         .collect();
     let db = archive_db(jar_of(dir.path().join("names.jar"), &entries));
     let classpath = db.db().classpath().unwrap();
-    let index = vlie_library_index::jar_class_index(db.db(), classpath.jars(db.db())[0].jar_id(db.db()));
+    let index =
+        vlie_library_index::jar_class_index(db.db(), classpath.jars(db.db())[0].jar_id(db.db()));
     let nested = nested_classes(db.db(), 0, &index, "p.Box", language);
     let top = class_stub(db.db(), 0, &"p/Box.class".into()).unwrap();
     let text = if language == Language::Kotlin {

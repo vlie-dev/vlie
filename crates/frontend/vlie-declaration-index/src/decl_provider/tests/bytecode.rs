@@ -7,10 +7,13 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue, KotlinType, KotlinTypeProjection, KotlinVariance, KotlinVisibility};
+use vlie_binary_declarations::kotlin_model::{
+    KotlinAnnotation, KotlinAnnotationValue, KotlinType, KotlinTypeProjection, KotlinVariance,
+    KotlinVisibility,
+};
 use vlie_binary_declarations::{ClassStub, KotlinClassInfo, TypeParam, TypeRef as StubTypeRef};
 use vlie_library_index::ClassLocation;
+use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
 use vlie_item_tree::item_tree::{Nullability, TypeRef, Visibility};
 

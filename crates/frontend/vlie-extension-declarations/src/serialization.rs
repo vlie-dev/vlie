@@ -11,12 +11,15 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile};
 
 use crate::api_model::FileContext;
+use vlie_declaration_index::{
+    ClassViewKey, class_copy_named, classpath_type_id_from, declared_nested_type_id_in,
+    locate_class_path, navigate_class_item, type_decl_in, visible_types, workspace_type_index,
+};
+use vlie_declaration_types::{DeclKind, ItemLoc};
 use vlie_item_tree::item_tree::{
     Annotation, ClassItem, ClassKind, FunctionItem, Item, ItemTree, MemberItem, Modifiers, Name,
     Nullability, ParamItem, TypeRef, Variance, Visibility,
 };
-use vlie_declaration_index::{ClassViewKey, class_copy_named, classpath_type_id_from, declared_nested_type_id_in, locate_class_path, navigate_class_item, type_decl_in, visible_types, workspace_type_index};
-use vlie_declaration_types::{DeclKind, ItemLoc};
 use vlie_item_tree::queries::item_tree;
 
 const SERIALIZABLE: &str = "kotlinx.serialization.Serializable";

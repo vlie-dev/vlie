@@ -1,17 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use rustc_hash::FxHashMap;
-use smol_str::SmolStr;
 use tempfile::TempDir;
 use vlie_binary_archives::JarClassIndex;
 use vlie_core::ContentHash;
+use vlie_library_index::{
+    classpath_class_index, classpath_jar_indexes, index_builds, jar_class_index,
+    jar_class_references, jar_module, jar_services, lookup_class_stub, prefetch_archives,
+};
 use vlie_runtime::archive_memo::ArchiveMemo;
 use vlie_salsa::{ClasspathInput, InternedPath, JarEntry, VlieDatabase};
-use vlie_library_index::{classpath_class_index, classpath_jar_indexes, index_builds, jar_class_index, jar_class_references, jar_module, jar_services, lookup_class_stub, prefetch_archives};
 
 // Observe the decoder and archive-reader events across the worker threads
 // used by the shared library index. Each class and archive is identified
@@ -23,7 +26,8 @@ fn install_decode_observer() {
     INSTALL.call_once(|| {
         tracing::subscriber::set_global_default(
             tracing_subscriber::registry().with(DecodeObserver),
-        ).expect("install decoder observer");
+        )
+        .expect("install decoder observer");
     });
 }
 
@@ -43,7 +47,10 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for DecodeObserver {
         impl tracing::field::Visit for Visitor<'_> {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 if field.name() == self.0 {
-                    *DECODE_EVENTS.lock().entry(format!("{value:?}")).or_default() += 1;
+                    *DECODE_EVENTS
+                        .lock()
+                        .entry(format!("{value:?}"))
+                        .or_default() += 1;
                 }
             }
         }
@@ -59,9 +66,12 @@ fn parse_count(bytes: &[u8]) -> usize {
 
 fn archive_opens(path: &Path) -> usize {
     install_decode_observer();
-    DECODE_EVENTS.lock().get(path.to_string_lossy().as_ref()).copied().unwrap_or_default()
+    DECODE_EVENTS
+        .lock()
+        .get(path.to_string_lossy().as_ref())
+        .copied()
+        .unwrap_or_default()
 }
-
 
 /// Eviction takes an archive only when nothing has read any of its
 /// classes, in whichever shard, for the given time.
@@ -194,7 +204,9 @@ fn separate_databases_share_jar_and_jdk_stubs() {
         let index = jar_class_index(&first, jdk.jar_id(&first));
         // Use the entry path of a platform class from the platform's own index.
         let class_path = index.class_path_for("java.lang.CharSequence").unwrap();
-        let bytes = vlie_binary_archives::read_jdk_class(&vlie_binary_archives::detect_jdk(), class_path).unwrap();
+        let bytes =
+            vlie_binary_archives::read_jdk_class(&vlie_binary_archives::detect_jdk(), class_path)
+                .unwrap();
         let before = parse_count(&bytes);
         let first_stub = lookup(&first, jdk, class_path);
         let parsed = parse_count(&bytes);
@@ -278,8 +290,8 @@ fn the_prefetch_parses_no_class_entry() {
 fn make_test_jar() -> Vec<u8> {
     let buf = Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(buf);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
     // Add a minimal class file (just the magic number and version)
     let class_bytes = b"\xCA\xFE\xBA\xBE\x00\x00\x00\x34";
@@ -359,7 +371,11 @@ fn concurrent_index_misses_build_once() {
                     // Release every thread into the miss at once, so the old
                     // build-outside-the-lock path really does race.
                     barrier.wait();
-                    { let db = VlieDatabase::new(); let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes(); jar_class_index(&db, JarEntry::new(path, hash).jar_id(&db)) }
+                    {
+                        let db = VlieDatabase::new();
+                        let hash = *vlie_runtime::hash_archive(&path).unwrap().as_bytes();
+                        jar_class_index(&db, JarEntry::new(path, hash).jar_id(&db))
+                    }
                 })
             })
             .collect();
@@ -424,8 +440,8 @@ fn an_unwound_build_is_retried_by_the_next_caller() {
 fn make_jar_with(fqn: &str) -> Vec<u8> {
     let buf = Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(buf);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file(format!("{}.class", fqn.replace('.', "/")), options)
         .unwrap();
     zip.write_all(b"\xCA\xFE\xBA\xBE\x00\x00\x00\x34").unwrap();
@@ -438,8 +454,8 @@ fn make_jar_with(fqn: &str) -> Vec<u8> {
 fn make_jar_with_many(fqns: &[&str]) -> Vec<u8> {
     let buf = Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(buf);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for fqn in fqns {
         zip.start_file(format!("{}.class", fqn.replace('.', "/")), options)
             .unwrap();
@@ -633,8 +649,7 @@ fn classpath_change_invalidates_jar_indexes() {
 
     // Extend classpath with a second (non-existent) JAR.
     let extra = JarEntry::new(tmp.path().join("extra.jar"), [3u8; 16]);
-    let jars2: Arc<[JarEntry]> =
-        Arc::from(vec![classpath.jars(&db)[0].clone(), extra].as_slice());
+    let jars2: Arc<[JarEntry]> = Arc::from(vec![classpath.jars(&db)[0].clone(), extra].as_slice());
     use salsa::Setter;
     classpath.set_jars(&mut db).to(jars2);
 
@@ -647,7 +662,10 @@ fn classpath_change_invalidates_jar_indexes() {
 }
 
 fn unique_jar(dir: &Path, entries: &[&str]) -> (PathBuf, [u8; 16]) {
-    let classes: Vec<_> = entries.iter().map(|&name| (name, b"class".as_slice())).collect();
+    let classes: Vec<_> = entries
+        .iter()
+        .map(|&name| (name, b"class".as_slice()))
+        .collect();
     jar_of_classes(dir, &classes)
 }
 
@@ -694,7 +712,10 @@ fn kotlin_presence_in_a_multi_release_jar_is_keyed_by_release() {
     let (path, hash) = jar_of_classes(
         tmp.path(),
         &[
-            ("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\nMulti-Release: true\n"),
+            (
+                "META-INF/MANIFEST.MF",
+                b"Manifest-Version: 1.0\nMulti-Release: true\n",
+            ),
             ("release/Presence.class", &base),
             ("META-INF/versions/11/release/Presence.class", &kotlin),
         ],
@@ -732,16 +753,27 @@ fn warming_and_demand_share_one_index_per_archive_and_release() {
     let reused = jar_class_index(&another_db, entry.jar_id(&another_db));
     assert!(Arc::ptr_eq(&demanded, &reused));
     assert!(demanded.contains("Test"));
-    assert_eq!(archive_opens(&path) - before, 1, "one build serves prefetch and demand");
+    assert_eq!(
+        archive_opens(&path) - before,
+        1,
+        "one build serves prefetch and demand"
+    );
 
     let before = archive_opens(&path);
     prefetch_archives(vec![released.clone()], 1).join();
-    assert_eq!(archive_opens(&path) - before, 1, "the release is warmed before demand");
+    assert_eq!(
+        archive_opens(&path) - before,
+        1,
+        "the release is warmed before demand"
+    );
     let demanded_release = jar_class_index(&db, released.jar_id(&db));
     let reused_release = jar_class_index(&another_db, released.jar_id(&another_db));
     assert!(Arc::ptr_eq(&demanded_release, &reused_release));
     assert_eq!(archive_opens(&path) - before, 1);
-    assert!(!Arc::ptr_eq(&demanded, &demanded_release), "a release view is a separate slot");
+    assert!(
+        !Arc::ptr_eq(&demanded, &demanded_release),
+        "a release view is a separate slot"
+    );
 }
 
 #[test]
@@ -755,7 +787,10 @@ fn is_jimage_path_detects_modules() {
         std::fs::copy(&fixture, path).unwrap();
     }
     assert!(vlie_library_index::archive_service_providers(&image, "p.Svc").is_empty());
-    assert_eq!(vlie_library_index::archive_service_providers(&jar, "p.Svc"), ["p.Impl"]);
+    assert_eq!(
+        vlie_library_index::archive_service_providers(&jar, "p.Svc"),
+        ["p.Impl"]
+    );
 }
 
 #[test]
@@ -769,7 +804,10 @@ fn merged_index_reports_absent_classes_and_packages() {
     assert!(archive.module_facades().is_none());
     assert_eq!(archive.builtin_facades().count(), 0);
     let index = classpath_class_index(&db, classpath);
-    assert_eq!(index.kotlin_facade_candidates("com.example.deep"), ["com.example.deep.Thing"]);
+    assert_eq!(
+        index.kotlin_facade_candidates("com.example.deep"),
+        ["com.example.deep.Thing"]
+    );
     assert!(index.may_have_kotlin_facades("com.example.deep"));
     assert!(!index.may_have_kotlin_facades("com.example"));
     assert!(!index.may_have_kotlin_facades("org.other"));
@@ -793,18 +831,27 @@ fn facade_fallback_uses_qualified_names_indexed_by_package() {
     std::fs::create_dir_all(&unmapped_dir).unwrap();
     // An empty module mapping (version 2.4.0, flags zero) is complete and
     // deliberately declares no file facades in the first archive.
-    let module: Vec<u8> = [3u32, 2, 4, 0, 0].into_iter().flat_map(u32::to_be_bytes).collect();
-    let (mapped, _) = jar_of_classes(&mapped_dir, &[
-        ("p/Shadowed.class", &minimal_class("p/Shadowed")),
-        ("META-INF/first.kotlin_module", &module),
-    ]);
-    let (unmapped, _) = jar_of_classes(&unmapped_dir, &[
-        ("p/Shadowed.class", &minimal_class("p/Shadowed")),
-        ("p/Facade.class", &minimal_class("p/Facade")),
-        ("p/child/Nested.class", &minimal_class("p/child/Nested")),
-        ("other/Unrelated.class", &minimal_class("other/Unrelated")),
-        ("DefaultFacade.class", &minimal_class("DefaultFacade")),
-    ]);
+    let module: Vec<u8> = [3u32, 2, 4, 0, 0]
+        .into_iter()
+        .flat_map(u32::to_be_bytes)
+        .collect();
+    let (mapped, _) = jar_of_classes(
+        &mapped_dir,
+        &[
+            ("p/Shadowed.class", &minimal_class("p/Shadowed")),
+            ("META-INF/first.kotlin_module", &module),
+        ],
+    );
+    let (unmapped, _) = jar_of_classes(
+        &unmapped_dir,
+        &[
+            ("p/Shadowed.class", &minimal_class("p/Shadowed")),
+            ("p/Facade.class", &minimal_class("p/Facade")),
+            ("p/child/Nested.class", &minimal_class("p/child/Nested")),
+            ("other/Unrelated.class", &minimal_class("other/Unrelated")),
+            ("DefaultFacade.class", &minimal_class("DefaultFacade")),
+        ],
+    );
     let db = VlieDatabase::new();
     let classpath = classpath_of(&db, &[mapped, unmapped]);
     let first = jar_class_index(&db, classpath.jars(&db)[0].jar_id(&db));

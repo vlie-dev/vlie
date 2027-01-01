@@ -16,9 +16,9 @@ use vlie_core::ContentHash;
 use vlie_item_tree::persist::{CheckoutStore, StoreEntry};
 use vlie_vfs::ChangeKind;
 
+use super::Wire;
 use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_session::server::ServerState;
-use super::Wire;
 
 /// How long one state of the server may take to come.
 const PATIENCE: Duration = Duration::from_secs(30);

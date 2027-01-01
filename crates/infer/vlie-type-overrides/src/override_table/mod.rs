@@ -31,8 +31,8 @@ use vlie_type_hierarchy::type_resolve::{
     rename_owner_type_params, resolve_classfile_type_ref, resolve_type_ref_with_type_params,
     substitute_owner_type_params, type_args_as_types,
 };
-use vlie_type_relations::member_parameters::{declared_signature, parameter_erasure_name};
 use vlie_type_relations::SubtypeChecker;
+use vlie_type_relations::member_parameters::{declared_signature, parameter_erasure_name};
 
 /// Whether two signatures are one, as far as the model can tell.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -362,7 +362,8 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
                     .iter()
                     .filter_map(|ty| class_of(db, *ty))
                     .filter(|&owner| {
-                        vlie_declaration_index::declaring_language(db, view, owner) == Some(Language::Java)
+                        vlie_declaration_index::declaring_language(db, view, owner)
+                            == Some(Language::Java)
                     }),
             );
             let read = supertype_members(db, SupertypeKey::new(db, view, java_type));
@@ -627,9 +628,7 @@ fn any_members<'db>(
         let id = vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", name)
             .or_else(|| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name))?;
         let ty = applied(db, id, Box::default());
-        Some(vlie_type_views::platform_reading::canonicalize_type_in_view(
-            db, view, ty,
-        ))
+        Some(vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty))
     };
     let other = any.map(|any| {
         applied(db, any, Box::default()).with_top_nullability(db, Nullability::Nullable)

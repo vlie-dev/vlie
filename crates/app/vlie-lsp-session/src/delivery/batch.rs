@@ -17,15 +17,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gen_lsp_types::Uri;
 use vlie_analysis::{DriverEvent, Jobs, Resumed, Schedule, UnitReport};
 use vlie_core::FileId;
-use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_ide_diagnostic_reports::Demand;
+use vlie_salsa::{SourceFile, VlieDatabase};
 
 use crate::diagnostics::{
     Descriptors, FileReport, Rendering, descriptor_reports_in, file_diagnostics_from_reports,
 };
 use crate::executor::Snapshots;
-use vlie_lsp_scheduling::priority::{Budget, Workers};
 use crate::server::{ModuleWorkingSets, ServerState, UriMapper};
+use vlie_lsp_scheduling::priority::{Budget, Workers};
 
 /// One file a batch reports on, with the views it analyzes.
 #[derive(Clone)]

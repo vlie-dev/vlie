@@ -283,9 +283,13 @@ pub fn sync_timing_note(outcome: &vlie_sync_dispatch::ModelSyncOutcome) -> &'sta
         | vlie_sync_dispatch::ModelSyncOutcome::NotSynced
         | vlie_sync_dispatch::ModelSyncOutcome::UntrustedUnsynced { .. }
         | vlie_sync_dispatch::ModelSyncOutcome::Current
-        | vlie_sync_dispatch::ModelSyncOutcome::FailedSyncCached { .. } => "No build-system invocation.",
+        | vlie_sync_dispatch::ModelSyncOutcome::FailedSyncCached { .. } => {
+            "No build-system invocation."
+        }
         vlie_sync_dispatch::ModelSyncOutcome::Synced { .. }
-        | vlie_sync_dispatch::ModelSyncOutcome::FirstSynced { .. } => "Synced build model before check.",
+        | vlie_sync_dispatch::ModelSyncOutcome::FirstSynced { .. } => {
+            "Synced build model before check."
+        }
         vlie_sync_dispatch::ModelSyncOutcome::SyncFailed { .. } => {
             "Build-model sync attempted and failed before check."
         }

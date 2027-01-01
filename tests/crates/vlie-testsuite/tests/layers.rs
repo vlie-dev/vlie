@@ -30,8 +30,10 @@ fn render_lexer(writer: &GoldWriter) -> String {
 fn render_items(writer: &GoldWriter) -> String {
     (0..writer.files().len())
         .map(|index| {
-            let tree =
-                vlie_item_tree::queries::item_tree(writer.test_db().db(), writer.source_file(index));
+            let tree = vlie_item_tree::queries::item_tree(
+                writer.test_db().db(),
+                writer.source_file(index),
+            );
             match writer.label(index) {
                 Some(label) => format!("\n## ItemTree [{label}]\n{tree:#?}\n"),
                 None => format!("\n## ItemTree\n{tree:#?}\n"),
@@ -119,12 +121,9 @@ fn render_flow_stages<'db>(
     let mut points: Vec<_> = skeleton
         .edges()
         .map(|(from, _)| from)
-        .chain(
-            infer
-                .dead_normal_exits()
-                .iter()
-                .map(|&expr| vlie_hir_queries::flow::FlowPoint::Exit(vlie_hir_queries::HirNode::Expr(expr))),
-        )
+        .chain(infer.dead_normal_exits().iter().map(|&expr| {
+            vlie_hir_queries::flow::FlowPoint::Exit(vlie_hir_queries::HirNode::Expr(expr))
+        }))
         .map(|from| (flow_point(from), from))
         .collect();
     points.sort_by(|left, right| left.0.cmp(&right.0));

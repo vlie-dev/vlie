@@ -79,9 +79,12 @@ thread_local! {
 /// The complete Kotlin check registry for the declaration-owner probes.
 /// The declaration rules use this crate's instrumented test implementations.
 #[cfg(test)]
-pub(crate) fn checks() -> &'static [Box<dyn vlie_analysis_semantic_context::semantic::SemanticCheck>] {
+pub(crate) fn checks() -> &'static [Box<dyn vlie_analysis_semantic_context::semantic::SemanticCheck>]
+{
     use std::sync::OnceLock;
-    use vlie_analysis_inheritance_kotlin::semantic::{construction, expansive_inheritance, inheritance};
+    use vlie_analysis_inheritance_kotlin::semantic::{
+        construction, expansive_inheritance, inheritance,
+    };
     use vlie_analysis_semantic_context::semantic::SemanticCheck;
 
     static KOTLIN: OnceLock<Vec<Box<dyn SemanticCheck>>> = OnceLock::new();

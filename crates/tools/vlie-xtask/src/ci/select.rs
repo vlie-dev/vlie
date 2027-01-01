@@ -298,7 +298,10 @@ mod tests {
 
     #[test]
     fn a_pull_request_never_runs_the_full_gate() {
-        let selection = select(Event::PullRequest, &["crates/ext/vlie-extension-abi/src/lib.rs"]);
+        let selection = select(
+            Event::PullRequest,
+            &["crates/ext/vlie-extension-abi/src/lib.rs"],
+        );
         assert!(selection.policies && selection.rust && selection.tests);
         assert!(!selection.full && !selection.guide);
         assert_eq!(
@@ -309,7 +312,10 @@ mod tests {
 
     #[test]
     fn the_queue_runs_the_full_gate_of_a_rust_change() {
-        let selection = select(Event::MergeGroup, &["crates/ext/vlie-extension-abi/src/lib.rs"]);
+        let selection = select(
+            Event::MergeGroup,
+            &["crates/ext/vlie-extension-abi/src/lib.rs"],
+        );
         assert!(selection.full && !selection.guide);
         assert!(!selection.deny && !selection.grammars && selection.editors.is_empty());
     }

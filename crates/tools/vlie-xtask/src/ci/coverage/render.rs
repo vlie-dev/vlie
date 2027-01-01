@@ -510,8 +510,8 @@ pub(super) fn write(
 mod tests {
     use super::super::combine::Unit;
     use super::super::model::{Count, FileCoverage};
-    use vlie_xtask_verify::verify::coverage_plan::Mode;
     use super::*;
+    use vlie_xtask_verify::verify::coverage_plan::Mode;
 
     fn lines(covered: u64, total: u64) -> Figures {
         Figures {

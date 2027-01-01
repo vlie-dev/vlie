@@ -9,7 +9,9 @@ use vlie_inference_constraints::bounds::{Bound, BoundSource};
 use vlie_inference_constraints::forks::test_utils::{
     MAX_FORK_ATTEMPTS, assert_budget_exhaustion, assert_single_component,
 };
-use vlie_inference_constraints::{CompletionMode, Constraint, InferenceSession, KotlinCompletionMode, Rel};
+use vlie_inference_constraints::{
+    CompletionMode, Constraint, InferenceSession, KotlinCompletionMode, Rel,
+};
 use vlie_inference_constraints_kotlin::KotlinPolicy;
 
 fn applied<'db>(

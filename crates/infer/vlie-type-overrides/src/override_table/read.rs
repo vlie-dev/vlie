@@ -95,8 +95,9 @@ impl<'db> Reader<'_, 'db> {
         } else {
             ty
         };
-        (!ty.has_infer_var(db) && vlie_type_views::kotlin_view::type_is_known_for_comparison(db, ty))
-            .then_some(ty)
+        (!ty.has_infer_var(db)
+            && vlie_type_views::kotlin_view::type_is_known_for_comparison(db, ty))
+        .then_some(ty)
     }
 }
 
@@ -410,9 +411,12 @@ fn read_class_file<'db>(
         let method_owner = if type_params.is_empty() {
             None
         } else {
-            let Some(owner) =
-                vlie_hir_queries::method_type_param_owner_in_view(db, reader.view, reader.owner, index)
-            else {
+            let Some(owner) = vlie_hir_queries::method_type_param_owner_in_view(
+                db,
+                reader.view,
+                reader.owner,
+                index,
+            ) else {
                 complete = false;
                 continue;
             };

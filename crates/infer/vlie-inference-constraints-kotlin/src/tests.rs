@@ -44,15 +44,30 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
         .map_or(capture_step_src, |(head, _)| head);
     for (name, src) in [
         ("vlie-inference-constraints-kotlin/src/lib.rs", policy),
-        ("vlie-inference-constraints-kotlin/src/readiness.rs", readiness_impl),
-        ("vlie-inference-constraints-kotlin/src/completion.rs", completion_impl),
-        ("vlie-inference-constraints-kotlin/src/direction.rs", direction_impl),
-        ("vlie-inference-constraints-kotlin/src/literal.rs", literal_impl),
+        (
+            "vlie-inference-constraints-kotlin/src/readiness.rs",
+            readiness_impl,
+        ),
+        (
+            "vlie-inference-constraints-kotlin/src/completion.rs",
+            completion_impl,
+        ),
+        (
+            "vlie-inference-constraints-kotlin/src/direction.rs",
+            direction_impl,
+        ),
+        (
+            "vlie-inference-constraints-kotlin/src/literal.rs",
+            literal_impl,
+        ),
         (
             "vlie-inference-constraints-kotlin/src/bounds_check.rs",
             bounds_check_impl,
         ),
-        ("vlie-inference-constraints-kotlin/src/capture/mod.rs", capture_mod_impl),
+        (
+            "vlie-inference-constraints-kotlin/src/capture/mod.rs",
+            capture_mod_impl,
+        ),
         (
             "vlie-inference-constraints-kotlin/src/capture/contradiction.rs",
             capture_contradiction_impl,

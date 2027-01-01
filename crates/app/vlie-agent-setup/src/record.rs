@@ -298,11 +298,7 @@ mod tests {
     #[test]
     fn load_missing_and_malformed_record_includes_path() {
         let dir = tempfile::tempdir().unwrap();
-        let env = HostEnv::new(
-            crate::agents::TargetOs::Linux,
-            dir.path(),
-            Vec::new(),
-        );
+        let env = HostEnv::new(crate::agents::TargetOs::Linux, dir.path(), Vec::new());
         assert_eq!(Records::load(&env).unwrap(), Records::default());
 
         let record_path = Records::path(&env).unwrap();

@@ -12,7 +12,9 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::Value;
 use vlie_sync_dispatch::sync::capture::{CapturedModel, load_captured, write_captured};
-use vlie_sync_dispatch::{ModelSyncOutcome, SyncCheckMode, SyncOptions, ensure_model_current, sync};
+use vlie_sync_dispatch::{
+    ModelSyncOutcome, SyncCheckMode, SyncOptions, ensure_model_current, sync,
+};
 
 use crate::support::{line_count, maven_wrapper, write_script};
 

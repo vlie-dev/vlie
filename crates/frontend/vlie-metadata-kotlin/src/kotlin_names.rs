@@ -83,5 +83,3 @@ pub fn receiver_key(class: &str) -> SmolStr {
         None => SmolStr::new(class),
     }
 }
-
-

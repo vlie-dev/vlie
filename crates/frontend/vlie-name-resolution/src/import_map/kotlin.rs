@@ -7,8 +7,8 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::{Name, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{Name, Visibility};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use crate::types::ImportTarget;
@@ -21,7 +21,8 @@ use super::{ImportAt, dotted, resolve_type_path};
 pub(super) fn is_object_decl<'db>(db: &'db dyn Db, from: FileId, type_id: TypeId<'db>) -> bool {
     matches!(
         vlie_declaration_index::type_decl_from(db, from, type_id).kind(db),
-        vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+        vlie_declaration_types::DeclKind::Object
+            | vlie_declaration_types::DeclKind::CompanionObject
     )
 }
 
@@ -217,39 +218,40 @@ pub(super) fn resolve_kotlin_named_import<'db>(
         Visibility::PackagePrivate => Some("package-private"),
         Visibility::Public | Visibility::Protected => None,
     };
-    let hidden: Option<(&'static str, SmolStr)> =
-        match type_id.map(|class| (class, class.origin(db))) {
-            Some((class, origin @ (DeclOrigin::Source(_) | DeclOrigin::Bytecode))) => {
-                let visibility = vlie_declaration_index::type_decl_from(db, from, class).visibility(db);
-                (!crate::resolve::visible_by_origin(db, class, visibility, from, &from_package))
-                    .then(|| visibility_word(visibility))
-                    .flatten()
-                    .map(|word| {
-                        let owner = match origin {
-                            DeclOrigin::Source(file) => declaring_file_name(db, file),
-                            DeclOrigin::Bytecode if owner_package.is_empty() => SmolStr::new(last),
-                            DeclOrigin::Bytecode => SmolStr::new(&owner_package),
-                            _ => unreachable!(),
-                        };
-                        (word, owner)
-                    })
-            }
-            Some(_) => None,
-            None if alias.is_some() => None,
-            None => source.first().and_then(|first| {
-                (!crate::resolve::is_visible(
-                    db,
-                    first.visibility,
-                    first.file,
-                    &owner_package,
-                    from,
-                    &from_package,
-                ))
-                .then(|| visibility_word(first.visibility))
+    let hidden: Option<(&'static str, SmolStr)> = match type_id
+        .map(|class| (class, class.origin(db)))
+    {
+        Some((class, origin @ (DeclOrigin::Source(_) | DeclOrigin::Bytecode))) => {
+            let visibility = vlie_declaration_index::type_decl_from(db, from, class).visibility(db);
+            (!crate::resolve::visible_by_origin(db, class, visibility, from, &from_package))
+                .then(|| visibility_word(visibility))
                 .flatten()
-                .map(|word| (word, declaring_file_name(db, first.file)))
-            }),
-        };
+                .map(|word| {
+                    let owner = match origin {
+                        DeclOrigin::Source(file) => declaring_file_name(db, file),
+                        DeclOrigin::Bytecode if owner_package.is_empty() => SmolStr::new(last),
+                        DeclOrigin::Bytecode => SmolStr::new(&owner_package),
+                        _ => unreachable!(),
+                    };
+                    (word, owner)
+                })
+        }
+        Some(_) => None,
+        None if alias.is_some() => None,
+        None => source.first().and_then(|first| {
+            (!crate::resolve::is_visible(
+                db,
+                first.visibility,
+                first.file,
+                &owner_package,
+                from,
+                &from_package,
+            ))
+            .then(|| visibility_word(first.visibility))
+            .flatten()
+            .map(|word| (word, declaring_file_name(db, first.file)))
+        }),
+    };
     let all_source_hidden = source.iter().all(|member| {
         !crate::resolve::is_visible(
             db,
@@ -328,7 +330,9 @@ pub(super) fn resolve_kotlin_named_import<'db>(
     }
 
     // 4. A bare package: `import a.b.subpackage`.
-    if !path.is_empty() && vlie_declaration_index::package_exists(db, Language::Kotlin, &dotted(path)) {
+    if !path.is_empty()
+        && vlie_declaration_index::package_exists(db, Language::Kotlin, &dotted(path))
+    {
         diagnostics.push(Diagnostic::new(
             DiagnosticKind::KPackageCannotBeImported,
             at.span(),
@@ -415,12 +419,14 @@ fn class_import<'db>(
         crate::resolve_nested_type_in(db, view, owner, name)
     {
         found.push(ImportTarget::Type(nested));
-    } else if let Some(alias) = vlie_declarations_kotlin::declared_type_alias(db, view, owner, name) {
+    } else if let Some(alias) = vlie_declarations_kotlin::declared_type_alias(db, view, owner, name)
+    {
         found.push(ImportTarget::TypeAlias(alias));
     }
     let is_object = is_object_decl(db, from, owner);
     let inherits = is_object
-        || vlie_declaration_index::declaring_language(db, view, owner) == Some(vlie_salsa::Language::Java);
+        || vlie_declaration_index::declaring_language(db, view, owner)
+            == Some(vlie_salsa::Language::Java);
     let members: Vec<(TypeId<'db>, u32)> = if inherits {
         // Reading each parameter through its file's import map would make
         // this query depend on itself when two files import from each other.

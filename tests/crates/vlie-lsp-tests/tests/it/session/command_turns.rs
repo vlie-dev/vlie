@@ -45,10 +45,7 @@ async fn a_command_wave_keeps_the_revision_background_work_is_of() {
     let background = state.snapshot_version();
     let (snapshot, _) = state.command_wave(revision).unwrap();
     assert_eq!(state.workspace.db_mutations, revision);
-    assert_eq!(
-        state.snapshot_version(),
-        background
-    );
+    assert_eq!(state.snapshot_version(), background);
     // A live snapshot still holds the next wave up.
     assert!(matches!(
         state.command_wave(revision),
@@ -139,15 +136,14 @@ async fn disk_turn_restores_unsaved_inputs_after_failure() {
         &mut state.workspace.db,
         &[VfsChange::modify(file, Arc::from(buffer), Durability::LOW)],
     );
-    let result: Result<(), SessionError> =
-        state.with_workspace(TextSource::Disk, None, |view| {
-            assert_eq!(view.unsaved, &[Vfs::canonical_path(&path)]);
-            assert_eq!(
-                view.db.lookup_file(file).unwrap().content(view.db).as_ref(),
-                saved
-            );
-            panic!("command analysis failed");
-        });
+    let result: Result<(), SessionError> = state.with_workspace(TextSource::Disk, None, |view| {
+        assert_eq!(view.unsaved, &[Vfs::canonical_path(&path)]);
+        assert_eq!(
+            view.db.lookup_file(file).unwrap().content(view.db).as_ref(),
+            saved
+        );
+        panic!("command analysis failed");
+    });
     assert!(matches!(result, Err(SessionError::Failed)));
     assert!(state.workspace.vfs.has_overlay(file));
     assert_eq!(

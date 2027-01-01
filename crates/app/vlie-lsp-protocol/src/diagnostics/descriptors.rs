@@ -51,11 +51,13 @@ pub fn compilation_reports_in(
         })
         .map(|(_, path)| (path.clone(), Vec::new()))
         .collect();
-    for found in
-        vlie_ide_diagnostic_reports::report_compilations(db, [], None, None, |module, descriptor| {
-            working_sets.contains_module(module, descriptor)
-        })
-    {
+    for found in vlie_ide_diagnostic_reports::report_compilations(
+        db,
+        [],
+        None,
+        None,
+        |module, descriptor| working_sets.contains_module(module, descriptor),
+    ) {
         if let Some(path) = found.descriptor {
             by_descriptor
                 .entry(path)

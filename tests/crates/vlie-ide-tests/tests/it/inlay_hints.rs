@@ -4,8 +4,8 @@
 //! Inlay hints through the service API (SPC-0860).
 
 use rowan::{TextRange, TextSize};
-use vlie_salsa::{SourceFile, TestDb};
 use vlie_ide_decorations::inlay_hints::{HintKind, HintKinds, inlay_hints};
+use vlie_salsa::{SourceFile, TestDb};
 
 /// Each hint as the five characters of the ASCII text before it and its
 /// label.

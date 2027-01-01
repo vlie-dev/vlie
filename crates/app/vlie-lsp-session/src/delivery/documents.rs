@@ -94,7 +94,10 @@ fn republished_on_save(state: &mut ServerState, file: FileId) -> FxHashSet<FileI
 
 /// The declaration hash of the open document `file`, or `None` when the
 /// database doesn't hold it.
-fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_ide_invalidation::DeclarationHash> {
+fn declaration_hash(
+    state: &ServerState,
+    file: FileId,
+) -> Option<vlie_ide_invalidation::DeclarationHash> {
     let source = state.workspace.db.lookup_file(file)?;
     Some(vlie_ide_invalidation::file_declaration_hash(
         &state.workspace.db,

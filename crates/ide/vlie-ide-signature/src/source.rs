@@ -14,9 +14,11 @@
 //! gets no help rather than another class's overloads (REQ-1369).
 
 use smol_str::SmolStr;
-use vlie_core::Language;
-use vlie_item_tree::{ClassItem, ClassKind, ImportItem, Item, ItemTree, MemberItem, Modifiers, ParamItem, TypeRef};
 use vlie_binary_declarations::KotlinValueParam;
+use vlie_core::Language;
+use vlie_item_tree::{
+    ClassItem, ClassKind, ImportItem, Item, ItemTree, MemberItem, Modifiers, ParamItem, TypeRef,
+};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;

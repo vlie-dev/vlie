@@ -94,4 +94,3 @@ pub use structure::{
 };
 pub use vlie_hir_queries::DefKind;
 pub use vlie_source_index::word_filter::{WordFilter, file_word_filter, may_spell};
-

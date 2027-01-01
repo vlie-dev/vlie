@@ -5,7 +5,6 @@ use vlie_diagnostics::{Category, DiagnosticGroup, DiagnosticKind, Severity, Them
 
 use std::collections::BTreeSet;
 
-
 /// The decided theme numbers of each tier, stated apart from the table
 /// under test.
 const TIERS: &[(&str, &[u8])] = &[
@@ -37,8 +36,7 @@ const NOT_XLINT: &[&str] = &[
 ];
 
 /// Each group prefix and the code letters it admits.
-const LANGUAGES: [(&str, &[char]); 3] =
-    [("", &['J', 'K']), ("java/", &['J']), ("kotlin/", &['K'])];
+const LANGUAGES: [(&str, &[char]); 3] = [("", &['J', 'K']), ("java/", &['J']), ("kotlin/", &['K'])];
 
 fn group(name: &str) -> DiagnosticGroup {
     DiagnosticGroup::parse(name).unwrap()

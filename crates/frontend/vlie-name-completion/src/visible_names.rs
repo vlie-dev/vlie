@@ -12,11 +12,12 @@ use vlie_salsa::{Db, DeclOrigin, Language, TypeId};
 
 use vlie_name_resolution::import_map::FileImportMap;
 use vlie_name_resolution::receivers;
-use vlie_name_resolution::types::{
-    Namespace, ResolvedName, StarImport, StarImportSource,
-};
+use vlie_name_resolution::types::{Namespace, ResolvedName, StarImport, StarImportSource};
 
-use vlie_name_resolution::resolve::enclosing::{capture_scope, capture_site, class_layers, enclosing_type_ids};
+use crate::completion_types::{CompletionCandidate, CompletionCandidateKind};
+use vlie_name_resolution::resolve::enclosing::{
+    capture_scope, capture_site, class_layers, enclosing_type_ids,
+};
 use vlie_name_resolution::resolve::member_closure::{is_inherited_by, supertypes_of};
 use vlie_name_resolution::resolve::member_shape::is_interface_type;
 use vlie_name_resolution::resolve::shared::{join_package, package_to_string};
@@ -25,7 +26,6 @@ use vlie_name_resolution::resolve::visibility::{
     java_import_reaches, type_is_visible, visible_by_origin,
 };
 use vlie_name_resolution::resolve::{ResolutionFacts, WrittenFacts, is_kotlin_member_available};
-use crate::completion_types::{CompletionCandidate, CompletionCandidateKind};
 
 /// Collect all names visible at a given scope position — the foundation for
 /// completion.
@@ -399,12 +399,15 @@ fn collect_captured<'db>(
         let layers = class_layers(&creator_body.body, class);
         for &layer in &layers {
             let owner = match layer {
-                InnerClass::Anonymous(anon_idx) => {
-                    Some(vlie_hir_queries::anonymous_class_type_id(db, creator, anon_idx))
-                }
-                InnerClass::Local(local_index) => {
-                    vlie_hir_queries::local_class_type_id(db, &creator_body.body, creator, local_index)
-                }
+                InnerClass::Anonymous(anon_idx) => Some(vlie_hir_queries::anonymous_class_type_id(
+                    db, creator, anon_idx,
+                )),
+                InnerClass::Local(local_index) => vlie_hir_queries::local_class_type_id(
+                    db,
+                    &creator_body.body,
+                    creator,
+                    local_index,
+                ),
             };
             if let Some(owner) = owner {
                 collect_layer_variable_members(db, map, &package, owner, &mut layer_fields);
@@ -621,7 +624,10 @@ fn collect_implicit_receiver_members<'db>(
                             continue;
                         }
                         for_each_visible_member(db, file_import_map, owner, &package, |m| {
-                            if matches!(m.kind, vlie_declaration_types::MemberDeclKind::EnumConstant) {
+                            if matches!(
+                                m.kind,
+                                vlie_declaration_types::MemberDeclKind::EnumConstant
+                            ) {
                                 return;
                             }
                             let accessible = m.visibility != vlie_item_tree::Visibility::Private
@@ -743,7 +749,9 @@ fn collect_import_candidates<'db>(
         for target in targets
             .iter()
             .filter_map(|target| import_target_to_resolved(db, map.file, target))
-            .map(|r| vlie_name_resolution::resolve::kotlin_scopes::source_facade_member_as_name(db, r))
+            .map(|r| {
+                vlie_name_resolution::resolve::kotlin_scopes::source_facade_member_as_name(db, r)
+            })
             .filter(&accessible)
         {
             match target {
@@ -762,14 +770,19 @@ fn collect_import_candidates<'db>(
     // its top-level declarations directly.
     let kotlin = matches!(map.language, Language::Kotlin | Language::KotlinScript);
     if kotlin && ns != Namespace::Type {
-        vlie_name_resolution::resolve::kotlin_scopes::own_file_top_level_names(db, map.file, |name, target| {
-            // An extension property is no value without its receiver.
-            if !vlie_name_resolution::resolve::shared::is_extension_property(db, map.file, &target)
-                && let Some(kind) = value_candidate(&target)
-            {
-                offer(&SmolStr::new(name), kind);
-            }
-        });
+        vlie_name_resolution::resolve::kotlin_scopes::own_file_top_level_names(
+            db,
+            map.file,
+            |name, target| {
+                // An extension property is no value without its receiver.
+                if !vlie_name_resolution::resolve::shared::is_extension_property(
+                    db, map.file, &target,
+                ) && let Some(kind) = value_candidate(&target)
+                {
+                    offer(&SmolStr::new(name), kind);
+                }
+            },
+        );
     }
     let types_in = |imported: &str| -> Vec<(SmolStr, vlie_salsa::TypeId<'db>)> {
         if ns == Namespace::Value {
@@ -779,7 +792,8 @@ fn collect_import_candidates<'db>(
         types.retain(|(_, tid)| {
             type_is_visible(db, *tid, map.file, &package)
                 && !(kotlin
-                    && vlie_declaration_index::type_decl_from(db, map.file, *tid).is_kotlin_file_facade(db))
+                    && vlie_declaration_index::type_decl_from(db, map.file, *tid)
+                        .is_kotlin_file_facade(db))
         });
         types
     };
@@ -826,10 +840,15 @@ fn collect_import_candidates<'db>(
             StarImportSource::Type(type_id) => {
                 let view = vlie_declaration_index::ClassViewKey::of_file(db, map.file);
                 if ns != Namespace::Value {
-                    for nested_name in vlie_declaration_index::declared_nested_type_names_in(db, view, *type_id) {
-                        if let Some(nested) =
-                            vlie_declaration_index::declared_nested_type_id_in(db, view, *type_id, &nested_name)
-                        {
+                    for nested_name in
+                        vlie_declaration_index::declared_nested_type_names_in(db, view, *type_id)
+                    {
+                        if let Some(nested) = vlie_declaration_index::declared_nested_type_id_in(
+                            db,
+                            view,
+                            *type_id,
+                            &nested_name,
+                        ) {
                             let eligible = if map.language == Language::Java {
                                 vlie_name_resolution::type_imports::is_java_importable_type(
                                     db, view, nested, &package,
@@ -921,12 +940,16 @@ fn offer_static_closure_members<'db>(
                     | vlie_declaration_types::DeclKind::AnnotationDecl
             );
             for m in decl.members(db).iter() {
-                let is_field = matches!(m.kind, vlie_declaration_types::MemberDeclKind::Field { .. });
+                let is_field =
+                    matches!(m.kind, vlie_declaration_types::MemberDeclKind::Field { .. });
                 if is_field && hidden.contains(m.name.as_str()) {
                     continue;
                 }
                 if !is_root {
-                    let is_method = matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. });
+                    let is_method = matches!(
+                        m.kind,
+                        vlie_declaration_types::MemberDeclKind::Method { .. }
+                    );
                     if m.visibility == vlie_item_tree::Visibility::Private
                         || (part_is_interface
                             && is_method
@@ -941,7 +964,9 @@ fn offer_static_closure_members<'db>(
                 }
                 let is_static = match m.kind {
                     vlie_declaration_types::MemberDeclKind::EnumConstant => true,
-                    vlie_declaration_types::MemberDeclKind::Field { .. } if part_is_interface => true,
+                    vlie_declaration_types::MemberDeclKind::Field { .. } if part_is_interface => {
+                        true
+                    }
                     _ => m.modifiers.contains(vlie_item_tree::Modifiers::STATIC),
                 };
                 if !is_static {
@@ -988,7 +1013,9 @@ fn offer_static_closure_member_types<'db>(
     let is_eligible = |nested: TypeId<'db>| {
         is_static_imported_member(db, map.file, &ResolvedName::Type(nested))
             && if map.language == Language::Java {
-                vlie_name_resolution::type_imports::is_java_importable_type(db, view, nested, package)
+                vlie_name_resolution::type_imports::is_java_importable_type(
+                    db, view, nested, package,
+                )
             } else {
                 type_is_visible(db, nested, map.file, package)
             }
@@ -997,7 +1024,8 @@ fn offer_static_closure_member_types<'db>(
     let mut root_declared: FxHashSet<SmolStr> = FxHashSet::default();
     for nested_name in vlie_declaration_index::declared_nested_type_names_in(db, view, tid) {
         root_declared.insert(nested_name.clone());
-        if let Some(nested) = vlie_declaration_index::declared_nested_type_id_in(db, view, tid, &nested_name)
+        if let Some(nested) =
+            vlie_declaration_index::declared_nested_type_id_in(db, view, tid, &nested_name)
             && is_eligible(nested)
         {
             offer(&nested_name, CompletionCandidateKind::Type(nested));
@@ -1031,7 +1059,8 @@ fn offer_static_closure_member_types<'db>(
             if root_declared.contains(&nested_name) || hidden.contains(&nested_name) {
                 continue;
             }
-            let Some(nested) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, &nested_name)
+            let Some(nested) =
+                vlie_declaration_index::declared_nested_type_id_in(db, view, owner, &nested_name)
             else {
                 continue;
             };

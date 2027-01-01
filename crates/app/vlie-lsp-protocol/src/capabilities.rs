@@ -382,7 +382,9 @@ impl CapabilityFilter {
             if let Some(text) = map.get_mut("value")
                 && let Some(markdown) = text.as_str()
             {
-                *text = Value::String(vlie_ide_declaration_rendering::hover::markdown_to_plain_text(markdown));
+                *text = Value::String(
+                    vlie_ide_declaration_rendering::hover::markdown_to_plain_text(markdown),
+                );
             }
             map.insert("kind".to_owned(), Value::from("plaintext"));
         }

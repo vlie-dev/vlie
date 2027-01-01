@@ -3,8 +3,8 @@
 
 use rowan::TextSize;
 use vlie_hir_queries::DefKind;
-use vlie_salsa::{DeclOrigin, Language, TestDb, TypeId};
 use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_salsa::{DeclOrigin, Language, TestDb, TypeId};
 
 /// A source alias's serialized identity resolves to its own declaration.
 #[test]
@@ -97,8 +97,7 @@ fn kotlin_top_level_overloads_have_their_own_ids() {
 fn references_of_a_top_level_overload_leave_out_the_other() {
     let kotlin = "package p\nclass A\nclass B\nfun f(a: A): A = a\nfun f(b: B): B = b\n\
                   fun g() { f(A()); f(B()) }";
-    let java =
-        "package q;\nclass J { void h() { p.FileKt.f(new p.A()); p.FileKt.f(new p.B()); } }";
+    let java = "package q;\nclass J { void h() { p.FileKt.f(new p.A()); p.FileKt.f(new p.B()); } }";
     let mut db = TestDb::new();
     let (kt, _) = db.add_file_at("/w/p/File.kt", kotlin, Language::Kotlin);
     let (jv, _) = db.add_file_at("/w/q/J.java", java, Language::Java);

@@ -84,10 +84,10 @@ states:
 
 ## Status
 
-| Field              | Value                                                                                                 |
-| ------------------ | ----------------------------------------------------------------------------------------------------- |
-| Implementation     | Implemented                                                                                           |
-| Owning crate       | `crates/app/vlie-lsp`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)                       |
+| Field              | Value                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| Implementation     | Implemented                                                                                   |
+| Owning crate       | `crates/app/vlie-lsp`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)               |
 | Related boundaries | `crates/ide/` (IDE owner crates), `crates/analysis/vlie-analysis` (diagnostics), `vlie-store` |
 
 `crates/app/vlie-lsp` implements the LSP 3.18.0 stdio server, its
@@ -535,15 +535,15 @@ diagnostic reports for workspace pulls live in the shared
 `vlie_ide_diagnostic_reports::DiagnosticCache` store held on
 `WorkspaceData` and owned below the LSP layer:
 
-| Cache                                          | Owning module                                                               | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
-| ---------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `semantic: SemanticCache`                      | `semantic.rs`                                                               | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
-| `completions: executor::Superseding`           | `executor/superseding.rs`                                                   | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
-| `delivery.published` / `published_descriptors` | `delivery.rs`                                                               | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
-| `open` (`OpenDocument::version`)               | `server.rs`                                                                 | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
-| `library: library::Served`                     | `library.rs`                                                                | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
-| `refresh.declarations`                         | `refresh.rs`                                                                | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
-| `refresh.pending_declarations`                 | `refresh.rs`                                                                | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
+| Cache                                          | Owning module                                                                         | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `semantic: SemanticCache`                      | `semantic.rs`                                                                         | Last result per URI, at most 128 documents and 4,000,000 encoded integers. Oldest evicted; cleared on `didClose`                                                 | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
+| `completions: executor::Superseding`           | `executor/superseding.rs`                                                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
+| `delivery.published` / `published_descriptors` | `delivery.rs`                                                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
+| `open` (`OpenDocument::version`)               | `server.rs`                                                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
+| `library: library::Served`                     | `library.rs`                                                                          | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
+| `refresh.declarations`                         | `refresh.rs`                                                                          | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
+| `refresh.pending_declarations`                 | `refresh.rs`                                                                          | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
 | `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-ide-symbol-queries` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
@@ -722,8 +722,9 @@ to the IDE owner crates and `vlie-formatter` (`SPC-0340`).
   request handler answers cleanly for an empty file, a cursor at EOF,
   and no results, enforced by `PositionCodec::offset` clamping
   out-of-bounds and EOF positions
-  (`crates/app/vlie-lsp-protocol/src/position.rs`) and `on_document` empty
-  fallbacks (`crates/app/vlie-lsp-session/src/executor/requests.rs`).
+  (`crates/app/vlie-lsp-protocol/src/position.rs`) and `on_document`
+  empty fallbacks
+  (`crates/app/vlie-lsp-session/src/executor/requests.rs`).
 - **Document lifecycle (`document.rs`, `REQ-8797`–`REQ-8802`)**:
 - `didOpen` interns the file, sets its VFS overlay, writes it to Salsa
   at `Durability::LOW`, records its version, and calls
@@ -747,17 +748,17 @@ to the IDE owner crates and `vlie-formatter` (`SPC-0340`).
   `document/edits.rs` (`REQ-8019`), from the first changed byte to the
   last: characters that the replaced range and its replacement share at
   either end are left out. The server passes that edit to
-  `vlie_parse_queries::queries::edit_open_document` once per notification, and
-  that call writes the file's `reparse_base`, content hash and content,
-  each a separate Salsa input write. The parser reparses one body when
-  the edit passes its boundary checks and guards, and parses the whole
-  file otherwise, such as for an edit that spans two bodies. A batch
-  that holds a whole-document change, leaves the text unchanged or is
-  empty replaces the text instead, and an unchanged text writes no
-  input. Each accepted notification records its document version. A
-  notification with a non-increasing version is ignored and reported
-  through `window/logMessage` at Error, directing the editor to close
-  and reopen the document.
+  `vlie_parse_queries::queries::edit_open_document` once per
+  notification, and that call writes the file's `reparse_base`, content
+  hash and content, each a separate Salsa input write. The parser
+  reparses one body when the edit passes its boundary checks and guards,
+  and parses the whole file otherwise, such as for an edit that spans
+  two bodies. A batch that holds a whole-document change, leaves the
+  text unchanged or is empty replaces the text instead, and an unchanged
+  text writes no input. Each accepted notification records its document
+  version. A notification with a non-increasing version is ignored and
+  reported through `window/logMessage` at Error, directing the editor to
+  close and reopen the document.
 - `didClose` drops cached semantic tokens and served library state,
   removes the VFS overlay (`Vfs::remove_overlay`, which reloads current
   on-disk content through `Vfs::load_file`), and then acts on its
@@ -1067,22 +1068,23 @@ standalone server owns a private scheduler and transport runtime:
   a `Lazy` input to `Loaded` (including `didOpen` over a lazy file)
   always writes so overlay text and cleared `undecodable` metadata reach
   Salsa without forcing a disk read. A `didChange` of ranged changes
-  calls `vlie_parse_queries::queries::edit_open_document` only when they change
-  the text; changes that leave it as it was take the whole-text path,
-  which writes nothing and records no `ReparseBase`. Each call names the
-  write it guards with a `guard::Update`: a document change (`didOpen`,
-  `didChange`, `didClose` and the open documents put back after an index
-  install or a reload), a disk change (watcher reports, the scanner,
-  rescans, membership changes and `workspace::replay::sync_sources`), an
-  index install, a classpath install, a configuration change, a reload,
-  a usage count update, a memo sweep, or a semantic gate, whose check
-  doesn't count as a database write. The guard logs each breach at
-  `Warning` through `window/logMessage`, naming the live snapshot count,
-  the update, the background permits taken of the budget's total (read
-  before the breach releases anything), the snapshots it released and
-  the claimed ones the write cancels, and shows a `window/showMessage`
-  warning once at least three breaches fall in a sliding 60-second
-  window, at most once every 60 seconds.
+  calls `vlie_parse_queries::queries::edit_open_document` only when they
+  change the text; changes that leave it as it was take the whole-text
+  path, which writes nothing and records no `ReparseBase`. Each call
+  names the write it guards with a `guard::Update`: a document change
+  (`didOpen`, `didChange`, `didClose` and the open documents put back
+  after an index install or a reload), a disk change (watcher reports,
+  the scanner, rescans, membership changes and
+  `workspace::replay::sync_sources`), an index install, a classpath
+  install, a configuration change, a reload, a usage count update, a
+  memo sweep, or a semantic gate, whose check doesn't count as a
+  database write. The guard logs each breach at `Warning` through
+  `window/logMessage`, naming the live snapshot count, the update, the
+  background permits taken of the budget's total (read before the breach
+  releases anything), the snapshots it released and the claimed ones the
+  write cancels, and shows a `window/showMessage` warning once at least
+  three breaches fall in a sliding 60-second window, at most once every
+  60 seconds.
 - **Resuming work (`executor/resuming.rs`, `REQ-9887`)**: Work that runs
   through `spawn_resuming_job` or `on_snapshot_resuming`
   (`executor::Work` for `Resuming`) takes its snapshots from a
@@ -1321,9 +1323,9 @@ standalone server owns a private scheduler and transport runtime:
   spaces, control characters, backslashes, invalid escapes, non-UTF-8
   paths, and NUL bytes cannot name documents. An encoded delimiter
   remains part of the path. Location conversion lives in `vlie-lsp`
-  rather than the IDE owner crates because the IDE owner crates is unaware of URIs
-  and the negotiated position encoding. Semantic token positions encode
-  relative deltas and bypass `Converter`.
+  rather than the IDE owner crates because the IDE owner crates is
+  unaware of URIs and the negotiated position encoding. Semantic token
+  positions encode relative deltas and bypass `Converter`.
 
 ### Debug requests
 
@@ -1506,9 +1508,9 @@ servers, CI and user opt-outs suppress the check.
 | Project reload or configuration change mid-request                     | `-32801 ContentModified` (`REQ-9817`); references, available code lenses, and `workspace/willRenameFiles` re-prepare against the rebuilt workspace once a usable index is installed, and fail explicitly (`-32803 RequestFailed` / `-32603 InternalError`) if indexing is canceled or fails |
 | Document edit mid-request, for any other request                       | Rerun on the new revision; returns fresh result (`REQ-9818`)                                                                                                                                                                                                                                |
 | >16 outstanding snapshots at a database mutation                       | Unclaimed queued snapshots dropped and running work cancelled by the write; each run then follows the cancellation rows above, logged via `window/logMessage`; `window/showMessage` warning at 3+ breaches in 60 s (`REQ-8796`)                                                             |
-| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_ide_completion::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                              |
+| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_ide_completion::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                       |
 | Notification or loopback event handler panic                           | Reported through `window/logMessage` and `window/showMessage`; server continues serving; a document whose change didn't finish answers `-32801 ContentModified` until a `didOpen` of it returns (`REQ-9942`)                                                                                |
-| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_ide_completion::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                         |
+| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_ide_completion::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                  |
 | Malformed body, invalid envelope, batch or invalid response            | Answered with `-32700` or `-32600`; session continues (`REQ-9810`)                                                                                                                                                                                                                          |
 | Broken framing, a length past 64 MiB, or a stream ending mid-message   | Reason on standard error; exit `1` (`REQ-9810`)                                                                                                                                                                                                                                             |
 | Client sends but doesn't read                                          | Reading stops at the limits of the transport; every request is answered once the client reads                                                                                                                                                                                               |

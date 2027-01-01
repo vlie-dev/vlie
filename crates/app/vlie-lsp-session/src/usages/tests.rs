@@ -120,9 +120,11 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         assert_eq!(report.files_indexed.len(), order.len());
         state.workspace.layout = report.layout;
         for folder in [root.path(), src.as_path()] {
-            let store =
-                vlie_item_tree::persist::open_workspace_store(folder, &vlie_ide_workspace_indexes::workspace_indexes())
-                    .unwrap();
+            let store = vlie_item_tree::persist::open_workspace_store(
+                folder,
+                &vlie_ide_workspace_indexes::workspace_indexes(),
+            )
+            .unwrap();
             state
                 .workspace
                 .usages

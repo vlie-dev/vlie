@@ -10,9 +10,9 @@
 
 use std::sync::Arc;
 
-use vlie_item_tree::{ClassItem, ClassKind, MemberItem, Visibility};
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc, HirNode, Pat, Stmt, StmtId};
+use vlie_item_tree::{ClassItem, ClassKind, MemberItem, Visibility};
 
 use super::refs::{RefSet, RefVal, extend_unique, push_unique};
 use super::resolve::expr_class_type;
@@ -287,7 +287,11 @@ impl<'a, 'db> Scope<'a, 'db> {
         }
     }
 
-    fn step_control_expr(&mut self, bwsm: &vlie_hir_queries::BodyWithSourceMap<'db>, id: ExprId<'db>) {
+    fn step_control_expr(
+        &mut self,
+        bwsm: &vlie_hir_queries::BodyWithSourceMap<'db>,
+        id: ExprId<'db>,
+    ) {
         let body = &bwsm.body;
         match &body.exprs[id] {
             Expr::Block { stmts, tail, .. } => {
@@ -389,7 +393,11 @@ impl<'a, 'db> Scope<'a, 'db> {
         }
     }
 
-    fn step_array_expr(&mut self, bwsm: &vlie_hir_queries::BodyWithSourceMap<'db>, id: ExprId<'db>) {
+    fn step_array_expr(
+        &mut self,
+        bwsm: &vlie_hir_queries::BodyWithSourceMap<'db>,
+        id: ExprId<'db>,
+    ) {
         match &bwsm.body.exprs[id] {
             Expr::ArrayInit { elements, .. } => {
                 self.steps.push(Step::FinishArrayInit {
@@ -515,7 +523,11 @@ impl<'a, 'db> Scope<'a, 'db> {
         }
     }
 
-    fn step_generic_children(&mut self, bwsm: &vlie_hir_queries::BodyWithSourceMap<'db>, id: ExprId<'db>) {
+    fn step_generic_children(
+        &mut self,
+        bwsm: &vlie_hir_queries::BodyWithSourceMap<'db>,
+        id: ExprId<'db>,
+    ) {
         self.steps.push(Step::PushEmpty);
         let mut children = Vec::new();
         vlie_hir_queries::each_child(&bwsm.body, HirNode::Expr(id), |c| children.push(c));

@@ -12,9 +12,13 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use vlie_declarations_kotlin::{AliasError, ClassifierLookup, ClassifierScope, ExpandedAliasType, ExpandedTypeArg, class_and_enclosing, expanded_alias_decl, lookup_kotlin_classifier, type_alias_in_scope, type_alias_named};
-use vlie_item_tree::{Name, TypeRef};
 use vlie_declaration_index::resolve_type_id_from;
+use vlie_declarations_kotlin::{
+    AliasError, ClassifierLookup, ClassifierScope, ExpandedAliasType, ExpandedTypeArg,
+    class_and_enclosing, expanded_alias_decl, lookup_kotlin_classifier, type_alias_in_scope,
+    type_alias_named,
+};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_name_resolution::{file_import_map, resolve_type_ref_to_id};
 use vlie_salsa::{
     ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry, Language, TestDb,
@@ -647,9 +651,13 @@ class OuterGeneric<T> {
     let outer_gen =
         resolve_type_id_from(db.db(), use_file, "u", "OuterGeneric").expect("OuterGeneric");
     let view = vlie_declaration_index::ClassViewKey::of_file(db.db(), use_file);
-    let static_nested =
-        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_gen, "StaticNested")
-            .expect("StaticNested");
+    let static_nested = vlie_declaration_index::declared_nested_type_id_in(
+        db.db(),
+        view,
+        outer_gen,
+        "StaticNested",
+    )
+    .expect("StaticNested");
     let inner_nested =
         vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_gen, "InnerNested")
             .expect("InnerNested");

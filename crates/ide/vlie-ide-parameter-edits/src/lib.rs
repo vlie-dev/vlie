@@ -9,8 +9,10 @@ use vlie_test_support as _;
 pub mod change_signature;
 pub mod helpers;
 
-use vlie_ide_symbol_queries::{access, callables, expression_types, file_references, implementation, references, symbol};
 use vlie_ide_edit::{formatting, transaction};
+use vlie_ide_symbol_queries::{
+    access, callables, expression_types, file_references, implementation, references, symbol,
+};
 
 /// Internal fixes bridge for the parameter-change providers.
 pub(crate) mod fixes {

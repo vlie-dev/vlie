@@ -94,8 +94,9 @@ impl<'db> JavaFieldInitLowering<'db> {
         };
         let plugin = match kind {
             lower_java::FieldInit::PluginConstructor(index) => {
-                let added = vlie_extension_declarations::extensions::java_declarations(db, source_file)
-                    .synthetic(item_loc, index)?;
+                let added =
+                    vlie_extension_declarations::extensions::java_declarations(db, source_file)
+                        .synthetic(item_loc, index)?;
                 let init = added.constructor_init.as_ref()?;
                 let cause = declarations.get(added.cause)?;
                 let site = match init.origin {
@@ -131,14 +132,12 @@ impl<'db> JavaFieldInitLowering<'db> {
             vlie_extension_declarations::extensions::java_declarations(db, source_file)
                 .facts_of(item_loc)
                 .filter_map(|fact| match fact {
-                    vlie_extension_declarations::extensions::ClassFact::RetypedField { field_slot } => {
-                        match class_item.members.get(*field_slot as usize) {
-                            Some(MemberItem::Field(field)) => {
-                                Some(SmolStr::new(field.name.as_str()))
-                            }
-                            _ => None,
-                        }
-                    }
+                    vlie_extension_declarations::extensions::ClassFact::RetypedField {
+                        field_slot,
+                    } => match class_item.members.get(*field_slot as usize) {
+                        Some(MemberItem::Field(field)) => Some(SmolStr::new(field.name.as_str())),
+                        _ => None,
+                    },
                     _ => None,
                 })
                 .collect();
@@ -300,7 +299,12 @@ mod tests {
         let db = db.db();
         let lowering = JavaFieldInitLowering::new(db, file).expect("Java file");
         let loc = |file_id, index| {
-            FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(index), 0)
+            FunctionLoc::of_member(
+                db,
+                file_id,
+                vlie_declaration_types::ItemLoc::top_level(index),
+                0,
+            )
         };
         let first = loc(id, 0);
         let assert_field = |init: FieldInitBody<'_>, name: &str| {
@@ -313,8 +317,9 @@ mod tests {
             );
         };
         assert_field(lowering.lower(first, FieldInit::Static).unwrap(), "s");
-        let first_class = vlie_declaration_index::navigate_class_item(lowering.tree, first.item_loc(db).unwrap())
-            .expect("first class");
+        let first_class =
+            vlie_declaration_index::navigate_class_item(lowering.tree, first.item_loc(db).unwrap())
+                .expect("first class");
         let constructors: Vec<_> = first_class
             .members
             .iter()

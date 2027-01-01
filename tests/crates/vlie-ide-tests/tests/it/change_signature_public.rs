@@ -23,14 +23,14 @@ use vlie_formatter::FormatOptions;
 use vlie_gold::GoldWriter;
 use vlie_hir_queries::DefKind;
 use vlie_ide_change_signature::refactor_signature::*;
-use vlie_ide_symbol_queries::navigation::symbol_at;
-use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_ide_edit::fix_api::{
     FixData, FixProvider, OptionKind, Refusal, compute_refactoring_with_options,
 };
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError, apply};
-use vlie_salsa::{AvailabilityLevel, ClasspathInput, SourceFile, TestDb, VlieDatabase};
 use vlie_ide_quick_fixes::fixes::FixRegistry;
+use vlie_ide_symbol_queries::navigation::symbol_at;
+use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_salsa::{AvailabilityLevel, ClasspathInput, SourceFile, TestDb, VlieDatabase};
 
 const PROVIDERS: &[&dyn FixProvider] = &[&ChangeSignature];
 
@@ -207,11 +207,8 @@ fn render_workspace(writer: &GoldWriter) -> String {
 #[test]
 fn override_family_refuses_library_supertype_and_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let jar = vlie_ide_tests::library_jar::library_jar(
-        dir.path(),
-        "lib/Runner",
-        &[("execute", "(I)I")],
-    );
+    let jar =
+        vlie_ide_tests::library_jar::library_jar(dir.path(), "lib/Runner", &[("execute", "(I)I")]);
     let src = "\
 package p;
 public class Impl extends lib.Runner {

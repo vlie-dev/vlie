@@ -25,16 +25,16 @@ use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::in_ca
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::in_scope;
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::is_receiver_supplied;
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::literal_receivers;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::function_value_forms;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::functions_first;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::map_candidate_for_shape;
 use vlie_inference_receiver_lookup::bare_call_scope::PropertyCandidates;
 use vlie_inference_receiver_lookup::bare_call_scope::is_local;
 use vlie_inference_references_kotlin::bare_call_priority::choose_by_priority;
 use vlie_inference_references_kotlin::bare_call_priority::invoke_candidates;
 use vlie_inference_references_kotlin::bare_call_priority::mapped_candidates_by_shape;
 use vlie_inference_references_kotlin::bare_call_priority::nominal_value_can_invoke;
-use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare;
-use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::function_value_forms;
-use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::functions_first;
-use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::map_candidate_for_shape;
 
 /// Any takes arguments.
 pub fn any_takes_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(

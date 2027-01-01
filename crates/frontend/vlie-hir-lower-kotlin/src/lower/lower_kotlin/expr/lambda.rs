@@ -273,7 +273,10 @@ pub(in crate::lower::lower_kotlin) fn named_type_operand(node: &SyntaxNode) -> O
         return None;
     }
     path.push(node_ident_text(&callee)?);
-    let mut path = path.iter().rev().map(|n| vlie_item_tree::Name::new(n.as_str()));
+    let mut path = path
+        .iter()
+        .rev()
+        .map(|n| vlie_item_tree::Name::new(n.as_str()));
     let name = path.next_back()?;
     Some(TypeRef::named(path.collect::<Box<[_]>>(), name))
 }

@@ -65,7 +65,8 @@ pub fn unresolved_type_name<'db>(
         {
             return None;
         }
-        if ambiguous_member_type || vlie_name_resolution::on_demand_types(db, file_import_map, last_name).len() > 1
+        if ambiguous_member_type
+            || vlie_name_resolution::on_demand_types(db, file_import_map, last_name).len() > 1
         {
             return Some(Diagnostic::new(
                 DiagnosticKind::AmbiguousReference,

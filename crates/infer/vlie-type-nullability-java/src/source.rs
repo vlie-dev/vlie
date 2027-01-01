@@ -159,7 +159,8 @@ impl<'a, 'db> SourceEnhanceEnv<'a, 'db> {
     ) -> (Type<'db>, Vec<Flexibility>) {
         let db = self.ctx.db;
         if let Some(TypeRef::Array { element, .. }) = inner_ref {
-            let Some(of) = vlie_type_views::kotlin_view::array_element(db, self.ctx.view, ty) else {
+            let Some(of) = vlie_type_views::kotlin_view::array_element(db, self.ctx.view, ty)
+            else {
                 return (ty, Vec::new());
             };
             let enhanced = self.enhance_type(

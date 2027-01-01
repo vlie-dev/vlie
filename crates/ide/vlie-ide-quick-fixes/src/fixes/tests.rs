@@ -32,7 +32,9 @@ fn tabs() -> FormatOptions {
 #[test]
 fn only_a_class_the_file_can_name_is_an_import_candidate() {
     let (Some(image), Some(stdlib)) = (
-        vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()),
+        vlie_binary_archives::detect_jdk()
+            .path()
+            .map(|p| p.to_path_buf()),
         vlie_binary_archives::detect_kotlin_stdlib(),
     ) else {
         return;
@@ -91,7 +93,10 @@ fn a_member_type_is_an_import_candidate() {
 /// Skipped on a machine without a JDK.
 #[test]
 fn a_library_member_type_is_an_import_candidate() {
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
         return;
     };
     let mut db = TestDb::new();

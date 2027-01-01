@@ -138,4 +138,6 @@ pub(crate) fn collect_exhaustiveness<'db>(
     }
 }
 
-pub(crate) use vlie_inference_bodies::flow_match::{base_type_id, has_default_pat, has_pattern_or_null_label};
+pub(crate) use vlie_inference_bodies::flow_match::{
+    base_type_id, has_default_pat, has_pattern_or_null_label,
+};

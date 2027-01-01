@@ -8,9 +8,9 @@ use std::path::Path;
 use rowan::{TextRange, TextSize};
 use vlie_analysis::Jobs;
 use vlie_core::FileId;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_salsa::{Db, TestDb, VlieDatabase};
 use vlie_script::{ScriptError, SemanticGate};
-use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_vfs::{FileLanguage, Vfs};
 use vlie_workspace::SourceLayout;
 

@@ -103,4 +103,3 @@ fn agent_names() -> clap::builder::PossibleValuesParser {
             .chain([crate::command::ALL_AGENTS]),
     )
 }
-

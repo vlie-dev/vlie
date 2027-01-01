@@ -118,7 +118,8 @@ produces, so consumers never wait for nodes that never arrive.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/module_dispatch.rs,
   tests/layers/cst/java/unit_module_entry_point.java]
 
@@ -131,7 +132,8 @@ full.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs]
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs]
 
 Diet parse MUST keep the expression text of Java and Kotlin annotation
 arguments, including Kotlin `@file:` annotations.
@@ -142,7 +144,8 @@ arguments, including Kotlin `@file:` annotations.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
@@ -430,7 +433,8 @@ K19003 for it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
+- tests:
+  [crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
 
 The xtask corpus commands MUST detect each file's language from its
 extension, `.java` as Java, `.kt` as Kotlin and `.kts` as KotlinScript,

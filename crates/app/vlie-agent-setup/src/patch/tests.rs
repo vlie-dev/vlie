@@ -12,13 +12,6 @@ fn sample_entry() -> Value {
     })
 }
 
-
-
-
-
-
-
-
 #[test]
 fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_intact() {
     let dir = tempfile::tempdir().unwrap();
@@ -98,9 +91,6 @@ fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_inta
     );
 }
 
-
-
-
 #[test]
 fn edit_json_array_validates_segments_rejects_non_array_and_roundtrips() {
     let item = json!({"command": "vlie agent hook"});
@@ -127,7 +117,6 @@ fn edit_json_array_validates_segments_rejects_non_array_and_roundtrips() {
     );
 }
 
-
 #[test]
 fn delete_existing_file_rejects_concurrent_replacement_and_keeps_new_bytes() {
     let dir = tempfile::tempdir().unwrap();
@@ -144,8 +133,6 @@ fn delete_existing_file_rejects_concurrent_replacement_and_keeps_new_bytes() {
     assert!(matches!(err, PatchError::Conflict { .. }));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "concurrent\n");
 }
-
-
 
 #[cfg(unix)]
 #[test]
@@ -168,4 +155,3 @@ fn dangling_symlink_cycle_returns_io_error() {
             if source.to_string().contains("too many levels of symbolic links")
     ));
 }
-

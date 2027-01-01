@@ -9,11 +9,11 @@ use async_lsp::{AnyRequest, ErrorCode, LspService, ResponseError};
 use parking_lot::Mutex;
 use tower::{Layer, Service};
 
+use gen_lsp_types::{InitializeRequest, ShutdownRequest};
+use serde_json::{Value, json};
 use vlie_lsp_protocol::capabilities::CapabilityFilter;
 use vlie_lsp_protocol::lifecycle::*;
 use vlie_lsp_protocol::router::Router;
-use gen_lsp_types::{InitializeRequest, ShutdownRequest};
-use serde_json::{Value, json};
 
 fn request(method: &str, params: &Value) -> AnyRequest {
     serde_json::from_value(json!({"id": 1, "method": method, "params": params})).unwrap()

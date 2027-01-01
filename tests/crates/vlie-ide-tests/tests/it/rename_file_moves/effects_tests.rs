@@ -4,8 +4,8 @@
 //! Tests of what a file move does to names outside code and imports, and of
 //! the moves whose code couldn't compile.
 
-use super::{moved_texts, try_moved_texts_in};
 use super::*;
+use super::{moved_texts, try_moved_texts_in};
 
 /// The move of each `(file, package)`, or why it is refused.
 fn try_moved(

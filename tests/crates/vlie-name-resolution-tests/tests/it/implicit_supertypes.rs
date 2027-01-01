@@ -5,9 +5,13 @@
 //! roots of enums, records and annotations (REQ-6216).
 
 use crate::common::ty;
-use vlie_declaration_index::{ClassViewKey, kotlin_builtin_type_id, type_decl, type_decl_in, workspace_type_index};
+use vlie_declaration_index::{
+    ClassViewKey, kotlin_builtin_type_id, type_decl, type_decl_in, workspace_type_index,
+};
 use vlie_declaration_types::{DeclKind, SupertypeTypeArg};
-use vlie_name_resolution::{resolved_interfaces, resolved_superclass, resolved_superclass_in, resolved_supertypes_complete};
+use vlie_name_resolution::{
+    resolved_interfaces, resolved_superclass, resolved_superclass_in, resolved_supertypes_complete,
+};
 use vlie_salsa::TestDb;
 
 #[test]
@@ -122,10 +126,14 @@ fn kotlin_annotation_and_jvm_roots_use_the_requesting_view() {
             .unwrap()
             .1;
         assert_eq!(
-            resolved_superclass_in(db, vlie_declaration_index::ClassViewKey::of_file(db, java), tid)
-                .unwrap()
-                .fqn(db)
-                .display(),
+            resolved_superclass_in(
+                db,
+                vlie_declaration_index::ClassViewKey::of_file(db, java),
+                tid
+            )
+            .unwrap()
+            .fqn(db)
+            .display(),
             format!("java.lang.{root}")
         );
     }

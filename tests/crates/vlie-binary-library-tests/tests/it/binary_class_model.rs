@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_binary_declarations::{ArrayParamElement, ClassKind, ClassStub, MemberKind, Nullability, ReadNotes, TypeRef, Visibility, is_signature_polymorphic};
+use vlie_binary_declarations::{
+    ArrayParamElement, ClassKind, ClassStub, MemberKind, Nullability, ReadNotes, TypeRef,
+    Visibility, is_signature_polymorphic,
+};
 
 #[test]
 fn type_ref_simple() {

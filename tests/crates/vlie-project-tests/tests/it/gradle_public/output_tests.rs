@@ -6,8 +6,8 @@
 use std::path::Path;
 
 use super::sync_gradle;
-use vlie_test_support::lacks;
 use vlie_sync_core::SyncOptions;
+use vlie_test_support::lacks;
 
 #[test]
 fn gradle_sync_records_java_and_forked_class_output_dirs() {

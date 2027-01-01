@@ -4,7 +4,9 @@
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
 use vlie_test_support as _;
-use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, Type, TypeArg, TypeKind, WarningEnhancementOrigin};
+use vlie_type_model::{
+    CaptureBounds, CaptureSite, Nullability, Type, TypeArg, TypeKind, WarningEnhancementOrigin,
+};
 
 /// The class `p.name`.
 fn id<'db>(db: &'db dyn vlie_salsa::Db, name: &str) -> TypeId<'db> {
@@ -337,4 +339,3 @@ fn replacing_a_placeholder_keeps_a_warning_enhancement_beside_it() {
         applied_to(db, pair, [string, warned(string), warned(string)])
     );
 }
-

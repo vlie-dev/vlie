@@ -133,7 +133,8 @@ impl SymbolId {
     /// compilation's `view` and match the usage index's keys.
     pub fn of_classpath_name_in(db: &dyn Db, view: ClassViewKey<'_>, fqn: &str) -> Option<Self> {
         let mapped = vlie_declaration_types::jvm_mapped_name(fqn, view.target_platform(db));
-        let location = vlie_declaration_index::class_copy_named(db, view, &class_index_name(mapped))?;
+        let location =
+            vlie_declaration_index::class_copy_named(db, view, &class_index_name(mapped))?;
         Some(SymbolId {
             key: crate::moniker::jvm_binary_name(mapped).into(),
             archive: Some(crate::archive::archive_hex(db, location.jar_index)?),
@@ -225,7 +226,8 @@ impl SymbolId {
             return Some(DefKind::Type(owner));
         };
         if let Some(name) = member.strip_prefix("alias:") {
-            return vlie_declarations_kotlin::declared_type_alias(db, view, owner, name).map(DefKind::TypeAlias);
+            return vlie_declarations_kotlin::declared_type_alias(db, view, owner, name)
+                .map(DefKind::TypeAlias);
         }
         let decl = vlie_declaration_index::type_decl_in(db, view, owner);
         let key = self.index_key();
@@ -406,11 +408,13 @@ pub fn equivalent_owners<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Vec<TypeId
         let Some(top) = classes.next() else {
             continue;
         };
-        let Some(tid) = vlie_declaration_index::classpath_type_id(db, &package, top).and_then(|top| {
-            classes.try_fold(top, |tid, name| {
-                vlie_declaration_index::declared_nested_type_id(db, tid, &SmolStr::new(name))
+        let Some(tid) =
+            vlie_declaration_index::classpath_type_id(db, &package, top).and_then(|top| {
+                classes.try_fold(top, |tid, name| {
+                    vlie_declaration_index::declared_nested_type_id(db, tid, &SmolStr::new(name))
+                })
             })
-        }) else {
+        else {
             continue;
         };
         if !owners.contains(&tid) {
@@ -432,7 +436,10 @@ mod tests {
     /// Skipped on a machine without a JDK.
     #[test]
     fn a_builtin_mapped_to_a_nested_jdk_class_gets_its_id() {
-        let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
+        let Some(image) = vlie_binary_archives::detect_jdk()
+            .path()
+            .map(|p| p.to_path_buf())
+        else {
             return;
         };
         let Some(ct_sym) = vlie_library_index::jdk_release_view(&image, 17) else {
@@ -522,11 +529,13 @@ mod tests {
             signature: vlie_binary_declarations::MemberSignature {
                 param_types: vec![vlie_binary_declarations::TypeRef::generic(
                     "kotlin.collections.List",
-                    vec![vlie_binary_declarations::TypeArg::Type(vlie_binary_declarations::TypeRef::Single(
-                        arg.into(),
-                    ))],
+                    vec![vlie_binary_declarations::TypeArg::Type(
+                        vlie_binary_declarations::TypeRef::Single(arg.into()),
+                    )],
                 )],
-                return_type: Some(vlie_binary_declarations::TypeRef::Single("kotlin.Int".into())),
+                return_type: Some(vlie_binary_declarations::TypeRef::Single(
+                    "kotlin.Int".into(),
+                )),
                 ..Default::default()
             },
             ..member("choose", "")

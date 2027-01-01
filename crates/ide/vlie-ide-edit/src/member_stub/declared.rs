@@ -5,15 +5,15 @@
 //! reads it, from a source item or a class file.
 
 use smol_str::SmolStr;
-use vlie_core::Language;
-use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Modifiers, ParamItem, PrimitiveType, TypeRef, Visibility};
-use vlie_declaration_index::TypeDecl;
-use vlie_hir_queries::MemberId;
-use vlie_salsa::{Db, DeclOrigin, WellKnownType};
 use vlie_binary_declarations::kotlin_model::{
     KotlinMemberInfo, KotlinModifiers, KotlinType, KotlinValueParameter,
 };
+use vlie_core::Language;
+use vlie_declaration_index::TypeDecl;
+use vlie_declaration_types::MemberDeclKind;
+use vlie_hir_queries::MemberId;
+use vlie_item_tree::{MemberItem, Modifiers, ParamItem, PrimitiveType, TypeRef, Visibility};
+use vlie_salsa::{Db, DeclOrigin, WellKnownType};
 use vlie_type_model::{Nullability, Type, TypeKind};
 
 use super::semantic::Semantic;
@@ -58,7 +58,8 @@ impl Declared {
             DeclOrigin::Source(file) => {
                 let source = db.lookup_file(file)?;
                 let tree = vlie_declaration_index::declarations_in(db, access.view, source);
-                let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+                let class =
+                    vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
                 let item = class.members.get(member.index as usize)?;
                 let language = source.language(db);
                 let mut declared = Self::of_item(item, language)?;
@@ -130,7 +131,9 @@ impl Declared {
         {
             return Some(declared);
         }
-        let types = vlie_ide_declaration_rendering::render::call_parameters(db, access.view, member, false).1;
+        let types =
+            vlie_ide_declaration_rendering::render::call_parameters(db, access.view, member, false)
+                .1;
         // A method kotlinc compiled takes the context parameters and the
         // receiver first. Only the metadata always names the parameters.
         let leading = decl.kotlin_context_parameter_types(member.index).len()
@@ -345,7 +348,13 @@ fn inferred<'db>(access: &Access<'db>, member: MemberId<'db>) -> Option<Option<T
     let source = db.lookup_file(file)?;
     let tree = vlie_declaration_index::declarations_in(db, access.view, source);
     let loc = vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-    let ty = vlie_inference_bodies::inferred_member_return_type(db, access.view, source, &loc, member.index)?;
+    let ty = vlie_inference_bodies::inferred_member_return_type(
+        db,
+        access.view,
+        source,
+        &loc,
+        member.index,
+    )?;
     if ty.has_error(db) || ty.has_infer_var(db) {
         return None;
     }

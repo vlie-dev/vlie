@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_item_tree::item_tree::*;
 use vlie_core::FileId;
+use vlie_item_tree::item_tree::*;
 
 fn dummy_file() -> FileId {
     FileId::new(0)

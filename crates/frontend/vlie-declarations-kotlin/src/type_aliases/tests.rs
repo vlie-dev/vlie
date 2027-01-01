@@ -4,11 +4,11 @@
 //! Unit tests for library Kotlin metadata typealias lowering and bounds.
 
 use smol_str::SmolStr;
-use vlie_salsa::TestDb;
 use vlie_binary_declarations::kotlin_model::{
     KotlinAnnotation, KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter,
     KotlinTypeProjection, KotlinVariance,
 };
+use vlie_salsa::TestDb;
 
 use super::*;
 use vlie_item_tree::item_tree::Nullability;
@@ -21,10 +21,12 @@ fn library_metadata_inner_class_alias_preserves_outer_type() {
     let (_, file) = db.add_kotlin("package lib\nclass Outer<T> { inner class Inner<U> }\n");
     db.seal_workspace();
 
-    let outer_id = vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Outer").expect("lib.Outer");
+    let outer_id = vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Outer")
+        .expect("lib.Outer");
     let view = ClassViewKey::of_file(db.db(), file);
     let inner_id =
-        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_id, "Inner").expect("Inner");
+        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_id, "Inner")
+            .expect("Inner");
 
     let param_x = KotlinType {
         classifier: KotlinClassifier::TypeParameter {
@@ -132,10 +134,14 @@ fn library_metadata_context_params_absent_alias_and_budget_propagation() {
     let (_, file) = db.add_kotlin("package lib\nclass Ctx\nclass Recv\nclass Arg\nclass Ret\n");
     db.seal_workspace();
 
-    let ctx_id = vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Ctx").expect("Ctx");
-    let recv_id = vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Recv").expect("Recv");
-    let arg_id = vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Arg").expect("Arg");
-    let ret_id = vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Ret").expect("Ret");
+    let ctx_id =
+        vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Ctx").expect("Ctx");
+    let recv_id =
+        vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Recv").expect("Recv");
+    let arg_id =
+        vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Arg").expect("Arg");
+    let ret_id =
+        vlie_declaration_index::resolve_type_id_from(db.db(), file, "lib", "Ret").expect("Ret");
     let view = ClassViewKey::of_file(db.db(), file);
 
     // 1. `suspend context(Ctx) Recv.(Arg) -> Ret?`
@@ -235,10 +241,13 @@ fn library_metadata_raw_class_id_preserves_literal_dollars_for_classes_and_alias
     db.seal_workspace();
 
     let view = ClassViewKey::of_file(db.db(), file);
-    let foo_bar = vlie_declaration_index::resolve_type_id_from(db.db(), file, "p", "Foo$Bar").expect("p.Foo$Bar");
-    let outer_1 = vlie_declaration_index::resolve_type_id_from(db.db(), file, "p", "Outer$1").expect("p.Outer$1");
+    let foo_bar = vlie_declaration_index::resolve_type_id_from(db.db(), file, "p", "Foo$Bar")
+        .expect("p.Foo$Bar");
+    let outer_1 = vlie_declaration_index::resolve_type_id_from(db.db(), file, "p", "Outer$1")
+        .expect("p.Outer$1");
     let inner_2 =
-        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_1, "Inner$2").expect("Inner$2");
+        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_1, "Inner$2")
+            .expect("Inner$2");
 
     // 1. Target top-level class with literal `$`: `p/Foo$Bar`.
     let mut top_kt = KotlinType::class("p.Foo$Bar");

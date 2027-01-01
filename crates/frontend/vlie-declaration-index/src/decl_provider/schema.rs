@@ -10,11 +10,11 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FqName, SchemaLocation};
 
-use vlie_declaration_types::bytecode_mapping::named_type_ref;
 use super::{
     BuildMembersToken, DeclKind, DeclProvider, MemberDecl, MemberDeclKind, SourceLocation,
     TypeParamDecl,
 };
+use vlie_declaration_types::bytecode_mapping::named_type_ref;
 use vlie_item_tree::item_tree::{Modifiers, Name, Nullability, TypeRef, Variance, Visibility};
 
 /// The nominal declaration of a compiler-plugin-produced DataFrame schema.

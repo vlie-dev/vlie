@@ -3,8 +3,8 @@
 
 use vlie_sync_core::inspection::{inspect_model, needs_automatic_sync};
 use vlie_sync_core::model_file::PROJECT_CONFIG_PATH;
-use vlie_sync_inputs::freshness::Freshness;
 use vlie_sync_core::{PROJECT_CONFIG_VERSION, write_project_config};
+use vlie_sync_inputs::freshness::Freshness;
 
 #[test]
 fn automatic_sync_requires_a_tool_for_a_stale_model() {
@@ -22,7 +22,10 @@ fn automatic_sync_requires_a_tool_for_a_stale_model() {
     assert!(needs_automatic_sync(root));
     let mut model = vlie_sync_core::load_project_config(root).unwrap().unwrap();
     model.model_features = vlie_sync_core::MODEL_FEATURES;
-    model.build_files = Some(vlie_sync_inputs::collect_build_file_hashes(root, Some(&model)));
+    model.build_files = Some(vlie_sync_inputs::collect_build_file_hashes(
+        root,
+        Some(&model),
+    ));
     write_project_config(root, &model).unwrap();
     assert!(!needs_automatic_sync(root));
 }

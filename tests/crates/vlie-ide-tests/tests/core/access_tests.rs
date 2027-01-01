@@ -4,8 +4,8 @@
 use crate::prelude::*;
 use vlie_salsa::TestDb;
 
-use vlie_ide_symbol_queries::access::*;
 use vlie_ide_completion::completion::completion;
+use vlie_ide_symbol_queries::access::*;
 
 /// Kotlin names the supertype and the class `super` stands for, and a
 /// protected member of another package is accessible through each form.

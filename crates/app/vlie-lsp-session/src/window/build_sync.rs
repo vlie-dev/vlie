@@ -8,7 +8,9 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vlie_sync_dispatch::{BuildInput, BuildInputs, build_input_path, folder_holding, hash_build_input};
+use vlie_sync_dispatch::{
+    BuildInput, BuildInputs, build_input_path, folder_holding, hash_build_input,
+};
 
 use crate::router::Router;
 use crate::server::ServerState;
@@ -678,8 +680,10 @@ mod tests {
         let (release, blocked) = std::sync::mpsc::channel::<()>();
         let held = parking_lot::Mutex::new(Some((entered, blocked)));
         let scheduler = vlie_runtime::scheduler::Scheduler::new(1, 1).unwrap();
-        let mut wire = crate::guard::test_wire::Wire::serve_with_scheduler(scheduler, move |router| {
-            router
+        let mut wire = crate::guard::test_wire::Wire::serve_with_scheduler(
+            scheduler,
+            move |router| {
+                router
                 .request::<Hold, _>(move |state, _| {
                     let (entered, blocked) = held.lock().take().unwrap();
                     crate::executor::on_disk(state, &state.roots, move || {
@@ -698,7 +702,8 @@ mod tests {
                         "member": state.roots.first().and_then(|root| state.workspace.staleness.inputs(root)).is_some_and(|inputs| inputs.contains_file(&physical)),
                     })))
                 });
-        });
+            },
+        );
         wire.initialize_ready(json!({
             "rootUri": crate::uri::from_path(dir.path()).0,
             "capabilities": {},

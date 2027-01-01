@@ -90,18 +90,19 @@ fn a_copyright_notice_must_be_one_line_of_apply() {
     assert!(source(repo.path()).starts_with("// SPDX-FileCopyrightText: 2026 A\n"));
 }
 
-
 const COPYRIGHT: Option<&str> = Some("2026 Example Team");
 const PUBLIC_CHILD: &str = "VLIE_LICENSE_PUBLIC_CHILD";
 const PUBLIC_RESULT: &str = "VLIE_LICENSE_PUBLIC_RESULT=";
 
 fn public_child() -> bool {
     use clap::Parser;
-    use std::process::ExitCode;
     use std::io::Write as _;
+    use std::process::ExitCode;
     use vlie_xtask_verify::license_headers::{self, LicenseHeadersArgs};
 
-    let Some(arguments) = std::env::var_os(PUBLIC_CHILD) else { return false; };
+    let Some(arguments) = std::env::var_os(PUBLIC_CHILD) else {
+        return false;
+    };
     let arguments: Vec<String> = serde_json::from_str(&arguments.to_string_lossy()).unwrap();
     #[derive(Parser)]
     struct Cli {
@@ -109,7 +110,10 @@ fn public_child() -> bool {
         args: LicenseHeadersArgs,
     }
     let result = license_headers::run(&Cli::parse_from(arguments).args).unwrap();
-    let code = [0, 1, 2].into_iter().find(|code| result == ExitCode::from(*code)).unwrap();
+    let code = [0, 1, 2]
+        .into_iter()
+        .find(|code| result == ExitCode::from(*code))
+        .unwrap();
     writeln!(std::io::stdout(), "{PUBLIC_RESULT}{code}").unwrap();
     true
 }
@@ -117,14 +121,21 @@ fn public_child() -> bool {
 fn public_license(repo: &Path, args: &[&str]) -> (u8, String) {
     let test = std::thread::current();
     let name = test.name().unwrap();
-    let arguments: Vec<_> = std::iter::once("license-headers").chain(args.iter().copied()).collect();
+    let arguments: Vec<_> = std::iter::once("license-headers")
+        .chain(args.iter().copied())
+        .collect();
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--nocapture"])
         .env(PUBLIC_CHILD, serde_json::to_string(&arguments).unwrap())
-        .current_dir(repo).output().unwrap();
+        .current_dir(repo)
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let result = stdout.lines().find_map(|line| line.strip_prefix(PUBLIC_RESULT)).unwrap();
+    let result = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix(PUBLIC_RESULT))
+        .unwrap();
     (result.parse().unwrap(), stdout)
 }
 
@@ -158,7 +169,9 @@ fn rejection(path: &str, contents: &[u8]) -> String {
 
 #[test]
 fn preserves_script_header_and_line_endings() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let source = b"#!/usr/bin/env python3\r\n# coding: utf-8\r\nprint(1)\r\n";
     let result = update("tools/example.py", source, COPYRIGHT);
     assert_eq!(
@@ -172,7 +185,9 @@ fn preserves_script_header_and_line_endings() {
 
 #[test]
 fn preserves_rust_inner_attributes_and_emacs_file_header() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     assert_eq!(
         update("src/lib.rs", b"#![no_std]\n", COPYRIGHT),
         b"// SPDX-FileCopyrightText: 2026 Example Team\n\
@@ -192,7 +207,9 @@ fn preserves_rust_inner_attributes_and_emacs_file_header() {
 
 #[test]
 fn excludes_fixtures_and_rejects_conflicting_identifiers() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     for path in [
         "tests/recovery/A.java",
         "tools/test-fixtures/Box.java",
@@ -210,7 +227,9 @@ fn excludes_fixtures_and_rejects_conflicting_identifiers() {
 
 #[test]
 fn distinguishes_license_headers_from_comment_examples() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let example = b"// Example: SPDX-License-Identifier: Apache-2.0\nint x;\n";
     let mut expected = b"// SPDX-FileCopyrightText: 2026 Example Team\n\
                          // SPDX-License-Identifier: Apache-2.0\n\n"
@@ -226,24 +245,20 @@ fn distinguishes_license_headers_from_comment_examples() {
         b"/* SPDX-License-Identifier: MIT */\nint x;\n",
     );
     assert!(error.contains("existing license 'MIT'"), "{error}");
-    let error = rejection(
-        "src/fault.c",
-        b"/* Copyright 2019 Example */\nint x;\n",
-    );
+    let error = rejection("src/fault.c", b"/* Copyright 2019 Example */\nint x;\n");
     assert!(
         error.contains("attribution or license notice needs review"),
         "{error}"
     );
-    let error = rejection(
-        "plugin.lua",
-        b"--[=[\nSPDX-License-Identifier: MIT\n]=]\n",
-    );
+    let error = rejection("plugin.lua", b"--[=[\nSPDX-License-Identifier: MIT\n]=]\n");
     assert!(error.contains("existing license 'MIT'"), "{error}");
 }
 
 #[test]
 fn completes_an_existing_spdx_header_without_replacing_notices() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let license = b"// SPDX-License-Identifier: Apache-2.0\n";
     let original = b"// SPDX-FileCopyrightText: 2019 Original author\n";
     let error = rejection("src/lib.rs", license);
@@ -264,15 +279,27 @@ fn completes_an_existing_spdx_header_without_replacing_notices() {
 
 #[test]
 fn checks_the_staged_blob_without_mutating_the_index() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let repo = fixture_repository("lib.rs", b"fn example() {}\n");
     let source = repo.path().join("lib.rs");
-    let (code, output) = public_license(repo.path(), &["--apply", "--copyright", "2026 Vlie Development Team"]);
+    let (code, output) = public_license(
+        repo.path(),
+        &["--apply", "--copyright", "2026 Vlie Development Team"],
+    );
     assert_eq!(code, 0, "{output}");
-    assert!(std::fs::read_to_string(&source).unwrap().contains(" Vlie Development Team\n"));
+    assert!(
+        std::fs::read_to_string(&source)
+            .unwrap()
+            .contains(" Vlie Development Team\n")
+    );
     let (code, output) = public_license(repo.path(), &["--staged"]);
     assert_eq!(code, 1, "{output}");
-    assert!(output.contains("lib.rs: missing SPDX-FileCopyrightText"), "{output}");
+    assert!(
+        output.contains("lib.rs: missing SPDX-FileCopyrightText"),
+        "{output}"
+    );
     git(repo.path(), &["add", "lib.rs"]);
     let (code, output) = public_license(repo.path(), &["--staged"]);
     assert_eq!(code, 0, "{output}");
@@ -280,12 +307,18 @@ fn checks_the_staged_blob_without_mutating_the_index() {
 
 #[test]
 fn checks_a_staged_change_from_symlink_to_regular_source() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let repo = tempfile::tempdir().unwrap();
     git(repo.path(), &["init", "-q"]);
     git(repo.path(), &["config", "core.fsmonitor", "false"]);
     std::fs::write(repo.path().join("target"), "target.rs").unwrap();
-    let target = Command::new("git").args(["hash-object", "-w", "target"]).current_dir(repo.path()).output().unwrap();
+    let target = Command::new("git")
+        .args(["hash-object", "-w", "target"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
     assert!(target.status.success(), "{target:?}");
     let target = String::from_utf8(target.stdout).unwrap();
     let target = target.trim();
@@ -318,5 +351,8 @@ fn checks_a_staged_change_from_symlink_to_regular_source() {
     git(repo.path(), &["add", "lib.rs"]);
     let (code, output) = public_license(repo.path(), &["--staged"]);
     assert_eq!(code, 1, "{output}");
-    assert!(output.contains("lib.rs: missing SPDX-FileCopyrightText"), "{output}");
+    assert!(
+        output.contains("lib.rs: missing SPDX-FileCopyrightText"),
+        "{output}"
+    );
 }

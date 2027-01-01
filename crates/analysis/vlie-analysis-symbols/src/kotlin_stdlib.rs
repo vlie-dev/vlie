@@ -23,12 +23,12 @@ use std::sync::OnceLock;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_hir_queries::{DefId, DefKind};
-use vlie_salsa::Db;
 use vlie_binary_declarations::kotlin_model::{
     KotlinClassifier, KotlinConstructor, KotlinFunction, KotlinMemberInfo, KotlinProperty,
     KotlinType, KotlinTypeParameter, KotlinValueParameter,
 };
+use vlie_hir_queries::{DefId, DefKind};
+use vlie_salsa::Db;
 
 /// What kind of declaration an entry or a callee is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

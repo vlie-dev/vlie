@@ -40,7 +40,15 @@ pub use canonical::{
     canonical_in_view, class_view_for_walk, has_reader_dependent_sources, resolve_binary_class,
     source_refs_depend_on_reader,
 };
-pub use decl_provider::{ClassWalk, ClassWalkEvent, DeclProvider, ErrorDecl, KotlinApiAvailability, KotlinApiUseSite, KotlinBuiltinDecl, MembersNamed, SchemaDecl, SinceKotlinVersion, SourceTypeDecl, TypeDecl, TypeDeclKind, class_member, compute_fqn, function_item, is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view, navigate_class_item, script_property_api_availability, source_api_availability, source_property_api_availability, top_level_fn_api_availability, walk_class};
+pub use decl_provider::{
+    ClassWalk, ClassWalkEvent, DeclProvider, ErrorDecl, KotlinApiAvailability, KotlinApiUseSite,
+    KotlinBuiltinDecl, MembersNamed, SchemaDecl, SinceKotlinVersion, SourceTypeDecl, TypeDecl,
+    TypeDeclKind, class_member, compute_fqn, function_item, is_kotlin_builtin,
+    kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
+    kotlin_builtin_type_id_in_view, navigate_class_item, script_property_api_availability,
+    source_api_availability, source_property_api_availability, top_level_fn_api_availability,
+    walk_class,
+};
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, CompilationView, DeclaredMember, NestedLookup,
     ScopedTypeIndex, SourceView, TypeIndex, ViewDependence, archives_in, auxiliary_class_file,
@@ -67,9 +75,6 @@ pub use kotlin_internal_annotations::{
     has_low_priority_in_overload_resolution, has_only_input_types,
     has_overload_resolution_by_lambda_return_type,
 };
-pub use vlie_declaration_visibility::{
-    archive_module_named, module_import_packages, owning_module_info_file, package_info_file,
-};
 pub use source_callables::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
     source_callables_in, source_callables_named, source_callables_without_receiver,
@@ -78,5 +83,8 @@ pub use source_callables::{
 pub use source_nullability::{
     normalize_java_class_declaration, normalize_java_member_declarations,
     normalized_java_declarations,
+};
+pub use vlie_declaration_visibility::{
+    archive_module_named, module_import_packages, owning_module_info_file, package_info_file,
 };
 pub use vlie_declaration_visibility::{module_imports, reads_from_source, source_path};

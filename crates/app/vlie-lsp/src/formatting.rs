@@ -18,8 +18,8 @@ use gen_lsp_types::{
 };
 use rowan::TextRange;
 use vlie_core::{IndentStyle, Language};
-use vlie_sync_dispatch::FormatOverrides;
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
+use vlie_sync_dispatch::FormatOverrides;
 
 use crate::executor::on_document;
 use crate::router::Router;

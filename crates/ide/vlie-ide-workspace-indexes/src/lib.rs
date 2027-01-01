@@ -52,9 +52,10 @@ pub fn content_indexes() -> [&'static dyn vlie_item_tree::persist::StoredIndex; 
         vlie_item_tree::persist::erased::<vlie_item_tree::persist::TypeIndexPersist>(),
         vlie_item_tree::persist::erased::<vlie_source_index::word_filter::WordFilterIndex>(),
         vlie_item_tree::persist::erased::<vlie_ide_text_search::text_search::TrigramIndex>(),
-        vlie_item_tree::persist::erased::<vlie_ide_symbol_search::workspace_symbols::OutlineIndex>(),
-        vlie_item_tree::persist::erased::<vlie_ide_invalidation::declarations::DeclarationHashIndex>(),
+        vlie_item_tree::persist::erased::<vlie_ide_symbol_search::workspace_symbols::OutlineIndex>(
+        ),
+        vlie_item_tree::persist::erased::<vlie_ide_invalidation::declarations::DeclarationHashIndex>(
+        ),
         vlie_item_tree::persist::erased::<vlie_source_index::subtype_edges::SubtypeEdgesIndex>(),
     ]
 }
-

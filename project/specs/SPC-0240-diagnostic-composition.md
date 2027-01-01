@@ -32,9 +32,9 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Owning crates / modules | `crates/analysis/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/analysis/vlie-analysis-suppression/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/analysis/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/base/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/base/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`), `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
@@ -89,8 +89,8 @@ level.
 ### Per-file composition pipeline
 
 The steps that decide what a user sees run in one order, the first six
-in `vlie-analysis` for each view and the rest in `vlie-ide-diagnostic-reports` for each
-file:
+in `vlie-analysis` for each view and the rest in
+`vlie-ide-diagnostic-reports` for each file:
 
 1. The language's own passes: for Java, javac's syntax-error rules, one
    report per feature, and one report per missing source-path class.
@@ -166,10 +166,10 @@ and source-path-only requests before measuring a full parse.
    `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`,
    `module_diagnostics`, and `external::file_diagnostics` in fixed
    order. No stage reads another stage's diagnostics.
-3. **Range trimming (`vlie_analysis_symbols::trim_ranges`)**: Trims every
-   diagnostic range and same-file related range to significant tokens
-   (`vlie_parse_queries::positioning::significant_range`), debug-asserts
-   `is_significant`, and sorts the syntax prefix by
+3. **Range trimming (`vlie_analysis_symbols::trim_ranges`)**: Trims
+   every diagnostic range and same-file related range to significant
+   tokens (`vlie_parse_queries::positioning::significant_range`),
+   debug-asserts `is_significant`, and sorts the syntax prefix by
    `(range.start, code)` so lexer errors precede parser errors at the
    same offset.
 4. **Independent stages**: In Java and Kotlin alike, no stage hides
@@ -305,10 +305,10 @@ and source-path-only requests before measuring a full parse.
 ### Suppression
 
 `suppressions(db, file)` is a memoized per-file query in
-`crates/analysis/vlie-analysis-suppression/src/suppression.rs` with an LRU
-capacity of 128. It walks the file's full syntax tree once and returns
-an `Arc<[Suppression]>`. Each record holds a `TextRange` scope, a
-`Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the
+`crates/analysis/vlie-analysis-suppression/src/suppression.rs` with an
+LRU capacity of 128. It walks the file's full syntax tree once and
+returns an `Arc<[Suppression]>`. Each record holds a `TextRange` scope,
+a `Box<[SmolStr]>` of names, and a `SuppressionSource` that selects the
 vocabulary. Three modules read the sources: `suppression/annotations.rs`
 annotations, `suppression/comments.rs` line comments, and
 `suppression/xml.rs` `tools:ignore`. No syntax node leaves the query.

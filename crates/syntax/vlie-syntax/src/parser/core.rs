@@ -25,13 +25,13 @@ pub mod recovery;
 mod speculation;
 
 use errors::ErrorFrontier;
-pub use vlie_lexing::LexerFault;
 pub use errors::MAX_ERRORS_PER_FILE;
 use groups::GroupEnds;
 pub use java_state::{MethodBodies, Scans};
 pub use kotlin_state::{MemberBodies, NewlineState};
 pub use speculation::At as SpeculationAt;
 use speculation::Speculations;
+pub use vlie_lexing::LexerFault;
 
 /// Default fuel budget — prevents infinite loops.
 const DEFAULT_FUEL: u32 = 256;

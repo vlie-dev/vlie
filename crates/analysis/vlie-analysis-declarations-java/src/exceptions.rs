@@ -9,9 +9,9 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_item_tree::Name;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::SubtypeChecker;
+use vlie_item_tree::Name;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
@@ -112,7 +112,8 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
             let Some(ty) = node.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE) else {
                 return;
             };
-            let Some(base) = cx.resolve_type_ref_at(&ty, &vlie_item_tree::java_type_ref(&ty)) else {
+            let Some(base) = cx.resolve_type_ref_at(&ty, &vlie_item_tree::java_type_ref(&ty))
+            else {
                 return;
             };
             let Some(brace) = body
@@ -336,7 +337,12 @@ fn inherited_close_throws<'db>(
                         .throws
                         .iter()
                         .filter_map(|tr| {
-                            vlie_name_resolution::resolve_type_ref_in_class_in(db, cx.view(), owner, tr)
+                            vlie_name_resolution::resolve_type_ref_in_class_in(
+                                db,
+                                cx.view(),
+                                owner,
+                                tr,
+                            )
                         })
                         .collect(),
                     _ => return None,

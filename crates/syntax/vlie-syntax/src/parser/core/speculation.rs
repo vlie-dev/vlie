@@ -182,8 +182,8 @@ mod tests {
     use super::super::super::event::Event;
     use super::super::super::token_source::TokenSource;
     use super::*;
-    use vlie_lexing::lexer;
     use vlie_diagnostics::DiagnosticKind;
+    use vlie_lexing::lexer;
 
     /// A lookahead that finds nothing once the recursion budget is used up.
     fn within_budget(p: &mut Parser) -> bool {

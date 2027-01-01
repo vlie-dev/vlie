@@ -36,7 +36,11 @@ fn arguments_that_cannot_give_a_record_are_refused() {
     let valid = ["bench", "--group", "c,D", "--label", "x-1"];
     let _args = Cli::try_parse_from(valid).unwrap().args;
     let matches = Cli::command().try_get_matches_from(valid).unwrap();
-    let groups: Vec<_> = matches.get_many::<char>("group").unwrap().copied().collect();
+    let groups: Vec<_> = matches
+        .get_many::<char>("group")
+        .unwrap()
+        .copied()
+        .collect();
     assert_eq!(groups.len(), 2);
     assert_eq!(groups, ['C', 'D']);
 }

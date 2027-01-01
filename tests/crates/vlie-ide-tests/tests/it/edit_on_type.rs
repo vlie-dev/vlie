@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
-use vlie_ide_symbol_queries::document::SyntaxDocument;
-use vlie_ide_edit::on_type::indent_edit;
 use vlie_formatter::FormatOptions;
+use vlie_ide_edit::on_type::indent_edit;
+use vlie_ide_symbol_queries::document::SyntaxDocument;
 use vlie_salsa::TestDb;
 
 fn edit(java: bool, text: &str, cursor: &str, typed: &str) -> Option<(TextRange, String)> {

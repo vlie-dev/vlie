@@ -4,7 +4,9 @@
 use smol_str::SmolStr;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use vlie_analysis_compilation::compilation::{compilation_diagnostics, options_module, werror_diagnostic};
+use vlie_analysis_compilation::compilation::{
+    compilation_diagnostics, options_module, werror_diagnostic,
+};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::JavacOptions;
 

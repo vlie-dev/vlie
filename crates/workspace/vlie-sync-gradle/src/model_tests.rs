@@ -170,4 +170,3 @@ fn a_command_line_compile_keeps_its_class_name_operands() {
     let kept = vec!["-proc:full".to_string(), "p.A".to_string()];
     assert_eq!(args(&config.modules[1]), (kept.clone(), kept));
 }
-

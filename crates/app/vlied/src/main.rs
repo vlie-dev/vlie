@@ -65,7 +65,8 @@ fn main() {
             use std::io::{IsTerminal as _, Write as _};
             let root = std::path::Path::new(root);
             let config = args.get(3).map(std::path::Path::new);
-            if std::io::stderr().is_terminal() && vlie_sync_dispatch::config::release_online(root, config)
+            if std::io::stderr().is_terminal()
+                && vlie_sync_dispatch::config::release_online(root, config)
             {
                 vlie_release_check::check_and_notify(|message| {
                     writeln!(std::io::stderr(), "{message}").is_ok()

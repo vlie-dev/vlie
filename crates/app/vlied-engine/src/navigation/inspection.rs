@@ -10,16 +10,19 @@ use std::path::Path;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 use vlie::cli::{KindFilter, SymbolScope};
+use vlie_ide_navigation_targets::target::{
+    TargetError, canonical_target, declaration_at_position, indexed_declarations, resolve_position,
+    source_file, top_level_class,
+};
 use vlie_ide_symbol_queries::document::SyntaxDocument;
 use {
-    vlie_ide_symbol_queries::navigation::Destination,
-    vlie_ide_declaration_rendering::library::destination,
-};
-use vlie_ide_navigation_targets::target::{TargetError, canonical_target, declaration_at_position, indexed_declarations, resolve_position, source_file, top_level_class};
-use {
     vlie_hir_queries::DefKind,
-    vlie_ide_symbol_search::workspace_symbols::{FoundSymbol, LibrarySymbol},
     vlie_ide_symbol_queries::{SearchScope, Symbol, SymbolKind},
+    vlie_ide_symbol_search::workspace_symbols::{FoundSymbol, LibrarySymbol},
+};
+use {
+    vlie_ide_declaration_rendering::library::destination,
+    vlie_ide_symbol_queries::navigation::Destination,
 };
 
 use super::{Answer, Location, Omitted, Row, Workspace, position_of, shown_path};
@@ -122,9 +125,14 @@ pub(super) fn symbols(
         }
         _ => return usage("--source-root goes with --scope source-root".to_owned()),
     };
-    let mut found = vlie_ide_symbol_search::workspace_symbols::all_symbol_matches(db, query, &scope, kind.map(symbol_kind))
-        .into_iter()
-        .peekable();
+    let mut found = vlie_ide_symbol_search::workspace_symbols::all_symbol_matches(
+        db,
+        query,
+        &scope,
+        kind.map(symbol_kind),
+    )
+    .into_iter()
+    .peekable();
     let mut listing = Listing {
         limit: limit.map_or(usize::MAX, NonZeroUsize::get),
         rows: Vec::new(),
@@ -392,13 +400,16 @@ pub(super) fn type_at(workspace: &Workspace<'_>, target: &str) -> Answer {
     let (ty, kotlin) = match resolve_position(db, &workspace.absolute(target)) {
         Err(error) => return workspace.failure(error),
         Ok(Some((file, offset))) => {
-            let ty = match vlie_ide_declaration_rendering::api_types::type_at_offset(db, file, offset) {
-                Some(ty) => Some(ty),
-                None => match declaration_at_position(db, file, offset) {
-                    Some(symbol) => vlie_ide_declaration_rendering::api_types::declaration_type(db, &symbol),
-                    None => return not_found(),
-                },
-            };
+            let ty =
+                match vlie_ide_declaration_rendering::api_types::type_at_offset(db, file, offset) {
+                    Some(ty) => Some(ty),
+                    None => match declaration_at_position(db, file, offset) {
+                        Some(symbol) => {
+                            vlie_ide_declaration_rendering::api_types::declaration_type(db, &symbol)
+                        }
+                        None => return not_found(),
+                    },
+                };
             (ty, kotlin(file.language(db)))
         }
         Ok(None) => {

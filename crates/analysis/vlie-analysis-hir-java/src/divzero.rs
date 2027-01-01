@@ -78,10 +78,10 @@ impl HirVisitor for DivisionVisitor {
         }
         // The body drops the parentheses around the divisor, which javac
         // reports at its `(`.
-        let at = match cx
-            .source_map()
-            .parenthesized_range_at(&divisor, vlie_hir_queries::body_base_offset(cx.db(), cx.func()))
-        {
+        let at = match cx.source_map().parenthesized_range_at(
+            &divisor,
+            vlie_hir_queries::body_base_offset(cx.db(), cx.func()),
+        ) {
             Some(parenthesized) => parenthesized,
             None => cx.expr_diagnostic_range(divisor),
         };

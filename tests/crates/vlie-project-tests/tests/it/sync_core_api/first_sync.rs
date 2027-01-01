@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_sync_core::{needs_first_sync, model_file};
+use vlie_sync_core::{model_file, needs_first_sync};
 
 /// REQ-9953: each Maven, Gradle, and Bazel descriptor marks a folder as
 /// needing its first sync until a model is written.

@@ -6,19 +6,19 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_core::Language;
-use vlie_salsa::{DeclOrigin, TestDb};
 use vlie_binary_declarations::kotlin_model::{
     JvmPropertySignature, KotlinFunction, KotlinMemberInfo, KotlinMemberKind, KotlinModality,
     KotlinModifiers, KotlinProperty, KotlinPropertyRole, KotlinType, KotlinVisibility,
 };
 use vlie_binary_declarations::{ClassStub, KotlinClassInfo, MemberKind, MemberStub};
+use vlie_core::Language;
+use vlie_salsa::{DeclOrigin, TestDb};
 
 use vlie_declaration_index::{TypeDecl, type_decl};
 use vlie_item_tree::item_tree::Name;
 
-use vlie_declaration_types::{MemberDeclKind, SYNTHETIC_ENUM_ENTRIES_INDEX};
 use super::decl_for;
+use vlie_declaration_types::{MemberDeclKind, SYNTHETIC_ENUM_ENTRIES_INDEX};
 
 #[test]
 fn java_enum_entries_is_kotlin_only_and_read_only() {

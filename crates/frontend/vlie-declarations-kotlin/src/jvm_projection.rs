@@ -29,10 +29,10 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
+use crate::override_visibility::{Overriding, VisibilityPair};
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{FileAstId, Item, ItemTree, MemberItem, Name};
 use vlie_item_tree::jvm_names;
-use crate::override_visibility::{Overriding, VisibilityPair};
 
 use self::types::TypeMapper;
 pub(crate) use self::types::{
@@ -105,8 +105,9 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
     let inherited = |class: &ItemLoc, overriding: &Overriding<'_>| {
         crate::override_visibility::inherited_visibility(db, file_id, tree, class, overriding)
     };
-    let expected =
-        |class: FileAstId| vlie_item_tree::expect_actual::expected_constructor_defaults(db, file_id, class);
+    let expected = |class: FileAstId| {
+        vlie_item_tree::expect_actual::expected_constructor_defaults(db, file_id, class)
+    };
     let options = vlie_salsa::kotlinc_options_of(db, file_id);
     let module = options.as_ref().and_then(|o| o.module_name.as_deref());
     project(

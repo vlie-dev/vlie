@@ -853,9 +853,9 @@ Lombok plugin passing its tick budget on a class javac accepts. Tests in
 `tests/crates/vlie-analysis-tests/tests/it/extensions.rs` pin the tick
 and heap budget messages and the attribution of unsupported outputs.
 Tests in `vlie-extension-starlark` and
-`tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs` cover the
-failure causes. A WebAssembly pack that exhausts fuel, exceeds its
-linear memory cap or traps gives the same warning, with the pack and
+`tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs`
+cover the failure causes. A WebAssembly pack that exhausts fuel, exceeds
+its linear memory cap or traps gives the same warning, with the pack and
 rule in the failure message (REQ-1429, SPC-0333). The workspace test
 `failed_wasm_calls_report_warnings_and_other_extensions_continue` checks
 its attribution and isolation. Level: Warning. Message:

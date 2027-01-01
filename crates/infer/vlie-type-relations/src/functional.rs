@@ -85,7 +85,8 @@ fn admits_kotlin_fun_interface<'db>(
     view: vlie_declaration_index::ClassViewKey<'db>,
     base: TypeId<'db>,
 ) -> bool {
-    vlie_declaration_index::type_decl_in(db, view, base).kind(db) == vlie_declaration_types::DeclKind::FunInterface
+    vlie_declaration_index::type_decl_in(db, view, base).kind(db)
+        == vlie_declaration_types::DeclKind::FunInterface
 }
 
 /// Kotlin's Java SAM conversion accepts a Java interface without a `fun`
@@ -97,7 +98,8 @@ fn admits_java_sam<'db>(
 ) -> bool {
     matches!(
         vlie_declaration_index::type_decl_in(db, view, base).kind(db),
-        vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface
+        vlie_declaration_types::DeclKind::Interface
+            | vlie_declaration_types::DeclKind::FunInterface
     )
 }
 
@@ -140,7 +142,8 @@ pub fn sam_target<'db>(
 ) -> SamTarget {
     if !matches!(
         vlie_declaration_index::type_decl_in(db, view, base).kind(db),
-        vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface
+        vlie_declaration_types::DeclKind::Interface
+            | vlie_declaration_types::DeclKind::FunInterface
     ) || !admits_sam_rule(rule, db, view, base)
     {
         return SamTarget::NotFunctional;
@@ -192,7 +195,8 @@ pub fn functional_shape<'db>(
     rule: SamRule,
 ) -> Option<FunctionalShape<'db>> {
     match vlie_declaration_index::type_decl_in(db, view, base).kind(db) {
-        vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface => {
+        vlie_declaration_types::DeclKind::Interface
+        | vlie_declaration_types::DeclKind::FunInterface => {
             if !admits_sam_rule(rule, db, view, base) {
                 return Some(FunctionalShape::NotFunInterface);
             }
@@ -429,8 +433,10 @@ fn abstract_signatures<'db>(
     for (owner_idx, &iface) in interfaces.iter().enumerate() {
         let decl = vlie_declaration_index::type_decl_in(db, view, iface);
         for m in decl.members(db).iter() {
-            if !matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
-                || m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+            if !matches!(
+                m.kind,
+                vlie_declaration_types::MemberDeclKind::Method { .. }
+            ) || m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
                 || m.visibility == vlie_item_tree::Visibility::Private
                 || redeclares_object_method(db, view, iface, m.name.as_str(), m.member_index)
             {

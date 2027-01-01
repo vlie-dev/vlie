@@ -6,12 +6,14 @@
 use std::path::Path;
 
 use vlie_hir_queries::DefKind;
-use vlie_salsa::{JarEntry, TestDb};
-use vlie_ide_symbol_queries::archive::{class_stub, type_in_archive};
+use vlie_ide_declaration_rendering::library::{
+    library_document, library_document_at, library_documentation,
+};
 use vlie_ide_symbol_queries::SearchScope;
-use vlie_ide_declaration_rendering::library::{library_document, library_document_at, library_documentation};
-use vlie_ide_text_search::text_search::text_search;
+use vlie_ide_symbol_queries::archive::{class_stub, type_in_archive};
 use vlie_ide_tests::library_jar::{abstract_class, archive_db, class_file, jar_of};
+use vlie_ide_text_search::text_search::text_search;
+use vlie_salsa::{JarEntry, TestDb};
 
 /// A database whose classpath is `entries`.
 fn classpath_db(entries: Vec<JarEntry>) -> TestDb {
@@ -184,8 +186,8 @@ fn a_search_reads_the_sources_of_the_first_of_two_copies() {
 #[test]
 fn a_search_finds_the_document_of_a_kotlin_file() {
     let dir = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let names = ["Callables.kt", "Parts.kt", "MoreParts.kt"];
     let texts = names.map(|name| {
         let text = std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();

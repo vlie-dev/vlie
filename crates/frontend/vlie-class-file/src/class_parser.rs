@@ -14,8 +14,8 @@ use thiserror::Error;
 mod class_file;
 mod limits;
 
-use class_file::{ARETURN, LDC, LDC_W, invalid_utf8_in_pool, lenient_utf8_pool, string_constants};
 pub(crate) use class_file::ClassCursor;
+use class_file::{ARETURN, LDC, LDC_W, invalid_utf8_in_pool, lenient_utf8_pool, string_constants};
 pub use class_file::{loaded_strings, read_class};
 
 use vlie_binary_declarations::class_stub::{
@@ -360,31 +360,32 @@ fn extract_kotlin_metadata(class_file: &ClassFile, stub: &mut ClassStub) {
                 _ => {}
             }
         }
-        let discarded_methods: Vec<vlie_metadata_kotlin::kotlin_metadata::DiscardedJvmMethod> = class_file
-            .methods
-            .iter()
-            .filter(|m| {
-                m.access_flags
-                    .intersects(MethodAccessFlags::SYNTHETIC | MethodAccessFlags::BRIDGE)
-                    && m.name != "<clinit>"
-            })
-            .map(|m| {
-                let deprecated = m
-                    .attributes
-                    .iter()
-                    .any(|a| matches!(a.data, AttributeData::Deprecated));
-                let mut annotations = Vec::new();
-                if deprecated {
-                    merge_binary_annotations(&m.attributes, &mut annotations);
-                }
-                vlie_metadata_kotlin::kotlin_metadata::DiscardedJvmMethod {
-                    name: SmolStr::new(m.name.as_ref()),
-                    jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
-                    deprecated,
-                    annotations,
-                }
-            })
-            .collect();
+        let discarded_methods: Vec<vlie_metadata_kotlin::kotlin_metadata::DiscardedJvmMethod> =
+            class_file
+                .methods
+                .iter()
+                .filter(|m| {
+                    m.access_flags
+                        .intersects(MethodAccessFlags::SYNTHETIC | MethodAccessFlags::BRIDGE)
+                        && m.name != "<clinit>"
+                })
+                .map(|m| {
+                    let deprecated = m
+                        .attributes
+                        .iter()
+                        .any(|a| matches!(a.data, AttributeData::Deprecated));
+                    let mut annotations = Vec::new();
+                    if deprecated {
+                        merge_binary_annotations(&m.attributes, &mut annotations);
+                    }
+                    vlie_metadata_kotlin::kotlin_metadata::DiscardedJvmMethod {
+                        name: SmolStr::new(m.name.as_ref()),
+                        jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
+                        deprecated,
+                        annotations,
+                    }
+                })
+                .collect();
         vlie_metadata_kotlin::kotlin_metadata::enrich_class_stub_with_kotlin_metadata_with_discarded(
             stub,
             meta,
@@ -499,8 +500,10 @@ fn merge_binary_annotations(
     attributes: &[cafebabe::attributes::AttributeInfo<'_>],
     out: &mut Vec<vlie_binary_declarations::kotlin_model::KotlinAnnotation>,
 ) {
-    use vlie_binary_declarations::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue as Value};
     use cafebabe::attributes::{AnnotationElementValue as V, AttributeData};
+    use vlie_binary_declarations::kotlin_model::{
+        KotlinAnnotation, KotlinAnnotationValue as Value,
+    };
     fn binary(descriptor: &str) -> SmolStr {
         SmolStr::new(
             descriptor
@@ -1171,7 +1174,9 @@ pub fn deprecation(attributes: &[cafebabe::attributes::AttributeInfo<'_>]) -> De
 /// element names it, each annotation interface given an element value,
 /// which javac completes to find the element (ADR-0695), and the class's
 /// own `@Retention` policy.
-fn annotation_notes(class_file: &cafebabe::ClassFile<'_>) -> vlie_binary_declarations::class_stub::ReadNotes {
+fn annotation_notes(
+    class_file: &cafebabe::ClassFile<'_>,
+) -> vlie_binary_declarations::class_stub::ReadNotes {
     use cafebabe::attributes::{AnnotationElementValue, AttributeData};
 
     use vlie_binary_declarations::class_stub::{AnnotationEnumConstant, ReadNotes};
@@ -2098,8 +2103,6 @@ mod tests {
         );
     }
 
-
-
     /// A class file with one method `m` of `descriptor` whose body is a
     /// `return` and whose `LocalVariableTable` holds `locals`, each a name
     /// and the slot it is live in from the first instruction.
@@ -2177,7 +2180,4 @@ mod tests {
             [Some(SmolStr::new("size"))]
         );
     }
-
-
-
 }

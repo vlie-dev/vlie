@@ -21,11 +21,11 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::FunctionLoc;
-use vlie_parse_queries::SyntaxNode;
+use vlie_item_tree::TypeRef;
 use vlie_name_resolution::FileImportMap;
+use vlie_parse_queries::SyntaxNode;
 use vlie_runtime::counters::AnalysisPhase;
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -204,7 +204,8 @@ impl<'db> BodySites<'db> {
             let base = vlie_hir_queries::body_base_offset(db, func);
             for (index, info) in body.body.local_classes.iter().enumerate() {
                 let site = &info.declaration_site;
-                if let Some(tid) = vlie_hir_queries::local_class_type_id(db, &body.body, func, index as u32)
+                if let Some(tid) =
+                    vlie_hir_queries::local_class_type_id(db, &body.body, func, index as u32)
                 {
                     sites
                         .classes
@@ -333,7 +334,9 @@ impl<'db> SemanticContext<'db> {
     fn java_bodies(&self) -> &[FunctionLoc<'db>] {
         self.java_bodies.get_or_init(|| {
             let mut bodies = self.functions();
-            bodies.extend(vlie_hir_queries::file_field_initializers(self.db, self.file));
+            bodies.extend(vlie_hir_queries::file_field_initializers(
+                self.db, self.file,
+            ));
             bodies
         })
     }
@@ -389,9 +392,10 @@ impl<'db> SemanticContext<'db> {
             if scope.kind() == SyntaxKind::NEW_EXPR
                 && child.kind() == SyntaxKind::CLASS_BODY
                 && let Some(super_tid) = self.anonymous_super(&scope)
-                && let Some(member) =
-                    vlie_name_resolution::resolve_nested_type_in(self.db, self.view, super_tid, name)
-                        .type_id()
+                && let Some(member) = vlie_name_resolution::resolve_nested_type_in(
+                    self.db, self.view, super_tid, name,
+                )
+                .type_id()
             {
                 return Some(BodyTypeHead::Indexed(member));
             }
@@ -561,7 +565,15 @@ impl<'db> SemanticContext<'db> {
         let header = header_class_id(self.db, &imports, node, &path);
         let scope = header.map_or_else(
             || vlie_declaration_index::TypeScope::in_classes(self.db, imports.file, &enclosing),
-            |owner| vlie_declaration_index::TypeScope::for_header(self.db, imports.file, owner, &enclosing, &[]),
+            |owner| {
+                vlie_declaration_index::TypeScope::for_header(
+                    self.db,
+                    imports.file,
+                    owner,
+                    &enclosing,
+                    &[],
+                )
+            },
         );
         lookup(scope)
     }
@@ -645,7 +657,9 @@ impl<'db> SemanticContext<'db> {
         if let Some(owner) = header_class_id(self.db, &imports, node, &path) {
             return vlie_name_resolution::resolve_supertype_ref(self.db, owner, type_ref);
         }
-        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(self.db, &imports, type_ref, &path)
+        vlie_name_resolution::resolve_type_ref_to_id_in_class_scope(
+            self.db, &imports, type_ref, &path,
+        )
     }
 
     /// Whether the simple type name `name` written at `node` denotes a type
@@ -1219,4 +1233,3 @@ fn debug_assert_declared(check: &dyn SemanticCheck, out: &[Diagnostic], before: 
         out.get(before..).unwrap_or_default(),
     );
 }
-

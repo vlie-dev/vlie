@@ -42,21 +42,39 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
+pub mod automatic_module;
 pub mod jar;
+pub mod jdk;
+pub mod jimage;
 mod klib;
 mod kotlin_project_structure;
-pub mod jimage;
-pub mod jdk;
 mod kotlin_stdlib;
-mod verified;
-pub mod automatic_module;
 pub mod module_descriptor;
+mod verified;
 
+pub use automatic_module::{
+    JarModule, automatic_module_name, declared_module as declared_archive_module,
+    jar_module as archive_module,
+};
+pub use jar::{
+    JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar,
+    is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive,
+    open_archive_file,
+};
+pub use jdk::{
+    JdkError, JdkSearch, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk,
+    detect_jdk_with_runner, inspect_jdk, java_home_macos, jdk_at, jdk_boot_companion_jars,
+    jdk_jar_entry, list_jdk_classes, list_jdk_entries, read_jdk_class,
+};
+pub use jimage::JImageError;
 pub use klib::{CompositeArchive, KlibContents, is_klib_path, read_klib};
-pub use kotlin_project_structure::{PROJECT_STRUCTURE_ENTRY, PlatformResolution, ProjectStructure, ProjectStructureError};
-pub use jar::{JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, is_multi_release_jar_file, manifest_class_path, manifest_class_path_from_file, open_archive, open_archive_file};
-pub use automatic_module::{JarModule, automatic_module_name, declared_module as declared_archive_module, jar_module as archive_module};
-pub use jdk::{JdkError, JdkSearch, JdkSource, archive_version_fingerprint, check_jdk_readable, detect_jdk, detect_jdk_with_runner, inspect_jdk, java_home_macos, jdk_at, jdk_boot_companion_jars, jdk_jar_entry, list_jdk_classes, list_jdk_entries, read_jdk_class};
-pub use module_descriptor::{ModuleDescriptor, ModuleExports, ModuleOpens, ModuleProvides, ModuleRequires, module_descriptor_from_class_bytes};
-pub use kotlin_stdlib::{StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib, open_kotlin_stdlib};
-pub use jimage::{JImageError};
+pub use kotlin_project_structure::{
+    PROJECT_STRUCTURE_ENTRY, PlatformResolution, ProjectStructure, ProjectStructureError,
+};
+pub use kotlin_stdlib::{
+    StdlibAvailability, detect_kotlin_stdlib, inspect_kotlin_stdlib, open_kotlin_stdlib,
+};
+pub use module_descriptor::{
+    ModuleDescriptor, ModuleExports, ModuleOpens, ModuleProvides, ModuleRequires,
+    module_descriptor_from_class_bytes,
+};

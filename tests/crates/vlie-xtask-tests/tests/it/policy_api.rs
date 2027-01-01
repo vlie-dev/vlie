@@ -26,12 +26,15 @@ const CHILD: &str = "VLIE_PUBLIC_POLICY_CHILD";
 const RESULT: &str = "VLIE_PUBLIC_POLICY_RESULT=";
 
 fn public_child() -> bool {
-    let Some(arguments) = std::env::var_os(CHILD) else { return false; };
+    let Some(arguments) = std::env::var_os(CHILD) else {
+        return false;
+    };
     let arguments: Vec<String> = serde_json::from_str(&arguments.to_string_lossy()).unwrap();
     let result = match Cli::parse_from(arguments).command {
         Policy::CheckZed(args) => check_zed::run(args),
         Policy::CheckPython(args) => check_python::run(&args),
-    }.unwrap();
+    }
+    .unwrap();
     writeln!(std::io::stdout(), "{RESULT}{}", result == ExitCode::SUCCESS).unwrap();
     true
 }
@@ -42,11 +45,18 @@ fn run_policy(command: &str, root: &Path) -> (bool, String, String) {
     let arguments = ["policy", command, "--root", root.to_str().unwrap()];
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--nocapture"])
-        .env(CHILD, serde_json::to_string(&arguments).unwrap()).output().unwrap();
+        .env(CHILD, serde_json::to_string(&arguments).unwrap())
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
-    let success = stdout.lines().find_map(|line| line.strip_prefix(RESULT)).unwrap().parse().unwrap();
+    let success = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix(RESULT))
+        .unwrap()
+        .parse()
+        .unwrap();
     (success, stdout, stderr)
 }
 
@@ -68,7 +78,9 @@ mod check_zed_public {
 
     /// The server's version, which the extension files repeat.
     fn version() -> String {
-        let workspace: toml::Table = toml::from_str(&std::fs::read_to_string(repository().join("Cargo.toml")).unwrap()).unwrap();
+        let workspace: toml::Table =
+            toml::from_str(&std::fs::read_to_string(repository().join("Cargo.toml")).unwrap())
+                .unwrap();
         workspace["workspace"]["package"]["version"]
             .as_str()
             .unwrap()
@@ -88,7 +100,11 @@ mod check_zed_public {
 
     fn problems(root: &Path) -> Vec<String> {
         let (success, _, stderr) = run_policy("check-zed", root);
-        let messages: Vec<_> = stderr.lines().filter_map(|line| line.strip_prefix("error: ")).map(str::to_owned).collect();
+        let messages: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("error: "))
+            .map(str::to_owned)
+            .collect();
         assert_eq!(success, messages.is_empty(), "{stderr}");
         messages
     }
@@ -102,13 +118,17 @@ mod check_zed_public {
 
     #[test]
     fn the_repository_agrees() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         assert_eq!(problems(&repository()), Vec::<String>::new());
     }
 
     #[test]
     fn a_moved_commit_fails() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let scratch = copy();
         edit(
             scratch.path(),
@@ -123,7 +143,9 @@ mod check_zed_public {
 
     #[test]
     fn a_moved_repository_fails() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let scratch = copy();
         edit(
             scratch.path(),
@@ -141,7 +163,9 @@ mod check_zed_public {
 
     #[test]
     fn a_missing_pinned_grammar_fails() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let scratch = copy();
         let path = scratch.path().join("editors/zed/extension.toml");
         let text = std::fs::read_to_string(&path).unwrap();
@@ -154,7 +178,9 @@ mod check_zed_public {
 
     #[test]
     fn an_unpinned_grammar_fails() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let scratch = copy();
         let path = scratch.path().join("editors/zed/extension.toml");
         let text = std::fs::read_to_string(&path).unwrap();
@@ -169,7 +195,9 @@ mod check_zed_public {
 
     #[test]
     fn a_version_skew_fails() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let scratch = copy();
         let current = format!("version = \"{}\"", version());
         for (name, skewed) in [
@@ -183,7 +211,9 @@ mod check_zed_public {
 
     #[test]
     fn a_stale_lockfile_fails() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let scratch = copy();
         edit(
             scratch.path(),
@@ -198,7 +228,9 @@ mod check_zed_public {
 
     #[test]
     fn each_language_offers_the_sync_task() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         for language in ["java", "kotlin"] {
             let path = repository()
                 .join("editors/zed/languages")
@@ -218,8 +250,8 @@ mod check_zed_public {
 
 mod check_python_public {
     use super::{public_child, run_policy};
-    use std::fs;
     use anyhow::Result;
+    use std::fs;
     use vlie_xtask_core::workspace::git;
 
     const PYTHON_WORKFLOW: &str = ".github/workflows/editor-sublime.yml";
@@ -242,14 +274,20 @@ mod check_python_public {
         fs::write(repo.path().join(path), text).unwrap();
         let (success, _, stderr) = run_policy("check-python", repo.path());
         let prefix = format!("error: Python is called outside the Sublime Text checks: {path}:");
-        let lines: Vec<_> = stderr.lines().filter_map(|line| line.strip_prefix(&prefix)).map(|line| line.parse().unwrap()).collect();
+        let lines: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix(&prefix))
+            .map(|line| line.parse().unwrap())
+            .collect();
         assert_eq!(success, lines.is_empty(), "{stderr}");
         lines
     }
 
     #[test]
     fn allows_documented_sublime_files_and_ignores_non_python() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let repo = fixture([
             "Cargo.toml",
             "editors/sublime/plugin.py",
@@ -259,12 +297,17 @@ mod check_python_public {
         ]);
         let (success, stdout, stderr) = run_policy("check-python", repo.path());
         assert!(success, "{stderr}");
-        assert!(stdout.contains("2 allowed, 0 excluded (corpus/test data), 0 disallowed."), "{stdout}");
+        assert!(
+            stdout.contains("2 allowed, 0 excluded (corpus/test data), 0 disallowed."),
+            "{stdout}"
+        );
     }
 
     #[test]
     fn excludes_corpus_and_test_data_python_files() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let repo = fixture([
             "tests/check-corpus/project/helper.py",
             "tests/fixtures/sample.py",
@@ -276,12 +319,17 @@ mod check_python_public {
         ]);
         let (success, stdout, stderr) = run_policy("check-python", repo.path());
         assert!(success, "{stderr}");
-        assert!(stdout.contains("0 allowed, 7 excluded (corpus/test data), 0 disallowed."), "{stdout}");
+        assert!(
+            stdout.contains("0 allowed, 7 excluded (corpus/test data), 0 disallowed."),
+            "{stdout}"
+        );
     }
 
     #[test]
     fn refuses_disallowed_python_files_including_uppercase_extension() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let repo = fixture([
             "editors/sublime/plugin.py",
             "tools/helper.py",
@@ -291,8 +339,14 @@ mod check_python_public {
         ]);
         let (success, stdout, stderr) = run_policy("check-python", repo.path());
         assert!(!success, "{stderr}");
-        assert!(stdout.contains("1 allowed, 0 excluded (corpus/test data), 4 disallowed."), "{stdout}");
-        let disallowed: Vec<_> = stderr.lines().filter_map(|line| line.strip_prefix("error: tracked Python file is not allowed: ")).collect();
+        assert!(
+            stdout.contains("1 allowed, 0 excluded (corpus/test data), 4 disallowed."),
+            "{stdout}"
+        );
+        let disallowed: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("error: tracked Python file is not allowed: "))
+            .collect();
         assert_eq!(
             disallowed,
             vec![
@@ -306,7 +360,9 @@ mod check_python_public {
 
     #[test]
     fn finds_calls_of_python_and_no_other_mention() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         for line in [
             "python3 - <<'PY'",
             "  run: python -c 'print(1)'",
@@ -333,7 +389,9 @@ mod check_python_public {
 
     #[test]
     fn reads_what_ci_runs_except_the_sublime_text_checks() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         for path in [
             ".github/workflows/ci.yml",
             ".github/actions/setup-mise/action.yml",
@@ -355,15 +413,23 @@ mod check_python_public {
 
     #[test]
     fn every_allowed_entry_has_non_empty_reason() {
-        if public_child() { return; }
+        if public_child() {
+            return;
+        }
         let repo = fixture(["tools/disallowed.py"]);
         let (success, _, stderr) = run_policy("check-python", repo.path());
         assert!(!success);
-        let entries: Vec<_> = stderr.lines().filter_map(|line| line.strip_prefix("  - ")).collect();
+        let entries: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("  - "))
+            .collect();
         assert!(!entries.is_empty());
         for entry in entries {
             let (path, reason) = entry.split_once(": ").unwrap();
-            assert!(path.to_ascii_lowercase().ends_with(".py"), "{path} must be a .py path");
+            assert!(
+                path.to_ascii_lowercase().ends_with(".py"),
+                "{path} must be a .py path"
+            );
             assert!(
                 !reason.trim().is_empty(),
                 "{path} must explain why it stays in Python"
@@ -373,7 +439,9 @@ mod check_python_public {
 
     #[test]
     fn git_repository_check_accepts_allowed_and_rejects_new_tracked_py_file() -> Result<()> {
-        if public_child() { return Ok(()); }
+        if public_child() {
+            return Ok(());
+        }
         let dir = tempfile::tempdir()?;
         let root = dir.path();
 
@@ -406,10 +474,7 @@ mod check_python_public {
         git(root, ["rm", "-qf", "tools/rogue.py"])?;
         fs::create_dir_all(root.join(".github/workflows"))?;
         let step = "steps:\n  - run: python3 -c 'print(1)'\n";
-        for (workflow, expected) in [
-            (PYTHON_WORKFLOW, true),
-            (".github/workflows/ci.yml", false),
-        ] {
+        for (workflow, expected) in [(PYTHON_WORKFLOW, true), (".github/workflows/ci.yml", false)] {
             fs::write(root.join(workflow), step)?;
             git(root, ["add", workflow])?;
             let (outcome, _, _) = run_policy("check-python", root);

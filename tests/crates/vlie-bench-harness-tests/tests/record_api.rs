@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_bench_harness::record::{Bound, Conditions, Figure, ProbeLanguage, ProjectRecord, Record, Stats, Unit};
+use vlie_bench_harness::record::{
+    Bound, Conditions, Figure, ProbeLanguage, ProjectRecord, Record, Stats, Unit,
+};
 use vlie_test_support as _;
 
 #[test]
@@ -159,18 +161,15 @@ fn the_runner_class_stands_for_the_processor_model() {
 
 #[test]
 fn a_budget_judges_the_fastest_run_and_the_highest_count() {
-    let time =
-        |samples| Figure::new("t", Unit::Seconds, samples).with_budget(Bound::below(0.05));
+    let time = |samples| Figure::new("t", Unit::Seconds, samples).with_budget(Bound::below(0.05));
     assert!(time(vec![0.09, 0.04]).meets_budget());
     assert!(!time(vec![0.09, 0.05]).meets_budget());
     assert!(!time(vec![]).meets_budget());
-    let count =
-        |samples| Figure::new("c", Unit::Count, samples).with_budget(Bound::at_most(0.0));
+    let count = |samples| Figure::new("c", Unit::Count, samples).with_budget(Bound::at_most(0.0));
     assert!(count(vec![0.0, 0.0]).meets_budget());
     assert!(!count(vec![0.0, 1.0]).meets_budget());
     assert!(Figure::new("none", Unit::Count, vec![]).meets_budget());
 }
-
 
 #[test]
 fn stats_of_no_runs_is_none() {

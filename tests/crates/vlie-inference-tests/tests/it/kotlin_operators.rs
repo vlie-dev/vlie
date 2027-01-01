@@ -25,7 +25,10 @@ fn operator(source: &str, text: &str) -> (Option<String>, Option<String>) {
         .find_map(|func| {
             let hir = vlie_hir_queries::function_body(db, func);
             let (_, &expr) = hir.source_map.expr_sources().find(|(ptr, _)| {
-                spells(ptr.file_range(vlie_hir_queries::body_base_offset(db, func)).into())
+                spells(
+                    ptr.file_range(vlie_hir_queries::body_base_offset(db, func))
+                        .into(),
+                )
             })?;
             Some((func, expr))
         })
@@ -586,8 +589,9 @@ fn java_property_write(
         .iter()
         .find_map(|(expr, _)| result.compound_assign_operator(expr));
     let setter = body.source_map.expr_sources().find_map(|(ptr, &expr)| {
-        let range: std::ops::Range<usize> =
-            ptr.file_range(vlie_hir_queries::body_base_offset(db, func)).into();
+        let range: std::ops::Range<usize> = ptr
+            .file_range(vlie_hir_queries::body_base_offset(db, func))
+            .into();
         let called = result.update_setter(expr)?;
         assert_eq!(kotlin[range].trim_start(), target);
         let DefKind::Function(called) = called.kind else {

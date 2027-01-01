@@ -59,6 +59,5 @@ fn infer_ty_does_not_implement_salsa_value() {
     }
 
     let _: ImplementsSalsaValue = Check::<Type<'static>>(std::marker::PhantomData).probe();
-    let _: DoesNotImplementSalsaValue =
-        Check::<InferTy<'static>>(std::marker::PhantomData).probe();
+    let _: DoesNotImplementSalsaValue = Check::<InferTy<'static>>(std::marker::PhantomData).probe();
 }

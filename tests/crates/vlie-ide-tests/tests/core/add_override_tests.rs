@@ -5,11 +5,11 @@ use rowan::{TextRange, TextSize};
 use vlie_salsa::TestDb;
 
 use vlie_formatter::imports::ImportLayout;
+use vlie_ide_edit::formatting::FormatOptions;
 use {
     vlie_ide_edit::fix_api::ActionKind,
     vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
 };
-use vlie_ide_edit::formatting::FormatOptions;
 
 fn rewrite(text: &str, at: &str) -> Option<String> {
     let mut db = TestDb::new();
@@ -111,7 +111,9 @@ fn override_language_level_gates_offer_and_stale_resolve() {
             if release < minimum {
                 assert!(matches!(
                     result,
-                    Err(vlie_ide_edit::transaction::TransactionError::StaleContent(_))
+                    Err(vlie_ide_edit::transaction::TransactionError::StaleContent(
+                        _
+                    ))
                 ));
             }
         }

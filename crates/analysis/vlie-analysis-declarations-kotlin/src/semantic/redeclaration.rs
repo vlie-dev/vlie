@@ -12,8 +12,8 @@ use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::{DeclarationNodeTable, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{DeclarationNodeTable, TypeRef};
 use vlie_parse_queries::{SyntaxNode, identifier_name};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -449,7 +449,9 @@ impl<'db> SignatureScope<'_, 'db> {
         }
         match self {
             Self::Lexical { cx, at } => cx.type_alias_loc_at(at, tr),
-            Self::File { db, imports, .. } => vlie_declarations_kotlin::type_alias_named(*db, imports.file, tr),
+            Self::File { db, imports, .. } => {
+                vlie_declarations_kotlin::type_alias_named(*db, imports.file, tr)
+            }
         }
     }
 
@@ -506,7 +508,8 @@ fn canon_type_ref(
                 vlie_name_resolution::aliased_class(db, file, tr)?
             } else {
                 if let Some(loc) = scope.alias(tr) {
-                    let (params, rhs) = vlie_declarations_kotlin::aliased_with_params(db, file, loc)?;
+                    let (params, rhs) =
+                        vlie_declarations_kotlin::aliased_with_params(db, file, loc)?;
                     let arguments = AliasArguments {
                         params: &params,
                         args: type_args,

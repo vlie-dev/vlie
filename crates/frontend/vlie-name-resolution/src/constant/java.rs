@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{BindingId, BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt};
+use vlie_item_tree::TypeRef;
 use vlie_salsa::{Db, TypeId};
 use vlie_type_model::PrimitiveType;
 use vlie_type_model::constant::{
@@ -476,26 +476,33 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 
     fn is_variable_member(&self, owner: TypeId<'db>, member_index: u32) -> bool {
         if vlie_hir_queries::is_local_or_anonymous(self.db, owner) {
-            return vlie_hir_queries::local_or_anon_members(self.db, owner).is_some_and(|members| {
-                matches!(
-                    members.get(member_index as usize),
-                    Some(vlie_item_tree::MemberItem::Field(_) | vlie_item_tree::MemberItem::EnumConstant(_))
-                )
-            });
+            return vlie_hir_queries::local_or_anon_members(self.db, owner).is_some_and(
+                |members| {
+                    matches!(
+                        members.get(member_index as usize),
+                        Some(
+                            vlie_item_tree::MemberItem::Field(_)
+                                | vlie_item_tree::MemberItem::EnumConstant(_)
+                        )
+                    )
+                },
+            );
         }
         vlie_declaration_index::type_decl_from(self.db, self.fim.file, owner)
             .member(self.db, member_index)
             .is_some_and(|member| {
                 matches!(
                     member.kind,
-                    vlie_declaration_types::MemberDeclKind::Field { .. } | vlie_declaration_types::MemberDeclKind::EnumConstant
+                    vlie_declaration_types::MemberDeclKind::Field { .. }
+                        | vlie_declaration_types::MemberDeclKind::EnumConstant
                 )
             })
     }
 
     fn is_static_field(&self, owner: TypeId<'db>, member_index: u32) -> bool {
         if vlie_hir_queries::is_local_or_anonymous(self.db, owner) {
-            let Some(field) = vlie_hir_queries::local_or_anon_member_field(self.db, owner, member_index)
+            let Some(field) =
+                vlie_hir_queries::local_or_anon_member_field(self.db, owner, member_index)
             else {
                 return false;
             };
@@ -504,7 +511,8 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     && vlie_hir_queries::local_class_item(self.db, owner).is_some_and(|c| {
                         matches!(
                             c.kind,
-                            vlie_item_tree::ClassKind::Interface | vlie_item_tree::ClassKind::AnnotationDecl
+                            vlie_item_tree::ClassKind::Interface
+                                | vlie_item_tree::ClassKind::AnnotationDecl
                         )
                     });
             return field.modifiers.contains(vlie_item_tree::Modifiers::STATIC) || is_interface;

@@ -40,10 +40,10 @@ fn deeply_nested_java_capture_is_reported_on_the_default_stack() {
                 WalkStep::Enter(node) => {
                     level += u32::from(node.as_expr().is_some());
                     if let Some(expr) = node.as_expr()
-                        && body
-                            .source_map
-                            .expr_range_at(expr, vlie_hir_queries::body_base_offset(db.db(), function))
-                            == range
+                        && body.source_map.expr_range_at(
+                            expr,
+                            vlie_hir_queries::body_base_offset(db.db(), function),
+                        ) == range
                     {
                         assert!(level > depth::MAX_DEPTH);
                         reached = true;
@@ -173,7 +173,10 @@ fn java_function(db: &TestDb, file: vlie_salsa::SourceFile) -> vlie_hir_queries:
 fn check_nested_assignment(
     source: &str,
     setup: impl FnOnce(&str) -> (TestDb, vlie_salsa::SourceFile) + Send,
-    function: impl for<'db> FnOnce(&'db TestDb, vlie_salsa::SourceFile) -> vlie_hir_queries::FunctionLoc<'db>
+    function: impl for<'db> FnOnce(
+        &'db TestDb,
+        vlie_salsa::SourceFile,
+    ) -> vlie_hir_queries::FunctionLoc<'db>
     + Send,
     nesting: usize,
 ) {

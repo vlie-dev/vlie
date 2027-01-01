@@ -221,4 +221,3 @@ fn decode_primitive(raw_param: u32, expr: &KotlinContractExpr) -> Option<Contrac
         base
     })
 }
-

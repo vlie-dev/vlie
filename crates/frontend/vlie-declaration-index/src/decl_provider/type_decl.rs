@@ -16,7 +16,6 @@ use vlie_item_tree::item_tree::{
 };
 
 use super::bytecode::BytecodeTypeDecl;
-use vlie_declaration_types::bytecode_mapping::named_type_ref;
 use super::kotlin_builtins::KotlinBuiltinDecl;
 use super::member_index::{KotlinLookupName, MemberIndex, MembersNamed};
 use super::method_type_params::{BytecodeMethodTypeParamsDecl, MethodTypeParamsDecl};
@@ -27,6 +26,7 @@ use super::{
     BuildMembersToken, DeclKind, DeclProvider, ErrorDecl, ItemLoc, MemberDecl, MemberDeclKind,
     SYNTHETIC_ENUM_ENTRIES_INDEX, TypeParamDecl,
 };
+use vlie_declaration_types::bytecode_mapping::named_type_ref;
 
 /// Cached sibling-type-parameter bound indices, indexed by parameter position.
 type BoundVarsTable = Box<[Arc<[u16]>]>;
@@ -267,14 +267,20 @@ impl TypeDecl {
             info.sealed_subclasses
                 .iter()
                 .filter_map(|name| {
-                    decl.resolve_type_ref(db, &vlie_binary_declarations::TypeRef::simple(name.clone()))
+                    decl.resolve_type_ref(
+                        db,
+                        &vlie_binary_declarations::TypeRef::simple(name.clone()),
+                    )
                 })
                 .collect(),
         )
     }
 
     /// Complete Kotlin signature, including type annotations and contract effects.
-    pub fn kotlin_member(&self, index: u32) -> Option<&vlie_binary_declarations::kotlin_model::KotlinMemberInfo> {
+    pub fn kotlin_member(
+        &self,
+        index: u32,
+    ) -> Option<&vlie_binary_declarations::kotlin_model::KotlinMemberInfo> {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {
             return None;
         };
@@ -624,8 +630,12 @@ impl TypeDecl {
             .kotlin_class_info()
             .is_some_and(|info| !info.metadata_undecoded);
         match self.kotlin_member(member.member_index) {
-            Some(vlie_binary_declarations::KotlinMemberInfo::Function(function)) => Some(function.name.as_str()),
-            Some(vlie_binary_declarations::KotlinMemberInfo::Property(property)) => Some(property.name.as_str()),
+            Some(vlie_binary_declarations::KotlinMemberInfo::Function(function)) => {
+                Some(function.name.as_str())
+            }
+            Some(vlie_binary_declarations::KotlinMemberInfo::Property(property)) => {
+                Some(property.name.as_str())
+            }
             None if !metadata_decoded
                 || self.class_stub().is_some_and(|stub| {
                     stub.is_ambiguous_kotlin_function_member(member.member_index)
@@ -664,8 +674,12 @@ impl TypeDecl {
                         KotlinLookupName::Renamed(p.name.as_str())
                     }
                     Some(
-                        vlie_binary_declarations::kotlin_model::KotlinMemberInfo::PropertyPart { .. }
-                        | vlie_binary_declarations::kotlin_model::KotlinMemberInfo::DefaultBridge { .. },
+                        vlie_binary_declarations::kotlin_model::KotlinMemberInfo::PropertyPart {
+                            ..
+                        }
+                        | vlie_binary_declarations::kotlin_model::KotlinMemberInfo::DefaultBridge {
+                            ..
+                        },
                     ) => KotlinLookupName::Hidden,
                     None if self.undeclared_kotlin_instance_method(index) => {
                         KotlinLookupName::Hidden

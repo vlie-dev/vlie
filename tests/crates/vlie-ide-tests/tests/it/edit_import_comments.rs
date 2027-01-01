@@ -4,11 +4,11 @@
 //! Which import a comment on an import's line belongs to, however many lines
 //! the comment covers.
 
+use Language::{Java, Kotlin};
 use rowan::TextRange;
 use vlie_core::Language;
 use vlie_ide_edit::formatting::ImportLayout;
 use vlie_ide_edit::imports::ImportBlock;
-use Language::{Java, Kotlin};
 
 fn applied(text: &str, edit: Option<(TextRange, String)>) -> String {
     let Some((range, insert)) = edit else {

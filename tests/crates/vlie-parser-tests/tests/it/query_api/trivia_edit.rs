@@ -14,7 +14,9 @@ use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId, Language};
 use vlie_salsa::{AvailabilityLevel, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 
-use vlie_parse_queries::queries::{diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text};
+use vlie_parse_queries::queries::{
+    diet_cst, edit_open_document, full_cst, lexed, lexer_diagnostics, parse_text,
+};
 use vlie_parse_queries::token_cache::{CHECKPOINT_INTERVAL, TokenSnapshot};
 use vlie_parse_queries::{ParseMode, TextEdit};
 
@@ -149,7 +151,8 @@ fn run_trivia_sequence(
 
         let files_delta = vlie_parse_queries::counters::FILES_LEXED.get() - files_before;
         let tokens_delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - tokens_before;
-        let full_parses_delta = vlie_parse_queries::counters::FULL_PARSES.get() - full_parses_before;
+        let full_parses_delta =
+            vlie_parse_queries::counters::FULL_PARSES.get() - full_parses_before;
 
         let base = sf
             .reparse_base(&db)
@@ -676,8 +679,10 @@ fn large_body_trivia_edit_reuses_cached_tokens_without_relexing_body() {
 
         let files_delta = vlie_parse_queries::counters::FILES_LEXED.get() - files_before;
         let tokens_delta = vlie_parse_queries::counters::TOKENS_LEXED.get() - tokens_before;
-        let full_parses_delta = vlie_parse_queries::counters::FULL_PARSES.get() - full_parses_before;
-        let diet_parses_delta = vlie_parse_queries::counters::DIET_PARSES.get() - diet_parses_before;
+        let full_parses_delta =
+            vlie_parse_queries::counters::FULL_PARSES.get() - full_parses_before;
+        let diet_parses_delta =
+            vlie_parse_queries::counters::DIET_PARSES.get() - diet_parses_before;
 
         assert_eq!(files_delta, 0, "{language:?}: no full-file lex");
         assert_eq!(

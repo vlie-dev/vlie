@@ -192,7 +192,9 @@ pub fn lexically_enclosing_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Op
             return vlie_hir_queries::local_class_type_id(db, body, func, parent);
         }
         if let Some(anon_index) = info.parent_anonymous_index {
-            return Some(vlie_hir_queries::anonymous_class_type_id(db, func, anon_index));
+            return Some(vlie_hir_queries::anonymous_class_type_id(
+                db, func, anon_index,
+            ));
         }
     }
     inner_class_of(db, func).or_else(|| {
@@ -205,7 +207,10 @@ pub fn lexically_enclosing_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Op
 /// local or anonymous class with no resolvable superclass still has (JLS
 /// §8.1.4/§15.9.5). Falls back to `Type::new_error` in the (practically
 /// unreachable) case where `java.lang.Object` itself cannot be found.
-pub fn object_type<'db>(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>) -> Type<'db> {
+pub fn object_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_declaration_index::ClassViewKey<'db>,
+) -> Type<'db> {
     match vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object") {
         Some(tid) => Type::new(
             db,
@@ -312,9 +317,9 @@ pub fn type_arg_from_supertype_arg<'db>(
                 },
                 vlie_type_model::Nullability::Unknown,
             );
-            TypeArg::Invariant(vlie_type_views::platform_reading::canonicalize_type_in_view(
-                db, view, ty,
-            ))
+            TypeArg::Invariant(
+                vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty),
+            )
         }
         // Left as the enclosing class's parameter, which reading the
         // supertype through the subclass's enclosing type then replaces.
@@ -347,11 +352,12 @@ pub fn type_arg_from_supertype_arg<'db>(
                 TypeKind::Array(element),
                 vlie_type_model::Nullability::Unknown,
             );
-            TypeArg::Invariant(vlie_type_views::platform_reading::canonicalize_type_in_view(
-                db, view, ty,
-            ))
+            TypeArg::Invariant(
+                vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty),
+            )
         }
-        vlie_declaration_types::SupertypeTypeArg::Extends(bound) | vlie_declaration_types::SupertypeTypeArg::Super(bound) => {
+        vlie_declaration_types::SupertypeTypeArg::Extends(bound)
+        | vlie_declaration_types::SupertypeTypeArg::Super(bound) => {
             // An unknown bound leaves the argument unknown, and a bound that is
             // itself a wildcard says nothing beyond `?`.
             let bound_ty = match type_arg_from_supertype_arg(db, view, class, current_args, bound) {
@@ -375,7 +381,9 @@ pub fn type_arg_from_supertype_arg<'db>(
                 | TypeKind::Primitive(_)
                 | TypeKind::Unit
                 | TypeKind::IntegerLiteral(_) => t,
-                kind if *nullable => Type::new(db, kind.clone(), vlie_type_model::Nullability::Nullable),
+                kind if *nullable => {
+                    Type::new(db, kind.clone(), vlie_type_model::Nullability::Nullable)
+                }
                 kind => Type::new(db, kind.clone(), vlie_type_model::Nullability::NotNull),
             };
             match type_arg_from_supertype_arg(db, view, class, current_args, ty) {
@@ -391,17 +399,12 @@ pub fn type_arg_from_supertype_arg<'db>(
             ret,
             suspend,
         } => {
-            let resolve_part =
-                |part: &vlie_declaration_types::SupertypeTypeArg<'db>| match type_arg_from_supertype_arg(
-                    db,
-                    view,
-                    class,
-                    current_args,
-                    part,
-                ) {
+            let resolve_part = |part: &vlie_declaration_types::SupertypeTypeArg<'db>| {
+                match type_arg_from_supertype_arg(db, view, class, current_args, part) {
                     TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => t,
                     TypeArg::Star => Type::new_error(db),
-                };
+                }
+            };
             let receiver_ty = receiver.as_deref().map(resolve_part);
             let param_tys: Box<[Type<'db>]> = params.iter().map(resolve_part).collect();
             let ret_ty = resolve_part(ret);
@@ -409,9 +412,12 @@ pub fn type_arg_from_supertype_arg<'db>(
                 let arity =
                     usize::from(receiver_ty.is_some()) + param_tys.len() + usize::from(*suspend);
                 let fn_name = format!("Function{arity}");
-                if let Some(fn_tid) =
-                    vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin.jvm.functions", &fn_name)
-                {
+                if let Some(fn_tid) = vlie_declaration_index::resolve_type_id_in_view(
+                    db,
+                    view,
+                    "kotlin.jvm.functions",
+                    &fn_name,
+                ) {
                     let mut jvm_args: Vec<TypeArg<'db>> = receiver_ty
                         .into_iter()
                         .chain(param_tys.iter().copied())
@@ -436,20 +442,24 @@ pub fn type_arg_from_supertype_arg<'db>(
                             )
                         })
                         .unwrap_or_else(|| Type::new_error(db));
-                        let object =
-                            vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")
-                                .map(|obj_tid| {
-                                    Type::new(
-                                        db,
-                                        TypeKind::Applied {
-                                            base: obj_tid,
-                                            args: Box::new([]),
-                                            outer: None,
-                                        },
-                                        vlie_type_model::Nullability::Unknown,
-                                    )
-                                })
-                                .unwrap_or_else(|| Type::new_error(db));
+                        let object = vlie_declaration_index::resolve_type_id_in_view(
+                            db,
+                            view,
+                            "java.lang",
+                            "Object",
+                        )
+                        .map(|obj_tid| {
+                            Type::new(
+                                db,
+                                TypeKind::Applied {
+                                    base: obj_tid,
+                                    args: Box::new([]),
+                                    outer: None,
+                                },
+                                vlie_type_model::Nullability::Unknown,
+                            )
+                        })
+                        .unwrap_or_else(|| Type::new_error(db));
                         jvm_args.push(TypeArg::Contravariant(cont));
                         jvm_args.push(TypeArg::Covariant(object));
                     } else {
@@ -482,7 +492,8 @@ pub fn type_arg_from_supertype_arg<'db>(
         // argument check accepts, unlike a `?`, which meets no invariant
         // argument (JLS 4.10.2). A primitive is never a type argument itself,
         // only an array's element, which the arm above reads.
-        vlie_declaration_types::SupertypeTypeArg::Primitive(_) | vlie_declaration_types::SupertypeTypeArg::Unresolved => {
+        vlie_declaration_types::SupertypeTypeArg::Primitive(_)
+        | vlie_declaration_types::SupertypeTypeArg::Unresolved => {
             TypeArg::Invariant(Type::new_error(db))
         }
     }
@@ -944,7 +955,8 @@ fn qualified_clause_outer<'db>(
             if levels.is_empty() {
                 return None;
             }
-            let own: Vec<TypeArg<'db>> = (0..vlie_hir_queries::class_type_params(db, view, class).len())
+            let own: Vec<TypeArg<'db>> = (0..vlie_hir_queries::class_type_params(db, view, class)
+                .len())
                 .filter_map(|index| {
                     let index = u16::try_from(index).ok()?;
                     Some(TypeArg::Invariant(Type::new(

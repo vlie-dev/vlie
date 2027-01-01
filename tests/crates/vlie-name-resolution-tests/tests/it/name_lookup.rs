@@ -9,10 +9,15 @@ use std::sync::Arc;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::PackageName;
 use vlie_hir_queries::{FunctionLoc, InnerClass, Path, ScopeIdx, ScopeKind, function_body};
+use vlie_item_tree::PackageName;
 use vlie_name_completion::{CompletionCandidateKind, visible_names_at};
-use vlie_name_resolution::{Namespace, PathResolution, ResolvedName, StarImport, StarImportSource, UseSite, WrittenFacts, class_layers, file_import_map, import_map_with, java_file_scope, resolve_callee_in_body, resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_class, resolve_path, resolve_type_ref_to_id};
+use vlie_name_resolution::{
+    Namespace, PathResolution, ResolvedName, StarImport, StarImportSource, UseSite, WrittenFacts,
+    class_layers, file_import_map, import_map_with, java_file_scope, resolve_callee_in_body,
+    resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_class, resolve_path,
+    resolve_type_ref_to_id,
+};
 use vlie_salsa::{DeclOrigin, SourceFile, TestDb, TypeId};
 
 fn func_loc(db: &TestDb, sf: SourceFile, item: u32, member: u32) -> FunctionLoc<'_> {
@@ -257,7 +262,9 @@ fn java_file_scope_collects_ambiguous_module_imports() {
     let mut map = import_map_with(db.db(), sf, &[]);
     for pkg in ["p1", "p2"] {
         map.module_on_demand.push(StarImport {
-            source: StarImportSource::Package(PackageName(Box::new([vlie_item_tree::Name::new(pkg)]))),
+            source: StarImportSource::Package(PackageName(Box::new([vlie_item_tree::Name::new(
+                pkg,
+            )]))),
         });
     }
 
@@ -307,7 +314,8 @@ fn local_and_anonymous_class_nested_types_resolve_in_body() {
         "expected LocalNested inside local class method, got {local_nested:?}"
     );
 
-    let anon_run = vlie_hir_queries::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
+    let anon_run =
+        vlie_hir_queries::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
     let anon_bws = function_body(db.db(), anon_run);
     let anon_nested = resolve_at(
         &db,
@@ -382,7 +390,8 @@ fn conditional_pattern_local_and_captured_binding_fall_through_when_rejected() {
 
     // Creator-body captured conditional binding resolves to inner `s` by default
     // and falls through to outer `s` when inner `s` is rejected by the predicate.
-    let anon_run = vlie_hir_queries::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
+    let anon_run =
+        vlie_hir_queries::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
     let anon_bws = function_body(db.db(), anon_run);
     let captured_inner = resolve_at(
         &db,
@@ -490,7 +499,9 @@ fn cyclic_supertypes_and_companions_terminate_safely() {
         vlie_name_resolution::members_over_type_closure(db.db(), a, "b", file).len(),
         1
     );
-    assert!(vlie_name_resolution::members_over_type_closure(db.db(), a, "missing", file).is_empty());
+    assert!(
+        vlie_name_resolution::members_over_type_closure(db.db(), a, "missing", file).is_empty()
+    );
 
     let (mut kdb, ksf) = TestDb::single_kotlin(
         "open class A : B() { companion object { val ka = 1 }; fun m() {} }\n\

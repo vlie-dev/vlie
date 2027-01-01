@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_core::Language;
+use vlie_salsa::TestDb;
 use {
     vlie_ide_symbol_queries::document::SyntaxDocument,
     vlie_ide_symbol_queries::structure::{FoldKind, folding_ranges},
 };
-use vlie_core::Language;
-use vlie_salsa::TestDb;
 
 #[test]
 fn folding_covers_bodies_imports_and_comments() {

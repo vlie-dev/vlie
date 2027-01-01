@@ -49,7 +49,8 @@ pub fn schema_properties<'db>(
                 }) {
                     continue;
                 }
-                let supers = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, ty);
+                let supers =
+                    vlie_type_hierarchy::supertypes::parameterized_supertypes(db, view, ty);
                 for site in std::iter::once(ty).chain(supers.iter().copied()) {
                     let TypeKind::Applied { base, args, .. } = site.kind(db) else {
                         continue;

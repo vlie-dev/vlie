@@ -23,12 +23,12 @@ use tokio::sync::oneshot;
 use vlie_salsa::VlieDatabase;
 
 use super::reruns::{SnapshotRoute, SnapshotWanted};
-use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
 use super::{CancelHandle, Lease, Run, Work, unwound};
 use crate::cancellation::revision_cancelled;
-use vlie_lsp_scheduling::snapshots::Claim;
 use crate::server::ServerState;
 use vlie_lsp_scheduling::gates::{GateMark, TurnCause};
+use vlie_lsp_scheduling::revisions::{Reruns, SnapshotVersion, StartKind};
+use vlie_lsp_scheduling::snapshots::Claim;
 
 /// How a run's resuming work asks for newer snapshots: the loopback to the
 /// main loop, the run's rerun rules, and the revision of the last snapshot
@@ -280,10 +280,10 @@ where
 mod tests {
     use vlie_core::FileId;
 
-    use vlie_lsp_tests::scheduling::{holding, write_within};
     use super::*;
     use crate::guard::Update;
     use vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS;
+    use vlie_lsp_tests::scheduling::{holding, write_within};
 
     /// The text of `file` on `db`.
     fn text(db: &VlieDatabase, file: FileId) -> String {

@@ -10,10 +10,10 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use smol_str::SmolStr;
 use vlie_declaration_index::{source_callables_named, source_extensions_on};
+use vlie_library_index::ANY_RECEIVER;
 use vlie_salsa::{
     ClasspathInput, JarEntry, Language, ModuleAssignments, SourceFile, TestDb, VlieDatabase,
 };
-use vlie_library_index::ANY_RECEIVER;
 
 // The receivers resolve through the entry this crate submits.
 use vlie_name_resolution as _;

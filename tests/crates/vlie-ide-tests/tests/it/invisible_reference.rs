@@ -14,9 +14,8 @@ use vlie_salsa::{
 };
 
 use {
+    vlie_ide_declaration_rendering::hover, vlie_ide_navigation_targets::navigation_ext::definition,
     vlie_ide_symbol_queries::Destination,
-    vlie_ide_navigation_targets::navigation_ext::definition,
-    vlie_ide_declaration_rendering::hover,
 };
 
 fn at(text: &str, needle: &str) -> TextSize {

@@ -297,7 +297,12 @@ fn annotated_method_ref_qualifier_site_skips_annotation() {
 
     let mut db = TestDb::new();
     let (_, file_id) = db.add_java("class C { void f() {} }");
-    let func = FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db.db(),
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let mut ctx = crate::lower::LoweringCtx::new(db.db(), func);
     let id = run_stmt_or_expr(&mut ctx, &root);
     let lowered = ctx.finish(Box::new([]), Some(id));

@@ -200,7 +200,8 @@ including compound generic vararg element types.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
+- tests:
+  [tests/crates/vlie-inference-tests/tests/it/kotlin_solver_forks.rs,
   crates/infer/vlie-inference-constraints-kotlin/src/tests.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constraint_policy.rs,
   crates/infer/vlie-inference-constraints-kotlin/src/readiness.rs,

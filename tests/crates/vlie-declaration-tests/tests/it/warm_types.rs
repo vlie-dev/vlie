@@ -9,11 +9,11 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use salsa::Setter as _;
 use vlie_core::ContentHash;
+use vlie_declaration_index::workspace_type_index;
 use vlie_item_tree::persist::{
     CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist, stored,
 };
 use vlie_item_tree::queries::item_tree;
-use vlie_declaration_index::workspace_type_index;
 use vlie_salsa::{Language, SharedArtifacts, SharedContent, TestDb};
 use vlie_store::Store;
 
@@ -140,7 +140,10 @@ fn shared_item_tree_cache_hit_after_persisted_attach_does_not_violate_backdate()
             .len(),
         1
     );
-    assert_eq!(vlie_declaration_index::source_callables_named(db.db(), "helper").len(), 1);
+    assert_eq!(
+        vlie_declaration_index::source_callables_named(db.db(), "helper").len(),
+        1
+    );
 
     // Now attach both indexes (updating `file.persisted` in a newer revision)
     // and re-run all shared-artifact readers; none may trigger a Salsa backdate
@@ -152,8 +155,16 @@ fn shared_item_tree_cache_hit_after_persisted_attach_does_not_violate_backdate()
             .len(),
         1
     );
-    assert_eq!(vlie_declaration_index::source_callables_named(db.db(), "helper").len(), 1);
-    assert_eq!(vlie_item_tree::queries::item_tree(db.db(), file).items.len(), 2);
+    assert_eq!(
+        vlie_declaration_index::source_callables_named(db.db(), "helper").len(),
+        1
+    );
+    assert_eq!(
+        vlie_item_tree::queries::item_tree(db.db(), file)
+            .items
+            .len(),
+        2
+    );
 }
 
 /// A shared compact unit's synthesized permits are qualified by the

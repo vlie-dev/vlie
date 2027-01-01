@@ -15,11 +15,11 @@ use vlie_core::FileId;
 use vlie_ide_diagnostic_reports::DiagnosticScope;
 
 use crate::diagnostics::{Descriptors, FileReport};
-use vlie_lsp_scheduling::revisions::Reruns;
 use crate::executor::{Snapshots, on_each_job, on_job, spawn_resuming_job};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
+use vlie_lsp_scheduling::revisions::Reruns;
 
 use super::{Analyzed, Batch, Mode, Target, log_internal_errors};
 

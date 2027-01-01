@@ -694,7 +694,9 @@ fn serializable_type(ty: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<bool> 
         // An unbounded type variable erases to `Object`, which isn't
         // serializable.
         Some(None) => return Some(false),
-        Some(Some(bound)) => cx.resolve_type_ref_at(&bound, &vlie_item_tree::java_type_ref(&bound))?,
+        Some(Some(bound)) => {
+            cx.resolve_type_ref_at(&bound, &vlie_item_tree::java_type_ref(&bound))?
+        }
         None => cx.resolve_type_ref_at(ty, &vlie_item_tree::java_type_ref(ty))?,
     };
     let mut checker = SubtypeChecker::new(cx.db(), cx.view());
@@ -942,7 +944,9 @@ fn check_super_constructor(
     let inner_member = matches!(s.origin(db), vlie_salsa::DeclOrigin::Source(_))
         && decl.kind(db).is_class_like()
         && vlie_declaration_index::enclosing_class_type_id_in(db, cx.view(), s).is_some()
-        && !decl.modifiers(db).contains(vlie_item_tree::Modifiers::STATIC);
+        && !decl
+            .modifiers(db)
+            .contains(vlie_item_tree::Modifiers::STATIC);
     let inaccessible =
         no_arg.contains(&vlie_item_tree::Visibility::Private) || (inner_member && has_no_arg);
     if inaccessible {

@@ -15,9 +15,11 @@ use std::sync::Arc;
 use vlie_salsa::{Db, TypeId};
 use vlie_type_model::Nullability;
 
-use vlie_declaration_types::SupertypeTypeArg;
-use vlie_declaration_index::decl_queries::{ClassViewKey, enclosing_instance_class_in, type_decl_in};
+use vlie_declaration_index::decl_queries::{
+    ClassViewKey, enclosing_instance_class_in, type_decl_in,
+};
 use vlie_declaration_index::declaration_resolver::supertypes_in;
+use vlie_declaration_types::SupertypeTypeArg;
 use vlie_item_tree::item_tree::Name;
 
 use super::expanded::{

@@ -6,6 +6,7 @@
 
 use smol_str::{SmolStr, format_smolstr};
 
+use crate::override_visibility::Overriding;
 use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{
     Annotation, ClassItem, ClassKind, ConstructorItem, FieldItem, FileAstId, FunctionItem,
@@ -13,7 +14,6 @@ use vlie_item_tree::item_tree::{
     PropertyItem, TypeParam, TypeRef, Visibility,
 };
 use vlie_item_tree::jvm_names::{self, Container, JvmNameKind};
-use crate::override_visibility::Overriding;
 
 use super::types::{Position, is_object, named};
 use super::wildcards::{MappingScope, WildcardPolicy};

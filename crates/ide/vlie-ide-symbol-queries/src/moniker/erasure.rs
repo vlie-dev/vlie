@@ -429,7 +429,8 @@ fn push_enclosing_class_type_params(
 ) {
     let mut chain = Vec::new();
     for depth in 1..=class_path.len() {
-        let Some(loc) = vlie_declaration_index::locate_class_path(tree, &class_path[..depth]) else {
+        let Some(loc) = vlie_declaration_index::locate_class_path(tree, &class_path[..depth])
+        else {
             break;
         };
         let Some(class) = vlie_declaration_index::navigate_class_item(tree, &loc) else {
@@ -446,7 +447,9 @@ fn push_enclosing_class_type_params(
         }
         if index > 0 {
             let parent = chain[index - 1];
-            if !vlie_ide_invalidation::declarations::each::sees_type_params_of(current, parent, language) {
+            if !vlie_ide_invalidation::declarations::each::sees_type_params_of(
+                current, parent, language,
+            ) {
                 break;
             }
         }

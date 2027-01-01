@@ -83,11 +83,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Partially implemented                                                                                                                                                                                                                                                                                                                                 |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Partially implemented                                                                                                                                                                                                                                                                                                                                       |
 | Owning crate         | `vlie-sync-dispatch` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `path_map.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,completeness,config,download,environment,network,options,redact,selection,tool,hashes,input_hash,freshness,build_inputs,inputs,run,gradle,maven,bazel,nested,capture}.rs`, `regular_file.rs`) |
-| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-declaration-index`, `vlie-analysis`                                                                                                                                                                                                                                                                                           |
+| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-declaration-index`, `vlie-analysis`                                                                                                                                                                                                                                                                                   |
 
 ## Scope
 
@@ -427,8 +427,8 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   `vlie trust --grant [DIR]`, `vlie trust --revoke [DIR]`). The grant
   command records trust without starting a build. Workspace extension
   loading uses the same trust list for CLI analysis and the client trust
-  policy for LSP (SPC-0330); `vlie-extension-starlark` exposes no trust-grant
-  or trust-mutation host function.
+  policy for LSP (SPC-0330); `vlie-extension-starlark` exposes no
+  trust-grant or trust-mutation host function.
 
 ### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/input_hash.rs`, `regular_file.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/flight.rs`, `sync/mod.rs`)
 
@@ -1268,8 +1268,9 @@ filesystem without executing any build tool (REQ-8720):
 
 ### Sync orchestration, classpath hashing, and capture
 
-`sync(root, options)` (`crates/workspace/vlie-sync-dispatch/src/sync/mod.rs`)
-orchestrates Tier 2 extraction (REQ-8721):
+`sync(root, options)`
+(`crates/workspace/vlie-sync-dispatch/src/sync/mod.rs`) orchestrates
+Tier 2 extraction (REQ-8721):
 
 1. **Build-tool selection**: Uses `--build-system` if supplied,
    otherwise the tool the published model was synced with while the root
@@ -1448,18 +1449,19 @@ orchestrates Tier 2 extraction (REQ-8721):
    left off (a missing path, an unreadable archive, or a
    `dependency_refs` index past the pool) instead of failing or dropping
    it silently, for the caller to report (REQ-8661).
-7. **Progress and warning reporting**: `vlie-sync-dispatch` prints nothing
-   itself. It hands every human-readable sync progress and warning line
-   (including `Maven run:` and `Maven build phase:`, REQ-9515) to the
-   callback attached via `SyncOptions::with_progress`, and logs the line
-   through `tracing` only when no callback is attached, so a command
-   that also writes `tracing` to stderr shows each line once; structured
-   events, such as a Gradle model salvaged from a failed run, always go
-   through `tracing`. `vlie sync` and `cargo xtask check-corpus` each
-   attach a stderr writer, so CLI output, the corpus harness's log, and
-   server-comparison build-phase parsing (REQ-3983) receive the lines,
-   while `vlie lsp` leaves the callback unset so background syncs write
-   exclusively to the tracing log.
+7. **Progress and warning reporting**: `vlie-sync-dispatch` prints
+   nothing itself. It hands every human-readable sync progress and
+   warning line (including `Maven run:` and `Maven build phase:`,
+   REQ-9515) to the callback attached via `SyncOptions::with_progress`,
+   and logs the line through `tracing` only when no callback is
+   attached, so a command that also writes `tracing` to stderr shows
+   each line once; structured events, such as a Gradle model salvaged
+   from a failed run, always go through `tracing`. `vlie sync` and
+   `cargo xtask check-corpus` each attach a stderr writer, so CLI
+   output, the corpus harness's log, and server-comparison build-phase
+   parsing (REQ-3983) receive the lines, while `vlie lsp` leaves the
+   callback unset so background syncs write exclusively to the tracing
+   log.
 
 The workspace store fingerprint (`cache_identity.rs`, SPC-0175) covers
 the serialized project model (without its sync timestamp, build-file
@@ -2643,8 +2645,9 @@ builds are chosen and merged as follows:
   ones). `vlie-workspace` creates primary and `Vfs::add_view` secondary
   views so files belonging to multiple compilations are analyzed against
   each compilation's classpath and options (REQ-9906). The shared
-  `vlie-ide-diagnostic-reports` reporting path merges identical diagnostics across
-  views and labels view-specific ones for CLI and LSP.
+  `vlie-ide-diagnostic-reports` reporting path merges identical
+  diagnostics across views and labels view-specific ones for CLI and
+  LSP.
 - **Test sources**: A source file belongs to tests when its compilation
   compiles tests. `CompilationConfig::compiles_tests` marks compilations
   named `test`, names ending in `Test` (such as `jvmTest`), and any
@@ -2660,7 +2663,8 @@ builds are chosen and merged as follows:
   path as the workspace root and removes leading `./` components.
   `vlie check` reports the selected build file relative to the workspace
   root.
-- **Exclude matching (REQ-9903)**: `vlie_sync_dispatch::sync::excluded_by`
+- **Exclude matching (REQ-9903)**:
+  `vlie_sync_dispatch::sync::excluded_by`
   (`SourceRootConfig::excludes_path`) owns the Ant-style exclude
   dialect: `**` matches any number of directories, `*` and `?` match
   within one path segment, a trailing `/` matches everything under that
@@ -2714,10 +2718,10 @@ builds are chosen and merged as follows:
   including Java and Kotlin consumers and same-module test compilations.
   An absent output alone does not create an empty compilation. Maven
   records a Kotlin module's output directory as `kotlinc`. For
-  Java-to-Kotlin source interop, `vlie-declaration-index` projects Kotlin files
-  (`jvm_projection` and `source_facade_classes`) so Java sees Kotlin
-  classes and file facades (`FooKt`, `@file:JvmMultifileClass`) directly
-  from source (REQ-9763).
+  Java-to-Kotlin source interop, `vlie-declaration-index` projects
+  Kotlin files (`jvm_projection` and `source_facade_classes`) so Java
+  sees Kotlin classes and file facades (`FooKt`,
+  `@file:JvmMultifileClass`) directly from source (REQ-9763).
 - **Module placement (REQ-6782)**: `ModuleConfig::java_module` records
   `SourcePath { name }` or `Patch { name }` placements, propagated by
   bootstrap into `ModulePlacements` for the JPMS module graph
@@ -2746,8 +2750,8 @@ builds are chosen and merged as follows:
 
 ### Integration with Salsa and availability levels
 
-`ProjectConfig` is a plain `serde` model in `vlie-sync-dispatch`, not a Salsa
-input itself. During bootstrap (`vlie-workspace`, SPC-0150),
+`ProjectConfig` is a plain `serde` model in `vlie-sync-dispatch`, not a
+Salsa input itself. During bootstrap (`vlie-workspace`, SPC-0150),
 `ProjectConfig` is projected into Salsa inputs: `Workspace`,
 `ModuleAssignments`, `FileCompilations`, `LanguageVersions`,
 `CompilerOptions`, `ClasspathInput`, `DefaultBuild`, `ModulePlacements`,

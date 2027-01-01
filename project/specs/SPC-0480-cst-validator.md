@@ -65,9 +65,9 @@ the kind of a trivia token, belongs to
   type inference. Any check or lint that requires symbol resolution,
   name lookup, or supertype walks belongs in `vlie-cfg-queries` or
   `vlie-analysis` rather than duplicating scope or field-access
-  resolution in `vlie-parse-queries`. This design trades one extra full-CST
-  walk per validated file and splits semantically dependent checks
-  across layers in exchange for keeping syntax analysis fast and
+  resolution in `vlie-parse-queries`. This design trades one extra
+  full-CST walk per validated file and splits semantically dependent
+  checks across layers in exchange for keeping syntax analysis fast and
   dependency-free. Revisit the dedicated stage only if too few checks
   stay purely syntactic or if profiling shows the extra CST walk costs a
   measurable share of time to first diagnostic.

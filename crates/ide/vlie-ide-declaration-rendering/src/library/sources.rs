@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
+use vlie_binary_declarations::ClassStub;
 use vlie_core::Language;
 use vlie_salsa::{Db, FqName, JarEntry};
-use vlie_binary_declarations::ClassStub;
 
 use super::{LibraryDocument, Parsed, facade};
 

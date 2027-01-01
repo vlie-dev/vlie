@@ -29,7 +29,14 @@ pub fn validate_files_until(
     files: &[FileId],
     interrupted: &dyn Fn() -> bool,
 ) -> Result<bool, CheckError> {
-    validate_files_with(db, vfs, root, files, interrupted, vlie_hir_queries::validate_body)
+    validate_files_with(
+        db,
+        vfs,
+        root,
+        files,
+        interrupted,
+        vlie_hir_queries::validate_body,
+    )
 }
 
 fn validate_files_with<'db>(

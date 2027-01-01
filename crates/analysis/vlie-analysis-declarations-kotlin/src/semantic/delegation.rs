@@ -11,8 +11,8 @@
 
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;

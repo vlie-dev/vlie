@@ -21,9 +21,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                 |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                  |
 | Owning crates / modules | `crates/ide/vlie-ide-decorations/src/inlay_hints.rs`, `crates/ide/vlie-ide-decorations/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 ## Scope
@@ -97,11 +97,12 @@ Inference, formatting, and suppression rules:
   whether top-level, member, extension, local, anonymous, or declared by
   a local or anonymous class, shows its return type after the `)` of its
   parameter list, ahead of any `where` clause. A declared function reads
-  `vlie_inference_bodies::fn_inferred_return_type`, so a type that depends on
-  itself shows no hint; a local or anonymous function reads the inferred
-  type of its body. Lowering records the position in `BodySourceMap`
-  (`implicit_return_anchor_at`, `implicit_return_functions_at`), so a
-  requested range that reaches the signature alone includes the hint.
+  `vlie_inference_bodies::fn_inferred_return_type`, so a type that
+  depends on itself shows no hint; a local or anonymous function reads
+  the inferred type of its body. Lowering records the position in
+  `BodySourceMap` (`implicit_return_anchor_at`,
+  `implicit_return_functions_at`), so a requested range that reaches the
+  signature alone includes the hint.
 - Kotlin body lowering resolves written types through
   `vlie_def::kotlin_type_ref`, preserving function types and generic
   arguments so nested lambda parameters receive inferred types.

@@ -46,14 +46,25 @@ pub fn added_at(
     let db = writer.test_db().db();
     let file = writer.source_file(0);
     let at = file.content(db).find("f(").unwrap();
-    let symbol =
-        vlie_ide_symbol_queries::navigation::symbol_at(db, file, rowan::TextSize::try_from(at).unwrap()).unwrap();
+    let symbol = vlie_ide_symbol_queries::navigation::symbol_at(
+        db,
+        file,
+        rowan::TextSize::try_from(at).unwrap(),
+    )
+    .unwrap();
     let function = SymbolId::of(db, &symbol).unwrap();
     let location = vlie_ide_symbol_queries::navigation::def_location(db, &symbol).unwrap();
-    let node = vlie_ide_symbol_queries::navigation::declaration_node(db, location.file, location.ast_id).unwrap();
+    let node =
+        vlie_ide_symbol_queries::navigation::declaration_node(db, location.file, location.ast_id)
+            .unwrap();
     let list = node
         .children()
-        .find(|child| matches!(child.kind(), SyntaxKind::PARAM_LIST | SyntaxKind::KT_PARAM_LIST))
+        .find(|child| {
+            matches!(
+                child.kind(),
+                SyntaxKind::PARAM_LIST | SyntaxKind::KT_PARAM_LIST
+            )
+        })
         .unwrap();
     let parameter_count = list
         .children()

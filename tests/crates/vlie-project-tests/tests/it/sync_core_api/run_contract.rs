@@ -5,8 +5,13 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::time::Duration;
-    use vlie_sync_core::{CaptureMode, MODEL_FEATURES, PROJECT_CONFIG_VERSION, ProjectConfig, SyncOptions};
-    use vlie_sync_core::run::{RunRecord, RunState, SyncRequest, await_sync_lock, ended_while_waiting, try_acquire_sync_lock, write_run};
+    use vlie_sync_core::run::{
+        RunRecord, RunState, SyncRequest, await_sync_lock, ended_while_waiting,
+        try_acquire_sync_lock, write_run,
+    };
+    use vlie_sync_core::{
+        CaptureMode, MODEL_FEATURES, PROJECT_CONFIG_VERSION, ProjectConfig, SyncOptions,
+    };
 
     /// REQ-6951: a sync that captures and one that doesn't make different
     /// requests, so neither takes the other's result, and a record written
@@ -20,15 +25,12 @@ mod tests {
         let old: SyncRequest =
             serde_json::from_str(r#"{"build_system":"maven","build":false,"offline":false}"#)
                 .unwrap();
-        assert_eq!(
-            old,
-            {
-                let mut expected = serde_json::to_value(SyncRequest::of(build, &on)).unwrap();
-                expected["environment_digest"] = serde_json::Value::Null;
-                expected["model_features"] = 0.into();
-                serde_json::from_value::<SyncRequest>(expected).unwrap()
-            }
-        );
+        assert_eq!(old, {
+            let mut expected = serde_json::to_value(SyncRequest::of(build, &on)).unwrap();
+            expected["environment_digest"] = serde_json::Value::Null;
+            expected["model_features"] = 0.into();
+            serde_json::from_value::<SyncRequest>(expected).unwrap()
+        });
     }
 
     #[test]

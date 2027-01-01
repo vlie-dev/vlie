@@ -97,8 +97,9 @@ pub fn receiver_bound_classes<'db>(
                 {
                     pending.extend(written.into_iter().rev());
                 } else {
-                    let resolved =
-                        vlie_inference_context::utils::resolve_type_param_bound_types(ctx, *owner, *index);
+                    let resolved = vlie_inference_context::utils::resolve_type_param_bound_types(
+                        ctx, *owner, *index,
+                    );
                     pending.extend(resolved.into_iter().rev());
                     let siblings = vlie_type_hierarchy::declared_bounds::type_param_bound_siblings(
                         ctx.db, ctx.view, *owner, *index,
@@ -120,7 +121,12 @@ pub fn receiver_bound_classes<'db>(
                 pending.push(upper);
             }
             TypeKind::Array(_) | TypeKind::Primitive(_) | TypeKind::Unit => {
-                match vlie_type_views::kotlin_view::java_type_for_kotlin(ctx.db, ctx.view, ty, |t| t) {
+                match vlie_type_views::kotlin_view::java_type_for_kotlin(
+                    ctx.db,
+                    ctx.view,
+                    ty,
+                    |t| t,
+                ) {
                     Some(mapped) if mapped != ty => pending.push(mapped),
                     _ => saw_open = true,
                 }

@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::json;
 use vlie_xtask_core::workspace::workspace_root;
-use vlie_xtask_verify::verify::{graph::WorkspaceGraph, jobs::{self, TestJobsArgs, TestTool}, selection};
+use vlie_xtask_verify::verify::{
+    graph::WorkspaceGraph,
+    jobs::{self, TestJobsArgs, TestTool},
+    selection,
+};
 
 #[derive(Deserialize)]
 struct Job {
@@ -34,20 +38,39 @@ fn plan(graph: &WorkspaceGraph, gold: &Path) -> Vec<Job> {
             "testcases": {"works": {"ignored": false, "filter-match": {"status": "matches"}}},
         }))).collect();
     let tests = gold.join("listing.json");
-    std::fs::write(&tests, serde_json::to_vec(&json!({"rust-suites": suites})).unwrap()).unwrap();
-    let output = jobs::plan(&TestJobsArgs {tests, gold: gold.join("fixtures"), base: None, archives: None}).unwrap();
-    let line = output.lines().find_map(|line| line.strip_prefix("crates=")).expect("crate jobs");
+    std::fs::write(
+        &tests,
+        serde_json::to_vec(&json!({"rust-suites": suites})).unwrap(),
+    )
+    .unwrap();
+    let output = jobs::plan(&TestJobsArgs {
+        tests,
+        gold: gold.join("fixtures"),
+        base: None,
+        archives: None,
+    })
+    .unwrap();
+    let line = output
+        .lines()
+        .find_map(|line| line.strip_prefix("crates="))
+        .expect("crate jobs");
     serde_json::from_str(line).expect("job list")
 }
 
 fn split_counts(root: &Path, graph: &WorkspaceGraph) -> BTreeMap<String, usize> {
-    graph.crate_dirs().filter_map(|(dir, name)| {
-        let manifest: toml::Value = toml::from_str(&std::fs::read_to_string(root.join(dir).join("Cargo.toml")).unwrap()).unwrap();
-        let metadata = manifest.get("package")?.get("metadata")?.get("vlie")?;
-        let parts = metadata.get("test-jobs")?.as_integer()?;
-        let group = usize::from(metadata.get("test-group").is_some());
-        Some((name.to_owned(), usize::try_from(parts).unwrap() + group))
-    }).collect()
+    graph
+        .crate_dirs()
+        .filter_map(|(dir, name)| {
+            let manifest: toml::Value = toml::from_str(
+                &std::fs::read_to_string(root.join(dir).join("Cargo.toml")).unwrap(),
+            )
+            .unwrap();
+            let metadata = manifest.get("package")?.get("metadata")?.get("vlie")?;
+            let parts = metadata.get("test-jobs")?.as_integer()?;
+            let group = usize::from(metadata.get("test-group").is_some());
+            Some((name.to_owned(), usize::try_from(parts).unwrap() + group))
+        })
+        .collect()
 }
 
 #[test]
@@ -70,9 +93,7 @@ fn a_full_run_tests_every_crate() {
     }
     run.dedup();
     assert_eq!(run, expected);
-    let whole = jobs
-        .iter()
-        .filter(|job| !splits.contains_key(&job.crates));
+    let whole = jobs.iter().filter(|job| !splits.contains_key(&job.crates));
     assert!(whole.clone().count() > 1);
     for job in whole {
         assert_eq!((&*job.filter, &*job.partition), ("", ""), "{}", job.name);
@@ -114,7 +135,10 @@ fn a_job_installs_only_what_its_crates_name() {
     }
     for (name, tools) in [
         ("vlie-ide-tests", BTreeSet::from([TestTool::Jdk])),
-        ("vlie-inference-tests", BTreeSet::from([TestTool::Jdk, TestTool::Kotlinc])),
+        (
+            "vlie-inference-tests",
+            BTreeSet::from([TestTool::Jdk, TestTool::Kotlinc]),
+        ),
     ] {
         for part in 1..=2 {
             let job = of(&format!("{name} {part} of 2"));
@@ -201,8 +225,10 @@ fn the_gold_jobs_hold_every_fixture_once() {
     let temporary = tempfile::tempdir().unwrap();
     let _ = plan(&graph, temporary.path());
     let fixtures = selection::all(&root).expect("fixtures");
-    let jobs: Vec<_> = std::fs::read_dir(temporary.path().join("fixtures")).unwrap()
-        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap()).collect();
+    let jobs: Vec<_> = std::fs::read_dir(temporary.path().join("fixtures"))
+        .unwrap()
+        .map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
     assert_eq!(jobs.len(), 8);
     let mut dealt: Vec<_> = jobs.iter().flat_map(|share| share.lines()).collect();
     dealt.sort_unstable();
@@ -265,7 +291,8 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
             base: Some("HEAD".into()),
             gold: root.join("planned-gold"),
             archives: None,
-        }).unwrap();
+        })
+        .unwrap();
         std::fs::write(output, text).unwrap();
         return;
     }
@@ -279,26 +306,57 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
     };
     let members = [
         ("crates/base/vlie-core", "vlie-core", ""),
-        ("crates/syntax/vlie-lexing", "vlie-lexing", "[dependencies]\nvlie-core = \"1\"\n"),
-        ("crates/frontend/vlie-workspace-type-index", "vlie-workspace-type-index", "[build-dependencies]\nvlie-lexing = \"1\"\n"),
-        ("tests/crates/consumer", "consumer", "[target.'cfg(unix)'.dev-dependencies]\nvlie-workspace-type-index = \"1\"\n"),
-        ("crates/tool", "tool-package", "[dependencies]\nvlie-core = \"1\"\n"),
-        ("tests/crates/runner", "runner", "[package.metadata.vlie]\ntest-binaries = [\"tool\"]\n"),
+        (
+            "crates/syntax/vlie-lexing",
+            "vlie-lexing",
+            "[dependencies]\nvlie-core = \"1\"\n",
+        ),
+        (
+            "crates/frontend/vlie-workspace-type-index",
+            "vlie-workspace-type-index",
+            "[build-dependencies]\nvlie-lexing = \"1\"\n",
+        ),
+        (
+            "tests/crates/consumer",
+            "consumer",
+            "[target.'cfg(unix)'.dev-dependencies]\nvlie-workspace-type-index = \"1\"\n",
+        ),
+        (
+            "crates/tool",
+            "tool-package",
+            "[dependencies]\nvlie-core = \"1\"\n",
+        ),
+        (
+            "tests/crates/runner",
+            "runner",
+            "[package.metadata.vlie]\ntest-binaries = [\"tool\"]\n",
+        ),
         ("crates/tools/vlie-xtask-guide", "vlie-xtask-guide", ""),
         ("crates/independent", "independent", ""),
     ];
-    let directories = members.iter().map(|(dir, _, _)| format!("{dir:?}")).collect::<Vec<_>>().join(", ");
-    let manifest = format!("[package]\nname = \"planner-root\"\n[workspace]\nmembers = [{directories}]\n");
+    let directories = members
+        .iter()
+        .map(|(dir, _, _)| format!("{dir:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let manifest =
+        format!("[package]\nname = \"planner-root\"\n[workspace]\nmembers = [{directories}]\n");
     write("Cargo.toml", &manifest);
     write("Cargo.lock", "version = 4\n");
     for (directory, name, extra) in members {
-        write(&format!("{directory}/Cargo.toml"), &format!("[package]\nname = {name:?}\n{extra}"));
+        write(
+            &format!("{directory}/Cargo.toml"),
+            &format!("[package]\nname = {name:?}\n{extra}"),
+        );
         write(&format!("{directory}/src/lib.rs"), "");
     }
     write("crates/tool/src/bin/tool.rs", "fn main() {}\n");
     for (path, text) in [
         ("tests/diagnostics/java/00-lexical/A.java", "class A {}\n"),
-        ("tests/diagnostics/kotlin/08-type-compatibility/B.kt", "class B\n"),
+        (
+            "tests/diagnostics/kotlin/08-type-compatibility/B.kt",
+            "class B\n",
+        ),
         ("tests/pipeline/java/01-expressions/C.java", "class C {}\n"),
         ("guide/src/index.md", "Guide\n"),
         ("guide/src/supported-platforms.md", "Platforms\n"),
@@ -306,17 +364,36 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
         write(path, text);
     }
     let graph = WorkspaceGraph::load(root).unwrap();
-    let suites: serde_json::Map<_, _> = graph.all_packages.iter().map(|name| (name.clone(), json!({
-        "package-name": name,
-        "testcases": {"works": {"filter-match": {"status": "matches"}}},
-    }))).collect();
+    let suites: serde_json::Map<_, _> = graph
+        .all_packages
+        .iter()
+        .map(|name| {
+            (
+                name.clone(),
+                json!({
+                    "package-name": name,
+                    "testcases": {"works": {"filter-match": {"status": "matches"}}},
+                }),
+            )
+        })
+        .collect();
     write("listing.json", &json!({"rust-suites": suites}).to_string());
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
-            .args(["-c", "user.name=Vlie test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
-            .args(args).current_dir(root)
-            .env_remove("GIT_CONFIG_COUNT").env_remove("GIT_CONFIG_PARAMETERS")
-            .output().unwrap();
+            .args([
+                "-c",
+                "user.name=Vlie test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(root)
+            .env_remove("GIT_CONFIG_COUNT")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .output()
+            .unwrap();
         assert!(output.status.success(), "git {args:?}: {output:?}");
     };
     git(&["init", "-q"]);
@@ -333,32 +410,71 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
             .current_dir(root).output().unwrap();
         assert!(run.status.success(), "{run:?}");
         let plan = std::fs::read_to_string(output).unwrap();
-        let line = |key: &str| plan.lines().find_map(|line| line.strip_prefix(key)).unwrap();
+        let line = |key: &str| {
+            plan.lines()
+                .find_map(|line| line.strip_prefix(key))
+                .unwrap()
+        };
         let jobs: Vec<Job> = serde_json::from_str(line("crates=")).unwrap();
-        let names: BTreeSet<String> = jobs.iter().flat_map(|job| job.crates.split(' ').map(str::to_owned)).collect();
+        let names: BTreeSet<String> = jobs
+            .iter()
+            .flat_map(|job| job.crates.split(' ').map(str::to_owned))
+            .collect();
         let lists: Vec<String> = serde_json::from_str(line("gold=")).unwrap();
-        let fixtures: BTreeSet<String> = lists.iter().flat_map(|name| {
-            std::fs::read_to_string(root.join("planned-gold").join(format!("{name}.txt"))).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
-        }).collect();
+        let fixtures: BTreeSet<String> = lists
+            .iter()
+            .flat_map(|name| {
+                std::fs::read_to_string(root.join("planned-gold").join(format!("{name}.txt")))
+                    .unwrap()
+                    .lines()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         let layers = line("layers=") == "true";
         write(file, &previous);
         (names, fixtures, layers)
     };
     let (crates, _, _) = selected("crates/base/vlie-core/src/lib.rs", "pub fn changed() {}\n");
-    assert_eq!(crates, ["vlie-core", "vlie-lexing", "vlie-workspace-type-index", "consumer", "tool-package", "runner"].map(str::to_owned).into());
-    for (file, text) in [("Cargo.toml", format!("{manifest}\n# changed\n")), ("Cargo.lock", "version = 4\n# changed\n".to_owned())] {
+    assert_eq!(
+        crates,
+        [
+            "vlie-core",
+            "vlie-lexing",
+            "vlie-workspace-type-index",
+            "consumer",
+            "tool-package",
+            "runner"
+        ]
+        .map(str::to_owned)
+        .into()
+    );
+    for (file, text) in [
+        ("Cargo.toml", format!("{manifest}\n# changed\n")),
+        ("Cargo.lock", "version = 4\n# changed\n".to_owned()),
+    ] {
         let (crates, fixtures, layers) = selected(file, &text);
         assert_eq!(crates, graph.all_packages, "{file}");
         assert_eq!(fixtures, selection::all(root).unwrap(), "{file}");
         assert!(layers, "{file}");
     }
-    let (crates, gold, layers) = selected("crates/syntax/vlie-lexing/src/lib.rs", "pub fn changed() {}\n");
+    let (crates, gold, layers) = selected(
+        "crates/syntax/vlie-lexing/src/lib.rs",
+        "pub fn changed() {}\n",
+    );
     assert!(crates.contains("consumer"));
     assert!(gold.contains("tests/diagnostics/java/00-lexical/A.java"));
     assert!(layers);
-    let (_, gold, layers) = selected("crates/frontend/vlie-workspace-type-index/src/lib.rs", "pub fn changed() {}\n");
+    let (_, gold, layers) = selected(
+        "crates/frontend/vlie-workspace-type-index/src/lib.rs",
+        "pub fn changed() {}\n",
+    );
     assert!(gold.contains("tests/diagnostics/kotlin/08-type-compatibility/B.kt"));
     assert!(layers);
-    assert!(selected("guide/src/supported-platforms.md", "changed\n").0.contains("vlie-xtask-guide"));
+    assert!(
+        selected("guide/src/supported-platforms.md", "changed\n")
+            .0
+            .contains("vlie-xtask-guide")
+    );
     assert!(selected("guide/src/index.md", "changed\n").0.is_empty());
 }

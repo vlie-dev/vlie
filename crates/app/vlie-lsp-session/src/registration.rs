@@ -18,8 +18,8 @@
 
 use gen_lsp_types::{Registration, RegistrationParams, RegistrationRequest, ServerCapabilities};
 use serde_json::Value;
-use vlie_salsa::AvailabilityLevel;
 use vlie_ide_quick_fixes::fixes::FixRegistry;
+use vlie_salsa::AvailabilityLevel;
 
 use crate::capabilities::CapabilityFilter;
 use crate::server::ServerState;

@@ -8,7 +8,9 @@ use std::fmt::Write;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_analysis::symbol::{PropertyAccessor, property_accessors, property_of};
 use vlie_binary_declarations::kotlin_model::{JvmMemberSignature, KotlinMemberInfo};
-use vlie_binary_declarations::{ClassStub, MemberKind, MemberNullability, MemberStub, TypeArg, TypeRef};
+use vlie_binary_declarations::{
+    ClassStub, MemberKind, MemberNullability, MemberStub, TypeArg, TypeRef,
+};
 
 /// The exact member key in its archive and the optional shared usage key.
 pub(super) fn keys(
@@ -255,7 +257,9 @@ impl<'a> MetadataErasure<'a> {
         returns: bool,
         out: &mut String,
     ) {
-        use vlie_binary_declarations::kotlin_model::{KotlinClassifier, KotlinTypeProjection, KotlinVariance};
+        use vlie_binary_declarations::kotlin_model::{
+            KotlinClassifier, KotlinTypeProjection, KotlinVariance,
+        };
         match &ty.classifier {
             KotlinClassifier::Class(name) if name == "kotlin.Array" => {
                 out.push('[');

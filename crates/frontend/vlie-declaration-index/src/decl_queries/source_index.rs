@@ -10,12 +10,11 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
+use super::{
+    ClassViewKey, class_copy_from, class_copy_in, is_friend_archive, type_decl_in, visible_types,
+};
 use vlie_declaration_visibility::{compilation_id_distance, filter_module_visible};
 use vlie_workspace_type_index::{TypeIndex, workspace_type_index};
-use super::{
-    ClassViewKey, class_copy_from, class_copy_in, is_friend_archive, type_decl_in,
-    visible_types,
-};
 
 /// The workspace type index as one file sees it (ADR-0387): every lookup
 /// returns only the declarations the file's module can see, best first.

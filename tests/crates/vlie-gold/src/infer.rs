@@ -6,11 +6,11 @@
 use std::fmt::Write;
 
 use vlie_core::Language;
-use vlie_item_tree::Item;
 use vlie_declaration_types::ItemLoc;
 use vlie_diagnostics::Diagnostic;
 use vlie_hir_queries::{Body, BodySourceMap, Expr, FunctionLoc, InferenceResult};
 use vlie_inference_bodies::inference;
+use vlie_item_tree::Item;
 use vlie_salsa::{FileId, SourceFile, TestDb, TypeId};
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
@@ -54,7 +54,9 @@ pub fn run(
                     );
                     let bwsm = vlie_hir_queries::function_body(db.db(), func);
                     let result = inference(db.db(), func);
-                    diags.extend(result.diagnostics_at(vlie_hir_queries::body_base_offset(db.db(), func)));
+                    diags.extend(
+                        result.diagnostics_at(vlie_hir_queries::body_base_offset(db.db(), func)),
+                    );
                     sections.push(format_inference_section(
                         db.db(),
                         &format!("{cls_name}.{fn_name}"),
@@ -71,7 +73,9 @@ pub fn run(
                     FunctionLoc::of_member(db.db(), file_id, ItemLoc::top_level(top_idx as u32), 0);
                 let bwsm = vlie_hir_queries::function_body(db.db(), func);
                 let result = inference(db.db(), func);
-                diags.extend(result.diagnostics_at(vlie_hir_queries::body_base_offset(db.db(), func)));
+                diags.extend(
+                    result.diagnostics_at(vlie_hir_queries::body_base_offset(db.db(), func)),
+                );
                 sections.push(format_inference_section(
                     db.db(),
                     f.name.as_str(),

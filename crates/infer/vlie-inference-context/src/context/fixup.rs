@@ -164,8 +164,9 @@ impl<'db> InferenceContext<'db> {
                         let name = if pending.owner == self.func {
                             self.bwsm.body.bindings[pending.binding].name.clone()
                         } else {
-                            vlie_hir_queries::function_body(db, pending.owner).body.bindings
-                                [pending.binding]
+                            vlie_hir_queries::function_body(db, pending.owner)
+                                .body
+                                .bindings[pending.binding]
                                 .name
                                 .clone()
                         };
@@ -275,10 +276,12 @@ impl<'db> InferenceContext<'db> {
                 .iter()
                 .filter_map(|(id, resolved)| {
                     let def_id = match resolved {
-                        vlie_name_resolution::ResolvedName::Local(b) => Some(DefId::new(DefKind::Local {
-                            body_owner: self.func,
-                            binding: *b,
-                        })),
+                        vlie_name_resolution::ResolvedName::Local(b) => {
+                            Some(DefId::new(DefKind::Local {
+                                body_owner: self.func,
+                                binding: *b,
+                            }))
+                        }
                         vlie_name_resolution::ResolvedName::Captured { owner, binding } => {
                             Some(DefId::new(DefKind::Local {
                                 body_owner: *owner,
@@ -442,10 +445,11 @@ impl<'db> InferenceContext<'db> {
                                 receiver: owner,
                                 member_index,
                             } => Some((owner, member_index)),
-                            vlie_name_resolution::ResolvedName::TopLevelFn { file, item_index } => db
-                                .lookup_file(file)
-                                .and_then(|sf| vlie_declaration_index::source_facade(db, sf))
-                                .map(|facade| (facade, item_index)),
+                            vlie_name_resolution::ResolvedName::TopLevelFn { file, item_index } => {
+                                db.lookup_file(file)
+                                    .and_then(|sf| vlie_declaration_index::source_facade(db, sf))
+                                    .map(|facade| (facade, item_index))
+                            }
                             _ => None,
                         };
                         if let Some((owner, index)) = member {
@@ -782,7 +786,12 @@ impl<'db> InferenceContext<'db> {
     }
 
     fn captured_initializer_state(
-        facts: impl Iterator<Item = (vlie_hir_queries::NarrowTarget<'db>, vlie_hir_queries::Narrowing<'db>)>,
+        facts: impl Iterator<
+            Item = (
+                vlie_hir_queries::NarrowTarget<'db>,
+                vlie_hir_queries::Narrowing<'db>,
+            ),
+        >,
         aliases: vlie_hir_queries::ValueAliases<'db>,
     ) -> vlie_hir_queries::InitializerFlow<'db> {
         let facts = facts
@@ -1151,7 +1160,9 @@ pub(super) fn lambda_result_expressions<'db>(
 
 /// Every expression of `body` whose value a Kotlin branching expression can
 /// have: the last expression of a block, and the block itself.
-pub(super) fn branch_result_expressions<'db>(body: &vlie_hir_queries::Body<'db>) -> FxHashSet<ExprId<'db>> {
+pub(super) fn branch_result_expressions<'db>(
+    body: &vlie_hir_queries::Body<'db>,
+) -> FxHashSet<ExprId<'db>> {
     use vlie_hir_queries::Expr;
     let mut results = FxHashSet::default();
     let mut work: Vec<ExprId<'db>> = Vec::new();

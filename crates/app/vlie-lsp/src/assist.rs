@@ -60,7 +60,8 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<HoverRequest, _>(|state, params| {
         let at = params.text_document_position_params;
         let position = at.position;
-        let shown = |found: vlie_ide_declaration_rendering::HoverResult, text: &crate::structure::Text| Hover {
+        let shown = |found: vlie_ide_declaration_rendering::HoverResult,
+                     text: &crate::structure::Text| Hover {
             contents: Contents::MarkupContent(markdown(found.markdown)),
             range: Some(text.range(found.range)),
         };
@@ -109,7 +110,10 @@ pub fn register(router: &mut Router<ServerState>) {
 }
 
 /// `help` as a client with the capabilities `negotiated` reads it.
-fn signature_help(help: vlie_ide_signature::SignatureHelp, negotiated: &Negotiated) -> SignatureHelp {
+fn signature_help(
+    help: vlie_ide_signature::SignatureHelp,
+    negotiated: &Negotiated,
+) -> SignatureHelp {
     let per_signature = negotiated.signature_active_parameter;
     let null_active = negotiated.signature_null_active_parameter;
     let offsets = negotiated.signature_label_offsets;

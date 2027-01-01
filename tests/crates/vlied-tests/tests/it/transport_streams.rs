@@ -12,7 +12,7 @@ use vlie::daemon::{CHUNK, INPUT_WINDOW};
 use vlie_ipc::{Message, StreamKind};
 use vlie_sync_dispatch::path_map::{PathMap, SessionPaths};
 use vlied_transport::path_stream::{Direction, LspStream};
-use vlied_transport::streams::{ANSWERS, OUTBOX, ClientStream, OutputTranslation, feed, pump};
+use vlied_transport::streams::{ANSWERS, ClientStream, OUTBOX, OutputTranslation, feed, pump};
 
 struct UnreadableOutput;
 

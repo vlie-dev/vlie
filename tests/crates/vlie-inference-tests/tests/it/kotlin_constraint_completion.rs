@@ -5,12 +5,12 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::TestDb;
 use vlie_type_model::{InferVarFlavour, IntegerConstant, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_constraints_kotlin::completion::compute_completion_mode;
-use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::bounds::{Bound, BoundSource};
 use vlie_inference_constraints::{
     CompletionMode, Constraint, InferenceSession, KotlinCompletionMode, Rel,
 };
+use vlie_inference_constraints_kotlin::KotlinPolicy;
+use vlie_inference_constraints_kotlin::completion::compute_completion_mode;
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -423,7 +423,7 @@ fn kotlin_until_first_lambda_mode_resolves_forks_fixes_inputs_and_holds_non_func
 /// pinning them to `Error`.
 #[test]
 fn kotlin_pcla_postponed_call_mode_resolves_forks_fixes_constrained_and_leaves_unconstrained_open()
- {
+{
     let mut db = TestDb::new();
     let (_, file_id) = db.add_kotlin(
         "open class Animal

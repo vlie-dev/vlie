@@ -542,4 +542,3 @@ fn search_library_sources(
         }
     }
 }
-

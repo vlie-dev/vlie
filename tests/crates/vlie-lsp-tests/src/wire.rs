@@ -256,10 +256,7 @@ async fn read_frames(
 /// Hold `db` until a write cancels it, telling `started` first. A run
 /// still holding it after 30 s returns, so a broken test fails rather
 /// than hangs.
-pub fn hold_until_cancelled(
-    db: &vlie_salsa::VlieDatabase,
-    started: &std::sync::mpsc::Sender<()>,
-) {
+pub fn hold_until_cancelled(db: &vlie_salsa::VlieDatabase, started: &std::sync::mpsc::Sender<()>) {
     use salsa::Database;
 
     let _ = started.send(());
@@ -269,4 +266,3 @@ pub fn hold_until_cancelled(
         std::thread::sleep(Duration::from_millis(1));
     }
 }
-

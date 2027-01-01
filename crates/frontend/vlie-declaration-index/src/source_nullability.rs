@@ -16,9 +16,14 @@ use vlie_type_model::mapping::{
     nullability_annotation_family,
 };
 
+use crate::{
+    ClassViewKey, class_item_for_fqn, classpath_type_id_from, visible_types, workspace_type_index,
+};
 use vlie_item_tree::queries::item_tree;
-use vlie_item_tree::{Annotation, ClassItem, ImportItem, Item, ItemTree, MemberItem, Name, ParamItem, TypeParam, TypeRef, Visibility};
-use crate::{ClassViewKey, class_item_for_fqn, classpath_type_id_from, visible_types, workspace_type_index};
+use vlie_item_tree::{
+    Annotation, ClassItem, ImportItem, Item, ItemTree, MemberItem, Name, ParamItem, TypeParam,
+    TypeRef, Visibility,
+};
 
 /// The Java source declaration view, with nullability classified only after
 /// the file's annotation names can be resolved. It preserves the written

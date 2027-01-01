@@ -266,8 +266,9 @@ pub(crate) fn run_command(
                              `vlie sync --resync`."
                         ));
                     }
-                    if let Some(captured) = vlie_sync_dispatch::sync::capture::load_captured(&project_dir)
-                        .and_then(|captured| captured.report())
+                    if let Some(captured) =
+                        vlie_sync_dispatch::sync::capture::load_captured(&project_dir)
+                            .and_then(|captured| captured.report())
                     {
                         report(format_args!("Warning: {}", project_cli::plain(&captured)));
                     }
@@ -436,7 +437,10 @@ pub(crate) fn run_command(
             if agent_hook
                 && ((!daemon_call && handoff.daemon_process.is_none())
                     || !vlie_sync_dispatch::is_workspace_trusted(&project_dir)
-                    || !matches!(vlie_sync_dispatch::load_project_config(&project_dir), Ok(Some(_))))
+                    || !matches!(
+                        vlie_sync_dispatch::load_project_config(&project_dir),
+                        Ok(Some(_))
+                    ))
             {
                 return 0;
             }

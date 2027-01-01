@@ -3,8 +3,8 @@
 
 //! Filesystem operations used by development tooling.
 
-use std::path::Path;
 use anyhow::{Context, Result};
+use std::path::Path;
 
 /// Copies the directory `from` to `to`, which must not exist yet.
 pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
@@ -21,4 +21,3 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     }
     Ok(())
 }
-

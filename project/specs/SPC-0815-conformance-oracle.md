@@ -316,9 +316,9 @@ recorded as `not run`, in every mode that writes `versions`.
 `REQ-6043, REQ-6044`) reads upstream Kotlin compiler diagnostic tests in
 place from the local cache using `vlie_fixtures::parse_kotlin_testdata`.
 `crates/tools/vlie-fixtures/src/kotlin_testdata.rs` is the single
-`testData` parser and marker stripper shared by both `vlie-source-conformance-corpus`
-(`check_common.rs`) and `vlie-fixtures` (`kotlin_testdata.rs`) to
-prevent section and directive drift:
+`testData` parser and marker stripper shared by both
+`vlie-source-conformance-corpus` (`check_common.rs`) and `vlie-fixtures`
+(`kotlin_testdata.rs`) to prevent section and directive drift:
 
 - Strips `<!NAME!>` and `<!NAME;... !>` diagnostic markers from `.kt`
   files.
@@ -401,10 +401,10 @@ prevent section and directive drift:
 
 `--project <dir>...` (`crates/tools/vlie-oracle/src/oracle/project.rs`)
 compares synced Java projects against `javac` by planning compilations
-directly from `.vlie/project.json` through `vlie_sync_dispatch` rather than
-invoking Maven or Gradle builds directly, so the oracle cannot drift
-from `vlie sync`, avoids running build or test plugins offline, and
-keeps compiler diagnostics cleanly separated from build output:
+directly from `.vlie/project.json` through `vlie_sync_dispatch` rather
+than invoking Maven or Gradle builds directly, so the oracle cannot
+drift from `vlie sync`, avoids running build or test plugins offline,
+and keeps compiler diagnostics cleanly separated from build output:
 
 - **Compilation planning and order (`REQ-9789`).** Builds a dependency
   graph over every module's effective compilations (main, test, and

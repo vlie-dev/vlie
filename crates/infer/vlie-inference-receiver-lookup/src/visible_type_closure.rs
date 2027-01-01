@@ -42,7 +42,8 @@ pub fn consumer_visible_type<'db>(
             .lookup(&fqn.package, name)
             .len()
             > 1
-        && let Some(visible) = vlie_declaration_index::resolve_type_id_from(db, ctx.file, &fqn.package, name)
+        && let Some(visible) =
+            vlie_declaration_index::resolve_type_id_from(db, ctx.file, &fqn.package, name)
         && visible != *base
     {
         return Type::new(

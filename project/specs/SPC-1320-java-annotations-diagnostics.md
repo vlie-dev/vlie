@@ -62,8 +62,9 @@ states:
   (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint
   `varargs`).
 - **Emitting crates**:
-- `vlie-analysis-annotations-java` (`annotations.rs`, `annotation_values.rs`,
-  `deprecation.rs`), `vlie-analysis-declarations-java` (`redeclaration.rs`):
+- `vlie-analysis-annotations-java` (`annotations.rs`,
+  `annotation_values.rs`, `deprecation.rs`),
+  `vlie-analysis-declarations-java` (`redeclaration.rs`):
   `J15001`–`J15015`, `J15017` (on `package-info.java`),
   `J15019`–`J15035`, `J15040`, `J15041`.
 - `vlie-syntax-check-java` (`deprecation.rs`, `varargs.rs`,
@@ -90,11 +91,11 @@ missing element values in array initializers.
 
 - **Stage split**:
 - Parser error: `J15042` (`vlie-parse-queries`).
-- CST validator checks (`vlie-parse-queries`): `J15016` (lint `dep-ann`),
-  `J15017` (lint `deprecation`, for local variables, formal parameters,
-  catch parameters, and enhanced `for` variables), `J15018` (lint
-  `varargs`), and `J15036`–`J15039`, `J15043`, and `J15044`. `J15038`
-  carries `stage = Parser` because javac's parser reports it.
+- CST validator checks (`vlie-parse-queries`): `J15016` (lint
+  `dep-ann`), `J15017` (lint `deprecation`, for local variables, formal
+  parameters, catch parameters, and enhanced `for` variables), `J15018`
+  (lint `varargs`), and `J15036`–`J15039`, `J15043`, and `J15044`.
+  `J15038` carries `stage = Parser` because javac's parser reports it.
 - Semantic analysis checks (`vlie-analysis`): `J15001`–`J15015`,
   `J15017` on `package-info.java` (`IneffectivePackageDeprecationCheck`,
   which checks the file name and resolves `java.lang.Deprecated`),

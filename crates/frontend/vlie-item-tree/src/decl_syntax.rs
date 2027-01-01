@@ -258,7 +258,10 @@ mod tests {
 
     fn root(text: &str, language: Language, mode: ParseMode) -> SyntaxNode {
         match language {
-            Language::Java => vlie_parse_queries::parse_java(text, mode).tree().syntax().clone(),
+            Language::Java => vlie_parse_queries::parse_java(text, mode)
+                .tree()
+                .syntax()
+                .clone(),
             _ => vlie_parse_queries::parse_kotlin(text, mode)
                 .tree()
                 .syntax()

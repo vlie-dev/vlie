@@ -136,9 +136,14 @@ pub fn kotlin_super_candidates<'db>(
     if calls_any_method {
         declared.retain(|&t| !inherited_method_closure(db, view, t).is_interface(t));
         if declared.is_empty() {
-            return vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")
-                .into_iter()
-                .collect();
+            return vlie_declaration_index::resolve_type_id_in_view(
+                db,
+                view,
+                "java.lang",
+                "Object",
+            )
+            .into_iter()
+            .collect();
         }
     }
     declared
@@ -214,7 +219,8 @@ fn property_may_be_callable<'db>(
         | vlie_item_tree::TypeRef::Error => true,
         vlie_item_tree::TypeRef::Primitive(_) | vlie_item_tree::TypeRef::Array { .. } => false,
         vlie_item_tree::TypeRef::Named { .. } => {
-            let Some(tid) = vlie_name_resolution::resolve_type_ref_in_class_in(db, view, owner, &type_ref)
+            let Some(tid) =
+                vlie_name_resolution::resolve_type_ref_in_class_in(db, view, owner, &type_ref)
             else {
                 // May be a type parameter or typealias to a function type.
                 return true;
@@ -370,13 +376,15 @@ fn effective_declarations<'db>(
                     if language.is_kotlin() && is_any && !call.calls_any_method(name.as_str()) {
                         continue;
                     }
-                    MemberSig::Method(vlie_type_relations::member_parameters::erased_parameter_names(
-                        db,
-                        view,
-                        start,
-                        owner,
-                        member.member_index,
-                    ))
+                    MemberSig::Method(
+                        vlie_type_relations::member_parameters::erased_parameter_names(
+                            db,
+                            view,
+                            start,
+                            owner,
+                            member.member_index,
+                        ),
+                    )
                 }
                 MemberDeclKind::Property {
                     has_custom_getter,
@@ -426,7 +434,8 @@ fn effective_declarations<'db>(
         }
         if language.is_kotlin()
             && matches!(access, SuperAccess::Call { .. })
-            && let Some(java) = vlie_type_views::kotlin_view::mapped_java_member_class(db, view, owner)
+            && let Some(java) =
+                vlie_type_views::kotlin_view::mapped_java_member_class(db, view, owner)
         {
             let decl = vlie_declaration_index::type_decl_in(db, view, java);
             for member in decl.members_named_in(db, Language::Java, name).iter() {
@@ -521,7 +530,12 @@ pub fn delegated_interfaces<'db>(
         item.delegates
             .iter()
             .filter_map(|delegate| {
-                vlie_name_resolution::resolve_type_ref_in_class_in(db, view.declared(), owner, delegate)
+                vlie_name_resolution::resolve_type_ref_in_class_in(
+                    db,
+                    view.declared(),
+                    owner,
+                    delegate,
+                )
             })
             .collect()
     })

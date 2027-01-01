@@ -43,7 +43,9 @@ fn kotlin_reads_java_primitives_with_modeled_builtins_without_stdlib() {
     let view = ClassViewKey::POOL;
     for primitive in PrimitiveType::ALL {
         let name = primitive.kotlin_name();
-        assert!(vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", name).is_none());
+        assert!(
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", name).is_none()
+        );
         let expected = vlie_declaration_index::kotlin_builtin_type_id(db, name).unwrap();
         assert_eq!(expected.origin(db), vlie_salsa::DeclOrigin::Error);
         let jvm = Type::new_primitive(db, primitive);
@@ -131,7 +133,8 @@ fn kotlin_reads_java_int_as_the_builtin_visible_in_its_compilation() {
     for (file, declaration) in [(hidden, hidden), (reader, visible)] {
         let view = ClassViewKey::of_file(db, file);
         assert_ne!(view, ClassViewKey::POOL);
-        let expected = vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", "Int").unwrap();
+        let expected =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", "Int").unwrap();
         assert_eq!(
             expected.origin(db),
             vlie_salsa::DeclOrigin::Source(declaration)

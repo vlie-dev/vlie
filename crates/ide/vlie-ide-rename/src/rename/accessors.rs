@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_item_tree::{PrimitiveType, TypeRef};
 use vlie_hir_queries::{Expr, Pat, Stmt};
+use vlie_item_tree::{PrimitiveType, TypeRef};
 
 use super::*;
 

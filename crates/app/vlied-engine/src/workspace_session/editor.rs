@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vlie_lsp_scheduling::gates::GateMark;
 use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError};
+use vlie_lsp_scheduling::gates::GateMark;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -220,7 +220,8 @@ impl WorkspaceSession {
                 classpath_prefetch: Default::default(),
                 classpath_prefetch_joined: false,
                 analysis: started.elapsed(),
-                stub_decode: vlie_library_index::stub_decode_elapsed().saturating_sub(decode_before),
+                stub_decode: vlie_library_index::stub_decode_elapsed()
+                    .saturating_sub(decode_before),
                 jobs: jobs.threads(),
             },
             stats,
@@ -321,10 +322,10 @@ impl Reads {
     }
 
     fn cancellation(&self) -> SessionError {
-        self.0
-            .borrow()
-            .as_ref()
-            .map_or(SessionError::RevisionChanged, SessionError::revision_cancellation)
+        self.0.borrow().as_ref().map_or(
+            SessionError::RevisionChanged,
+            SessionError::revision_cancellation,
+        )
     }
 }
 

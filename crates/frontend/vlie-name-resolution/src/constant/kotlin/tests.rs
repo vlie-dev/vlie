@@ -67,7 +67,12 @@ fn kotlin_string_concat_folds_many_parts_linearly() {
     let (sf, _) = db.add_kotlin("const val X = \"a\"\n");
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let mut bwsm = (*vlie_hir_queries::function_body(db, func)).clone();
     let lit = bwsm.body.body_expr.unwrap();
     let part_expr = match &bwsm.body.exprs[lit] {
@@ -101,7 +106,12 @@ fn kotlin_string_concat_past_the_kept_length_copies_no_more_units() {
     let (sf, _) = db.add_kotlin("const val X = \"a\"\n");
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let mut bwsm = (*vlie_hir_queries::function_body(db, func)).clone();
     let half = "ab".repeat(MAX_KEPT_UNITS / 4);
     let parts: Box<[ExprId<'_>]> = [half.as_str(), half.as_str(), "c", "d"]

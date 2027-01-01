@@ -296,8 +296,9 @@ impl<'db> ClassReader<'db> {
     }
 
     fn method(&self, id: MemberId<'db>) -> Member<'db> {
-        let variables = vlie_inference_bodies::method_type_param_names(self.db, self.view, id.owner, id.index)
-            .unwrap_or_default();
+        let variables =
+            vlie_inference_bodies::method_type_param_names(self.db, self.view, id.owner, id.index)
+                .unwrap_or_default();
         Member { id, variables }
     }
 
@@ -512,7 +513,8 @@ impl<'db> ClassReader<'db> {
         if !matches!(owner.origin(db), DeclOrigin::Bytecode | DeclOrigin::Error) {
             return None;
         }
-        let base = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, self.view, name.as_str())?;
+        let base =
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, self.view, name.as_str())?;
         let package = base.fqn(db).package;
         let named = qualifier.iter().map(|segment| segment.as_str());
         named.eq(package.split('.')).then(|| {
@@ -567,7 +569,8 @@ impl<'db> ClassReader<'db> {
                 let mut seen = FxHashSet::default();
                 let mut position = position;
                 loop {
-                    let bounds = vlie_inference_bodies::type_parameter_upper_bounds(db, view, own, position);
+                    let bounds =
+                        vlie_inference_bodies::type_parameter_upper_bounds(db, view, own, position);
                     let bound = bounds.first().copied()?;
                     match bound.kind(db) {
                         TypeKind::TypeParam { owner, index } if *owner == own => {
@@ -672,7 +675,8 @@ impl<'db> ClassReader<'db> {
     /// Whether the reading class is declared within `scope`, whose type
     /// variables it then names itself.
     fn is_within(&self, scope: TypeId<'db>) -> bool {
-        let around = |class: &TypeId<'db>| vlie_inference_bodies::lexically_enclosing_class(self.db, *class);
+        let around =
+            |class: &TypeId<'db>| vlie_inference_bodies::lexically_enclosing_class(self.db, *class);
         std::iter::successors(Some(self.class), around).any(|class| class == scope)
     }
 
@@ -688,8 +692,9 @@ impl<'db> ClassReader<'db> {
             match ty.kind(db) {
                 TypeKind::TypeParam { owner, index } => {
                     variable.get_or_insert(Variable::Of(*owner, *index));
-                    let bounds =
-                        vlie_inference_bodies::type_parameter_upper_bounds(db, self.view, *owner, *index);
+                    let bounds = vlie_inference_bodies::type_parameter_upper_bounds(
+                        db, self.view, *owner, *index,
+                    );
                     match bounds.first() {
                         Some(&bound) if seen.insert(ty) => (ty, boxed) = (bound, true),
                         _ => break Some("Ljava/lang/Object;".to_owned()),

@@ -59,7 +59,8 @@ pub fn inline_values(
             switch,
         )
     };
-    let scopes = vlie_name_resolution::completion::scopes_in_force(db, &fim, func, &body, &is_enhanced);
+    let scopes =
+        vlie_name_resolution::completion::scopes_in_force(db, &fim, func, &body, &is_enhanced);
     let mut visible = FxHashMap::default();
     for (_, data) in scopes.enclosing(scope) {
         for &binding in &data.bindings {

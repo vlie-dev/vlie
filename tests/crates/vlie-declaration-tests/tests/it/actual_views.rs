@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use salsa::Setter;
 use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
 
-use vlie_declaration_index::{ClassViewKey, ScopedTypeIndex, canonical_in_view, workspace_type_index};
+use vlie_declaration_index::{
+    ClassViewKey, ScopedTypeIndex, canonical_in_view, workspace_type_index,
+};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 fn id(name: &str) -> CompilationId {

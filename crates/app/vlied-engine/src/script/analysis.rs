@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use vlie_core::FileId;
-use vlie_sync_dispatch::path_map::SessionPaths;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
-use vlie_ide_edit::transaction::RefactoringTransaction;
+use vlie_sync_dispatch::path_map::SessionPaths;
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
 
@@ -187,9 +187,10 @@ impl Analysis for CheckAnalysis {
             if incomplete.contains(&self.vfs.file_of(report.unit.file_id(db))) {
                 continue;
             }
-            let diagnostics = vlie_ide_diagnostic_reports::report_view(db, report, Some(self.config))
-                .map(|(diagnostic, _)| diagnostic)
-                .collect::<Vec<_>>();
+            let diagnostics =
+                vlie_ide_diagnostic_reports::report_view(db, report, Some(self.config))
+                    .map(|(diagnostic, _)| diagnostic)
+                    .collect::<Vec<_>>();
             let options = self.format_options(db, report.unit.file_id(db));
             let fixes = vlie_ide_quick_fixes::fixes::resolve_quick_fixes(
                 db,
@@ -219,14 +220,16 @@ impl Analysis for CheckAnalysis {
         db: &VlieDatabase,
         file: FileId,
     ) -> vlie_ide_edit::formatting::FormatOptions {
-        db.lookup_file(file)
-            .map_or_else(vlie_ide_edit::formatting::FormatOptions::default, |file| {
+        db.lookup_file(file).map_or_else(
+            vlie_ide_edit::formatting::FormatOptions::default,
+            |file| {
                 vlied_format::options_or_default(
                     &self.settings.formats,
                     &vlie_core::path_from_logical(file.path(db).as_str()),
                     file.language(db),
                 )
-            })
+            },
+        )
     }
 
     fn checked(&self, db: &VlieDatabase, files: Vec<FileId>) -> Vec<FileId> {

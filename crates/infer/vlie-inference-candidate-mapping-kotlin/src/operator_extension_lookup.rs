@@ -123,7 +123,11 @@ pub fn overrides_operator<'db>(
                     let sup_params: Vec<Type<'db>> = sup
                         .params
                         .iter()
-                        .map(|&param| vlie_inference_type_attribution::application_diagnostics::erasure(ctx, param))
+                        .map(|&param| {
+                            vlie_inference_type_attribution::application_diagnostics::erasure(
+                                ctx, param,
+                            )
+                        })
                         .collect();
                     crate::kotlin_receiver_members::same_override_parameters(
                         ctx,

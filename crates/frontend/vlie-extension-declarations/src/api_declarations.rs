@@ -11,18 +11,22 @@
 //! are currently limited to `Deprecated`.
 
 use smol_str::format_smolstr;
+use vlie_binary_declarations::kotlin_model::{
+    KotlinFunction, KotlinMemberInfo, KotlinValueParameter,
+};
 use vlie_extension_abi as api;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
-use vlie_binary_declarations::kotlin_model::{KotlinFunction, KotlinMemberInfo, KotlinValueParameter};
 
 use crate::api_model::{
     FileContext, access, api_type, class_decl, item_declaration, member_declaration, modality,
     modifier_names,
 };
-use vlie_declaration_types::{DeclKind, MemberDecl, MemberDeclKind};
 use vlie_declaration_index::decl_provider::TypeDecl;
 use vlie_declaration_index::decl_queries::{ClassViewKey, type_decl_in};
-use vlie_declaration_types::{TypeParamDecl, kotlin_metadata_type_ref, stub_type_ref_to_def_type_ref};
+use vlie_declaration_types::{DeclKind, MemberDecl, MemberDeclKind};
+use vlie_declaration_types::{
+    TypeParamDecl, kotlin_metadata_type_ref, stub_type_ref_to_def_type_ref,
+};
 use vlie_item_tree::TypeRef;
 
 /// The type `tid` declares, as `view` reads its library copy, or `None` for
@@ -529,8 +533,9 @@ mod tests {
         use std::collections::BTreeMap;
         use std::io::Write;
 
-        let fixture_jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
+        let fixture_jar = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar",
+        );
         let mut reader = vlie_binary_archives::JarReader::from_path(&fixture_jar).unwrap();
         let box_bytes = reader.read_class_bytes("com/example/Box.class").unwrap();
         let lid_bytes = reader

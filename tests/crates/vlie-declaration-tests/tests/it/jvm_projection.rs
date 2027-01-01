@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vlie_declarations_kotlin::jvm_projection::{JvmProjection, KotlinDecl, jvm_projection};
 use vlie_declaration_types::ItemLoc;
+use vlie_declarations_kotlin::jvm_projection::{JvmProjection, KotlinDecl, jvm_projection};
 use vlie_item_tree::item_tree::{
     ClassItem, ClassKind, FieldItem, FunctionItem, Item, ItemTree, MemberItem, Modifiers, Name,
     Nullability, PrimitiveType, TypeRef, WildcardBound,

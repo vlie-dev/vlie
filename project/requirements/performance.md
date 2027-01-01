@@ -1419,7 +1419,8 @@ values outside the active debug stop.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
+- tests:
+  [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
   crates/tools/vlie-bench-servers/src/servers/scenarios/completion.rs]
 
 A server comparison MUST fail a completion scenario check only for
@@ -1439,7 +1440,8 @@ ranking behavior.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
+- tests:
+  [tests/crates/vlie-bench-harness-tests/tests/public_api/facts_positions_api.rs,
   crates/tools/vlie-bench-harness/src/facts/oracle_tests.rs]
 
 A server comparison MUST request linked editing ranges

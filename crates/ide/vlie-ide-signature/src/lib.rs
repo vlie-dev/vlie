@@ -12,11 +12,11 @@ use vlie_test_support as _;
 
 use rowan::TextSize;
 use smol_str::SmolStr;
-use vlie_core::Language;
 use vlie_binary_declarations::KotlinValueParam;
+use vlie_core::Language;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{
     AvailabilityLevel, Db, DeclOrigin, SourceFile, TypeId, VlieDatabase, WellKnownType,
@@ -24,8 +24,10 @@ use vlie_salsa::{
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
+use vlie_ide_declaration_rendering::render::{
+    TypeArguments, array_element, kotlin_identifier, parameter_text,
+};
 use vlie_ide_symbol_queries::access::Access;
-use vlie_ide_declaration_rendering::render::{TypeArguments, array_element, kotlin_identifier, parameter_text};
 
 use arguments::{Arguments, Lambda, Parameters, active_overload};
 use candidates::MemberCall;
@@ -33,8 +35,8 @@ use instantiate::Instantiation;
 
 pub use arguments::call_of;
 pub use candidates::{Call, call_resolution};
-pub use vlie_ide_symbol_queries::callables::call_member;
 pub use vlie_ide_declaration_rendering::render::{call_parameters, take_kotlin_names};
+pub use vlie_ide_symbol_queries::callables::call_member;
 
 mod annotations;
 mod arguments;
@@ -213,7 +215,8 @@ fn default_constructor<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Overl
     let name = owner.fqn_ref(db).class_path.last()?.as_str();
     let mut signature = render_signature(name, &[], None, true, &TypeArguments::default());
     signature.documentation =
-        vlie_ide_declaration_rendering::hover::source_documentation(db, &DefKind::Type(owner)).map(|doc| doc.to_string());
+        vlie_ide_declaration_rendering::hover::source_documentation(db, &DefKind::Type(owner))
+            .map(|doc| doc.to_string());
     Some(Overload {
         signature,
         parameters: Parameters::new(Vec::new(), Lambda::Refused),
@@ -236,8 +239,11 @@ fn declared_parameters<'db>(
         Some(func) => vlie_inference_bodies::kotlin_value_parameters(db, func, &[member])
             .pop()
             .flatten(),
-        None if kotlin && vlie_ide_symbol_queries::spelling::declared_in_kotlin(db, member.owner) => {
-            let defaults = vlie_ide_declaration_rendering::render::parameters_with_default(db, view, member);
+        None if kotlin
+            && vlie_ide_symbol_queries::spelling::declared_in_kotlin(db, member.owner) =>
+        {
+            let defaults =
+                vlie_ide_declaration_rendering::render::parameters_with_default(db, view, member);
             Some(named_parameters(params, &defaults))
         }
         None => None,
@@ -285,7 +291,12 @@ fn declared_type_of<'db>(
         || Type::new_error(db),
         |source| {
             let imports = vlie_name_resolution::file_import_map(db, source);
-            vlie_inference_bodies::resolve_type_ref_with_owner(db, &imports, written, Some(member.owner))
+            vlie_inference_bodies::resolve_type_ref_with_owner(
+                db,
+                &imports,
+                written,
+                Some(member.owner),
+            )
         },
     )
 }
@@ -383,7 +394,11 @@ fn overload<'db>(
         _ => false,
     };
     let shared = render_full
-        .then(|| vlie_ide_declaration_rendering::render::member_signature(db, view, member, kotlin, &params, arguments))
+        .then(|| {
+            vlie_ide_declaration_rendering::render::member_signature(
+                db, view, member, kotlin, &params, arguments,
+            )
+        })
         .flatten();
     let mut signature = shared.unwrap_or_else(|| {
         // Java declares the array, Kotlin its element.
@@ -393,10 +408,12 @@ fn overload<'db>(
         let name = declared.as_deref().unwrap_or(&name);
         render_signature(name, &params, vararg, kotlin, arguments)
     });
-    signature.documentation =
-        vlie_ide_declaration_rendering::hover::source_documentation(db, &vlie_ide_symbol_queries::symbol::declared_symbol(db, view, &symbol))
-            .map(|doc| doc.to_string())
-            .or_else(|| vlie_ide_declaration_rendering::library::library_documentation(db, view, &symbol));
+    signature.documentation = vlie_ide_declaration_rendering::hover::source_documentation(
+        db,
+        &vlie_ide_symbol_queries::symbol::declared_symbol(db, view, &symbol),
+    )
+    .map(|doc| doc.to_string())
+    .or_else(|| vlie_ide_declaration_rendering::library::library_documentation(db, view, &symbol));
     Overload {
         signature,
         parameters,

@@ -43,8 +43,8 @@ states:
 
 ## Status
 
-| Aspect        | Current state                                                                                                                                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect        | Current state                                                                                                                                                                                                                                                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates | `crates/syntax/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/ide/vlie-ide-edit`, `crates/app/vlie-lsp`, `crates/workspace/vlie-project-model/src/format.rs`, `crates/app/vlied-format/src/lib.rs` |
 
 `vlie-formatter` implements per-file Java and Kotlin formatting outside
@@ -84,16 +84,16 @@ workers refuse `--changed-since` because it executes Git (`SPC-0755`).
 
 - **Strictly outside Salsa (`SPC-0110`)**:
   `crates/syntax/vlie-formatter` depends only on `vlie-core`,
-  `vlie-parse-queries`, `rowan`, `rustc-hash`, `smol_str`, `text-size`, and
-  `thiserror`. It defines no Salsa queries and never stores `rowan`
+  `vlie-parse-queries`, `rowan`, `rustc-hash`, `smol_str`, `text-size`,
+  and `thiserror`. It defines no Salsa queries and never stores `rowan`
   nodes across query boundaries.
-- **CST input from a snapshot**: `vlie-ide-edit` builds the root from the
-  tracked `vlie_parse_queries::queries::full_cst` result of a database snapshot
-  and passes it to the formatter, a plain function. Formatting is not
-  memoized as a tracked query, so `vlie lsp` formats the file again on
-  each request and keeps no formatting cache in Salsa (`REQ-1425`).
-  Formatting has no semantic information, so it makes no type-aware
-  layout choices.
+- **CST input from a snapshot**: `vlie-ide-edit` builds the root from
+  the tracked `vlie_parse_queries::queries::full_cst` result of a
+  database snapshot and passes it to the formatter, a plain function.
+  Formatting is not memoized as a tracked query, so `vlie lsp` formats
+  the file again on each request and keeps no formatting cache in Salsa
+  (`REQ-1425`). Formatting has no semantic information, so it makes no
+  type-aware layout choices.
 - **Language-agnostic printer
   (`crates/syntax/vlie-formatter/src/printer.rs`)**: The printer module
   contains no `SyntaxKind`, `Language::Java`, or `Language::Kotlin`
@@ -326,16 +326,17 @@ even when the parser wraps it in an `ERROR` node.
 
 `vlie-formatter` receives plain `FormatOptions` and reads no
 configuration.
-`vlie_sync_dispatch::FormatConfigs::resolve(language, path, editor)` produces
-them for one file from the built-in defaults, the editor's request
-options, `.editorconfig`, `.vlie.toml` `[format]`, and the file's
-language table, in that increasing order of precedence (`SPC-0770`
-defines the layers and keys). `vlie fmt` and `vlie-lsp` both call it, so
-`vlie fmt`, `textDocument/formatting`, `textDocument/rangeFormatting`,
-`textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and
-`textDocument/willSaveWaitUntil` give a file the same settings whenever
-the project sets them: the nearest `.vlie.toml` is found per file (after
-`.` and `..` components are removed), with user configuration fallback.
+`vlie_sync_dispatch::FormatConfigs::resolve(language, path, editor)`
+produces them for one file from the built-in defaults, the editor's
+request options, `.editorconfig`, `.vlie.toml` `[format]`, and the
+file's language table, in that increasing order of precedence
+(`SPC-0770` defines the layers and keys). `vlie fmt` and `vlie-lsp` both
+call it, so `vlie fmt`, `textDocument/formatting`,
+`textDocument/rangeFormatting`, `textDocument/rangesFormatting`,
+`textDocument/onTypeFormatting`, and `textDocument/willSaveWaitUntil`
+give a file the same settings whenever the project sets them: the
+nearest `.vlie.toml` is found per file (after `.` and `..` components
+are removed), with user configuration fallback.
 `vlie fmt --config <PATH>` selects one file for all targets.
 `vlie check`, `vlie fix`, and `vlie refactor` with `--config <PATH>` use
 the same explicit selection for generated edits. In any workspace folder
@@ -459,8 +460,8 @@ current entries (`SPC-0770`).
 - **LSP server (`crates/app/vlie-lsp/src/formatting.rs`,
   `registration.rs`, `server.rs`, `workspace.rs`)**:
 
-| LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `textDocument/formatting`        | Advertised at `Lexical` (`documentFormattingProvider: true`)                           | Formats workspace documents via `vlie_ide_edit::format` using the resolved per-file settings, with LSP `FormattingOptions` (`tabSize`, `insertSpaces`, optional whitespace fields) filling what neither `.vlie.toml` nor `.editorconfig` sets; returns `null` for library files |
 | `textDocument/rangeFormatting`   | Advertised at `Lexical` (`documentRangeFormattingProvider: {"rangesSupport": true}`)   | Formats the enclosing container via `vlie_ide_edit::format_range`; returns `null` for library files                                                                                                                                                                             |
 | `textDocument/rangesFormatting`  | Advertised via `documentRangeFormattingProvider.rangesSupport: true` (`REQ-9859`)      | `vlie_ide_edit::formatting::format_ranges` prints once and merges overlapping statement spans before slicing disjoint edits                                                                                                                                                     |

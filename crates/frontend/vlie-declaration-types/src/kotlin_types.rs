@@ -3,10 +3,13 @@
 
 //! Source-level declaration types decoded from Kotlin metadata.
 
-use vlie_binary_declarations::kotlin_model::{KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance};
-use vlie_item_tree::item_tree::{Name, Nullability, TypeRef, WildcardBound};
-use crate::bytecode_mapping::map_kotlin_variance;
 use crate::TypeParamDecl;
+use crate::bytecode_mapping::map_kotlin_variance;
+use vlie_binary_declarations::kotlin_model::{
+    KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
+    KotlinVariance,
+};
+use vlie_item_tree::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
 /// What Kotlin metadata declares a class-file member to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,4 +211,3 @@ pub fn declared(ty: &KotlinType) -> TypeRef {
         named
     }
 }
-

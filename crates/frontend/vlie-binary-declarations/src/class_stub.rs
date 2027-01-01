@@ -897,5 +897,3 @@ pub fn is_signature_polymorphic(
         None => false,
     }
 }
-
-

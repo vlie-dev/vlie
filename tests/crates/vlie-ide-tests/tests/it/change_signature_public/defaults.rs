@@ -16,12 +16,12 @@ use vlie_salsa::{
     LanguageVersions, PlatformArchive, TestDb,
 };
 
-use vlie_ide_change_signature::refactor_signature::change_signature_with_answers;
 use super::{assert_changes, assert_refuses};
 use vlie_formatter::FormatOptions;
+use vlie_ide_change_signature::refactor_signature::change_signature_with_answers;
+use vlie_ide_edit::transaction::{TransactionError, apply};
 use vlie_ide_symbol_queries::navigation::symbol_at;
 use vlie_ide_symbol_queries::symbol::SymbolId;
-use vlie_ide_edit::transaction::{TransactionError, apply};
 
 /// A method `f()` with a Java caller in its class and another in the package.
 const JAVA: &str = "\

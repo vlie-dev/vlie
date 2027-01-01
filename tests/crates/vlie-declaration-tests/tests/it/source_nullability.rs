@@ -4,8 +4,11 @@
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability::{self, NotNull, Nullable, Unknown};
 
+use vlie_declaration_index::{
+    normalize_java_class_declaration, normalize_java_member_declarations,
+    normalized_java_declarations, source_declarations,
+};
 use vlie_item_tree::{Item, MemberItem, TypeRef};
-use vlie_declaration_index::{normalize_java_class_declaration, normalize_java_member_declarations, normalized_java_declarations, source_declarations};
 
 fn nullability(ty: &TypeRef) -> Nullability {
     let TypeRef::Named { nullable, .. } = ty.unannotated() else {
@@ -331,8 +334,6 @@ fn type_use_nullability_preserves_position_and_precedence() {
     assert_eq!(nullability(field("conflicting")), NotNull);
 }
 
-
-
 #[test]
 fn candidate_scan_finds_type_use_only_and_shares_unmodified_classes() {
     let mut db = TestDb::new();
@@ -447,7 +448,11 @@ fn java_nullability_three_state_method_field_and_param() {
     // The raw tree preserves written annotations without resolving them.
     // The shared declaration view classifies their resolved names.
     for (tree, nullable, non_null) in [
-        (vlie_item_tree::queries::item_tree(db.db(), file), Unknown, Unknown),
+        (
+            vlie_item_tree::queries::item_tree(db.db(), file),
+            Unknown,
+            Unknown,
+        ),
         (source_declarations(db.db(), file), Nullable, NotNull),
     ] {
         let Item::Class(class) = &tree.items[0] else {

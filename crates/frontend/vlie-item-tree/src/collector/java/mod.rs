@@ -720,6 +720,4 @@ mod tests {
         };
         assert_eq!(permit_names(with_body), vec!["EnumSub"]);
     }
-
-
 }

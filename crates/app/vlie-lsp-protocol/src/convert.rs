@@ -18,9 +18,9 @@ use gen_lsp_types::{Location, LocationLink, Range, Uri};
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use vlie_core::FileId;
-use vlie_salsa::VlieDatabase;
 use vlie_ide_declaration_rendering::library::LibraryDocument;
 use vlie_ide_symbol_queries::{Destination, NavTarget};
+use vlie_salsa::VlieDatabase;
 
 use crate::position::Encoding;
 use crate::text::Text;

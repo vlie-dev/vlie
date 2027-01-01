@@ -9,11 +9,11 @@ use std::ops::ControlFlow;
 use vlie_salsa::VlieDatabase;
 
 use super::reruns::runs;
-use vlie_lsp_scheduling::revisions::Reruns;
 use super::{PROPAGATED, Run, Snapshots, Work, analysis_scheduler, resumed, reused};
 use crate::cancellation::is_cancellation;
 use crate::router::Router;
 use crate::server::ServerState;
+use vlie_lsp_scheduling::revisions::Reruns;
 
 /// A background job's result, tagged with the job's kind and generation.
 struct Finished<E> {
@@ -68,7 +68,10 @@ pub fn spawn_prepared<E, P, W>(
     let generation = state.workspace.jobs.start(kind);
     // A job shares the background budget with background requests, so the
     // interactive capacity it leaves free covers jobs too (REQ-1300).
-    let background = state.background.as_ref().map(vlie_lsp_scheduling::priority::Budget::pool);
+    let background = state
+        .background
+        .as_ref()
+        .map(vlie_lsp_scheduling::priority::Budget::pool);
     let ended = runs(state, prepare, reruns, background, None);
     let client = state.client.clone();
     vlie_runtime::context::spawn(async move {
@@ -475,34 +478,35 @@ mod tests {
         let (release, blocked) = std::sync::mpsc::channel::<()>();
         let pending = parking_lot::Mutex::new(Some((entered, blocked)));
         let scheduler = vlie_runtime::scheduler::Scheduler::new(1, 1).unwrap();
-        let mut wire = crate::guard::test_wire::Wire::serve_with_scheduler(scheduler, move |router| {
-            router
-                .request::<Disk, _>(move |state, _| {
-                    let (entered, blocked) = pending.lock().take().unwrap();
-                    on_disk(
-                        state,
-                        &state.roots,
-                        move || {
-                            entered.send(()).unwrap();
-                            blocked.recv().unwrap();
-                        },
-                        |_, ()| Ok(json!("finished")),
-                    )
-                })
-                .request::<Inspect, _>(move |state, _| {
-                    let file = state.workspace.vfs.lookup(&path).unwrap();
-                    let text = state
-                        .workspace
-                        .db
-                        .lookup_file(file)
-                        .unwrap()
-                        .content(&state.workspace.db);
-                    std::future::ready(Ok(json!({
-                        "snapshots": state.workspace.db.outstanding_snapshots(),
-                        "text": text.as_ref(),
-                    })))
-                });
-        });
+        let mut wire =
+            crate::guard::test_wire::Wire::serve_with_scheduler(scheduler, move |router| {
+                router
+                    .request::<Disk, _>(move |state, _| {
+                        let (entered, blocked) = pending.lock().take().unwrap();
+                        on_disk(
+                            state,
+                            &state.roots,
+                            move || {
+                                entered.send(()).unwrap();
+                                blocked.recv().unwrap();
+                            },
+                            |_, ()| Ok(json!("finished")),
+                        )
+                    })
+                    .request::<Inspect, _>(move |state, _| {
+                        let file = state.workspace.vfs.lookup(&path).unwrap();
+                        let text = state
+                            .workspace
+                            .db
+                            .lookup_file(file)
+                            .unwrap()
+                            .content(&state.workspace.db);
+                        std::future::ready(Ok(json!({
+                            "snapshots": state.workspace.db.outstanding_snapshots(),
+                            "text": text.as_ref(),
+                        })))
+                    });
+            });
         wire.initialize_ready(json!({
             "rootUri": crate::uri::from_path(folder.path()).0,
             "capabilities": {},
@@ -722,7 +726,8 @@ mod tests {
                         })
                         .request::<Revoke, _>(|state, revoke| {
                             if revoke == Value::Bool(true) {
-                                state.client_trust = vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
+                                state.client_trust =
+                                    vlie_sync_dispatch::TrustPolicy::ClientUntrusted;
                             }
                             std::future::ready(Ok(Value::Null))
                         })

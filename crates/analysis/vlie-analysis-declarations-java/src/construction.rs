@@ -11,8 +11,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_item_tree::{MemberItem, Modifiers};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{MemberItem, Modifiers};
 use vlie_parse_queries::ast::java::{Block, CallExpr, ExprStmt};
 use vlie_parse_queries::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{DeclOrigin, TypeId};
@@ -369,7 +369,10 @@ impl SemanticVisitor for PrologueVisitor {
                         let root = assign.ancestors().last().unwrap_or_else(|| assign.clone());
                         out.push(Diagnostic::with_args(
                             DiagnosticKind::AssignInitializedFieldBeforeConstructor,
-                            vlie_parse_queries::positioning::member_selection(&root, fnode.text_range()),
+                            vlie_parse_queries::positioning::member_selection(
+                                &root,
+                                fnode.text_range(),
+                            ),
                             [fname],
                         ));
                     }
@@ -981,7 +984,9 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
                     .last()
                     .map_or_else(
                         || access.text_range(),
-                        |n| vlie_parse_queries::positioning::member_selection(&root, n.text_range()),
+                        |n| {
+                            vlie_parse_queries::positioning::member_selection(&root, n.text_range())
+                        },
                     );
                 let kind = if position == init.position {
                     DiagnosticKind::QualifiedSelfReference
@@ -1009,7 +1014,11 @@ fn enum_static_non_constants<'db>(
     let local_members;
     let members = match owner.origin(db) {
         DeclOrigin::Source(file) if cx.declares(file) => {
-            let tree = &vlie_extension_declarations::extensions::java_declarations(db, db.lookup_file(file)?).tree;
+            let tree = &vlie_extension_declarations::extensions::java_declarations(
+                db,
+                db.lookup_file(file)?,
+            )
+            .tree;
             let loc = vlie_declaration_index::locate_class_path(tree, &owner.fqn(db).class_path)?;
             &vlie_declaration_index::navigate_class_item(tree, &loc)?.members
         }

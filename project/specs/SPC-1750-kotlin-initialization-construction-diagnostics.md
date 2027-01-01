@@ -10,13 +10,13 @@ states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 
 ## Status
 
-| Metric            | Value                                                                                               |
-| ----------------- | --------------------------------------------------------------------------------------------------- |
-| Theme             | `24` (`initialization-and-construction`, compiler rule)                                             |
-| Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                         |
-| Reserved codes    | `0`                                                                                                 |
-| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                    |
-| Gold fixtures     | `32` fixtures in the theme directory                                                                |
+| Metric            | Value                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| Theme             | `24` (`initialization-and-construction`, compiler rule)                                                         |
+| Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                                     |
+| Reserved codes    | `0`                                                                                                             |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                |
+| Gold fixtures     | `32` fixtures in the theme directory                                                                            |
 | Emitting crates   | `vlie-syntax-check-kotlin` (`class_object.rs`), `vlie-analysis-inheritance-kotlin` (`semantic/construction.rs`) |
 
 ## Scope

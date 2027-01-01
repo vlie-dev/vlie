@@ -19,14 +19,14 @@ use vlie_lsp::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::path_map::SessionPaths;
 
 use super::host::DaemonHost;
+use super::session::Session;
+use super::worker::Worker;
+use vlied_logging::trace::RequestTrace;
 use vlied_transport::listen::Origin;
 use vlied_transport::path_stream::{Direction, DisplayStream, LspStream};
 use vlied_transport::pipes::{Input, Output};
-use super::session::Session;
-use vlied_logging::trace::RequestTrace;
-use super::worker::Worker;
 
-use vlied_transport::streams::{ANSWERS, OUTBOX, ClientStream, OutputTranslation, feed, pump};
+use vlied_transport::streams::{ANSWERS, ClientStream, OUTBOX, OutputTranslation, feed, pump};
 
 /// How long what a lost client left running may take to end by itself.
 pub(super) const END_PATIENCE: Duration = Duration::from_secs(5);
@@ -426,8 +426,8 @@ fn start(
     trace: &RequestTrace,
 ) -> Result<Started, StartError> {
     let mut call = call;
-    let paths =
-        vlied_transport::paths::attach(&call, method, origin, &host.roots).map_err(StartError::Policy)?;
+    let paths = vlied_transport::paths::attach(&call, method, origin, &host.roots)
+        .map_err(StartError::Policy)?;
     if let Some(paths) = &paths {
         call.directory = paths.root().as_os_str().to_owned();
     }

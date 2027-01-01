@@ -6,11 +6,11 @@ use vlie_type_model::{InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_constraints::BoundKind::{Equal, Lower, Upper};
 use vlie_inference_constraints::constraints::*;
-use vlie_inference_constraints_java::JavaPolicy;
-use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::{
     BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession, Rel,
 };
+use vlie_inference_constraints_java::JavaPolicy;
+use vlie_inference_constraints_kotlin::KotlinPolicy;
 
 /// Declares Kotlin classes with each declaration-site variance, and a
 /// Java class whose parameter is invariant; [`class`] finds them by name.

@@ -5,20 +5,25 @@
 
 use std::sync::Arc;
 
+use vlie_binary_declarations::KotlinValueParam;
+use vlie_binary_declarations::kotlin_model::{
+    KotlinMemberInfo, KotlinModifiers, KotlinValueParameter,
+};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Modifiers, TypeRef};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{MemberItem, Modifiers, TypeRef};
 use vlie_salsa::{Db, DeclOrigin};
-use vlie_binary_declarations::KotlinValueParam;
-use vlie_binary_declarations::kotlin_model::{KotlinMemberInfo, KotlinModifiers, KotlinValueParameter};
 use vlie_type_model::Nullability;
 
 use crate::navigation::type_decl;
 use vlie_ide_symbol_queries::type_text::Signature;
 
 use vlie_ide_symbol_queries::type_text::formatted_type;
-pub use vlie_ide_symbol_queries::type_text::{TypeArgument, TypeArguments, document_type, instantiated_text, kotlin_identifier, source_type_text, type_ref_text};
+pub use vlie_ide_symbol_queries::type_text::{
+    TypeArgument, TypeArguments, document_type, instantiated_text, kotlin_identifier,
+    source_type_text, type_ref_text,
+};
 
 /// A library declaration's signature from its class file: its name and
 /// parameter types, from the copy `view` reads.
@@ -42,7 +47,8 @@ pub fn library_signature<'db>(
         DefKind::Type(tid) => {
             let declaration = type_decl(db, view, *tid);
             let keyword = match declaration.kind(db) {
-                vlie_declaration_types::DeclKind::Interface | vlie_declaration_types::DeclKind::FunInterface => "interface",
+                vlie_declaration_types::DeclKind::Interface
+                | vlie_declaration_types::DeclKind::FunInterface => "interface",
                 vlie_declaration_types::DeclKind::Enum => {
                     if kotlin {
                         "enum class"
@@ -50,7 +56,10 @@ pub fn library_signature<'db>(
                         "enum"
                     }
                 }
-                vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject if kotlin => {
+                vlie_declaration_types::DeclKind::Object
+                | vlie_declaration_types::DeclKind::CompanionObject
+                    if kotlin =>
+                {
                     "object"
                 }
                 vlie_declaration_types::DeclKind::AnnotationDecl => {
@@ -456,7 +465,8 @@ pub fn member_signature<'db>(
                     return None;
                 };
                 let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(file)?);
-                let class = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
+                let class =
+                    vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))?;
                 let MemberItem::Method(f) = class.members.get(member.index as usize)? else {
                     return None;
                 };
@@ -591,7 +601,11 @@ fn qualify_java_type(db: &dyn Db, member: MemberId<'_>, mut ty: TypeRef) -> Type
         && is_java_lang_type(db, file, member, name, &ty)
         && let TypeRef::Named { qualifier, .. } = &mut ty
     {
-        *qualifier = [vlie_item_tree::Name::new("java"), vlie_item_tree::Name::new("lang")].into();
+        *qualifier = [
+            vlie_item_tree::Name::new("java"),
+            vlie_item_tree::Name::new("lang"),
+        ]
+        .into();
     }
     ty
 }
@@ -637,7 +651,8 @@ fn inferred_return_text<'db>(
     }
     let tree = vlie_declaration_index::declarations_in(db, view, file);
     let loc = vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-    let ty = vlie_inference_bodies::inferred_member_return_type(db, view, file, &loc, member.index)?;
+    let ty =
+        vlie_inference_bodies::inferred_member_return_type(db, view, file, &loc, member.index)?;
     Some(
         vlie_inference_bodies::TypePrinter::new(db)
             .with_kotlin_style(kotlin)
@@ -788,7 +803,10 @@ fn source_parameters(
 
 /// The parameters of `member`, a method or a constructor of a class that a
 /// body declares.
-fn body_class_parameters(db: &dyn Db, member: MemberId<'_>) -> Option<Box<[vlie_item_tree::ParamItem]>> {
+fn body_class_parameters(
+    db: &dyn Db,
+    member: MemberId<'_>,
+) -> Option<Box<[vlie_item_tree::ParamItem]>> {
     match vlie_hir_queries::local_or_anon_members(db, member.owner)?.get(member.index as usize)? {
         MemberItem::Method(f) => Some(f.params.clone()),
         MemberItem::Constructor(c) => Some(c.params.clone()),

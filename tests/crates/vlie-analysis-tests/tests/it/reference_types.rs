@@ -45,9 +45,8 @@ fn closure_visits_supertypes_breadth_first_and_handles_cycles() {
     );
     fixture.seal_workspace();
     let db = fixture.db();
-    let [a, b, c, d, e] = ["A", "B", "C", "D", "E"].map(|name| {
-        vlie_declaration_index::resolve_type_id(db, "p", name).expect("type in graph")
-    });
+    let [a, b, c, d, e] = ["A", "B", "C", "D", "E"]
+        .map(|name| vlie_declaration_index::resolve_type_id(db, "p", name).expect("type in graph"));
     // Diamond + cycle: A -> [B, C], B -> [D], C -> [E, A], D -> [E], E -> [A].
     let got = vlie_analysis_symbols::reference_types::all_supertypes(
         db,

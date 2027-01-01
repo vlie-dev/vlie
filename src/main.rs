@@ -17,11 +17,11 @@ mod hook;
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 
+use vlie::cli::{Commands, LogFormat, OutputFormat};
+use vlie::terminal::TerminalState;
 use vlie_agent_setup::agents::HostEnv;
 use vlie_agent_setup::cli::AgentCommand;
 use vlie_agent_setup::command::{self, Console, DaemonEnv, Host};
-use vlie::cli::{Commands, LogFormat, OutputFormat};
-use vlie::terminal::TerminalState;
 
 use crate::client::Forwarding;
 

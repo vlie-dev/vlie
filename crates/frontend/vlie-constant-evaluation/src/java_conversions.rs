@@ -96,4 +96,3 @@ pub fn literal(kind: &LiteralKind) -> Option<Constant> {
         _ => return None,
     })
 }
-

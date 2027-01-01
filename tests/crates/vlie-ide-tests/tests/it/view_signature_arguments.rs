@@ -31,9 +31,9 @@ fn check(language: Language, cases: &[(&str, &str, usize)]) {
     for level in [FullyParsed, FullSemantic] {
         for (text, label, parameter) in cases {
             let found = shown(text, language, level);
-            let active = found.as_ref().map(|(labels, signature, parameter)| {
-                (labels[*signature].as_str(), *parameter)
-            });
+            let active = found
+                .as_ref()
+                .map(|(labels, signature, parameter)| (labels[*signature].as_str(), *parameter));
             assert_eq!(
                 active,
                 Some((*label, Some(*parameter))),

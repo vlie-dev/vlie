@@ -66,9 +66,9 @@ in `SPC-1000`.
   `InterfaceMethodBodyCheck` (`modifier.rs`) emits `J02016` for bodies
   on implicitly abstract interface methods, and
   `MixedLambdaAttributionCheck`
-  (`crates/analysis/vlie-analysis-types-java/src/lambda_params.rs`) emits
-  `J02002` for a `var` parameter inside a mixed-style lambda parameter
-  list.
+  (`crates/analysis/vlie-analysis-types-java/src/lambda_params.rs`)
+  emits `J02002` for a `var` parameter inside a mixed-style lambda
+  parameter list.
 - **`var` release gate (JLS §3.9)**: `J02001`, `J02002`, and `J02003`
   apply from Java 10 on, so `VarCheck` reads the target `java_version`
   from `SyntaxContext`. Below release 10, `var` is an ordinary type name

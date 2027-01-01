@@ -49,7 +49,9 @@ fn bound_varargs_method_ref_does_not_misclassify_as_unbound() {
         .body
         .exprs
         .iter()
-        .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::MethodRef { .. }).then_some(id))
+        .find_map(|(id, expr)| {
+            matches!(expr, vlie_hir_queries::Expr::MethodRef { .. }).then_some(id)
+        })
         .expect("method reference expression");
     let inferred = crate::infer_compat::body_inference_with_facts(db.db(), func);
     assert!(

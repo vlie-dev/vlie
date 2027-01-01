@@ -11,12 +11,12 @@ pub mod refactor {
     pub mod selection;
 
     pub use extract::ExtractLocal;
-    use vlie_ide_parameter_edits::change_signature;
     use vlie_ide_edit::types;
+    use vlie_ide_parameter_edits::change_signature;
 }
 
-use vlie_ide_symbol_queries::{cursor_scope, expression_types, implementation, navigation};
 use vlie_ide_edit::{formatting, transaction};
+use vlie_ide_symbol_queries::{cursor_scope, expression_types, implementation, navigation};
 
 #[cfg(test)]
 mod fixes {

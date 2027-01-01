@@ -24,6 +24,9 @@ use vlie_inference_candidate_mapping_kotlin::candidate_preparation::{
     kotlin_constructors, property_of_receiver, unfit_extension, value_callee_type,
 };
 use vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::{
+    has_static_property, record_value_callee,
+};
 use vlie_inference_context::utils::begin_call;
 use vlie_inference_expressions::invocation_attribution::{
     check_selected_arguments, check_supertype_constructor, class_name_miss,
@@ -47,9 +50,6 @@ use vlie_inference_receiver_lookup::call_site::{
 };
 use vlie_inference_references_kotlin::qualified_call_candidates::{
     argument_types, package_qualified_class, package_qualified_functions,
-};
-use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::{
-    has_static_property, record_value_callee,
 };
 use vlie_inference_type_attribution::application_diagnostics::maybe_emit_platform_coercion;
 use vlie_inference_type_attribution::invocation_types::{
@@ -1746,15 +1746,16 @@ fn infer_call_at<'db>(
                 property.member_index,
                 expr_id,
             );
-            let cast = vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<
-                crate::worklist_walk::WorklistWalk,
-            >(
-                ctx,
-                expr_id,
-                CalledOn::Written,
-                (property.owner, property.member_index),
-                property.ty,
-            );
+            let cast =
+                vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<
+                    crate::worklist_walk::WorklistWalk,
+                >(
+                    ctx,
+                    expr_id,
+                    CalledOn::Written,
+                    (property.owner, property.member_index),
+                    property.ty,
+                );
             if let Some(result) =
                 vlie_inference_expressions::property_call_dispatch::invoke_member_callee::<
                     crate::worklist_walk::WorklistWalk,
@@ -2146,9 +2147,10 @@ fn infer_call_at<'db>(
             && let Some(on) = CalledOn::found_in_scope(ctx, &best)
             && let Some(InferTy::Resolved(declared)) = callee_ty
         {
-            let cast = vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<
-                crate::worklist_walk::WorklistWalk,
-            >(ctx, expr_id, on, (owner, member_index), declared);
+            let cast =
+                vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<
+                    crate::worklist_walk::WorklistWalk,
+                >(ctx, expr_id, on, (owner, member_index), declared);
             if let Some(result) =
                 vlie_inference_expressions::property_call_dispatch::invoke_member_callee::<
                     crate::worklist_walk::WorklistWalk,

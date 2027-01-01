@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
-use vlie_lsp_session::{executor, guard::Update, server::ServerState, window};
 use vlie_lsp_protocol::uri;
 use vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS;
+use vlie_lsp_session::{executor, guard::Update, server::ServerState, window};
 use vlie_lsp_tests::wire::{Wire, hold_until_cancelled};
 /// REQ-8796: sixteen live snapshots at a write leave the guard idle,
 /// with nothing logged or shown.
@@ -78,8 +78,7 @@ async fn breaches_log_and_the_third_in_a_minute_warns() {
     let t0 = Instant::now();
     let mut methods = Vec::new();
     for seconds in [0, 10, 20, 30] {
-        let breach =
-            state.guard_snapshots(Update::Document, t0 + Duration::from_secs(seconds));
+        let breach = state.guard_snapshots(Update::Document, t0 + Duration::from_secs(seconds));
         assert!(breach.is_some(), "a breach at {seconds} s");
     }
     window::log_warning(&state.client, "end of notifications");
@@ -177,9 +176,9 @@ async fn an_edit_past_the_limit_still_answers_on_the_new_text() {
     // request it overlaps answers with `ContentModified` (REQ-9817).
     wire.wait_for_usage_collection().await;
     wire.send(
-    json!({"jsonrpc": "2.0", "id": 7, "method": "test/heldText", "params": {"uri": uri}}),
-)
-.await;
+        json!({"jsonrpc": "2.0", "id": 7, "method": "test/heldText", "params": {"uri": uri}}),
+    )
+    .await;
     // Every run took its snapshot when the request was handled, before
     // the edit below, whether or not an analysis thread has started it:
     // any queued run still holds a snapshot. One run holding a thread
@@ -246,11 +245,9 @@ async fn main_loop_write_cancels_in_flight_worker_snapshot_below_limit() {
             .expect("single snapshot below limit is claimed");
         entered_tx.send(()).unwrap();
         loop {
-            if let Err(cancelled) =
-                salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
-                    snap.unwind_if_revision_cancelled();
-                }))
-            {
+            if let Err(cancelled) = salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                snap.unwind_if_revision_cancelled();
+            })) {
                 drop(snap);
                 return cancelled;
             }

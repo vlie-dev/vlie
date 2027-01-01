@@ -6,12 +6,12 @@
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax_kind::SyntaxKind;
 
+use vlie_parse_queries::lexer;
 use vlie_parse_queries::parser::core::Parser;
 use vlie_parse_queries::parser::event::Event;
 use vlie_parse_queries::parser::token_source::TokenSource;
 use vlie_parse_queries::parser::tree_sink::TreeSink;
 use vlie_parse_queries::parser::*;
-use vlie_parse_queries::lexer;
 
 /// Run `f` on a default-size (2 MiB) thread stack, independent of any
 /// `RUST_MIN_STACK` override in the test environment.
@@ -38,7 +38,9 @@ fn java_nesting_past_the_budget_reports_the_limit() {
     let (kinds, text) = on_default_stack(move || {
         let parse = parse_java(&source, ParseMode::Full);
         let kinds: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
-        let text = vlie_parse_queries::AstNode::syntax(&parse.tree()).text().to_string();
+        let text = vlie_parse_queries::AstNode::syntax(&parse.tree())
+            .text()
+            .to_string();
         (kinds, text == source)
     });
     assert!(kinds.contains(&vlie_diagnostics::DiagnosticKind::JInternalLimit));
@@ -216,8 +218,7 @@ fn a_grammar_that_runs_out_of_fuel_loses_no_text() {
             unread,
         };
         let lexed = lexer::java::token_stream(source).into();
-        let java =
-            vlie_parser_java::parse_java_from_raw(source, &lexed, ParseMode::Full, entry);
+        let java = vlie_parser_java::parse_java_from_raw(source, &lexed, ParseMode::Full, entry);
         assert_eq!(java.cst().text().to_string(), source);
     }
     let entry = Entry {
@@ -226,8 +227,7 @@ fn a_grammar_that_runs_out_of_fuel_loses_no_text() {
     };
     let source = "val a = \"$b\" /* c */";
     let lexed = lexer::kotlin::token_stream(source).into();
-    let kotlin =
-        vlie_parser_kotlin::parse_kotlin_from_raw(source, &lexed, ParseMode::Full, entry);
+    let kotlin = vlie_parser_kotlin::parse_kotlin_from_raw(source, &lexed, ParseMode::Full, entry);
     assert_eq!(kotlin.cst().text().to_string(), source);
 }
 
@@ -578,7 +578,8 @@ fn annotation_arg_after_qualified_expr_reports_unexpected_arg() {
         qualified.errors()
     );
 
-    let missing_eq = vlie_parse_queries::parse_java("@Foo(a = 1, b 2) class Bar {}", ParseMode::Full);
+    let missing_eq =
+        vlie_parse_queries::parse_java("@Foo(a = 1, b 2) class Bar {}", ParseMode::Full);
     assert!(
         missing_eq
             .errors()

@@ -14,7 +14,11 @@ use vlie_salsa::{Db, DeclOrigin, FileId, TestDb, TypeId};
 
 /// The superclass of `class` as `file` reads it.
 fn superclass_from<'db>(db: &'db dyn Db, file: FileId, class: TypeId<'db>) -> Option<TypeId<'db>> {
-    resolved_superclass_in(db, vlie_declaration_index::ClassViewKey::of_file(db, file), class)
+    resolved_superclass_in(
+        db,
+        vlie_declaration_index::ClassViewKey::of_file(db, file),
+        class,
+    )
 }
 
 fn fixture_jar_path(name: &str) -> std::path::PathBuf {
@@ -80,7 +84,8 @@ fn a_class_files_supertype_is_the_classpaths_class_not_a_same_named_source() {
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);
     let db = db.db();
-    let array_list = vlie_declaration_index::classpath_type_id(db, "java.util", "ArrayList").expect("ArrayList");
+    let array_list =
+        vlie_declaration_index::classpath_type_id(db, "java.util", "ArrayList").expect("ArrayList");
     let superclass = resolved_superclass(db, array_list).expect("ArrayList has a superclass");
     assert!(
         matches!(superclass.origin(db), DeclOrigin::Bytecode),
@@ -106,8 +111,8 @@ fn a_non_platform_class_files_supertype_resolves_to_workspace_source() {
     let db = db.db();
 
     let dog = vlie_declaration_index::classpath_type_id(db, "com.example", "Dog").expect("Dog");
-    let source_swimmer =
-        vlie_declaration_index::resolve_type_id(db, "com.example", "Swimmer").expect("source Swimmer");
+    let source_swimmer = vlie_declaration_index::resolve_type_id(db, "com.example", "Swimmer")
+        .expect("source Swimmer");
     assert!(
         matches!(source_swimmer.origin(db), DeclOrigin::Source(_)),
         "expected workspace source Swimmer, got {:?}",
@@ -140,7 +145,8 @@ fn a_library_class_supertype_of_a_jdk_class_stays_on_the_classpath() {
     db.seal_workspace();
     let db = db.db();
 
-    let animal = vlie_declaration_index::classpath_type_id(db, "com.example", "Animal").expect("Animal");
+    let animal =
+        vlie_declaration_index::classpath_type_id(db, "com.example", "Animal").expect("Animal");
     let superclass = resolved_superclass(db, animal).expect("Animal has a superclass");
     assert!(
         matches!(superclass.origin(db), DeclOrigin::Bytecode),

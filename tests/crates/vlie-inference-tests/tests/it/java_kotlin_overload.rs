@@ -7,7 +7,8 @@ use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
 fn java_diagnostics_with_overloads_jar(source: &str) -> Vec<vlie_diagnostics::Diagnostic> {
     let (mut db, sf) = TestDb::single_java(source);
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join("kotlin-java-overloads.jar");
     let content = std::fs::read(&jar_path).expect("kotlin-java-overloads.jar fixture");
     let hash = vlie_core::ContentHash::of_bytes(&content);
@@ -21,7 +22,11 @@ fn java_diagnostics_with_overloads_jar(source: &str) -> Vec<vlie_diagnostics::Di
 
     vlie_hir_queries::file_functions(db.db(), sf)
         .into_iter()
-        .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+        .flat_map(|func| {
+            vlie_inference_bodies::inference(db.db(), func)
+                .diagnostics
+                .clone()
+        })
         .collect()
 }
 
@@ -99,7 +104,8 @@ class Use {
 }
 "#,
     );
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join("kotlin-java-overloads.jar");
     let content = std::fs::read(&jar_path).expect("kotlin-java-overloads.jar fixture");
     let hash = vlie_core::ContentHash::of_bytes(&content);
@@ -147,7 +153,8 @@ import lib.overloads.EventSources
 fun factory(client: Client): EventSource.Factory = EventSources.createFactory(client)
 "#,
     );
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join("kotlin-java-overloads.jar");
     let content = std::fs::read(&jar_path).expect("kotlin-java-overloads.jar fixture");
     let hash = vlie_core::ContentHash::of_bytes(&content);
@@ -253,7 +260,8 @@ class Use {
 /// same multifile facade still reports `K06008`.
 #[test]
 fn kotlin_selects_multifile_class_file_overloads_by_arity_and_specificity() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join("kotlin-multifile-overloads.jar");
     let content = std::fs::read(&jar_path).expect("kotlin-multifile-overloads.jar fixture");
     let hash = vlie_core::ContentHash::of_bytes(&content);
@@ -331,7 +339,11 @@ fun ambiguous(b: Both): Int = pick(b)
 
     let amb_diags: Vec<_> = vlie_hir_queries::file_functions(amb_db.db(), amb_sf)
         .into_iter()
-        .flat_map(|func| vlie_inference_bodies::inference(amb_db.db(), func).diagnostics.clone())
+        .flat_map(|func| {
+            vlie_inference_bodies::inference(amb_db.db(), func)
+                .diagnostics
+                .clone()
+        })
         .collect();
     assert!(
         amb_diags
@@ -346,7 +358,8 @@ fun ambiguous(b: Both): Int = pick(b)
 /// each overload once without `K06008`, while preserving genuine ambiguity.
 #[test]
 fn kotlin_selects_multifile_overloads_via_star_import_and_package_qualifier() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join("kotlin-multifile-overloads.jar");
     let content = std::fs::read(&jar_path).expect("kotlin-multifile-overloads.jar fixture");
     let hash = vlie_core::ContentHash::of_bytes(&content);
@@ -422,7 +435,11 @@ fun qualAmbiguous(b: Both): Int = lib.flow.pick(b)
 
     let amb_diags: Vec<_> = vlie_hir_queries::file_functions(amb_db.db(), amb_sf)
         .into_iter()
-        .flat_map(|func| vlie_inference_bodies::inference(amb_db.db(), func).diagnostics.clone())
+        .flat_map(|func| {
+            vlie_inference_bodies::inference(amb_db.db(), func)
+                .diagnostics
+                .clone()
+        })
         .collect();
     let amb_count = amb_diags
         .iter()
@@ -720,7 +737,11 @@ fun <H : MessageHandler> ambiguousDual(host: OverloadHost, dual: DualSpec<H>) {
 
     let clean_diags: Vec<_> = vlie_hir_queries::file_functions(db.db(), clean_sf)
         .into_iter()
-        .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+        .flat_map(|func| {
+            vlie_inference_bodies::inference(db.db(), func)
+                .diagnostics
+                .clone()
+        })
         .collect();
     assert!(
         clean_diags.is_empty(),
@@ -729,7 +750,11 @@ fun <H : MessageHandler> ambiguousDual(host: OverloadHost, dual: DualSpec<H>) {
 
     let ambig_diags: Vec<_> = vlie_hir_queries::file_functions(db.db(), ambig_sf)
         .into_iter()
-        .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+        .flat_map(|func| {
+            vlie_inference_bodies::inference(db.db(), func)
+                .diagnostics
+                .clone()
+        })
         .collect();
     assert!(
         ambig_diags

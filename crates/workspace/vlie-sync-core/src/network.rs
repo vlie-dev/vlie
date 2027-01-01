@@ -95,7 +95,9 @@ pub fn options(
         let base = vlie_project_model::trust::strip_verbatim_prefix(
             &root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
         );
-        let path = vlie_sync_inputs::hashes::maven_base(&base).unwrap_or(&base).join(name);
+        let path = vlie_sync_inputs::hashes::maven_base(&base)
+            .unwrap_or(&base)
+            .join(name);
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         (path.display().to_string(), read(&text))
     };

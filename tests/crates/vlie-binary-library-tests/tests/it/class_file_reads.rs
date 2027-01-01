@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_class_file::{ParseError, parse_class_from_bytes};
+use vlie_binary_declarations::{
+    ClassKind, ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeArg, TypeRef,
+    Visibility,
+};
 use vlie_class_file::class_parser::{loaded_strings, read_class};
-use vlie_binary_declarations::{ClassKind, ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeArg, TypeRef, Visibility};
+use vlie_class_file::{ParseError, parse_class_from_bytes};
 
 const LDC: u8 = 0x12;
 const LDC_W: u8 = 0x13;
@@ -120,7 +123,9 @@ fn class_read_guard_bounds_bootstrap_attribute_scans() {
     bytes.truncate(bytes.len() - 2);
     bytes.extend(count.to_be_bytes());
     bytes.extend([0, 7, 0, 0, 0, 0].repeat(usize::from(count)));
-    assert!(matches!(read_class(&bytes), Err(ParseError::ParseFailed(message)) if message == "class file exceeds the expanded declaration limit"));
+    assert!(
+        matches!(read_class(&bytes), Err(ParseError::ParseFailed(message)) if message == "class file exceeds the expanded declaration limit")
+    );
 }
 
 #[test]
@@ -515,12 +520,13 @@ fn a_stub_keeps_every_annotation_of_a_type() {
             "javax.annotation.ParametersAreNonnullByDefault"
         ]
     );
-    let names = |annotations: &[vlie_binary_declarations::class_stub::JavaTypeAnnotation]| -> Vec<_> {
-        annotations
-            .iter()
-            .map(|a| (a.fqn.to_string(), a.when.as_deref().map(str::to_owned)))
-            .collect()
-    };
+    let names =
+        |annotations: &[vlie_binary_declarations::class_stub::JavaTypeAnnotation]| -> Vec<_> {
+            annotations
+                .iter()
+                .map(|a| (a.fqn.to_string(), a.when.as_deref().map(str::to_owned)))
+                .collect()
+        };
     let both = member(&stub, "both");
     assert_eq!(
         names(&both.type_annotations),
@@ -618,8 +624,7 @@ fn an_old_interface_with_a_method_body_is_unreadable() {
             .map(|reason| reason.reason().as_str()),
         Some("static method found in version 51.0 classfile")
     );
-    let abstract_method =
-        parse_class_from_bytes(&class_bytes(51, interface, 0x0401, None, &[]));
+    let abstract_method = parse_class_from_bytes(&class_bytes(51, interface, 0x0401, None, &[]));
     assert_eq!(abstract_method.unwrap().unreadable, None);
     let java_8 = parse_class_from_bytes(&class_bytes(52, interface, 0x0001, None, &[]));
     assert_eq!(java_8.unwrap().unreadable, None);
@@ -647,11 +652,7 @@ fn an_unknown_class_attribute_is_skipped() {
 
 /// A minimal class file named `internal_name` with one method `m` carrying
 /// `method_flags` and `descriptor` and no attributes or annotations.
-fn single_method_class_bytes(
-    internal_name: &str,
-    method_flags: u16,
-    descriptor: &str,
-) -> Vec<u8> {
+fn single_method_class_bytes(internal_name: &str, method_flags: u16, descriptor: &str) -> Vec<u8> {
     let utf8 = |s: &str| {
         let mut e = vec![1];
         e.extend((s.len() as u16).to_be_bytes());
@@ -777,8 +778,8 @@ fn a_method_without_method_parameters_takes_its_debug_names() {
         .collect();
     assert_eq!(names, [Some("count"), Some("wide"), Some("flag")]);
 
-    let stub = parse_class_from_bytes(&debug_class_bytes(0x0009, "m", "(I)V", &[("first", 0)]))
-        .unwrap();
+    let stub =
+        parse_class_from_bytes(&debug_class_bytes(0x0009, "m", "(I)V", &[("first", 0)])).unwrap();
     assert_eq!(
         stub.members[0].signature.param_names.as_ref(),
         [Some(SmolStr::new("first"))]
@@ -1088,8 +1089,11 @@ fn probe_bifunction_type_params() {
         path: jdk.path().unwrap().to_path_buf(),
     };
     // jimage internal path
-    let bytes = vlie_binary_archives::read_jdk_class(&src, "/java.base/java/util/function/BiFunction.class")
-        .expect("read BiFunction");
+    let bytes = vlie_binary_archives::read_jdk_class(
+        &src,
+        "/java.base/java/util/function/BiFunction.class",
+    )
+    .expect("read BiFunction");
     let stub = parse_class_from_bytes(&bytes).expect("parse");
     eprintln!(
         "BiFunction type_params = {:?}",
@@ -1144,7 +1148,10 @@ fn classpath_enum_constants_parse_as_enum_constants() {
     // static field and must stay one.
     if let Some(values) = stub.members.iter().find(|m| m.name.as_str() == "$VALUES") {
         assert!(
-            matches!(values.kind, vlie_binary_declarations::class_stub::MemberKind::Field { .. }),
+            matches!(
+                values.kind,
+                vlie_binary_declarations::class_stub::MemberKind::Field { .. }
+            ),
             "a non-ACC_ENUM static field must stay a plain field"
         );
     }
@@ -1171,8 +1178,12 @@ fn signature_class(superclass: &str, interfaces: &[&str], signature: &str) -> Cl
         entry
     };
     let mut pool = vec![
-        utf8("Test"), vec![7, 0, 1], utf8(superclass), vec![7, 0, 3],
-        utf8("Signature"), utf8(signature),
+        utf8("Test"),
+        vec![7, 0, 1],
+        utf8(superclass),
+        vec![7, 0, 3],
+        utf8("Signature"),
+        utf8(signature),
     ];
     let mut interface_indices = Vec::new();
     for name in interfaces {
@@ -1188,7 +1199,11 @@ fn signature_class(superclass: &str, interfaces: &[&str], signature: &str) -> Cl
     let header = fixture_pool_end(&bytes);
     bytes.truncate(header);
     bytes.extend([0, 0x21, 0, 2, 0, 4]); // flags, this, super
-    bytes.extend(u16::try_from(interface_indices.len()).unwrap().to_be_bytes());
+    bytes.extend(
+        u16::try_from(interface_indices.len())
+            .unwrap()
+            .to_be_bytes(),
+    );
     for index in interface_indices {
         bytes.extend(index.to_be_bytes());
     }
@@ -1203,7 +1218,11 @@ fn signature_method(descriptor: &str, signature: &str) -> MemberSignature {
     let header = fixture_pool_end(&bytes);
     bytes.truncate(header + 12); // up to and including methods_count = 1
     bytes.extend([0, 1, 0, 5, 0, 8, 0, 1, 0, 9, 0, 0, 0, 2, 0, 10, 0, 0]);
-    parse_class_from_bytes(&bytes).unwrap().members.remove(0).signature
+    parse_class_from_bytes(&bytes)
+        .unwrap()
+        .members
+        .remove(0)
+        .signature
 }
 
 /// The public reader's field type from its erased descriptor and, if
@@ -1220,9 +1239,14 @@ fn signature_field(descriptor: &str, signature: Option<&str>) -> TypeRef {
         bytes.extend([0, 0]);
     }
     bytes.extend([0, 0, 0, 0]); // methods and class attributes
-    parse_class_from_bytes(&bytes).unwrap().members.remove(0).signature.return_type.unwrap()
+    parse_class_from_bytes(&bytes)
+        .unwrap()
+        .members
+        .remove(0)
+        .signature
+        .return_type
+        .unwrap()
 }
-
 
 #[test]
 fn parse_class_signature_with_type_variable_argument_preserves_it() {
@@ -1264,7 +1288,10 @@ fn parse_class_signature_with_nested_class_type_argument() {
     // (vlie-declaration-index) is responsible for splitting it into a proper nested
     // reference so it resolves to the same `TypeId` a dotted source
     // reference to the same class would.
-    let result = signature_field("Ljava/util/Enumeration;", Some("Ljava/util/Enumeration<Lio/prometheus/client/Collector$MetricFamilySamples;>;"));
+    let result = signature_field(
+        "Ljava/util/Enumeration;",
+        Some("Ljava/util/Enumeration<Lio/prometheus/client/Collector$MetricFamilySamples;>;"),
+    );
     match result {
         TypeRef::Generic { base, args, .. } => {
             assert_eq!(base, "java.util.Enumeration");
@@ -1285,7 +1312,8 @@ fn parse_method_signature_with_consecutive_array_params() {
     let params = signature_method(
         "([Ljava/lang/Object;[Ljava/lang/Class;[[I)V",
         "([Ljava/lang/Object;[Ljava/lang/Class<*>;[[I)V",
-    ).param_types;
+    )
+    .param_types;
     assert_eq!(params.len(), 3);
     assert_eq!(
         params[0],
@@ -1326,7 +1354,12 @@ fn parse_method_signature_with_bounded_type_param_and_type_variable_return() {
     //
     // This is exactly Mockito's `<T> T verify(T mock)`, whose signature
     // is `<T:Ljava/lang/Object;>(TT;)TT;`.
-    let MemberSignature { type_params, param_types, return_type, .. } = signature_method(
+    let MemberSignature {
+        type_params,
+        param_types,
+        return_type,
+        ..
+    } = signature_method(
         "(Ljava/lang/Object;)Ljava/lang/Object;",
         "<T:Ljava/lang/Object;>(TT;)TT;",
     );
@@ -1356,9 +1389,14 @@ fn parse_method_signature_with_two_bounded_type_params() {
     // more of its own type parameters, falling back to the fully erased
     // descriptor — exactly `java.util.stream.Stream`'s `<A,R> R
     // collect(Collector<? super T,A,R> collector)`.
-    let sig = "<A:Ljava/lang/Object;R:Ljava/lang/Object;>(Ljava/util/stream/Collector<-TT;TA;TR;>;)TR;";
-    let MemberSignature { type_params, param_types, return_type, .. } =
-        signature_method("(Ljava/util/stream/Collector;)Ljava/lang/Object;", sig);
+    let sig =
+        "<A:Ljava/lang/Object;R:Ljava/lang/Object;>(Ljava/util/stream/Collector<-TT;TA;TR;>;)TR;";
+    let MemberSignature {
+        type_params,
+        param_types,
+        return_type,
+        ..
+    } = signature_method("(Ljava/util/stream/Collector;)Ljava/lang/Object;", sig);
     let names: Vec<&str> = type_params.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["A", "R"]);
     assert_eq!(param_types.len(), 1);
@@ -1383,9 +1421,12 @@ fn parse_class_signature_multiple_type_params() {
     // `:` name/bound separator with `take_while`, desyncing the stream so it
     // returned `Err` (and every generic classpath type looked non-generic,
     // wrongly triggering J09005 `TypeDoesNotTakeParameters`).
-    let sig =
-        "<T:Ljava/lang/Object;U:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;";
-    let ClassStub { type_params, superclass, .. } = signature_class("java/lang/Object", &[], sig);
+    let sig = "<T:Ljava/lang/Object;U:Ljava/lang/Object;R:Ljava/lang/Object;>Ljava/lang/Object;";
+    let ClassStub {
+        type_params,
+        superclass,
+        ..
+    } = signature_class("java/lang/Object", &[], sig);
     let names: Vec<&str> = type_params.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["T", "U", "R"]);
     assert!(superclass.is_some());
@@ -1406,8 +1447,11 @@ fn parse_class_signature_with_generic_interface() {
     // `java.util.List<E>` — its superinterface `Collection<E>` carries a type
     // argument whose `;` must not terminate the enclosing class name early.
     let sig = "<E:Ljava/lang/Object;>Ljava/lang/Object;Ljava/util/Collection<TE;>;";
-    let ClassStub { type_params, interfaces, .. } =
-        signature_class("java/lang/Object", &["java/util/Collection"], sig);
+    let ClassStub {
+        type_params,
+        interfaces,
+        ..
+    } = signature_class("java/lang/Object", &["java/util/Collection"], sig);
     assert_eq!(
         type_params
             .iter()
@@ -1432,8 +1476,11 @@ fn parse_class_signature_with_generic_interface() {
 #[test]
 fn parse_class_signature_with_f_bounded_builder_superclass() {
     let sig = "Lio/prometheus/client/SimpleCollector$Builder<Lio/prometheus/client/Summary$Builder;Lio/prometheus/client/Summary;>;";
-    let ClassStub { type_params, superclass, .. } =
-        signature_class("io/prometheus/client/SimpleCollector$Builder", &[], sig);
+    let ClassStub {
+        type_params,
+        superclass,
+        ..
+    } = signature_class("io/prometheus/client/SimpleCollector$Builder", &[], sig);
     assert!(type_params.is_empty());
     let superclass = superclass.expect("must have a superclass");
     assert_eq!(
@@ -1444,7 +1491,10 @@ fn parse_class_signature_with_f_bounded_builder_superclass() {
 
 #[test]
 fn parse_field_signature_returns_type_ref() {
-    let result = signature_field("Ljava/util/List;", Some("Ljava/util/List<Ljava/lang/String;>;"));
+    let result = signature_field(
+        "Ljava/util/List;",
+        Some("Ljava/util/List<Ljava/lang/String;>;"),
+    );
     assert_eq!(result.display_name(), "java.util.List<java.lang.String>");
 }
 

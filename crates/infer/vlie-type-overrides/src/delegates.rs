@@ -44,7 +44,8 @@ fn argument_type<'db>(
     match arg {
         TypeArg::Invariant(t) | TypeArg::Covariant(t) => Some(*t),
         TypeArg::Contravariant(_) | TypeArg::Star => {
-            let object = vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")?;
+            let object =
+                vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")?;
             Some(Type::new(
                 db,
                 TypeKind::Applied {
@@ -219,8 +220,12 @@ pub fn delegates<'db>(db: &'db dyn Db, from: FileId, class: TypeId<'db>) -> Vec<
     let view = vlie_declaration_index::ClassViewKey::of_file(db, from);
     let fim = vlie_name_resolution::file_import_map(db, file);
     let resolve = |tr: &vlie_item_tree::TypeRef| {
-        let ty =
-            vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner(db, &fim, tr, Some(class));
+        let ty = vlie_type_hierarchy::type_resolve::resolve_type_ref_with_owner(
+            db,
+            &fim,
+            tr,
+            Some(class),
+        );
         vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, ty)
     };
     let mut given: FxHashMap<Name, FxHashSet<Box<[String]>>> = FxHashMap::default();

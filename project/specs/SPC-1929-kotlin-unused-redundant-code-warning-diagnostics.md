@@ -24,7 +24,7 @@ states:
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `29` (`unused-and-redundant-code-warnings`), `ThemeKind::CompilerRule`                                                                                                                                                                                                           |
 | Implemented codes | `6` (`0 Error`, `6 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`, `K29005` `KRedundantReturnUnitType`, `K29006` `KRedundantSetterParameterType`; `33` theme-29 fixtures) |
-| Emitting crates   | `vlie-cfg-model` (`liveness.rs`), `vlie-cfg-queries` (`unused_locals.rs`), `vlie-analysis-annotations-java` (`redundant.rs`)                                                                                                                                                                     |
+| Emitting crates   | `vlie-cfg-model` (`liveness.rs`), `vlie-cfg-queries` (`unused_locals.rs`), `vlie-analysis-annotations-java` (`redundant.rs`)                                                                                                                                                     |
 
 ## Scope
 
@@ -78,10 +78,10 @@ fade the marked code.
 ### Liveness and candidates
 
 `flow_diagnostics` runs the backward liveness analysis over a body's CFG
-(`vlie_cfg_queries::liveness`, `SPC-0620`) only when at least one theme-29 code
-is enabled for the file and the body parses cleanly, and records one
-check execution per enabled code (`REQ-3915`). A local is a candidate
-when all of these hold:
+(`vlie_cfg_queries::liveness`, `SPC-0620`) only when at least one
+theme-29 code is enabled for the file and the body parses cleanly, and
+records one check execution per enabled code (`REQ-3915`). A local is a
+candidate when all of these hold:
 
 - A `Stmt::Let` binding a plain name, from a `KT_PROPERTY_DECL` or a
   `KT_DESTRUCTURING_COMPONENT`, without a property delegate, declares it

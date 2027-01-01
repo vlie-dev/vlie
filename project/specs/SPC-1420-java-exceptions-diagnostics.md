@@ -37,9 +37,9 @@ states:
   (`J23001`–`J23005`, `J23007`–`J23009`) and 2 `Warning` diagnostics
   (`J23006` lint `always`, `J23010` lint `try`).
 - **Emitting crates**:
-- `vlie-inference-diagnostics` (`checked.rs`): `J23001`, `J23002`, `J23003`,
-  `J23005`, `J23006`, `J23007`, `J23008`, and `J23010` (for resource
-  variables).
+- `vlie-inference-diagnostics` (`checked.rs`): `J23001`, `J23002`,
+  `J23003`, `J23005`, `J23006`, `J23007`, `J23008`, and `J23010` (for
+  resource variables).
 - `vlie-analysis-declarations-java` (`exceptions.rs`): `J23004`
   (`ExceptionOrderCheck`) and `J23010` (`InterruptibleCloseCheck`, for
   type declarations, anonymous classes, and intersections).
@@ -58,9 +58,9 @@ disjointness, and try-with-resources rules across 10 implemented codes
 - **Stage split**:
 - Syntax analysis (`vlie-parse-queries`, `analysis/java/try_catch.rs`):
   `J23009` (`stage = Parser`).
-- Type inference (`vlie-inference-bodies`, `walk/checked.rs`): post-pass over each
-  typed body walking the HIR with a stack of active handlers and
-  resolved callee `throws` sets—emits `J23001` (`stage = Flow`),
+- Type inference (`vlie-inference-bodies`, `walk/checked.rs`): post-pass
+  over each typed body walking the HIR with a stack of active handlers
+  and resolved callee `throws` sets—emits `J23001` (`stage = Flow`),
   `J23002`, `J23003` (`stage = Flow`), `J23005` (`stage = Flow`),
   `J23006`, `J23007` (`stage = Flow`), `J23008`, and `J23010` (for
   resource variables). Because `J23001`, `J23003`, `J23005`, and
@@ -159,7 +159,8 @@ pass is skipped when `java.lang.Throwable` cannot be resolved. A
 Error value and raises nothing (`REQ-5352`), and every other raise site
 of a body that failed to parse is judged as in a complete one.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`, `stage = Flow`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
+  `stage = Flow`)
 - javac ref: `compiler.err.unreported.exception.need.to.catch.or.throw`
 - Message:
   `"Unreported exception '{0}' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch."`
@@ -188,7 +189,8 @@ either subtype direction to every thrown type fires `J23003` (REQ-5104).
 `Throwable`) are exempt, and multi-catch alternatives are handled by
 `J23006` rather than `J23003`.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`, `stage = Flow`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
+  `stage = Flow`)
 - javac ref: `compiler.err.except.never.thrown.in.try`
 - Message:
   `"Exception '{0}' is never thrown in the try body. Remove the catch clause, or throw the exception."`
@@ -204,14 +206,14 @@ checkedness, so it needs no JDK stubs. Single-type clauses report over
 `catch (T e)` (keyword through `)`); multi-catch alternatives report at
 the covered alternative.
 
-`J23004` stays in `vlie-analysis-declarations-java` (`exceptions.rs`) rather
-than `vlie-cfg-queries` or `vlie-inference-bodies`'s checked-exception walk
-(`walk/checked.rs`) because it depends only on `catch`-clause source
-order and resolved-type subtyping—needing neither a CFG nor the
-thrown-type sets tied to inference memoization. In a multi-catch clause,
-each alternative is checked independently against earlier clauses, so a
-single multi-catch clause may report `J23004` more than once (once per
-covered alternative).
+`J23004` stays in `vlie-analysis-declarations-java` (`exceptions.rs`)
+rather than `vlie-cfg-queries` or `vlie-inference-bodies`'s
+checked-exception walk (`walk/checked.rs`) because it depends only on
+`catch`-clause source order and resolved-type subtyping—needing neither
+a CFG nor the thrown-type sets tied to inference memoization. In a
+multi-catch clause, each alternative is checked independently against
+earlier clauses, so a single multi-catch clause may report `J23004` more
+than once (once per covered alternative).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.except.already.caught`
@@ -232,7 +234,8 @@ or the enclosing `throws`, `J23005` fires over that resource's
 declaration in place of `J23001` (REQ-5102), once per such resource
 (REQ-5102).
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`, `stage = Flow`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
+  `stage = Flow`)
 - javac ref: `compiler.err.unreported.exception.implicit.close`
 - Message:
   `"The implicit 'close' on this resource throws an unreported checked exception '{0}'. Catch it, or declare it in 'throws'."`
@@ -264,7 +267,8 @@ fires `J23007` at the reference, naming the uncovered exceptions
 (REQ-5397, JLS 15.13.2). Silent when the target function type or
 referenced method's `throws` cannot be read.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`, `stage = Flow`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
+  `stage = Flow`)
 - javac ref: `compiler.err.incompatible.thrown.types.in.mref`
 - Message:
   `"The method this reference names throws '{0}', which the function type's 'throws' doesn't allow. Catch it in a lambda, or target an interface that declares it."`
@@ -312,14 +316,15 @@ casts) with at least one `AutoCloseable` bound are checked similarly at
 the type parameter name or cast `(`, skipping intersections where a
 non-`AutoCloseable` bound declares `close` (REQ-5728).
 
-For resource variables (`vlie-inference-bodies`, `walk/checked.rs`), each
-try-with-resources variable whose resolved implicit `close` throws
+For resource variables (`vlie-inference-bodies`, `walk/checked.rs`),
+each try-with-resources variable whose resolved implicit `close` throws
 `InterruptedException` or a supertype—substituting class type arguments
 such as `Generic<InterruptedException>` (REQ-5111)—fires at the resource
 variable (REQ-5111).
 
 - Level: `Warning` | Lint: `try` (default off) | Stage: semantic
-  analysis (`vlie-analysis`) and type inference (`vlie-inference-bodies`)
+  analysis (`vlie-analysis`) and type inference
+  (`vlie-inference-bodies`)
 - javac ref: `compiler.warn.try.resource.throws.interrupted.exc` and
   `compiler.warn.try.resource.can.throw.interrupted.exc`
 - Message:

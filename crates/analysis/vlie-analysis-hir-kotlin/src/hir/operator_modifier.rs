@@ -13,18 +13,20 @@ use std::cell::OnceCell;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::FunctionLoc;
 use vlie_inference_bodies::SubtypeChecker;
-use vlie_parse_queries::SyntaxNode;
+use vlie_item_tree::TypeRef;
 use vlie_name_resolution::ConventionName;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_analysis_declarations_kotlin::semantic::modifiers::{has_modifier, modifier_range};
-use vlie_analysis_declarations_kotlin::semantic::resolution::{in_scope_type_param_names, is_type_node};
+use vlie_analysis_declarations_kotlin::semantic::resolution::{
+    in_scope_type_param_names, is_type_node,
+};
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
 

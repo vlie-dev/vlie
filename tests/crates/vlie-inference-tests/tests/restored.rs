@@ -20,8 +20,8 @@ mod prelude {
     pub use vlie_inference_constraints::InferenceSession;
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
-    pub use vlie_inference_references_kotlin::callable_ref_candidates::CallableKind;
     pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
+    pub use vlie_inference_references_kotlin::callable_ref_candidates::CallableKind;
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
@@ -42,11 +42,11 @@ mod infer_compat {
         pub use vlie_inference_context::context::*;
         pub use vlie_type_hierarchy::type_resolve::enclosing_class_type_param;
     }
+    pub use vlie_inference_flow_attribution_kotlin::flow_match;
     pub use vlie_inference_interface::body_inference_hooks::{
         first_stage_inference, inference_cyclic,
     };
     pub use vlie_inference_lowering_facts::lowering_facts;
-    pub use vlie_inference_flow_attribution_kotlin::flow_match;
     pub use vlie_type_hierarchy::declared_bounds;
     pub use vlie_type_relations::subtype_checker;
     pub use vlie_type_views::capture_fixtures;
@@ -86,10 +86,12 @@ mod infer_compat {
     pub mod walk {
         pub use vlie_inference_bodies::entry;
         pub use vlie_inference_candidate_mapping_kotlin::captured_type;
+        pub use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup as operator_selection;
         pub use vlie_inference_context::pcla::{self, complete_body_variables};
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
         pub use vlie_inference_diagnostics::lint;
+        pub use vlie_inference_flow_attribution_kotlin::when_facts;
         pub use vlie_inference_invocation_java::class_ref;
         pub use vlie_inference_receiver_lookup::implicit_parameter_types as implicit_it;
         pub use vlie_inference_receiver_lookup::nullable_inference;
@@ -97,8 +99,6 @@ mod infer_compat {
         pub use vlie_inference_receiver_lookup::receiver_scope as receivers;
         pub use vlie_inference_references_kotlin::branches;
         pub use vlie_inference_references_kotlin::integer_literal;
-        pub use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup as operator_selection;
-        pub use vlie_inference_flow_attribution_kotlin::when_facts;
 
         pub mod assign_plugin {
             pub use vlie_inference_context::utils::binary_annotation_matches_in_view;

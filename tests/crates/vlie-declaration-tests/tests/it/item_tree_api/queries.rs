@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use salsa::Setter;
+use std::sync::Arc;
 use vlie_core::ContentHash;
-use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
-use vlie_item_tree::{ImportSpan, ItemTree, extract_item_tree};
 use vlie_item_tree::queries::*;
+use vlie_item_tree::{ImportSpan, ItemTree, extract_item_tree};
+use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
 
 fn setup_db() -> VlieDatabase {
     let mut db = VlieDatabase::new();
@@ -366,8 +366,7 @@ fn import_spans_pair_with_the_item_tree_imports() {
     assert_eq!(spans.len(), tree.imports.len());
     assert_eq!(spans.len(), 2);
     assert_eq!(
-        kotlin[usize::from(spans[0].span.start())..usize::from(spans[0].span.end())]
-            .trim_start(),
+        kotlin[usize::from(spans[0].span.start())..usize::from(spans[0].span.end())].trim_start(),
         "import a.b.C as D"
     );
 }
@@ -391,8 +390,7 @@ fn item_tree_structural_edit_changes() {
     let tree1 = item_tree(&db, db.lookup_file(file_id).unwrap()).clone();
     assert_eq!(tree1.items.len(), 1);
 
-    let content2: Arc<str> =
-        Arc::from("package com.example; public class Foo { int x; int y; }");
+    let content2: Arc<str> = Arc::from("package com.example; public class Foo { int x; int y; }");
     let sf = db.lookup_file(file_id).unwrap();
     sf.set_text(&mut db)
         .to(vlie_salsa::SourceText::Loaded(content2.clone()));
@@ -424,81 +422,81 @@ fn item_tree_kotlin_body_edit_no_change() {
     assert_eq!(spans1, spans2, "imports above the body stay where they are");
 }
 
-    #[test]
-    fn item_tree_replaces_unread_permits_clause_below_release_17() {
-        use std::collections::BTreeMap;
-        use vlie_core::{JavaVersion, TargetVersions};
+#[test]
+fn item_tree_replaces_unread_permits_clause_below_release_17() {
+    use std::collections::BTreeMap;
+    use vlie_core::{JavaVersion, TargetVersions};
 
-        let src = r#"
+    let src = r#"
 sealed class Shape permits Circle {}
 final class Circle extends Shape {}
 final class Square extends Shape {}
 "#;
-        let mut db = setup_db();
-        let file_id = vlie_core::FileId::new(40);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(src),
-            ContentHash::of(src),
-            Language::Java,
-            smol_str::SmolStr::new("/w/Shape.java"),
-        );
-        db.insert_file(file_id, sf);
+    let mut db = setup_db();
+    let file_id = vlie_core::FileId::new(40);
+    let sf = SourceFile::new(
+        &db,
+        file_id,
+        vlie_salsa::SourceText::from(src),
+        ContentHash::of(src),
+        Language::Java,
+        smol_str::SmolStr::new("/w/Shape.java"),
+    );
+    db.insert_file(file_id, sf);
 
-        let permits_of = |db: &VlieDatabase| -> Vec<String> {
-            let tree = item_tree(db, sf);
-            let vlie_item_tree::Item::Class(shape) = &tree.items[0] else {
-                panic!("expected Shape class");
-            };
-            shape
-                .permits
-                .iter()
-                .map(|p| match p {
-                    vlie_item_tree::TypeRef::Named { name, .. } => name.as_str().to_string(),
-                    other => panic!("expected Named permit, got {other:?}"),
-                })
-                .collect()
+    let permits_of = |db: &VlieDatabase| -> Vec<String> {
+        let tree = item_tree(db, sf);
+        let vlie_item_tree::Item::Class(shape) = &tree.items[0] else {
+            panic!("expected Shape class");
         };
+        shape
+            .permits
+            .iter()
+            .map(|p| match p {
+                vlie_item_tree::TypeRef::Named { name, .. } => name.as_str().to_string(),
+                other => panic!("expected Named permit, got {other:?}"),
+            })
+            .collect()
+    };
 
-        // Release 16 on JDK 25: permits clause isn't parsed, so implied
-        // subtypes of the compilation unit replace the written clause.
-        let v16_on_25 = vlie_salsa::LanguageVersions::new(
-            &db,
-            BTreeMap::new(),
-            TargetVersions {
-                java: JavaVersion::V16,
-                java_compiler: JavaVersion::V25,
-                ..TargetVersions::default()
-            },
-        );
-        db.set_language_versions(v16_on_25);
-        assert_eq!(permits_of(&db), vec!["Circle", "Square"]);
+    // Release 16 on JDK 25: permits clause isn't parsed, so implied
+    // subtypes of the compilation unit replace the written clause.
+    let v16_on_25 = vlie_salsa::LanguageVersions::new(
+        &db,
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        },
+    );
+    db.set_language_versions(v16_on_25);
+    assert_eq!(permits_of(&db), vec!["Circle", "Square"]);
 
-        // Release 16 on JDK 16 (compiler's own preview release): written
-        // permits clause is parsed and preserved.
-        let v16_on_16 = vlie_salsa::LanguageVersions::new(
-            &db,
-            BTreeMap::new(),
-            TargetVersions {
-                java: JavaVersion::V16,
-                java_compiler: JavaVersion::V16,
-                ..TargetVersions::default()
-            },
-        );
-        db.set_language_versions(v16_on_16);
-        assert_eq!(permits_of(&db), vec!["Circle"]);
+    // Release 16 on JDK 16 (compiler's own preview release): written
+    // permits clause is parsed and preserved.
+    let v16_on_16 = vlie_salsa::LanguageVersions::new(
+        &db,
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V16,
+            ..TargetVersions::default()
+        },
+    );
+    db.set_language_versions(v16_on_16);
+    assert_eq!(permits_of(&db), vec!["Circle"]);
 
-        // Release 17 on JDK 25: written permits clause is parsed and preserved.
-        let v17_on_25 = vlie_salsa::LanguageVersions::new(
-            &db,
-            BTreeMap::new(),
-            TargetVersions {
-                java: JavaVersion::V17,
-                java_compiler: JavaVersion::V25,
-                ..TargetVersions::default()
-            },
-        );
-        db.set_language_versions(v17_on_25);
-        assert_eq!(permits_of(&db), vec!["Circle"]);
-    }
+    // Release 17 on JDK 25: written permits clause is parsed and preserved.
+    let v17_on_25 = vlie_salsa::LanguageVersions::new(
+        &db,
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V17,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        },
+    );
+    db.set_language_versions(v17_on_25);
+    assert_eq!(permits_of(&db), vec!["Circle"]);
+}

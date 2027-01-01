@@ -800,21 +800,21 @@ excluded files do not leak into Salsa as false diagnostics:
   when neither starts, it fails with `WatchError::NoChangeSource`. Each
   batch is applied with `apply_watch_changes`. With no scope option,
   each batch recomputes the working-tree change set and its dependents
-  via `vlie_workspace::GitScope` and `vlie_ide_invalidation::dependent_files`,
-  dropping findings and completed class-file records for files that
-  leave the scope and emitting a fresh report when all changes are
-  reverted to `HEAD`; on a transition from a scoped batch into a
-  whole-workspace fallback, it checks the whole working set rather than
-  only modified files. With `--all`, `[PATHS...]`, `--file`, or a
-  continuing whole-workspace fallback,
-  `vlie_ide_diagnostic_reports::file_cross_file_surface` (covering
-  `vlie_ide_invalidation::file_declaration_hash` — every significant token
-  outside bodies, Kotlin expression bodies, and each Javadoc
-  `@deprecated` tag outside bodies — plus Kotlin `contract { ... }`
-  effects declared inside function and property getter bodies) is
-  compared before and after for every modified file via the shared
-  `vlie_ide_diagnostic_reports::DiagnosticCache`: a batch that only
-  modifies files, leaves the membership, its order, the active
+  via `vlie_workspace::GitScope` and
+  `vlie_ide_invalidation::dependent_files`, dropping findings and
+  completed class-file records for files that leave the scope and
+  emitting a fresh report when all changes are reverted to `HEAD`; on a
+  transition from a scoped batch into a whole-workspace fallback, it
+  checks the whole working set rather than only modified files. With
+  `--all`, `[PATHS...]`, `--file`, or a continuing whole-workspace
+  fallback, `vlie_ide_diagnostic_reports::file_cross_file_surface`
+  (covering `vlie_ide_invalidation::file_declaration_hash` — every
+  significant token outside bodies, Kotlin expression bodies, and each
+  Javadoc `@deprecated` tag outside bodies — plus Kotlin
+  `contract { ... }` effects declared inside function and property
+  getter bodies) is compared before and after for every modified file
+  via the shared `vlie_ide_diagnostic_reports::DiagnosticCache`: a batch
+  that only modifies files, leaves the membership, its order, the active
   `working_set`, and every file's metadata as they were
   (`ChangeSummary::changed_membership`), and keeps every cross-file
   surface unchanged checks the modified files' scoped views, any cached
@@ -1072,8 +1072,8 @@ transaction staging requires the working-tree snapshot (`SPC-0750`).
   `git ls-files --others --ignored --exclude-standard --full-name -z`),
   refuses any ref whose build or configuration inputs (`.vlie.toml`,
   `.vlie/project.json`, `is_build_delta_path`, inputs named by
-  `vlie_sync_dispatch::referenced_build_inputs`, `.vlie/extensions/**`, and
-  extension configuration files such as `lombok.config` and their
+  `vlie_sync_dispatch::referenced_build_inputs`, `.vlie/extensions/**`,
+  and extension configuration files such as `lombok.config` and their
   imports) differ from the working tree with
   `GitFallback::BuildFilesChanged` naming every differing path in sorted
   order, and reads the ref's raw blobs for differing or

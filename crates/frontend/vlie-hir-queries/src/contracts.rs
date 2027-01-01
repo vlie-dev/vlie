@@ -11,12 +11,12 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
+use vlie_binary_declarations::InvocationKind;
 use vlie_core::Language;
-use vlie_item_tree::queries::item_tree;
 use vlie_declaration_index::{ClassWalkEvent, walk_class};
 use vlie_declaration_types::{ContractCond, ContractEffect, ContractParam, ContractReturn};
+use vlie_item_tree::queries::item_tree;
 use vlie_item_tree::{ImportItem, Item, ItemTree, Name};
-use vlie_binary_declarations::InvocationKind;
 use vlie_salsa::BodyOwner;
 
 use crate::{BindingId, Body, BodyScopes, Expr, ExprId, FunctionLoc, LiteralKind, Pat, Stmt};
@@ -272,7 +272,10 @@ pub fn function_contract<'db>(
 /// `kotlin.contracts.contract` in `tree` at `loc`. Aliased imports (`import
 /// kotlin.contracts.contract as c`) are ignored to match kotlinc, which
 /// recognizes only a call named `contract`.
-fn allows_unqualified_contract(tree: &ItemTree, loc: Option<&vlie_declaration_types::ItemLoc>) -> bool {
+fn allows_unqualified_contract(
+    tree: &ItemTree,
+    loc: Option<&vlie_declaration_types::ItemLoc>,
+) -> bool {
     if loc.is_some_and(|loc| member_shadows_contract(tree, loc)) {
         return false;
     }
@@ -330,9 +333,12 @@ fn params_accept_one_arg(params: &[vlie_item_tree::ParamItem]) -> bool {
             .any(|p| p.modifiers.contains(vlie_item_tree::Modifiers::VARARG));
     required <= 1
         && accepts_one
-        && params
-            .first()
-            .is_some_and(|p| !matches!(p.type_ref.unannotated(), vlie_item_tree::TypeRef::Primitive(_)))
+        && params.first().is_some_and(|p| {
+            !matches!(
+                p.type_ref.unannotated(),
+                vlie_item_tree::TypeRef::Primitive(_)
+            )
+        })
 }
 
 fn function_shadows_contract(f: &vlie_item_tree::FunctionItem) -> bool {
@@ -408,7 +414,8 @@ fn member_shadows_contract(tree: &ItemTree, loc: &vlie_declaration_types::ItemLo
     let mut current: &vlie_item_tree::ClassItem = top;
     chain.push(current);
     for &idx in loc.nesting.iter() {
-        let Some(vlie_item_tree::MemberItem::Nested(next)) = current.members.get(idx as usize) else {
+        let Some(vlie_item_tree::MemberItem::Nested(next)) = current.members.get(idx as usize)
+        else {
             return false;
         };
         current = next;
@@ -422,8 +429,12 @@ fn member_shadows_contract(tree: &ItemTree, loc: &vlie_declaration_types::ItemLo
                 vlie_item_tree::ClassKind::Object | vlie_item_tree::ClassKind::CompanionObject
             );
         let shadowed = class.members.iter().any(|member| match member {
-            vlie_item_tree::MemberItem::Method(f) => in_receiver_scope && function_shadows_contract(f),
-            vlie_item_tree::MemberItem::Property(p) => in_receiver_scope && property_shadows_contract(p),
+            vlie_item_tree::MemberItem::Method(f) => {
+                in_receiver_scope && function_shadows_contract(f)
+            }
+            vlie_item_tree::MemberItem::Property(p) => {
+                in_receiver_scope && property_shadows_contract(p)
+            }
             vlie_item_tree::MemberItem::TypeAlias(ta) => typealias_shadows_contract(ta),
             vlie_item_tree::MemberItem::Nested(nested) => {
                 class_shadows_contract(nested)
@@ -432,7 +443,9 @@ fn member_shadows_contract(tree: &ItemTree, loc: &vlie_declaration_types::ItemLo
                             vlie_item_tree::MemberItem::Method(f) => function_shadows_contract(f),
                             vlie_item_tree::MemberItem::Property(p) => property_shadows_contract(p),
                             vlie_item_tree::MemberItem::Nested(c) => class_shadows_contract(c),
-                            vlie_item_tree::MemberItem::TypeAlias(ta) => typealias_shadows_contract(ta),
+                            vlie_item_tree::MemberItem::TypeAlias(ta) => {
+                                typealias_shadows_contract(ta)
+                            }
                             _ => false,
                         }))
             }
@@ -775,8 +788,12 @@ mod tests {
     #[test]
     fn item_tree_callable_applicability_contract_shadowing() {
         use std::sync::Arc;
-        use vlie_item_tree::{ClassItem, ClassKind, ConstructorItem, FileAstId, FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, ParamItem, PrimitiveType, PropertyItem, TypeAliasItem, TypeRef, Visibility};
         use vlie_declaration_types::ItemLoc;
+        use vlie_item_tree::{
+            ClassItem, ClassKind, ConstructorItem, FileAstId, FunctionItem, ImportItem, Item,
+            ItemTree, MemberItem, Modifiers, Name, ParamItem, PrimitiveType, PropertyItem,
+            TypeAliasItem, TypeRef, Visibility,
+        };
         use vlie_type_model::Nullability;
 
         let star_import = || {

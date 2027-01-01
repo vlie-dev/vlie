@@ -6,8 +6,8 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
-use vlie_item_tree::Annotation;
 use vlie_diagnostics::Diagnostic;
+use vlie_item_tree::Annotation;
 use vlie_syntax_kind::SyntaxKind;
 
 use crate::{BindingId, ExprId, PatId, StmtId};

@@ -15,8 +15,8 @@ use vlie_ipc::StreamKind;
 use vlie_lsp::logging::Scope;
 
 use super::call::{Body, Running, outcome_status};
-use vlied_transport::pipes;
 use vlied_logging::trace::RequestTrace;
+use vlied_transport::pipes;
 
 /// A running in-process call.
 pub(super) struct Session {

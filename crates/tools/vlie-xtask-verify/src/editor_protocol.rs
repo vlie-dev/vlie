@@ -520,8 +520,14 @@ fn files_at(root: &Path, revision: &str) -> Result<Sources> {
     let listing = vlie_xtask_core::workspace::git(root, args)?;
     let mut requests = tempfile::tempfile().context("creating a Git blob request")?;
     let mut paths = Vec::new();
-    for entry in listing.split(|&byte| byte == 0).filter(|entry| !entry.is_empty()) {
-        let tab = entry.iter().position(|&byte| byte == b'\t').context("invalid Git tree entry")?;
+    for entry in listing
+        .split(|&byte| byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let tab = entry
+            .iter()
+            .position(|&byte| byte == b'\t')
+            .context("invalid Git tree entry")?;
         let path = std::str::from_utf8(&entry[tab + 1..]).context("non-UTF-8 Git source path")?;
         if !path.ends_with(".rs") {
             continue;
@@ -548,7 +554,10 @@ fn files_at(root: &Path, revision: &str) -> Result<Sources> {
     let mut bytes = output.stdout.as_slice();
     let mut sources = Sources::new();
     for (path, object) in paths {
-        let end = bytes.iter().position(|&byte| byte == b'\n').with_context(|| format!("missing Git blob header for {path}"))?;
+        let end = bytes
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .with_context(|| format!("missing Git blob header for {path}"))?;
         let header = std::str::from_utf8(&bytes[..end]).context("invalid Git blob header")?;
         bytes = &bytes[end + 1..];
         let mut fields = header.split_ascii_whitespace();
@@ -556,12 +565,19 @@ fn files_at(root: &Path, revision: &str) -> Result<Sources> {
             bail!("Git returned the wrong blob for {path}");
         }
         ensure_blob(fields.next(), &path)?;
-        let size: usize = fields.next().context("Git blob has no size")?.parse().context("invalid Git blob size")?;
-        let body = bytes.get(..size).with_context(|| format!("truncated Git blob for {path}"))?;
+        let size: usize = fields
+            .next()
+            .context("Git blob has no size")?
+            .parse()
+            .context("invalid Git blob size")?;
+        let body = bytes
+            .get(..size)
+            .with_context(|| format!("truncated Git blob for {path}"))?;
         if bytes.get(size) != Some(&b'\n') {
             bail!("unterminated Git blob for {path}");
         }
-        let source = std::str::from_utf8(body).with_context(|| format!("non-UTF-8 Git source {path}"))?;
+        let source =
+            std::str::from_utf8(body).with_context(|| format!("non-UTF-8 Git source {path}"))?;
         sources.insert(path, universal_newlines(source));
         bytes = &bytes[size + 1..];
     }

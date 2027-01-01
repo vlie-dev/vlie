@@ -14,6 +14,9 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::Candidate;
 
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::candidate_by_shape;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::receiver_member_candidates;
 use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::potentially_applicable;
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_inference_context::state::CallCandidates;
@@ -25,9 +28,6 @@ use vlie_inference_receiver_lookup::callback_signatures::Priority;
 use vlie_inference_receiver_lookup::callback_signatures::align_expected_to_args;
 use vlie_inference_receiver_lookup::callback_signatures::build_shallow_input_adjacency;
 use vlie_inference_receiver_lookup::callback_signatures::shallow_input_dependencies;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::candidate_by_shape;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::receiver_member_candidates;
 use vlie_inference_type_attribution::functional_targets::PartialInstantiation;
 use vlie_inference_type_attribution::functional_targets::expected_per_argument;
 use vlie_inference_type_attribution::functional_targets::only_enclosing_variables;

@@ -300,12 +300,12 @@ and `new`), instance field initializers and instance initializer blocks,
 member/local/anonymous class creations (using the explicit outer
 qualifier's type for `outer.new Inner()`, the constructed type for
 implicit outer capture, concrete override dispatch via
-`vlie_inference_bodies::overridden_methods` for single-type in-scope receivers, and
-non-public outer filtering), deferred lambdas and method references
-(producing `INDIRECT` references when their body or target would leak or
-return a tracked reference), return values of followed methods, arrays
-(`ArrayInit`, `ArrayNew`, indexing, enhanced `for`, and array
-`clone()`), `throw` expressions, and `super` calls and references
+`vlie_inference_bodies::overridden_methods` for single-type in-scope
+receivers, and non-public outer filtering), deferred lambdas and method
+references (producing `INDIRECT` references when their body or target
+would leak or return a tracked reference), return values of followed
+methods, arrays (`ArrayInit`, `ArrayNew`, indexing, enhanced `for`, and
+array `clone()`), `throw` expressions, and `super` calls and references
 (`super.m()`, `I.super.m()`, `C.super.m()` on the current class, and
 `super::m`); `super(...)` runs the class's own instance initializers
 without entering the superclass constructor, and an inner class's

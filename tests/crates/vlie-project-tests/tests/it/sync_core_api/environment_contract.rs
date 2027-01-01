@@ -161,7 +161,21 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("secrets.env"), "{err}");
         std::fs::write(dir.path().join("tab.env"), "export\tFOO=bar\n").unwrap();
-        let imported = env.import(&EnvironmentImport { file: Some("tab.env".into()), login_shell: false }, dir.path()).unwrap();
-        assert_eq!(imported.iter().map(|(name, value)| (name.clone(), value.clone())).collect::<Vec<_>>(), vec![("FOO".into(), "bar".into())]);
+        let imported = env
+            .import(
+                &EnvironmentImport {
+                    file: Some("tab.env".into()),
+                    login_shell: false,
+                },
+                dir.path(),
+            )
+            .unwrap();
+        assert_eq!(
+            imported
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect::<Vec<_>>(),
+            vec![("FOO".into(), "bar".into())]
+        );
     }
 }

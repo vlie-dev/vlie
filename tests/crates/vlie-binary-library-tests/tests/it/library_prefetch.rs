@@ -3,11 +3,11 @@
 
 //! Public prefetch scheduling, cancellation, and worker lifecycle.
 
+use parking_lot::Mutex;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Barrier, mpsc};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use parking_lot::Mutex;
+use std::sync::{Arc, Barrier, mpsc};
 use vlie_library_index::Prefetch;
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::JarEntry;
@@ -88,8 +88,7 @@ fn a_scheduler_worker_can_join_when_its_other_workers_are_occupied() {
     let joiner = scheduler.submit(Lane::Batch, move || {
         let unrelated = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let ran = unrelated.clone();
-        let _queued =
-            other.submit(Lane::Interactive, move || ran.store(true, Ordering::SeqCst));
+        let _queued = other.submit(Lane::Interactive, move || ran.store(true, Ordering::SeqCst));
         let seen = unrelated.clone();
         let mut prefetch = Prefetch::with_warm(move |_| {
             assert!(
@@ -154,8 +153,7 @@ fn workers_never_exceed_the_cap_and_are_named() {
 
         assert_eq!(log.warmed().len(), cap * 2, "jobs {jobs}");
         assert_eq!(log.peak.load(Ordering::SeqCst), cap, "jobs {jobs}");
-        let expected: BTreeSet<String> =
-            (0..cap).map(|i| format!("vlie-prefetch-{i}")).collect();
+        let expected: BTreeSet<String> = (0..cap).map(|i| format!("vlie-prefetch-{i}")).collect();
         assert_eq!(*log.threads.lock(), expected, "jobs {jobs}");
     }
 }

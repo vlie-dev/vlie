@@ -56,7 +56,6 @@ pub fn is_executable(path: &Path) -> bool {
     }
 }
 
-
 /// Waits for the child until the monotonic deadline, killing and reaping it on expiration.
 pub fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitStatus> {
     let mut delay = Duration::from_millis(1);
@@ -73,4 +72,3 @@ pub fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitStatus> {
         delay = (delay * 2).min(Duration::from_millis(20));
     }
 }
-

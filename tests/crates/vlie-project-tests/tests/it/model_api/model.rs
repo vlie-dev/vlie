@@ -972,7 +972,10 @@ fn older_models_read_missing_java_output_as_none_and_empty_java_output_is_reject
 }
 
 fn in_working_set(pattern: &str, id: &str) -> bool {
-    let model: ProjectConfig = serde_json::from_value(serde_json::json!({"version": 4, "modules": [], "working_set": [pattern]})).unwrap();
+    let model: ProjectConfig = serde_json::from_value(
+        serde_json::json!({"version": 4, "modules": [], "working_set": [pattern]}),
+    )
+    .unwrap();
     model.in_working_set(id)
 }
 
@@ -994,11 +997,20 @@ fn a_pattern_with_many_runs_ends_at_once() {
     let stars = "*a".repeat(40) + "b";
     let text = "a".repeat(200);
     assert!(!in_working_set(&stars, &text));
-    assert!(!vlie_project_model::model::excluded_by(std::slice::from_ref(&stars), Path::new(&text)));
+    assert!(!vlie_project_model::model::excluded_by(
+        std::slice::from_ref(&stars),
+        Path::new(&text)
+    ));
     let deep = "**/a/".repeat(40) + "b";
     let path: PathBuf = std::iter::repeat_n("a", 200).collect();
-    assert!(!vlie_project_model::model::excluded_by(std::slice::from_ref(&deep), &path));
-    assert!(vlie_project_model::model::excluded_by(&[deep], &path.join("b")));
+    assert!(!vlie_project_model::model::excluded_by(
+        std::slice::from_ref(&deep),
+        &path
+    ));
+    assert!(vlie_project_model::model::excluded_by(
+        &[deep],
+        &path.join("b")
+    ));
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
 
@@ -1006,8 +1018,9 @@ fn a_pattern_with_many_runs_ends_at_once() {
 /// segment and across directories.
 #[test]
 fn a_run_takes_as_much_as_the_rest_of_the_pattern_leaves() {
-    let matches =
-        |pattern: &str, path: &str| vlie_project_model::model::excluded_by(&[pattern.to_owned()], Path::new(path));
+    let matches = |pattern: &str, path: &str| {
+        vlie_project_model::model::excluded_by(&[pattern.to_owned()], Path::new(path))
+    };
     assert!(matches("**/gen/**/A?.java", "gen/x/gen/y/z/AB.java"));
     assert!(matches("**/gen/A.java", "gen/gen/A.java"));
     assert!(matches("a/**", "a"));
@@ -1020,7 +1033,10 @@ fn a_run_takes_as_much_as_the_rest_of_the_pattern_leaves() {
 
 #[test]
 fn default_scope_and_true() {
-    let dependency: DependencyConfig = serde_json::from_str(r#"{"id":"g:a:1","group":"g","artifact":"a","version":"1","path":"a.jar"}"#).unwrap();
+    let dependency: DependencyConfig = serde_json::from_str(
+        r#"{"id":"g:a:1","group":"g","artifact":"a","version":"1","path":"a.jar"}"#,
+    )
+    .unwrap();
     assert_eq!(dependency.scope, "compile");
     assert!(dependency.direct);
 }

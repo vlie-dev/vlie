@@ -15,11 +15,13 @@ use vlie_test_support as _;
 #[path = "signature/mod.rs"]
 pub mod refactor_signature;
 
+use vlie_ide_edit::{formatting, member_stub, transaction};
 use {
-    vlie_ide_symbol_queries::{access, cursor_scope, expression_types, file_references, implementation, references, symbol},
+    vlie_ide_symbol_queries::{
+        access, cursor_scope, expression_types, file_references, implementation, references, symbol,
+    },
     vlie_source_index::word_filter::may_spell,
 };
-use vlie_ide_edit::{formatting, member_stub, transaction};
 
 /// Internal fixes bridge exposing `fix_api` and the test-only compute wrapper.
 pub(crate) mod fixes {
@@ -59,7 +61,7 @@ pub(crate) mod hierarchy {
 
 /// Internal refactor bridge for paths inside `refactor_signature`.
 pub(crate) mod refactor {
+    pub use vlie_ide_edit::types;
     pub use vlie_ide_parameter_edits::change_signature;
     pub use vlie_ide_parameter_edits::helpers as extract;
-    pub use vlie_ide_edit::types;
 }

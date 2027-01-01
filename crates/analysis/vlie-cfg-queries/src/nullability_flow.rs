@@ -13,11 +13,11 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{
     BinaryOp, BindingId, Body, BodyScopes, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
     LiteralKind, function_body,
 };
+use vlie_item_tree::TypeRef;
 use vlie_salsa::Db;
 use vlie_type_model::{Nullability, Type, TypeKind};
 

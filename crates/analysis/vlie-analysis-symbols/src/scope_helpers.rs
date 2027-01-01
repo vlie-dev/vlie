@@ -6,8 +6,8 @@
 
 use smol_str::SmolStr;
 use vlie_item_tree::TypeRef;
-use vlie_parse_queries::SyntaxNode;
 use vlie_name_resolution::FileImportMap;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{AvailabilityLevel, Db, FileId, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -186,8 +186,9 @@ pub fn is_header_type_parameter(node: &SyntaxNode, name: &str) -> bool {
                 SyntaxKind::MODIFIER_LIST | SyntaxKind::KT_MODIFIER_LIST
             ) && written_in_header(&class, &part, node)
                 && crate::navigation::type_parameters(&class).any(|param| {
-                    crate::navigation::header_name(&param)
-                        .is_some_and(|param| vlie_parse_queries::identifier_name(param.text()) == name)
+                    crate::navigation::header_name(&param).is_some_and(|param| {
+                        vlie_parse_queries::identifier_name(param.text()) == name
+                    })
                 })
         })
     })
@@ -205,7 +206,9 @@ pub fn enclosing_class_path(db: &dyn Db, file: FileId, node: &SyntaxNode) -> Vec
             {
                 let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
                 if let [vlie_item_tree::Item::Class(class)] = tree.items.as_ref()
-                    && class.modifiers.contains(vlie_item_tree::Modifiers::IMPLICIT)
+                    && class
+                        .modifiers
+                        .contains(vlie_item_tree::Modifiers::IMPLICIT)
                 {
                     return class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
                 }

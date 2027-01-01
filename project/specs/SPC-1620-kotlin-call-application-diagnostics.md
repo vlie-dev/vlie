@@ -28,7 +28,8 @@ states:
   all actively emitted, all with `Counterpart::Kotlinc`, with gold
   fixtures under `tests/diagnostics/kotlin/11-call-application/`.
 - **Emitting crates:**
-- `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-call-completion-kotlin`
+- `vlie-inference-invocation-java` (`call.rs`),
+  `vlie-inference-call-completion-kotlin`
   (`kotlin_call_diagnostics.rs`): `K11001`–`K11009`, `K11011`.
 - `vlie-cfg-queries` (`kotlin_flow.rs`): `K11010`.
 
@@ -44,8 +45,8 @@ emitted.
 ## Boundary
 
 - `K11001` through `K11009` and `K11011` are model by-products of the
-  `inference` walk (`vlie-inference-bodies`); `K11010` is emitted by flow analysis
-  (`vlie-cfg-queries`).
+  `inference` walk (`vlie-inference-bodies`); `K11010` is emitted by
+  flow analysis (`vlie-cfg-queries`).
 - For Kotlin, scope-resolved calls (implicit-receiver or bare calls,
   extension functions, local or top-level functions, and dotted calls of
   lexical receiver-function values) emit `K11002` through `K11009` and
@@ -145,7 +146,8 @@ edit.
   across multiple inline functions. (REQ-6101)
 - Message:
   `"An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`);
+- Emission: inference
+  (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`);
   FIR `RECURSION_IN_INLINE`.
 
 ### K11002 InvalidArgumentCount
@@ -172,8 +174,8 @@ edit.
   `{2}` states the supplied count (`none was`, `N was`, or `N were`).
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `TOO_MANY_ARGUMENTS`, `NO_VALUE_FOR_PARAMETER`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `TOO_MANY_ARGUMENTS`, `NO_VALUE_FOR_PARAMETER`.
 
 ### K11003 InapplicableCandidate
 
@@ -279,10 +281,12 @@ edit.
   `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-references-kotlin/src/callable_ref_mod.rs`, and for
-  the receiver form `crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs` for
-  a call and `crates/infer/vlie-inference-receiver-lookup/src/lib.rs` for a property
-  access); FIR `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
+  `crates/infer/vlie-inference-references-kotlin/src/callable_ref_mod.rs`,
+  and for the receiver form
+  `crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`
+  for a call and
+  `crates/infer/vlie-inference-receiver-lookup/src/lib.rs` for a
+  property access); FIR `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 
 ### K11004 UnknownNamedArgument
 
@@ -296,8 +300,8 @@ edit.
   `"No parameter named '{0}' found on '{1}'. Use the correct parameter name, or a positional argument."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `NAMED_PARAMETER_NOT_FOUND`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `NAMED_PARAMETER_NOT_FOUND`.
 
 ### K11005 ArgumentPassedTwice
 
@@ -313,16 +317,16 @@ edit.
   `"Argument for parameter '{0}' of '{1}' is already assigned. Remove the duplicate argument."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `ARGUMENT_PASSED_TWICE`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `ARGUMENT_PASSED_TWICE`.
 
 ### K11006 NamedArgumentsNotAllowed
 
 - Trigger: `diagnose_kt_mapping_errors` finds a named argument against a
   candidate declared in Java — either a Java source file or a Java
   bytecode class without `@kotlin.Metadata` (`candidate_is_java` in
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`) —
-  without accessible Kotlin parameter names, when no candidate in
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`)
+  — without accessible Kotlin parameter names, when no candidate in
   `KotlinSelection` maps cleanly (`Mapped` or `Unmapped`). On
   direct-receiver calls where a Java member rejected named arguments and
   no applicable Kotlin extension matched,
@@ -335,8 +339,8 @@ edit.
   `"Named arguments are not allowed here: '{0}' has no accessible Kotlin parameter names. Use positional arguments instead."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `NAMED_ARGUMENTS_NOT_ALLOWED`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `NAMED_ARGUMENTS_NOT_ALLOWED`.
 
 ### K11007 MixingNamedAndPositionalArguments
 
@@ -351,8 +355,8 @@ edit.
   `"A positional argument cannot follow a named argument in the call to '{0}'. Move it before the named arguments, or name it."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `MIXING_NAMED_AND_POSITIONAL_ARGUMENTS`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `MIXING_NAMED_AND_POSITIONAL_ARGUMENTS`.
 
 ### K11008 NonVarargSpread
 
@@ -368,8 +372,8 @@ edit.
   `"The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `NON_VARARG_SPREAD`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `NON_VARARG_SPREAD`.
 
 ### K11009 SpreadOfNullableArray
 
@@ -382,8 +386,8 @@ edit.
   `"Spread of a nullable array is not allowed here. Assert non-null with '!!', or provide a non-null array."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `SPREAD_OF_NULLABLE`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `SPREAD_OF_NULLABLE`.
 
 ### K11010 TailRecursionInTry
 
@@ -391,10 +395,11 @@ edit.
   counting its own check executions, `REQ-3915`), the inference walk
   records calls resolved to their containing function in
   `InferenceResult::self_recursive_calls`; `flow_diagnostics`
-  (`crates/analysis/vlie-cfg-queries/src/kotlin_flow.rs`) walks the CFG of a
-  `tailrec` function, inspects blocks where `block.exception.is_some`,
-  and scans `block.ops` for `CfgOp::Expr(call_expr)` entries whose
-  `call_expr` is in `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
+  (`crates/analysis/vlie-cfg-queries/src/kotlin_flow.rs`) walks the CFG
+  of a `tailrec` function, inspects blocks where
+  `block.exception.is_some`, and scans `block.ops` for
+  `CfgOp::Expr(call_expr)` entries whose `call_expr` is in
+  `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
 - Level: `Warning` (configurable).
 - Message:
   `"Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'."`
@@ -413,8 +418,8 @@ edit.
   `"Vararg parameter '{0}' of '{1}' cannot receive a trailing lambda outside parentheses. Move the lambda inside '(...)'."`
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
-  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`); FIR
-  `VARARG_OUTSIDE_PARENTHESES`.
+  `crates/infer/vlie-inference-candidate-mapping-kotlin/src/kotlin_call_mapping.rs`);
+  FIR `VARARG_OUTSIDE_PARENTHESES`.
 
 ### Conditions
 

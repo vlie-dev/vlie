@@ -3,11 +3,11 @@
 
 //! Sentinel for unresolved declarations.
 
-use std::sync::Arc;
-use vlie_salsa::{Db, FqName, DeclOrigin};
-use vlie_item_tree::{Modifiers, Visibility};
-use vlie_declaration_types::{DeclKind, MemberDecl, SourceLocation, TypeParamDecl};
 use super::{BuildMembersToken, DeclProvider};
+use std::sync::Arc;
+use vlie_declaration_types::{DeclKind, MemberDecl, SourceLocation, TypeParamDecl};
+use vlie_item_tree::{Modifiers, Visibility};
+use vlie_salsa::{Db, DeclOrigin, FqName};
 
 /// Sentinel declaration for an unresolved or absent type.
 #[derive(Debug, PartialEq, Eq)]

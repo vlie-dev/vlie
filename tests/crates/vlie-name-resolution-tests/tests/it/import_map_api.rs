@@ -13,7 +13,7 @@ use std::sync::Arc;
 use vlie_salsa::TestDb;
 
 use smol_str::SmolStr;
-use vlie_name_resolution::{file_import_map, ImportTarget};
+use vlie_name_resolution::{ImportTarget, file_import_map};
 use vlie_salsa::{SourceFile, TypeId};
 
 /// A truncated class file: the magic + version header, then nothing — the
@@ -208,10 +208,19 @@ fn hierarchy_queries_read_bytecode_superclass_and_member_types() {
     let base = vlie_declaration_index::resolve_type_id(db, "hierarchy", "Base").unwrap();
     let sub = vlie_declaration_index::resolve_type_id(db, "hierarchy", "Sub").unwrap();
     let owner = vlie_declaration_index::resolve_type_id(db, "", "Use").unwrap();
-    assert_eq!(vlie_name_resolution::resolved_superclass(db, owner), Some(sub));
-    assert_eq!(vlie_name_resolution::resolved_superclass(db, sub), Some(base));
+    assert_eq!(
+        vlie_name_resolution::resolved_superclass(db, owner),
+        Some(sub)
+    );
+    assert_eq!(
+        vlie_name_resolution::resolved_superclass(db, sub),
+        Some(base)
+    );
     assert!(vlie_name_resolution::resolved_interfaces(db, sub).is_empty());
     let name = vlie_salsa::Name::new(db, SmolStr::new_static("Member"));
     let member = vlie_name_resolution::resolved_nested_type(db, base, name).unwrap();
-    assert_eq!(vlie_name_resolution::resolved_nested_type(db, owner, name), Some(member));
+    assert_eq!(
+        vlie_name_resolution::resolved_nested_type(db, owner, name),
+        Some(member)
+    );
 }

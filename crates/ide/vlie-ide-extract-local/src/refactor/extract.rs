@@ -17,10 +17,10 @@ use vlie_type_model::{Type, TypeFlags, TypeKind};
 
 use super::change_signature::effects::{Evaluation, tokens};
 use super::selection::{self, Selection, pick};
-use vlie_ide_edit::fix_api::{ActionKind, FixData, FixProvider};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 use java::Constants;
+use vlie_ide_edit::fix_api::{ActionKind, FixData, FixProvider};
 
 /// Extracts an expression into an initialized local binding.
 pub struct ExtractLocal;
@@ -280,7 +280,10 @@ pub(in crate::refactor) fn expression_site<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     node: &SyntaxNode,
-) -> Option<(vlie_hir_queries::FunctionLoc<'db>, vlie_hir_queries::ExprId<'db>)> {
+) -> Option<(
+    vlie_hir_queries::FunctionLoc<'db>,
+    vlie_hir_queries::ExprId<'db>,
+)> {
     let mut node = node.clone();
     while matches!(
         node.kind(),

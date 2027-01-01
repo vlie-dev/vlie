@@ -72,8 +72,9 @@ fn integer_literal_type_approximates_inside_solver_through_policy_approximate() 
         .first()
         .copied()
         .expect("Box declared");
-    let comparable_id = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "Comparable")
-        .expect("kotlin.Comparable");
+    let comparable_id =
+        vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "Comparable")
+            .expect("kotlin.Comparable");
 
     let ilt = |value: Option<i64>, unsigned: bool| {
         Type::new(

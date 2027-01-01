@@ -2569,7 +2569,9 @@ class C {
             .exprs
             .iter()
             .find_map(|(id, expr)| match expr {
-                vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == name => {
+                vlie_hir_queries::Expr::Call { method_name, .. }
+                    if method_name.as_str() == name =>
+                {
                     Some(id)
                 }
                 _ => None,

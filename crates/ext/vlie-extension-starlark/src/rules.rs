@@ -128,7 +128,6 @@ mod tests {
         "zip",
     ];
 
-
     /// REQ-1399: static check listing every rule-file global (and its
     /// documented parameters and members) to verify no filesystem, network,
     /// clock, or random-number builtin is exposed.
@@ -245,5 +244,4 @@ mod tests {
             Err(LoadError::Starlark(_))
         ));
     }
-
 }

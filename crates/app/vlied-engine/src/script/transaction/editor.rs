@@ -89,7 +89,9 @@ impl Prepared {
             self.record_write(Err(error));
             return;
         }
-        if let Err(error) = vlie_workspace_writes::write::preflight_batch(root, &self.batch, options) {
+        if let Err(error) =
+            vlie_workspace_writes::write::preflight_batch(root, &self.batch, options)
+        {
             self.record_write(Err(error));
             return;
         }
@@ -125,30 +127,32 @@ impl Prepared {
             applied.push(edits.as_slice());
         }
         let pinned = BufferIndex::new(snapshot.buffers.iter());
-        let result = vlie_workspace_writes::write::write_batch(root, &self.batch, options, |paths| {
-            let mut held =
-                crate::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)?;
-            let paths: FxHashSet<_> = paths.iter().map(PathBuf::as_path).collect();
-            // A buffer opened after the snapshot must not be overwritten even
-            // when its current text still matches disk.
-            held.extend(
-                snapshot
-                    .actor
-                    .open_buffers()
-                    .into_iter()
-                    .filter(|buffer| {
-                        paths.contains(buffer.path.as_path())
-                            && !pinned.get(buffer).is_some_and(|pinned| {
-                                !pinned.supports_versioned_edit() && pinned.same_revision(buffer)
-                            })
-                    })
-                    .map(|buffer| UnsavedBuffer {
-                        path: buffer.path,
-                        session: buffer.session,
-                    }),
-            );
-            Ok(held)
-        });
+        let result =
+            vlie_workspace_writes::write::write_batch(root, &self.batch, options, |paths| {
+                let mut held =
+                    crate::editor_session::unsaved_buffers(&vlie::daemon::endpoint()?, paths)?;
+                let paths: FxHashSet<_> = paths.iter().map(PathBuf::as_path).collect();
+                // A buffer opened after the snapshot must not be overwritten even
+                // when its current text still matches disk.
+                held.extend(
+                    snapshot
+                        .actor
+                        .open_buffers()
+                        .into_iter()
+                        .filter(|buffer| {
+                            paths.contains(buffer.path.as_path())
+                                && !pinned.get(buffer).is_some_and(|pinned| {
+                                    !pinned.supports_versioned_edit()
+                                        && pinned.same_revision(buffer)
+                                })
+                        })
+                        .map(|buffer| UnsavedBuffer {
+                            path: buffer.path,
+                            session: buffer.session,
+                        }),
+                );
+                Ok(held)
+            });
         match result {
             Ok(_) | Err(WriteError::CleanupFailed { .. }) => self.record_write(result),
             Err(error) => {

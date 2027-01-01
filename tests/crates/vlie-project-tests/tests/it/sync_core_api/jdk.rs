@@ -6,9 +6,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use std::os::unix::fs::symlink;
 use vlie_sync_core::jdk::JdkNotFound;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
-use std::os::unix::fs::symlink;
 
 fn find_in(
     root: &Path,
@@ -16,7 +16,8 @@ fn find_in(
     path: Option<&std::ffi::OsStr>,
 ) -> Result<PathBuf, JdkNotFound> {
     let options = SyncOptions::new(root.to_path_buf());
-    vlie_sync_core::jdk::find_in(root, java_home, path, BuildTool::Maven, &options).expect("discovery")
+    vlie_sync_core::jdk::find_in(root, java_home, path, BuildTool::Maven, &options)
+        .expect("discovery")
 }
 
 fn script(path: &Path, text: &str) {

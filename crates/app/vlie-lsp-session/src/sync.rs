@@ -178,9 +178,8 @@ fn trust_remedy(policy: vlie_sync_dispatch::TrustPolicy, root: &Path) -> String 
         vlie_sync_dispatch::TrustPolicy::ClientUntrusted => {
             "trust the folder in your editor, then sync again".to_owned()
         }
-        vlie_sync_dispatch::TrustPolicy::ClientTrusted | vlie_sync_dispatch::TrustPolicy::UserList => {
-            vlie_sync_dispatch::trust_grant_remedy(root)
-        }
+        vlie_sync_dispatch::TrustPolicy::ClientTrusted
+        | vlie_sync_dispatch::TrustPolicy::UserList => vlie_sync_dispatch::trust_grant_remedy(root),
     }
 }
 

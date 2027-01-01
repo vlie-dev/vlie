@@ -3,10 +3,10 @@
 
 //! Assignment plugin receiver fit.
 
+use crate::java_property_lookup::JavaPropertyOps as _;
 use rustc_hash::FxHashSet;
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::ExprId;
-use crate::java_property_lookup::JavaPropertyOps as _;
 use vlie_type_model::{InferTy, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;

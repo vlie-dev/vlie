@@ -8,13 +8,15 @@ use rowan::TextRange;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_salsa::{SourceFile, VlieDatabase};
-use {
-    vlie_ide_edit::fix_api::{ActionKind, Answers, FixData, FixProvider, OptionKind, RefactoringOption, check_identifier},
-    vlie_ide_quick_fixes::fixes::FixRegistry,
-};
 use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use {
+    vlie_ide_edit::fix_api::{
+        ActionKind, Answers, FixData, FixProvider, OptionKind, RefactoringOption, check_identifier,
+    },
+    vlie_ide_quick_fixes::fixes::FixRegistry,
+};
 
 use super::{RETRIES, TestClient, deadline, interrupted, start_configured};
 

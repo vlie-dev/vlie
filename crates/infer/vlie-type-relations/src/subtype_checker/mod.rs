@@ -27,11 +27,11 @@ pub mod lub;
 /// Primitives.
 pub mod primitives;
 
+pub use crate::functional::{SamRule, SamTarget};
 pub use vlie_type_views::function_class::{
     function_class, is_kotlin_function_class, is_kotlin_function_type,
     is_kotlin_reflection_callable_class, reflected_function_class, reflected_property_class,
 };
-pub use crate::functional::{SamRule, SamTarget};
 
 pub use self::functions::{function_value_signature, function_value_signature_in_view};
 
@@ -372,8 +372,9 @@ impl<'db> SubtypeChecker<'db> {
         kotlin: Type<'db>,
         java: Type<'db>,
     ) -> bool {
-        let kotlin =
-            vlie_type_views::platform_reading::canonicalize_type_in_view(self.db, self.view, kotlin);
+        let kotlin = vlie_type_views::platform_reading::canonicalize_type_in_view(
+            self.db, self.view, kotlin,
+        );
         let java =
             vlie_type_views::platform_reading::canonicalize_type_in_view(self.db, self.view, java);
         self.invariant_arg_compatible(kotlin, java)
@@ -2038,7 +2039,8 @@ impl<'db> SamDescriptorAdaptation<'db> {
         args: &[TypeArg<'db>],
         outer: Option<Type<'db>>,
     ) -> Option<Self> {
-        let is_raw = args.is_empty() && !vlie_hir_queries::class_type_params(db, view, owner).is_empty();
+        let is_raw =
+            args.is_empty() && !vlie_hir_queries::class_type_params(db, view, owner).is_empty();
         // For a raw functional interface (JLS 9.9, 4.8), the function type is
         // the erasure of the declared method signature (erasing both class
         // type parameters and parameterized types such as `Iterator<T>` ->

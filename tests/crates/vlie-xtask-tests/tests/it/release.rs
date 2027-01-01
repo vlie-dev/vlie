@@ -9,8 +9,8 @@ mod sbom_public;
 mod tools_public;
 mod vsix_public;
 
-use super::xtask;
 use self::public_call::{PublicOutput, public_call, public_child};
+use super::xtask;
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -523,7 +523,10 @@ fn release_metadata_fields() {
 }
 
 fn prepare_current(root: &Path, args: &[&str]) -> Result<PublicOutput> {
-    let arguments: Vec<_> = ["release-notes", "prepare"].into_iter().chain(args.iter().copied()).collect();
+    let arguments: Vec<_> = ["release-notes", "prepare"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
     public_call(Some(root), &arguments)
 }
 
@@ -533,12 +536,21 @@ fn notes_for_commits(existing: &str, commits: &[(&str, &str)]) -> String {
     let root = dir.path();
     git(root, &["init", "-q"]).unwrap();
     write(root, "Cargo.toml", "[workspace]\nmembers = []\n").unwrap();
-    write(root, "CHANGELOG.md", &format!("## [Unreleased]\n\n{existing}\n")).unwrap();
+    write(
+        root,
+        "CHANGELOG.md",
+        &format!("## [Unreleased]\n\n{existing}\n"),
+    )
+    .unwrap();
     git(root, &["add", "."]).unwrap();
     git(root, &["commit", "-qm", "chore(fixture): initial"]).unwrap();
     git(root, &["tag", "v0.0.1"]).unwrap();
     for &(subject, body) in commits.iter().rev() {
-        git(root, &["commit", "--allow-empty", "-qm", subject, "-m", body]).unwrap();
+        git(
+            root,
+            &["commit", "--allow-empty", "-qm", subject, "-m", body],
+        )
+        .unwrap();
     }
     let result = prepare_current(root, &[]).unwrap();
     assert_eq!(result.status, ExitCode::SUCCESS, "{result:?}");
@@ -639,7 +651,10 @@ fn rejects_invalid_and_noncanonical_frontmatter() {
         write(dir.path(), "skills/a/SKILL.md", text).unwrap();
         let result = public_call(Some(dir.path()), &["release", "check-prepare"]).unwrap();
         assert_eq!(result.status, ExitCode::FAILURE, "{text}: {result:?}");
-        assert!(String::from_utf8_lossy(&result.stderr).contains(error), "{text}: {result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(error),
+            "{text}: {result:?}"
+        );
     }
 }
 
@@ -658,7 +673,11 @@ fn a_tagged_number_is_not_released_again() {
     ] {
         let root = repo(tags, &[]).unwrap();
         let result = prepare_current(root.path(), &["--version", "0.0.2-pre-alpha"]).unwrap();
-        assert_eq!(result.status == ExitCode::SUCCESS, free, "{tags:?}: {result:?}");
+        assert_eq!(
+            result.status == ExitCode::SUCCESS,
+            free,
+            "{tags:?}: {result:?}"
+        );
         if !free {
             assert!(String::from_utf8_lossy(&result.stderr).contains("reuses numeric version"));
         }
@@ -672,19 +691,33 @@ fn the_version_comes_from_the_workspace_manifest() {
     }
     let root = repo(
         &[],
-        &[("Cargo.toml", "[workspace]\n[workspace.package]\nversion = \"0.1.0-alpha\"\n")],
+        &[(
+            "Cargo.toml",
+            "[workspace]\n[workspace.package]\nversion = \"0.1.0-alpha\"\n",
+        )],
     )
     .unwrap();
     let check = || {
         public_call(
             Some(root.path()),
-            &["release", "check-tag", "--event", "workflow_dispatch", "--ref-name", "main"],
+            &[
+                "release",
+                "check-tag",
+                "--event",
+                "workflow_dispatch",
+                "--ref-name",
+                "main",
+            ],
         )
         .unwrap()
     };
     let result = check();
     assert_eq!(result.status, ExitCode::SUCCESS, "{result:?}");
-    assert!(String::from_utf8_lossy(&result.stdout).lines().any(|line| line == "version=0.1.0-alpha"));
+    assert!(
+        String::from_utf8_lossy(&result.stdout)
+            .lines()
+            .any(|line| line == "version=0.1.0-alpha")
+    );
     write(root.path(), "Cargo.toml", "[workspace]\n").unwrap();
     let result = check();
     assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
@@ -750,7 +783,9 @@ fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
     let output = training_projects(None, true, true, None)?;
     assert_eq!(output.status, ExitCode::SUCCESS, "{output:?}");
     assert_eq!(
-        String::from_utf8(output.stdout)?.lines().collect::<Vec<_>>(),
+        String::from_utf8(output.stdout)?
+            .lines()
+            .collect::<Vec<_>>(),
         vec!["vavr", "kotlin-result", "jackson-module-kotlin", "moshi"]
     );
 
@@ -789,7 +824,10 @@ fn assert_reached_main_check(root: &Path) {
     let result = check_prepare_current(root);
     assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("a release needs a commit of main"), "{error}");
+    assert!(
+        error.contains("a release needs a commit of main"),
+        "{error}"
+    );
 }
 
 /// What this checkout declares is complete, so that a change to one file is
@@ -800,8 +838,11 @@ fn every_file_that_carries_the_version_is_required_to() {
         return;
     }
     let root = vlie_xtask_core::workspace::workspace_root().unwrap();
-    let manifest: toml::Value = toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).unwrap()).unwrap();
-    let v = manifest["workspace"]["package"]["version"].as_str().unwrap();
+    let manifest: toml::Value =
+        toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).unwrap()).unwrap();
+    let v = manifest["workspace"]["package"]["version"]
+        .as_str()
+        .unwrap();
     let copy = tempfile::tempdir().unwrap();
     let copy_file = |path: &Path| {
         let target = copy.path().join(path.strip_prefix(&root).unwrap());
@@ -821,7 +862,11 @@ fn every_file_that_carries_the_version_is_required_to() {
     let changelog = format!("## [{v}] - 2026-12-31\n\nChanges.\n");
     fs::write(copy.path().join("CHANGELOG.md"), changelog).unwrap();
     git(copy.path(), &["init", "-q"]).unwrap();
-    git(copy.path(), &["commit", "--allow-empty", "-qm", "chore(fixture): initial"]).unwrap();
+    git(
+        copy.path(),
+        &["commit", "--allow-empty", "-qm", "chore(fixture): initial"],
+    )
+    .unwrap();
     assert_reached_main_check(copy.path());
 
     let numeric = v.split('-').next().unwrap();
@@ -859,7 +904,10 @@ fn every_file_that_carries_the_version_is_required_to() {
         ),
     ] {
         let path = copy.path().join(name);
-        let original = fs::read_to_string(&path).unwrap().replace("\r\n", "\n").replace('\r', "\n");
+        let original = fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
         assert!(original.contains(&text), "{name}: {text}");
         fs::write(&path, original.replacen(&text, &other, 1)).unwrap();
         let result = check_prepare_current(copy.path());
@@ -878,16 +926,23 @@ fn a_lock_file_without_a_workspace_crate_is_refused() {
     }
     let dir = release_repo(true).unwrap();
     let root = dir.path();
-    for name in MANIFESTS.into_iter().chain(RELEASE_VERSION_FILES).chain([
-        "skills/vlie-cli/SKILL.md", "skills/vlie-mcp/SKILL.md",
-    ]) {
+    for name in MANIFESTS
+        .into_iter()
+        .chain(RELEASE_VERSION_FILES)
+        .chain(["skills/vlie-cli/SKILL.md", "skills/vlie-mcp/SKILL.md"])
+    {
         let text = fs::read_to_string(root.join(name)).unwrap();
         let text = text
             .replace("0.0.1", "1.0.0")
             .replace("vlie-skill-version: \"1.0.0\"", "vlie-skill-version: 1.0.0");
         write(root, name, &text).unwrap();
     }
-    write(root, "CHANGELOG.md", "## [1.0.0] - 2026-12-31\n\nChanges.\n").unwrap();
+    write(
+        root,
+        "CHANGELOG.md",
+        "## [1.0.0] - 2026-12-31\n\nChanges.\n",
+    )
+    .unwrap();
     let local = "[[package]]\nname = \"vlie\"\nversion = \"1.0.0\"\n";
     let registry = "[[package]]\nname = \"serde\"\nversion = \"2.0.0\"\nsource = \"registry\"\n";
     write(root, "Cargo.lock", &format!("{local}{registry}")).unwrap();
@@ -896,10 +951,16 @@ fn a_lock_file_without_a_workspace_crate_is_refused() {
     let result = check_prepare_current(root);
     assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("don't carry the workspace version 1.0.0: Cargo.lock"), "{error}");
+    assert!(
+        error.contains("don't carry the workspace version 1.0.0: Cargo.lock"),
+        "{error}"
+    );
     write(root, "Cargo.lock", registry).unwrap();
     let result = check_prepare_current(root);
     assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
     let error = String::from_utf8_lossy(&result.stderr);
-    assert!(error.contains("Cargo.lock names no crate of the workspace"), "{error}");
+    assert!(
+        error.contains("Cargo.lock names no crate of the workspace"),
+        "{error}"
+    );
 }

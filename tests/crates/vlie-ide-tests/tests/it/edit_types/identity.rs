@@ -347,8 +347,9 @@ fn written_kotlin_types_resolve_back_to_the_same_classes() {
             TextSize::of("probe"),
         );
         let db2 = edited.db.db();
-        let found = vlie_ide_symbol_queries::expression_types::expression_type(db2, edited.file, range)
-            .expect("the probe's type");
+        let found =
+            vlie_ide_symbol_queries::expression_types::expression_type(db2, edited.file, range)
+                .expect("the probe's type");
         assert_eq!(shape(db2, found), shape(db, case.ty()), "{text}");
     }
 }

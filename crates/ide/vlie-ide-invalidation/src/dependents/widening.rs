@@ -10,8 +10,8 @@ use vlie_core::FileId;
 use vlie_item_tree::{DeclarationNodeTable, ImportItem, ItemTree, TypeRef};
 use vlie_parse_queries::ast::kotlin::{HasExpr, KtFunDecl, KtPropertyDecl};
 use vlie_parse_queries::{AstNode, SyntaxNode};
-use vlie_source_index::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
+use vlie_source_index::word_filter::{filter_word, words};
 
 use crate::declarations::each::{SpellingContext, declared};
 

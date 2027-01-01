@@ -8,7 +8,9 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
 use vlie_ide_symbol_queries::scope::SearchScope;
-use vlie_ide_text_search::text_search::{LibraryTextMatch, TextMatch, TextSearch, TextSearchError, text_search};
+use vlie_ide_text_search::text_search::{
+    LibraryTextMatch, TextMatch, TextSearch, TextSearchError, text_search,
+};
 use vlie_salsa::TestDb;
 use vlie_test_support as _;
 
@@ -27,14 +29,28 @@ fn search_files(pattern: &str, texts: &[&str]) -> (TextSearch, Vec<FileId>) {
 fn a_literal_requires_each_of_its_trigrams() {
     let (search, files) = search_files("Clock", &["Clock", "clo", "loc", "ock", "clo loc ock"]);
     assert_eq!(search.files_read, 2);
-    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0]]);
+    assert_eq!(
+        search
+            .matches
+            .iter()
+            .map(|hit| hit.file)
+            .collect::<Vec<_>>(),
+        [files[0]]
+    );
 }
 
 #[test]
 fn an_alternation_requires_one_branch() {
     let (search, files) = search_files("abcd|wxyz", &["abcd", "wxyz", "abc", "xyz", "abc bcd"]);
     assert_eq!(search.files_read, 3);
-    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0], files[1]]);
+    assert_eq!(
+        search
+            .matches
+            .iter()
+            .map(|hit| hit.file)
+            .collect::<Vec<_>>(),
+        [files[0], files[1]]
+    );
 }
 
 #[test]
@@ -44,12 +60,16 @@ fn an_optional_part_or_a_short_literal_requires_nothing() {
         let (search, files) = search_files(pattern, &texts);
         assert_eq!(search.files_read, texts.len(), "{pattern}");
         let regex = regex::Regex::new(pattern).unwrap();
-        let expected = files.iter().zip(texts).flat_map(|(&file, text)| {
-            regex.find_iter(text).map(move |hit| TextMatch {
-                file,
-                range: TextRange::new((hit.start() as u32).into(), (hit.end() as u32).into()),
+        let expected = files
+            .iter()
+            .zip(texts)
+            .flat_map(|(&file, text)| {
+                regex.find_iter(text).map(move |hit| TextMatch {
+                    file,
+                    range: TextRange::new((hit.start() as u32).into(), (hit.end() as u32).into()),
+                })
             })
-        }).collect::<Vec<_>>();
+            .collect::<Vec<_>>();
         assert_eq!(search.matches, expected, "{pattern}");
     }
 }
@@ -64,16 +84,33 @@ fn a_case_insensitive_literal_still_requires_trigrams() {
         assert_eq!(search.files_read, 2, "{pattern}");
         assert_eq!(search.matches.len(), if pattern == "clue" { 1 } else { 2 });
     }
-    let (search, files) = search_files("(?i)clock", &["Clock", "CLOCK", "ClocK", "cloc", "unrelated"]);
+    let (search, files) = search_files(
+        "(?i)clock",
+        &["Clock", "CLOCK", "ClocK", "cloc", "unrelated"],
+    );
     assert_eq!(search.files_read, 3);
-    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0], files[1], files[2]]);
+    assert_eq!(
+        search
+            .matches
+            .iter()
+            .map(|hit| hit.file)
+            .collect::<Vec<_>>(),
+        [files[0], files[1], files[2]]
+    );
 }
 
 #[test]
 fn a_wildcard_between_literals_requires_both() {
     let (search, files) = search_files("abc.*xyz", &["abc and xyz", "abc", "xyz", "xyz and abc"]);
     assert_eq!(search.files_read, 2);
-    assert_eq!(search.matches.iter().map(|hit| hit.file).collect::<Vec<_>>(), [files[0]]);
+    assert_eq!(
+        search
+            .matches
+            .iter()
+            .map(|hit| hit.file)
+            .collect::<Vec<_>>(),
+        [files[0]]
+    );
 }
 
 /// SPC-0270: a search returns exactly what a scan of every file finds,
@@ -197,7 +234,8 @@ fn the_dependency_scope_searches_attached_sources() {
         }]
     );
     let hit = &found.library_matches[0];
-    let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
+    let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document)
+        .unwrap();
     assert_eq!(&doc.text[hit.range], "Clock");
     let workspace = text_search(db.db(), "Clock", 10, &SearchScope::Workspace).unwrap();
     assert!(workspace.library_matches.is_empty());
@@ -263,7 +301,8 @@ fn release_scoped_library_source_match_keeps_release_in_document_path() {
         "expected release suffix in document path: {}",
         hit.document
     );
-    let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
+    let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document)
+        .unwrap();
     assert_eq!(&doc.text[hit.range], "Clock");
 }
 
@@ -299,7 +338,9 @@ fn a_library_source_in_another_encoding_is_searched() {
     assert_eq!(found.library_matches.len(), 1);
     // The match lies in the document the library serves.
     let hit = &found.library_matches[0];
-    let document = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
+    let document =
+        vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document)
+            .unwrap();
     assert_eq!(&document.text[hit.range], "Clock");
 }
 
@@ -368,7 +409,9 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     assert!(docs.contains(&early.as_str()), "{docs:?}");
     assert!(docs.contains(&late.as_str()), "{docs:?}");
     for hit in &found.library_matches {
-        let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
+        let doc =
+            vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document)
+                .unwrap();
         assert_eq!(&doc.text[hit.range], "Needle");
     }
 }

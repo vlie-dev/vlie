@@ -691,13 +691,16 @@ pub(super) fn check_java_identifier(
 
 /// Parses a single Java type (excluding `void`) into a [`TypeRef`] and returns
 /// its CST node text.
-pub(super) fn parse_java_type(value: &str) -> Option<(TypeRef, vlie_parse_queries::ast::java::Type)> {
+pub(super) fn parse_java_type(
+    value: &str,
+) -> Option<(TypeRef, vlie_parse_queries::ast::java::Type)> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed == "void" {
         return None;
     }
     let probe = format!("class Probe {{ {trimmed} probe; }}\n");
-    let parse = vlie_parse_queries::parse_text("Probe.java", &probe, Language::Java, ParseMode::Full);
+    let parse =
+        vlie_parse_queries::parse_text("Probe.java", &probe, Language::Java, ParseMode::Full);
     if !parse.errors.is_empty() {
         return None;
     }

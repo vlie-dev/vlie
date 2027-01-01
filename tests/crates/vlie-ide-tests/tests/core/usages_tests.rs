@@ -268,7 +268,9 @@ struct Worktree {
 impl Worktree {
     fn new(dir: &std::path::Path, name: &str) -> Self {
         let shared = vlie_store::Store::shared(dir).unwrap();
-        let retire = vlie_item_tree::persist::erased::<UsageIndex>().retire().unwrap();
+        let retire = vlie_item_tree::persist::erased::<UsageIndex>()
+            .retire()
+            .unwrap();
         shared.retire_claims_with(Table::Usage, retire);
         let root = dir.canonicalize().unwrap().join(name);
         std::fs::create_dir(&root).unwrap();
@@ -322,8 +324,9 @@ impl Worktree {
     /// resolves.
     fn read(&self, library: &str, user: &str) -> (bool, bool, Option<usize>) {
         let (db, files) = self.session(library, user);
-        let lists =
-            vlie_item_tree::persist::with_archived::<UsageIndex, _>(&db, files[1], |v| v.lists.len());
+        let lists = vlie_item_tree::persist::with_archived::<UsageIndex, _>(&db, files[1], |v| {
+            v.lists.len()
+        });
         let own = UsageIndex::is_current(&db, files[1], &self.store.checkout().id());
         let read = archived(&db, files[1], |v| {
             rkyv::deserialize::<FileUsages, rkyv::rancor::Error>(v).unwrap()

@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/analysis/vlie-analysis-symbols/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-source-index/src/word_filter.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-session/src/{usages,registration}.rs`                                                   |
-| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
+| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates         | `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/analysis/vlie-analysis-symbols/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-source-index/src/word_filter.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-session/src/{usages,registration}.rs` |
+| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references`                                      |
 
 ## Scope
 
@@ -42,25 +42,25 @@ semantically confirmed usage of a Java or Kotlin symbol across workspace
 files while respecting visibility, cross-language JVM projections, and
 member override families.
 
-`vlie-ide-symbol-queries` implements the search pipeline and persisted usage index,
-`vlie-name-resolution` supplies the per-file Bloom word filter, and
-`vlie-analysis` owns the shared semantic reference query and the unified
-spelling model. `vlie-lsp` exposes `textDocument/references`. The
-terminal command `vlie refs` exposes the reference search without
-declaration locations (SPC-0750). A use of an implicit constructor
-retains its location and uses the queried class target when the selected
-constructor has no canonical declaration target. Each workspace actor
-runs background usage collection, coordinating with other processes
-through canonical root file locks (`REQ-0773`). Rename (`SPC-0360`),
-document highlights (`SPC-0260`), incoming call hierarchy (`SPC-0280`),
-code lenses (`SPC-0268`), and usage-weighted completion (`SPC-0300`)
-build directly on these queries.
+`vlie-ide-symbol-queries` implements the search pipeline and persisted
+usage index, `vlie-name-resolution` supplies the per-file Bloom word
+filter, and `vlie-analysis` owns the shared semantic reference query and
+the unified spelling model. `vlie-lsp` exposes
+`textDocument/references`. The terminal command `vlie refs` exposes the
+reference search without declaration locations (SPC-0750). A use of an
+implicit constructor retains its location and uses the queried class
+target when the selected constructor has no canonical declaration
+target. Each workspace actor runs background usage collection,
+coordinating with other processes through canonical root file locks
+(`REQ-0773`). Rename (`SPC-0360`), document highlights (`SPC-0260`),
+incoming call hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and
+usage-weighted completion (`SPC-0300`) build directly on these queries.
 
 ## Boundary
 
 `vlie-analysis` owns semantic reference extraction and its memo.
-`vlie-ide-symbol-queries` re-exports the shared query and supplies the workspace
-search and persisted usage projection.
+`vlie-ide-symbol-queries` re-exports the shared query and supplies the
+workspace search and persisted usage projection.
 
 ```rust
 pub fn symbols_at<'db>(db: &'db VlieDatabase, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>>;
@@ -233,12 +233,12 @@ current archive or a fresh semantic query.
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
 - **`file_references`**
-  (`crates/analysis/vlie-analysis-references/src/references.rs`) indexes one
-  file revision by owned declared-view `DefKind` keys. The query retains
-  ranges and symbol identities, with no syntax nodes or tokens, and uses
-  the inference and declaration dependencies of that file. Both editor
-  features and diagnostic-stage queries read this index. A workspace
-  check can read each file of interest through
+  (`crates/analysis/vlie-analysis-references/src/references.rs`) indexes
+  one file revision by owned declared-view `DefKind` keys. The query
+  retains ranges and symbol identities, with no syntax nodes or tokens,
+  and uses the inference and declaration dependencies of that file. Both
+  editor features and diagnostic-stage queries read this index. A
+  workspace check can read each file of interest through
   `SemanticContext::reference_index`, which requests reference
   extraction and its resolution dependencies without requesting the
   file's diagnostic stages. Kotlin type references and imports that name
@@ -351,8 +351,8 @@ current archive or a fresh semantic query.
   Java `key = value` element a read of the annotation type's method,
   resolved as `navigation::in_annotation` does for a request at that
   name (`SPC-0280`).
-- **`file_usages`** (`crates/ide/vlie-ide-symbol-queries/src/usages.rs`) projects
-  non-local references in the file's declared class view into
+- **`file_usages`** (`crates/ide/vlie-ide-symbol-queries/src/usages.rs`)
+  projects non-local references in the file's declared class view into
   `FileUsages { stamp, usages }` keyed by `SymbolId::index_key`
   (`SPC-0270`). JVM member keys include the binary owner, raw JVM name
   and complete erased descriptor, so a member present in multiple
@@ -499,8 +499,8 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   type references. Document highlights use the same class and
   constructor name ranges. Incoming calls use the selected constructor's
   read references.
-- **Document highlights**: `vlie_ide_symbol_queries::highlights` marks the
-  same-file uses from `file_references` together with the same-file
+- **Document highlights**: `vlie_ide_symbol_queries::highlights` marks
+  the same-file uses from `file_references` together with the same-file
   declaration focus range (`def_target`), falling back to lexical
   same-text identifier matching only when no name resolves (or in a
   library document whose body is not analyzed).
@@ -514,9 +514,9 @@ and common public symbol targets at p95 for repeated searches on
 generated Java, Kotlin, and mixed workspaces, checks the first complete
 common-public answer after indexing the fixed 2,000-source mixed
 workspace, and records the open, index, and edit latencies. Debug-level
-The stable `vlie_service::references` logging target reports candidate, archive,
-resolution and result-delivery times, and counts of candidate probes,
-archived, cached, and freshly resolved file searches.
+The stable `vlie_service::references` logging target reports candidate,
+archive, resolution and result-delivery times, and counts of candidate
+probes, archived, cached, and freshly resolved file searches.
 
 | Scope                                                         | Target                       |
 | ------------------------------------------------------------- | ---------------------------- |

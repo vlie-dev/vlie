@@ -30,7 +30,6 @@ pub mod watch;
 pub mod window;
 pub mod workspace;
 
-
 pub use host_link::HostLink;
 pub use vlie_lsp_protocol::{
     ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, edits,
@@ -51,10 +50,10 @@ use crate::cancellation::SalsaCancellationLayer;
 use crate::concurrency::ConcurrencyLayer;
 use crate::lifecycle::{ExitStatus, LifecycleLayer};
 use crate::partial::PartialResultsLayer;
-use vlie_lsp_scheduling::priority::PriorityLayer;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::transport::Session;
+use vlie_lsp_scheduling::priority::PriorityLayer;
 
 /// Builds a router with the core lifecycle and runtime handlers registered,
 /// plus any extra feature handlers supplied by `register_extra`.

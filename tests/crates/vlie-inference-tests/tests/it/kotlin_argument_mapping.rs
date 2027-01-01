@@ -14,7 +14,10 @@ fn find_expr<'db>(
     file: SourceFile,
     source: &str,
     text: &str,
-) -> (vlie_hir_queries::FunctionLoc<'db>, vlie_hir_queries::ExprId<'db>) {
+) -> (
+    vlie_hir_queries::FunctionLoc<'db>,
+    vlie_hir_queries::ExprId<'db>,
+) {
     let end = source.rfind(text).expect("expression text") + text.len();
     let spells =
         |range: std::ops::Range<usize>| range.end == end && source[range].trim_start() == text;
@@ -23,7 +26,10 @@ fn find_expr<'db>(
         .find_map(|func| {
             let hir = vlie_hir_queries::function_body(db, func);
             let (_, &expr) = hir.source_map.expr_sources().find(|(ptr, _)| {
-                spells(ptr.file_range(vlie_hir_queries::body_base_offset(db, func)).into())
+                spells(
+                    ptr.file_range(vlie_hir_queries::body_base_offset(db, func))
+                        .into(),
+                )
             })?;
             Some((func, expr))
         })
@@ -240,7 +246,8 @@ fn bytecode_kotlin_metadata_named_arguments_resolve_class_file_member() {
 
     let source = "package p\nfun make() = com.example.DataPoint(y = 2.0, x = 1.0)\n";
     let (mut db, file) = TestDb::single_kotlin(source);
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jars = ["java-fixtures.jar", "kotlin-fixtures.jar"].map(|name| {
         let path = fixtures.join(name);
         let content = std::fs::read(&path).expect("fixture jar");

@@ -33,9 +33,9 @@ use vlie_test_support as _;
 
 pub mod class_parser;
 pub mod class_references;
-mod signature;
 mod nullability;
+mod signature;
 
-pub use class_references::{ClassReferences, top_level_class_key};
-pub use nullability::{is_explicitly_unspecified};
 pub use class_parser::{ParseError, parse_class_from_bytes};
+pub use class_references::{ClassReferences, top_level_class_key};
+pub use nullability::is_explicitly_unspecified;

@@ -14,7 +14,6 @@ fn group(name: &str) -> RepoGroupId {
     vlie_project_model::repo_group_id(Path::new(name))
 }
 
-
 #[test]
 fn dropping_session_releases_unique_entries_and_keeps_shared_ones() {
     let interner = ContentInterner::new();

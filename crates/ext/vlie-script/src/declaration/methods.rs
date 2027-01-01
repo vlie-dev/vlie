@@ -154,20 +154,25 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
         this.ensure_fresh()?;
         let hover = this.run.read(|db| {
             // A name in a header has the hover of its own place.
-            let place = this
-                .key
-                .destination(db)
-                .or_else(|| vlie_ide_declaration_rendering::library::destination(db, None, &this.key.symbol(db)?));
+            let place = this.key.destination(db).or_else(|| {
+                vlie_ide_declaration_rendering::library::destination(
+                    db,
+                    None,
+                    &this.key.symbol(db)?,
+                )
+            });
             match place? {
                 Destination::Workspace(target) => {
                     let file = db.lookup_file(target.file)?;
                     vlie_ide_declaration_rendering::hover(db, file, target.focus_range.start())
                 }
-                Destination::Library(library) => vlie_ide_declaration_rendering::library::library_hover(
-                    db,
-                    &library.document,
-                    library.focus_range.start(),
-                ),
+                Destination::Library(library) => {
+                    vlie_ide_declaration_rendering::library::library_hover(
+                        db,
+                        &library.document,
+                        library.focus_range.start(),
+                    )
+                }
             }
         })?;
         let heap = eval.heap();

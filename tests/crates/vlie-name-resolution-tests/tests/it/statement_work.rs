@@ -28,7 +28,12 @@ fn nested_finally_work(depth: usize) -> (usize, usize) {
     let (mut db, file) = TestDb::single_java(&source);
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, file.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        file.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let bwsm = function_body(db, func);
     let fim = file_import_map(db, file);
     let reads = Arc::new(AtomicUsize::new(0));
@@ -36,7 +41,10 @@ fn nested_finally_work(depth: usize) -> (usize, usize) {
     let walks = tracing::subscriber::with_default(subscriber, || {
         body_walks(db, &fim, func, &bwsm, &FxHashSet::default())
     });
-    (reads.load(Ordering::Relaxed), walks.body.abrupt_finallies.len())
+    (
+        reads.load(Ordering::Relaxed),
+        walks.body.abrupt_finallies.len(),
+    )
 }
 
 #[test]

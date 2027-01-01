@@ -42,7 +42,8 @@ its `FileAstId`, because an offset moves with every edit above it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   crates/frontend/vlie-item-tree/src/queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/queries.rs]
 

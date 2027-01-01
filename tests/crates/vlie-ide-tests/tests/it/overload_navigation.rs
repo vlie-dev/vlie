@@ -4,8 +4,7 @@
 use rowan::TextSize;
 use vlie_salsa::{SourceFile, TestDb, VlieDatabase};
 use {
-    vlie_ide_symbol_queries::Destination,
-    vlie_ide_navigation_targets::navigation_ext::definition,
+    vlie_ide_navigation_targets::navigation_ext::definition, vlie_ide_symbol_queries::Destination,
 };
 
 fn at(text: &str, needle: &str, nth: usize) -> TextSize {

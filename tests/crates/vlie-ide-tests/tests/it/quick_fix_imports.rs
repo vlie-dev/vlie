@@ -10,9 +10,9 @@ use salsa::Setter;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
-use vlie_ide_quick_fixes::fixes::{ActionKind, CodeAction, compute_fix};
 use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_ide_edit::transaction::apply;
+use vlie_ide_quick_fixes::fixes::{ActionKind, CodeAction, compute_fix};
 
 fn fixture_archive(name: &str) -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -170,7 +170,10 @@ interface List<out T> : Iterable<T>
     let (ok_file, _) = db.add_kotlin(text);
     let (bad_file, _) = db.add_kotlin(mismatch);
     db.seal_workspace();
-    vlie_ide_tests::test_fixtures::use_archives(&mut db, [fixture_archive("kotlin-import-fixes.jar")]);
+    vlie_ide_tests::test_fixtures::use_archives(
+        &mut db,
+        [fixture_archive("kotlin-import-fixes.jar")],
+    );
 
     let ok_diags = error_diagnostics(&db, ok_file);
     let d = find_diagnostic(

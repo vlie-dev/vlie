@@ -3,7 +3,10 @@
 
 use vlie_test_support as _;
 
-use vlie_core::{FeatureStatus, JavaFeature, JavaVersion, KotlinVersion, TargetVersions, parse_jdk_release_feature_version};
+use vlie_core::{
+    FeatureStatus, JavaFeature, JavaVersion, KotlinVersion, TargetVersions,
+    parse_jdk_release_feature_version,
+};
 
 #[test]
 fn parser_reads_a_preview_feature_only_at_the_compilers_own_release() {
@@ -177,9 +180,7 @@ fn compiler_arguments_select_kotlin_language_version() {
         Some(KotlinVersion::new(2, 1))
     );
     assert_eq!(
-        KotlinVersion::from_compiler_args(&[
-            "-XXLanguage:+ForbidParenthesizedLhsInAssignments"
-        ]),
+        KotlinVersion::from_compiler_args(&["-XXLanguage:+ForbidParenthesizedLhsInAssignments"]),
         None
     );
 }

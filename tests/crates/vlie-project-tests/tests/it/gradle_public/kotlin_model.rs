@@ -4,10 +4,10 @@
 //! Gradle kotlin model tests.
 
 use super::sync_gradle;
-use vlie_sync_core::SyncOptions;
 use std::path::Path;
-use vlie_test_support::lacks;
+use vlie_sync_core::SyncOptions;
 use vlie_sync_core::config::ClasspathItem;
+use vlie_test_support::lacks;
 
 /// Syncs a producer and a consumer that both use the Kotlin plugin's model
 /// shape, and returns the classpath of each consumer source set. The

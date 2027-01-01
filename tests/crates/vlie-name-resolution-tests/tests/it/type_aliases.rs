@@ -7,10 +7,15 @@
 
 use std::collections::BTreeMap;
 
-use vlie_declarations_kotlin::{AliasError, ClassifierLookup, ClassifierScope, ExpandedAliasType, ExpandedTypeArg, alias_on_cycle, aliased_type, class_and_enclosing, expand_enclosing_type_alias, expand_type_alias, expand_type_alias_loc_resolved, expanded_alias_decl, lookup_kotlin_classifier, type_alias_in_scope, type_alias_named, value_of_ambiguous_classifier};
-use vlie_item_tree::{Name, TypeRef};
-use vlie_declaration_types::SupertypeTypeArg;
 use vlie_declaration_index::{resolve_type_id_from, type_decl};
+use vlie_declaration_types::SupertypeTypeArg;
+use vlie_declarations_kotlin::{
+    AliasError, ClassifierLookup, ClassifierScope, ExpandedAliasType, ExpandedTypeArg,
+    alias_on_cycle, aliased_type, class_and_enclosing, expand_enclosing_type_alias,
+    expand_type_alias, expand_type_alias_loc_resolved, expanded_alias_decl,
+    lookup_kotlin_classifier, type_alias_in_scope, type_alias_named, value_of_ambiguous_classifier,
+};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_salsa::{Compilation, CompilationId, Db, FileCompilations, FileId, Language, TestDb};
 use vlie_type_model::Nullability;
 
@@ -509,10 +514,11 @@ class Outer {
     let generic = resolve_type_id_from(db.db(), file, "p", "Generic").expect("Generic");
     let outer = resolve_type_id_from(db.db(), file, "p", "Outer").expect("Outer");
     let view = vlie_declaration_index::ClassViewKey::of_file(db.db(), file);
-    let child =
-        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer, "Child").expect("Outer.Child");
+    let child = vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer, "Child")
+        .expect("Outer.Child");
     let outer_node =
-        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer, "Node").expect("Outer.Node");
+        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer, "Node")
+            .expect("Outer.Node");
 
     let args = type_decl(db.db(), child).supertype_type_args(db.db(), generic);
     assert_eq!(args.len(), 1);
@@ -662,10 +668,13 @@ class Malformed {
     let outer_id = resolve_type_id_from(db.db(), dep_file, "dep", "Outer").expect("dep.Outer");
     let view = vlie_declaration_index::ClassViewKey::of_file(db.db(), dep_file);
     let inner_id =
-        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_id, "Inner").expect("Inner");
+        vlie_declaration_index::declared_nested_type_id_in(db.db(), view, outer_id, "Inner")
+            .expect("Inner");
     let string_id =
-        vlie_declaration_index::kotlin_builtin_type_id_from(db.db(), decl_file, "String").expect("String");
-    let int_id = vlie_declaration_index::kotlin_builtin_type_id_from(db.db(), decl_file, "Int").expect("Int");
+        vlie_declaration_index::kotlin_builtin_type_id_from(db.db(), decl_file, "String")
+            .expect("String");
+    let int_id = vlie_declaration_index::kotlin_builtin_type_id_from(db.db(), decl_file, "Int")
+        .expect("Int");
 
     let assert_outer_string_inner_int = |body: &ExpandedAliasType<'_>,
                                          expected_nullability: Nullability,

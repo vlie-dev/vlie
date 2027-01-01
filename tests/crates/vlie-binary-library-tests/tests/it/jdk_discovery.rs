@@ -3,7 +3,9 @@
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use vlie_binary_archives::{JdkSearch, JdkSource, archive_version_fingerprint, detect_jdk, jdk_at, list_jdk_entries};
+use vlie_binary_archives::{
+    JdkSearch, JdkSource, archive_version_fingerprint, detect_jdk, jdk_at, list_jdk_entries,
+};
 
 #[test]
 fn archive_version_fingerprint_reads_content_even_with_restored_mtime() {
@@ -41,7 +43,10 @@ fn a_directory_of_jdks_gives_the_newest() {
     let newest = modules(dir.path().join("temurin-25.jdk/Contents/Home"));
     modules(dir.path().join("java-17-openjdk"));
     assert_eq!(
-        detect_with(&JdkSearch { unix_roots: &[dir.path().to_owned()], ..bare() }),
+        detect_with(&JdkSearch {
+            unix_roots: &[dir.path().to_owned()],
+            ..bare()
+        }),
         JdkSource::JImage { path: newest }
     );
     let home = dir.path().join("java-17-openjdk");
@@ -74,10 +79,25 @@ fn the_java_launcher_on_path_names_its_jdk() {
     std::os::unix::fs::symlink(home.join("bin/java"), shims.join("java")).unwrap();
 
     let path = std::env::join_paths([dir.path().join("empty"), shims]).unwrap();
-    let (found, origin) = JdkSearch { path: Some(path), ..bare() }.inspect();
-    assert_eq!(found, JdkSource::JImage { path: home.canonicalize().unwrap().join("lib/modules") });
+    let (found, origin) = JdkSearch {
+        path: Some(path),
+        ..bare()
+    }
+    .inspect();
+    assert_eq!(
+        found,
+        JdkSource::JImage {
+            path: home.canonicalize().unwrap().join("lib/modules")
+        }
+    );
     assert_eq!(origin, Some("PATH"));
-    assert_eq!(detect_with(&JdkSearch { path: Some(std::ffi::OsString::new()), ..bare() }), JdkSource::Unknown);
+    assert_eq!(
+        detect_with(&JdkSearch {
+            path: Some(std::ffi::OsString::new()),
+            ..bare()
+        }),
+        JdkSource::Unknown
+    );
 }
 
 /// A launcher outside a `bin` directory names no JDK home.
@@ -85,7 +105,13 @@ fn the_java_launcher_on_path_names_its_jdk() {
 fn a_launcher_outside_a_bin_directory_has_no_home() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("java"), b"").unwrap();
-    assert_eq!(detect_with(&JdkSearch { path: Some(dir.path().as_os_str().to_owned()), ..bare() }), JdkSource::Unknown);
+    assert_eq!(
+        detect_with(&JdkSearch {
+            path: Some(dir.path().as_os_str().to_owned()),
+            ..bare()
+        }),
+        JdkSource::Unknown
+    );
 }
 
 fn detect_with(search: &JdkSearch<'_>) -> JdkSource {
@@ -232,8 +258,7 @@ fn list_jdk_entries_includes_named_nested_types() {
         return;
     }
     let entries = list_jdk_entries(&jdk).expect("list JDK entries");
-    let fqns: rustc_hash::FxHashSet<&str> =
-        entries.iter().map(|(fqn, _)| fqn.as_str()).collect();
+    let fqns: rustc_hash::FxHashSet<&str> = entries.iter().map(|(fqn, _)| fqn.as_str()).collect();
     assert!(
         fqns.contains("java.util.Map$Entry"),
         "expected java.util.Map$Entry to be indexed"

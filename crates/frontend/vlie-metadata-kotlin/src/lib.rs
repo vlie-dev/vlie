@@ -36,12 +36,15 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-pub mod kotlin_metadata;
-pub mod kotlin_proto;
 pub mod kotlin_builtins;
+pub mod kotlin_metadata;
 pub mod kotlin_module;
 pub mod kotlin_names;
+pub mod kotlin_proto;
 
-pub use kotlin_builtins::{erased_type_argument as kotlin_metadata_stub_type_argument, erased_type_ref as kotlin_metadata_stub_type_ref};
+pub use kotlin_builtins::{
+    erased_type_argument as kotlin_metadata_stub_type_argument,
+    erased_type_ref as kotlin_metadata_stub_type_ref,
+};
 pub use kotlin_module::{KotlinModuleMapping, KotlinPackagePart, parse_kotlin_module};
 pub use kotlin_names::{kotlin_inherited_name, kotlin_mapped_name, receiver_key};

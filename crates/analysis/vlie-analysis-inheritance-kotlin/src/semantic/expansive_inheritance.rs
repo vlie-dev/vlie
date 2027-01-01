@@ -22,8 +22,8 @@
 //! resolve to this declaration, including when it is qualified. This check
 //! handles self-references written directly in the supertype clause.
 
-use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 

@@ -248,9 +248,8 @@ fn editors_without_a_server_need_no_build() -> Result<()> {
 #[test]
 fn the_vscode_tasks_test_the_preparation_of_the_end_to_end_project() -> Result<()> {
     let root = repo_root()?;
-    let tests = fs::read_to_string(
-        root.join("crates/tools/vlie-xtask-test-stores/src/prepare_e2e.rs"),
-    )?;
+    let tests =
+        fs::read_to_string(root.join("crates/tools/vlie-xtask-test-stores/src/prepare_e2e.rs"))?;
     assert!(tests.contains("#[test]"), "the filter finds no test");
     let manifest = fs::read_to_string(root.join("editors/vscode/mise.toml"))?;
     let manifest: toml::Table = toml::from_str(&manifest)?;

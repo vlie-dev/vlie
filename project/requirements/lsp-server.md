@@ -29,7 +29,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs]
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs]
 
 When a request handler panics, the LSP server MUST answer that request
 with `-32603 InternalError` and keep serving.
@@ -143,9 +144,9 @@ LSP 3.18 sections:
 An LSP-layer protocol cache MUST NOT hold semantic facts; it stores only
 ranges, versions, and delta tokens. Retained per-file diagnostic reports
 used by workspace pulls live in the shared
-`vlie_ide_diagnostic_reports::DiagnosticCache` store below the LSP layer,
-keyed by `FileId`, generation, and `AvailabilityLevel`, and are cleared
-on cross-file writes and memory reclamation.
+`vlie_ide_diagnostic_reports::DiagnosticCache` store below the LSP
+layer, keyed by `FileId`, generation, and `AvailabilityLevel`, and are
+cleared on cross-file writes and memory reclamation.
 
 ## REQ-1305
 
@@ -351,7 +352,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_copies.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
@@ -602,7 +604,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
 
 `textDocument/semanticTokens/full` MUST classify class names as `class`,
 methods as `method`, and locals as `variable` in Java and Kotlin files,
@@ -791,7 +794,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/reference_retries.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
@@ -825,7 +829,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   crates/app/vlie-lsp-session/src/guard.rs,
   crates/app/vlie-lsp/src/navigation.rs]
@@ -911,7 +916,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
+- tests:
+  [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/window_tests.rs,
@@ -1165,7 +1171,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery/documents.rs,
   crates/app/vlie-lsp-session/src/server/tests.rs,
@@ -1407,7 +1414,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/documentation_references.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/documentation_references.rs,
   crates/ide/vlie-ide-navigation-targets/src/structure_links.rs,
   tests/crates/vlie-ide-tests/tests/it/view_document_links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
@@ -1575,8 +1583,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/core_moniker.rs,
   tests/crates/vlie-ide-tests/tests/it/core_moniker_compiled.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
@@ -2345,8 +2352,7 @@ the user wait for the workspace to load gives them nothing in return.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/layers/semantic/java/ReferencesToKotlin.java,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
@@ -2469,7 +2475,8 @@ diet-parses the whole file even when the full parse is incremental.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]
@@ -3073,7 +3080,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_tokens.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_token_modifiers.rs]
 
@@ -3114,7 +3122,8 @@ the first folder's configuration doesn't decide every other folder's.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST mark each use of a Kotlin name that a

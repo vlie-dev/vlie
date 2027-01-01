@@ -11,8 +11,8 @@ use vlie_core::{
     JavaQualifier, JavaScopeDefault, JavaScopeDefaults, JavaTypePositions,
     java_nullness_annotation,
 };
-use vlie_item_tree::{Annotation, TypeRef};
 use vlie_declaration_index::ClassViewKey;
+use vlie_item_tree::{Annotation, TypeRef};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{Nullability, TypeKind};
@@ -78,7 +78,8 @@ fn visit_class_scopes<'db>(
             }
         }
         let pkg = owner.fqn(db).package;
-        if let Some(pkg_file) = vlie_declaration_index::package_info_file(db, owner_file, pkg.as_str())
+        if let Some(pkg_file) =
+            vlie_declaration_index::package_info_file(db, owner_file, pkg.as_str())
             && let Some(pkg_sf) = db.lookup_file(pkg_file)
         {
             let pkg_tree = vlie_declaration_index::declarations_in(db, view, pkg_sf);
@@ -387,7 +388,10 @@ fn resolve_custom_type_qualifier_default<'db>(
     })
 }
 
-fn collect_element_types(arg: &vlie_item_tree::AnnotationArgument, positions: &mut JavaTypePositions) {
+fn collect_element_types(
+    arg: &vlie_item_tree::AnnotationArgument,
+    positions: &mut JavaTypePositions,
+) {
     if let Some(name) = &arg.enum_constant {
         positions.insert_element_type(name.as_str());
     }

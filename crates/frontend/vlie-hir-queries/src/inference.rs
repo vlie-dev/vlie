@@ -279,7 +279,8 @@ pub struct InferenceExtras<'db> {
     pub null_only_elvis_operands: SparseSet<ExprId<'db>>,
     /// In-place literals with their invocation bound; a present `None` is
     /// an unknown number of invocations, including a transparent inline lambda.
-    pub lambda_invocations: SparseMap<ExprId<'db>, Option<vlie_binary_declarations::InvocationKind>>,
+    pub lambda_invocations:
+        SparseMap<ExprId<'db>, Option<vlie_binary_declarations::InvocationKind>>,
     /// Whether each attributed lambda has normal completion, either through
     /// the body or a local return. Missing for an unattributed literal.
     pub lambda_outcomes: SparseMap<ExprId<'db>, bool>,

@@ -215,7 +215,9 @@ impl GoldWriter {
             })
             .min_by_key(|(len, ..)| *len)
             .and_then(|(_, func, selector)| {
-                vlie_inference_bodies::inference(db, func).expr_types.get(selector)
+                vlie_inference_bodies::inference(db, func)
+                    .expr_types
+                    .get(selector)
             });
         let Some(selected) = selected else {
             return false;
@@ -229,7 +231,8 @@ impl GoldWriter {
                 .filter_map(|d| self.enclosing(source, d.range.start(), SyntaxKind::PERMITS_LIST))
                 .filter_map(|clause| declared_type(db, source, &clause.parent()?))
                 .any(|incomplete| {
-                    vlie_inference_bodies::SubtypeChecker::new(db, view).is_subtype(incomplete, selected)
+                    vlie_inference_bodies::SubtypeChecker::new(db, view)
+                        .is_subtype(incomplete, selected)
                 })
         })
     }
@@ -282,7 +285,8 @@ impl GoldWriter {
     fn compares_with_an_unknown_module(&self, index: usize, at: TextSize) -> bool {
         let known = |i: usize| self.files()[i].module_id.is_some();
         let root =
-            vlie_parse_queries::queries::full_cst(self.test_db().db(), self.source_file(index)).cst();
+            vlie_parse_queries::queries::full_cst(self.test_db().db(), self.source_file(index))
+                .cst();
         let compared = root
             .children()
             .find(|node| node.text_range().contains(at))

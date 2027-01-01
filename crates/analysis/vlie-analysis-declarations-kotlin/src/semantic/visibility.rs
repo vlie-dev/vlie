@@ -17,13 +17,15 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declarations_kotlin::OverrideVisibilityIndex;
-use vlie_item_tree::{TypeRef, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{TypeRef, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::common::{declared_class, is_interface, is_kotlin_local};
+use vlie_analysis_semantic_context::semantic::common::{
+    declared_class, is_interface, is_kotlin_local,
+};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
@@ -94,7 +96,11 @@ fn is_same_or_subclass<'db>(
             return true;
         }
         if seen.insert(current) {
-            stack.extend(vlie_inference_bodies::direct_supertypes(cx.db(), cx.view(), current));
+            stack.extend(vlie_inference_bodies::direct_supertypes(
+                cx.db(),
+                cx.view(),
+                current,
+            ));
         }
     }
     false

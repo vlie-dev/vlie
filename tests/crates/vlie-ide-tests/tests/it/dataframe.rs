@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
+use vlie_ide_completion::completion::{CompletionItem, CompletionKind, Completions, completion};
 use vlie_ide_tests::test_fixtures::use_fixture_archives;
 use vlie_salsa::TestDb;
-use vlie_ide_completion::completion::{CompletionItem, CompletionKind, Completions, completion};
 
 fn end_of(text: &str, needle: &str) -> TextSize {
     TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)
@@ -122,7 +122,14 @@ fun sample() {
             let found = completion(db.db(), source, offset);
             if !enabled {
                 assert!(!labels(&found).contains(&name));
-                assert!(vlie_ide_navigation_targets::navigation_ext::definition(db.db(), source, offset).is_empty());
+                assert!(
+                    vlie_ide_navigation_targets::navigation_ext::definition(
+                        db.db(),
+                        source,
+                        offset
+                    )
+                    .is_empty()
+                );
                 continue;
             }
             let found = item(&found, name);
@@ -137,7 +144,9 @@ fun sample() {
             assert_eq!(target.focus_range, range);
             assert_eq!(
                 vlie_ide_navigation_targets::navigation_ext::definition(db.db(), source, offset),
-                vec![vlie_ide_symbol_queries::Destination::Workspace(target.clone())]
+                vec![vlie_ide_symbol_queries::Destination::Workspace(
+                    target.clone()
+                )]
             );
             assert!(matches!(
                 vlie_ide_rename::prepare_rename(db.db(), source, offset),

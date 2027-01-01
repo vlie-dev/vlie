@@ -12,12 +12,12 @@
 use smol_str::{SmolStr, format_smolstr};
 use vlie_salsa::{Db, FileId, TypeId};
 
+use crate::jvm_projection::{default_import, kotlin_primitive, primitive_array, primitive_wrapper};
 use vlie_declaration_types::{SupertypeTypeArg, TypeParamDecl};
 use vlie_item_tree::item_tree::{
     ImportItem, Item, ItemTree, Modifiers, Name, Nullability, ParamItem, PrimitiveType, TypeParam,
     TypeRef, WildcardBound,
 };
-use crate::jvm_projection::{default_import, kotlin_primitive, primitive_array, primitive_wrapper};
 
 /// How deep a type variable's bound may name another one before it reads as
 /// unknown, which stops `<T : U, U : T>`.
@@ -199,7 +199,10 @@ impl Scope<'_> {
                             Erased::qualified(primitive_name(primitive))
                         });
                     }
-                    let mapped = vlie_declaration_types::jvm_mapped_name(&builtin, vlie_core::TargetPlatform::Jvm);
+                    let mapped = vlie_declaration_types::jvm_mapped_name(
+                        &builtin,
+                        vlie_core::TargetPlatform::Jvm,
+                    );
                     return Some(Erased::qualified(mapped));
                 }
                 Some(self.class_name(qualifier, name, *nullable))

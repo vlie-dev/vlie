@@ -10,12 +10,12 @@ use rowan::TextSize;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
-use vlie_ide_symbol_queries::archive::{LibraryDocument, parse_document_path, type_in_archive};
-use vlie_ide_symbol_queries::navigation::Destination;
 use vlie_ide_declaration_rendering::library::{
     declaration_symbols, library_definition, library_document, library_document_at, library_hover,
     library_location_in, library_symbol_at, library_type_definition, source_parameter_names,
 };
+use vlie_ide_symbol_queries::archive::{LibraryDocument, parse_document_path, type_in_archive};
+use vlie_ide_symbol_queries::navigation::Destination;
 use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
 
 /// A database whose classpath is the detected JDK's `ct.sym` at release
@@ -51,10 +51,18 @@ fn a_ct_sym_class_opens_by_its_binary_name() {
         Some(Destination::Library(location)) => location,
         other => panic!("not a library destination: {other:?}"),
     };
-    let format = library(vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at("format")));
+    let format = library(vlie_ide_navigation_targets::navigation_ext::definition(
+        db.db(),
+        file,
+        at("format"),
+    ));
     assert_eq!(format.document.binary_name, "java/lang/String");
     assert_eq!(&format.document.text[format.focus_range], "format");
-    let entry = library(vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at("Entry")));
+    let entry = library(vlie_ide_navigation_targets::navigation_ext::definition(
+        db.db(),
+        file,
+        at("Entry"),
+    ));
     assert_eq!(entry.document.binary_name, "java/util/Map");
     assert_eq!(&entry.document.text[entry.focus_range], "Entry");
     let again = library_document_at(db.db(), &entry.document.path()).unwrap();
@@ -86,7 +94,9 @@ fn a_library_hierarchy_item_names_its_symbol_again() {
 
     let at = rowan::TextSize::from(text.find("valueOf").unwrap() as u32);
     let Some(Destination::Library(value_of)) =
-        vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at).into_iter().next()
+        vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
+            .into_iter()
+            .next()
     else {
         panic!("String.valueOf has no library destination");
     };
@@ -119,7 +129,9 @@ fn a_library_document_answers_from_the_library() {
     };
     let at = rowan::TextSize::from(text.find("format").unwrap() as u32);
     let Some(Destination::Library(format)) =
-        vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at).into_iter().next()
+        vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
+            .into_iter()
+            .next()
     else {
         panic!("String.format has no library destination");
     };
@@ -154,13 +166,17 @@ fn a_library_member_leads_to_its_declared_type() {
     };
     let at = rowan::TextSize::from(text.find("subSequence").unwrap() as u32);
     let Some(Destination::Library(to)) =
-        vlie_ide_navigation_targets::navigation_ext::type_definition(db.db(), file, at).into_iter().next()
+        vlie_ide_navigation_targets::navigation_ext::type_definition(db.db(), file, at)
+            .into_iter()
+            .next()
     else {
         panic!("String.subSequence has no type definition");
     };
     assert_eq!(to.document.binary_name, "java/lang/CharSequence");
     let Some(Destination::Library(method)) =
-        vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at).into_iter().next()
+        vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
+            .into_iter()
+            .next()
     else {
         panic!("String.subSequence has no library destination");
     };
@@ -388,7 +404,10 @@ fn a_multi_release_definition_opens_its_compilations_view() {
 
     let open = |file, text: &str, needle: &str| {
         let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
-        match vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at).into_iter().next() {
+        match vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
+            .into_iter()
+            .next()
+        {
             Some(Destination::Library(location)) => location.document,
             other => panic!("{needle} has no library destination: {other:?}"),
         }
@@ -452,10 +471,14 @@ fn a_composite_source_set_definition_opens_its_own_document() {
         ("WebApi)", format!("{hash}.webMain")),
     ] {
         let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
-        let location = match vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at).into_iter().next() {
-            Some(Destination::Library(location)) => location,
-            other => panic!("{needle} has no library destination: {other:?}"),
-        };
+        let location =
+            match vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
+                .into_iter()
+                .next()
+            {
+                Some(Destination::Library(location)) => location,
+                other => panic!("{needle} has no library destination: {other:?}"),
+            };
         assert_eq!(location.document.archive, archive, "{needle}");
         let id = location.symbol.as_ref().unwrap();
         assert_eq!(
@@ -511,7 +534,9 @@ fn a_changed_source_set_selection_is_read_again() {
     let opens = |db: &vlie_salsa::TestDb, needle: &str| {
         let at = rowan::TextSize::from(text.find(needle).unwrap() as u32);
         matches!(
-            vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at).into_iter().next(),
+            vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at)
+                .into_iter()
+                .next(),
             Some(Destination::Library(_))
         )
     };
@@ -540,8 +565,8 @@ fn a_changed_source_set_selection_is_read_again() {
 fn a_facade_declaration_goes_to_its_attached_source() {
     use std::io::Write as _;
 
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let source =
         |name: &str| std::fs::read_to_string(fixtures.join("kotlin-callables").join(name)).unwrap();
     let user = "package u\nimport lib.calls.shout\nimport lib.calls.partTwo\n\
@@ -567,7 +592,10 @@ fn a_facade_declaration_goes_to_its_attached_source() {
         let mut db = vlie_salsa::TestDb::new();
         let file = db.add_kotlin(user).0;
         db.seal_workspace();
-        vlie_ide_tests::test_fixtures::use_archives(&mut db, [fixtures.join("stdlib-slice.jar"), jar]);
+        vlie_ide_tests::test_fixtures::use_archives(
+            &mut db,
+            [fixtures.join("stdlib-slice.jar"), jar],
+        );
         for (import, declaration) in [
             (
                 "lib.calls.shout",
@@ -578,7 +606,11 @@ fn a_facade_declaration_goes_to_its_attached_source() {
             ("lib.calls.Box", "class Box<T>(val item: T) {"),
         ] {
             let at = user.find(import).unwrap() + import.len();
-            let targets = vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, rowan::TextSize::from(at as u32));
+            let targets = vlie_ide_navigation_targets::navigation_ext::definition(
+                db.db(),
+                file,
+                rowan::TextSize::from(at as u32),
+            );
             let [Destination::Library(found)] = &targets[..] else {
                 panic!("{root}: {import}: {targets:?}");
             };
@@ -762,25 +794,35 @@ fn kotlin_facade_overloads_and_function_types_keep_their_source_shape() {
 
 #[test]
 fn a_nested_library_type_alias_has_a_location_and_target() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let mut fixture = vlie_salsa::TestDb::new();
     fixture.add_kotlin("package p\nval n = 1\n");
     fixture.seal_workspace();
-    vlie_ide_tests::test_fixtures::use_archives(&mut fixture, [fixtures.join("kotlin-nested-alias.jar")]);
+    vlie_ide_tests::test_fixtures::use_archives(
+        &mut fixture,
+        [fixtures.join("kotlin-nested-alias.jar")],
+    );
     let db = fixture.db();
-    let alias = vlie_ide_navigation_targets::target::resolve_target(db, "lib.aliases.Owner.Text").unwrap();
+    let alias =
+        vlie_ide_navigation_targets::target::resolve_target(db, "lib.aliases.Owner.Text").unwrap();
     let DefKind::TypeAlias(loc) = alias else {
         panic!("expected type alias");
     };
-    let model = vlie_extension_declarations::alias_declaration(db, vlie_declaration_index::ClassViewKey::POOL, loc).unwrap();
+    let model = vlie_extension_declarations::alias_declaration(
+        db,
+        vlie_declaration_index::ClassViewKey::POOL,
+        loc,
+    )
+    .unwrap();
     assert!(
         model
             .annotations
             .iter()
             .any(|annotation| annotation.name == "Deprecated")
     );
-    let location = library_location_in(db, vlie_declaration_index::ClassViewKey::POOL, &alias).unwrap();
+    let location =
+        library_location_in(db, vlie_declaration_index::ClassViewKey::POOL, &alias).unwrap();
     assert_eq!(&location.document.text[location.focus_range], "Text");
     assert!(location.document.text[location.full_range].contains("typealias Text = String"));
     assert!(
@@ -789,14 +831,19 @@ fn a_nested_library_type_alias_has_a_location_and_target() {
     );
     let target = vlie_ide_navigation_targets::target::canonical_target(db, alias).unwrap();
     assert!(vlie_ide_navigation_targets::target::resolve_target(db, &target).ok() == Some(alias));
-    let DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { facade, .. }) = alias else {
+    let DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { facade, .. }) = alias
+    else {
         panic!("expected library alias");
     };
-    let owner = vlie_extension_declarations::class_declaration(db, vlie_declaration_index::ClassViewKey::POOL, facade).unwrap();
+    let owner = vlie_extension_declarations::class_declaration(
+        db,
+        vlie_declaration_index::ClassViewKey::POOL,
+        facade,
+    )
+    .unwrap();
     assert!(
-        owner.nested.iter().any(
-            |nested| nested.name == "Text" && nested.kind == vlie_extension_abi::ClassKind::TypeAlias
-        )
+        owner.nested.iter().any(|nested| nested.name == "Text"
+            && nested.kind == vlie_extension_abi::ClassKind::TypeAlias)
     );
 }
 
@@ -834,7 +881,8 @@ fn a_rendered_document_holds_classes_nested_at_any_depth() {
     );
     let deep = type_in_archive(db.db(), 0, "p", &["A".into(), "B".into(), "C".into()]).unwrap();
     let symbol = DefKind::Type(deep);
-    let found = library_location_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, &symbol).unwrap();
+    let found =
+        library_location_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, &symbol).unwrap();
     assert_eq!(&found.document.text[found.focus_range], "C");
     let at = library_symbol_at(db.db(), &found.document, found.focus_range.start());
     assert!(at.is_some_and(|(there, _)| there == symbol));
@@ -916,8 +964,8 @@ fn a_later_java_declarator_has_its_own_place() {
 /// properties, in the order the text declares them, as a class's are.
 #[test]
 fn declaration_symbols_follow_the_text() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar = fixtures.join("kotlin-callables.jar");
     let hash = vlie_runtime::hash_archive(&jar).unwrap();
     let db = archive_db(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()));
@@ -965,7 +1013,10 @@ fn a_memo_flush_evicts_source_parameter_names() {
     db.db_mut().set_classpath(classpath);
     let mut read_again = |flush: bool| {
         if flush {
-            vlie_ide_declaration_rendering::set_memo_capacity(db.db_mut(), vlie_core::MemoBudget::Flush);
+            vlie_ide_declaration_rendering::set_memo_capacity(
+                db.db_mut(),
+                vlie_core::MemoBudget::Flush,
+            );
         }
         let read = |db: &vlie_salsa::TestDb, class: &str| {
             source_parameter_names(db.db(), 0, &SmolStr::new(class)).unwrap()

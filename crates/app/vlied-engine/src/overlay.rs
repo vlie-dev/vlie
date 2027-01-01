@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{FileId, canonical_target, require_under};
-use vlie_salsa::Db as _;
 use vlie_ide_invalidation::dependents::ChangedFile;
+use vlie_salsa::Db as _;
 
 mod staged;
 use staged::select_dependent_scope;

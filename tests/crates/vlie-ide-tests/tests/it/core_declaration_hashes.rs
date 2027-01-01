@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
 use vlie_extension_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
+use vlie_ide_invalidation::declarations::{
+    file_declaration_hash, workspace_declaration_fingerprint,
+};
 use vlie_salsa::TestDb;
-use vlie_ide_invalidation::declarations::{file_declaration_hash, workspace_declaration_fingerprint};
 
 /// The fingerprint of a workspace of one file at `root`, whose module is
 /// named by its directory, as one found by convention is.
@@ -163,7 +165,8 @@ fn extension_named_declarations_are_implicit_dependencies() {
         Arc::from([config_file("imported.config", "p.ImportedType")]),
     );
     db.db_mut().set_extension_config_files(config);
-    let fingerprint = |db: &TestDb| vlie_ide_invalidation::dependencies::closure_fingerprint(db.db(), reader);
+    let fingerprint =
+        |db: &TestDb| vlie_ide_invalidation::dependencies::closure_fingerprint(db.db(), reader);
     let mut before = fingerprint(&db);
     for (file, name) in named.into_iter().zip(names) {
         db.set_file_text(file, &format!("package p; class {name} {{ int field; }}"));

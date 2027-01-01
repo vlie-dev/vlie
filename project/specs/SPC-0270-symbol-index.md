@@ -29,19 +29,20 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Owning modules | `crates/ide/vlie-ide-symbol-queries/src/{callables,scope,symbol,usages}.rs`, `crates/ide/vlie-ide-invalidation/src/{declarations,portable,dependencies,dependents}.rs`, `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs`, `crates/ide/vlie-ide-text-search/src/text_search.rs`, `crates/frontend/vlie-source-index/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-library-index/src/{library_symbols,library_callables,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`, `crates/frontend/vlie-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-declaration-index/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
 fingerprinting, the Bloom-filter word index, trigram regex text search,
-and unified `SymbolId` identity are implemented in the symbol-query, invalidation, symbol-search and text-search crates. The
-service accepts a `SearchScope` for both searches. `Workspace` includes
-all workspace files, `SourceRoot(PathBuf)` restricts them to a
-directory, and `WorkspaceAndDeps` adds the types and members of every
-classpath archive for symbols and attached sources for text.
+and unified `SymbolId` identity are implemented in the symbol-query,
+invalidation, symbol-search and text-search crates. The service accepts
+a `SearchScope` for both searches. `Workspace` includes all workspace
+files, `SourceRoot(PathBuf)` restricts them to a directory, and
+`WorkspaceAndDeps` adds the types and members of every classpath archive
+for symbols and attached sources for text.
 
 ## Scope
 
@@ -58,14 +59,15 @@ lists, the per-file Bloom word filter that narrows reference search, the
 trigram index behind workspace regex text search, the search for the
 files a changed declaration reaches, and the cross-request `SymbolId`
 identity. There is no separate `vlie-index` crate; the index queries
-live in the symbol-query, invalidation, symbol-search and text-search crates, except the module partition and the workspace's
-Kotlin tables, which name resolution reads in `vlie-declaration-index`, and persist
+live in the symbol-query, invalidation, symbol-search and text-search
+crates, except the module partition and the workspace's Kotlin tables,
+which name resolution reads in `vlie-declaration-index`, and persist
 through `vlie_def::persist` into `vlie-store` (`SPC-0175`). Reference
 verification and usage-index consumers live in `SPC-0290`, completion
 ranking in `SPC-0300`, and classpath archive stub and class index
-caching (`JarClassIndex`) in `vlie-library-index`. Each classpath archive's
-declaration FST (`LibrarySymbolIndex`) is built, persisted and read in
-`vlie-library-index` and searched by `workspace_symbols`.
+caching (`JarClassIndex`) in `vlie-library-index`. Each classpath
+archive's declaration FST (`LibrarySymbolIndex`) is built, persisted and
+read in `vlie-library-index` and searched by `workspace_symbols`.
 
 ## Boundary
 
@@ -463,7 +465,8 @@ start from.
   looked up under its mutable Kotlin name and then its key, so an
   `ArrayList` finds the extensions on `MutableList` and `List`. The
   interfaces that only the JVM class of a builtin has come after its
-  declared supertypes (`vlie_inference_bodies::undeclared_jvm_interfaces`, the rule
+  declared supertypes
+  (`vlie_inference_bodies::undeclared_jvm_interfaces`, the rule
   subtyping uses, `SPC-0530`): `IntArray` finds the extensions on
   `java.io.Serializable` and `kotlin.Cloneable`. A type parameter has
   the keys of its bounds, and an erroneous type has none. The match is
@@ -866,17 +869,17 @@ scan probes for cancellation at each archive entry.
 
 - **In-process identity (`REQ-1323`)**: Navigation, reference search,
   and semantic queries identify declarations by typed handles
-  (`vlie_hir_queries::DefKind<'db>`, wrapping `TypeId<'db>`, `MemberId<'db>`, or
-  local IDs), normalized through `declared_symbol` from JVM projections
-  back to Kotlin source declarations, never by bare names. Bare names
-  cannot serve as identity keys because overloads, properties, imports,
-  and inherited members collide by name; consequently, candidate files
-  narrowed by `file_word_filter` must undergo semantic resolution to
-  confirm hits, and unresolved references cannot be counted. Index-based
-  in-process handles (`DefKind::Local`, `MemberId` indices) are valid
-  only within a single Salsa revision because unrelated declaration or
-  body edits can shift indices, so cross-request and persisted identity
-  must project through `SymbolId`.
+  (`vlie_hir_queries::DefKind<'db>`, wrapping `TypeId<'db>`,
+  `MemberId<'db>`, or local IDs), normalized through `declared_symbol`
+  from JVM projections back to Kotlin source declarations, never by bare
+  names. Bare names cannot serve as identity keys because overloads,
+  properties, imports, and inherited members collide by name;
+  consequently, candidate files narrowed by `file_word_filter` must
+  undergo semantic resolution to confirm hits, and unresolved references
+  cannot be counted. Index-based in-process handles (`DefKind::Local`,
+  `MemberId` indices) are valid only within a single Salsa revision
+  because unrelated declaration or body edits can shift indices, so
+  cross-request and persisted identity must project through `SymbolId`.
 - **Cross-request and persisted identity (`SymbolId`, `REQ-9920`)**:
   Identifies a type, member or alias by `key`, optional `archive`, and
   optional shared `usage` key. Workspace keys use the moniker key
@@ -916,12 +919,12 @@ scan probes for cancellation at each archive entry.
 
 ### Persistence (`vlie-declaration-index::persist`, `vlie-store`)
 
-`vlie_ide_workspace_indexes::content_indexes` and `workspace_indexes` register
-per-file indexes with the shared LMDB workspace store (`SPC-0175`),
-using build-scoped format versions. Item trees, declaration hashes, word
-filters and trigram sets are keyed by content hash and language. The
-other indexes are keyed by content hash with the file's compilation and
-its path in the worktree.
+`vlie_ide_workspace_indexes::content_indexes` and `workspace_indexes`
+register per-file indexes with the shared LMDB workspace store
+(`SPC-0175`), using build-scoped format versions. Item trees,
+declaration hashes, word filters and trigram sets are keyed by content
+hash and language. The other indexes are keyed by content hash with the
+file's compilation and its path in the worktree.
 
 | Index type             | LMDB table               | Stored payload                                                                    | Invalidation condition                                                     |
 | ---------------------- | ------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -969,14 +972,15 @@ set. JDK module descriptors use a separate fingerprint key.
 | Word filter update, one file                 | Under 1 ms  | `REQ-1319`             | Timed after a declaration edit                                                                                                                                   |
 | Warm start reusing persisted library indexes | Under 2 s   | `REQ-1320`             | `vlie bench workspace` reports it over 50,000 files and 400 archives; two processes over one isolated library cache build no class or symbol index on the second |
 
-`cargo xtask bench lsp` (`crates/tools/vlie-bench-interactive/src/lsp.rs`)
-and `cargo xtask bench workspace` provide the measurement harness;
+`cargo xtask bench lsp`
+(`crates/tools/vlie-bench-interactive/src/lsp.rs`) and
+`cargo xtask bench workspace` provide the measurement harness;
 `vlie bench workspace` searches the classpath's types and members and
 reports the cold first search, the hot first and later searches, the
 warm start (time to `FullyParsed` plus the first search) and the indexes
 built on a hot run (`SPC-0830`).
-`tests/crates/vlie-ide-tests/tests/scale.rs` checks bounded results
-and edits across 50,000 files and reuse of persisted workspace indexes
+`tests/crates/vlie-ide-tests/tests/scale.rs` checks bounded results and
+edits across 50,000 files and reuse of persisted workspace indexes
 across 10,000 files. The scale test uses the same mimalloc allocator as
 the server and sweeps transient parse trees after indexing. Its debug
 timing bounds are separate from the release targets. Optimized tests

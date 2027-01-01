@@ -340,7 +340,8 @@ impl<'db> CompareCtx<'db> {
         if let Some(primitive) = vlie_type_views::kotlin_view::primitive_of(db, element)
             && parameter.erasure.as_deref() != Some(primitive.kotlin_name())
         {
-            let base = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, self.view, "Array")?;
+            let base =
+                vlie_declaration_index::kotlin_builtin_type_id_in_view(db, self.view, "Array")?;
             return Some(Type::new(
                 db,
                 TypeKind::Applied {
@@ -603,7 +604,8 @@ fn rigid_owners<'db>(
 
 fn is_primitive_class(db: &dyn Db, base: TypeId<'_>, p: vlie_type_model::PrimitiveType) -> bool {
     vlie_type_views::kotlin_view::kotlin_primitive_class(db, base) == Some(p)
-        || vlie_type_model::PrimitiveType::from_boxed_class_name(&base.fqn_ref(db).display()) == Some(p)
+        || vlie_type_model::PrimitiveType::from_boxed_class_name(&base.fqn_ref(db).display())
+            == Some(p)
 }
 
 fn is_kotlin_array_class(db: &dyn Db, base: TypeId<'_>) -> bool {

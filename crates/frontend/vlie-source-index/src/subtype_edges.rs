@@ -133,14 +133,15 @@ impl PerFileIndex for SubtypeEdgesIndex {
 /// else from its item tree. No body is read.
 #[salsa::tracked(returns(clone))]
 pub fn file_type_edges(db: &dyn Db, file: SourceFile) -> Arc<[TypeEdges]> {
-    if let Some(edges) = vlie_item_tree::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
-        v.types
-            .iter()
-            .map(rkyv::deserialize::<TypeEdges, rkyv::rancor::Error>)
-            .collect::<Result<Vec<_>, _>>()
-            .ok()
-    })
-    .flatten()
+    if let Some(edges) =
+        vlie_item_tree::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
+            v.types
+                .iter()
+                .map(rkyv::deserialize::<TypeEdges, rkyv::rancor::Error>)
+                .collect::<Result<Vec<_>, _>>()
+                .ok()
+        })
+        .flatten()
     {
         return edges.into();
     }
@@ -152,10 +153,11 @@ pub fn file_type_edges(db: &dyn Db, file: SourceFile) -> Arc<[TypeEdges]> {
 /// inside a body leaves them equal.
 #[salsa::tracked(returns(clone))]
 pub fn file_links(db: &dyn Db, file: SourceFile) -> Arc<DeclarationLinks> {
-    if let Some(links) = vlie_item_tree::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
-        rkyv::deserialize::<DeclarationLinks, rkyv::rancor::Error>(&v.links).ok()
-    })
-    .flatten()
+    if let Some(links) =
+        vlie_item_tree::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
+            rkyv::deserialize::<DeclarationLinks, rkyv::rancor::Error>(&v.links).ok()
+        })
+        .flatten()
     {
         return Arc::new(links);
     }
@@ -165,12 +167,14 @@ pub fn file_links(db: &dyn Db, file: SourceFile) -> Arc<DeclarationLinks> {
 /// Every name `file` spells, sorted, from the store while the file's content
 /// is unchanged, and else from its lexer.
 pub fn spelled_names(db: &dyn Db, file: SourceFile) -> Box<[NameKey]> {
-    if let Some(names) = vlie_item_tree::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
-        v.spelled
-            .iter()
-            .map(|name| NameKey(name.0.to_native()))
-            .collect()
-    }) {
+    if let Some(names) =
+        vlie_item_tree::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
+            v.spelled
+                .iter()
+                .map(|name| NameKey(name.0.to_native()))
+                .collect()
+        })
+    {
         return names;
     }
     let language = file.language(db);
@@ -678,14 +682,16 @@ mod tests {
         let (cold, files) = session();
         let expected = files.map(|file| SubtypeEdgesIndex::current(cold.db(), file));
         assert_ne!(expected[0], expected[1]);
-        let written = vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+        let written =
+            vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
         assert_eq!(written, 2);
 
         let (mut warm, files) = session();
         let loaded = vlie_item_tree::persist::load(warm.db_mut(), &store, &files, &indexes);
         assert_eq!(loaded, 2);
-        let read = files
-            .map(|file| vlie_item_tree::persist::stored::<SubtypeEdgesIndex>(warm.db(), file).unwrap());
+        let read = files.map(|file| {
+            vlie_item_tree::persist::stored::<SubtypeEdgesIndex>(warm.db(), file).unwrap()
+        });
         assert_eq!(read, expected);
     }
 }

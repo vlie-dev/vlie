@@ -7,10 +7,10 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vlie_agent_setup::agents::HostEnv;
-use vlie_agent_setup::command::{DaemonEnv, Host, drift_notice};
 use vlie::cli::{DaemonCommand, LogFormat, OutputFormat};
 use vlie::daemon::{self, Control, ControlReply};
+use vlie_agent_setup::agents::HostEnv;
+use vlie_agent_setup::command::{DaemonEnv, Host, drift_notice};
 use vlie_ipc::{Channel, Message};
 
 use super::connect;

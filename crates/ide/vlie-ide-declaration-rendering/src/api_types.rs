@@ -29,13 +29,15 @@ const MAX_DEPTH: u32 = 64;
 pub fn declaration_type(db: &VlieDatabase, symbol: &DefKind<'_>) -> Option<api::Type> {
     match symbol {
         DefKind::Type(tid) => Some(class(db, *tid)),
-        DefKind::TypeAlias(loc) => {
-            Some(vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, *loc)?.aliased)
-        }
+        DefKind::TypeAlias(loc) => Some(
+            vlie_extension_declarations::alias_declaration(db, ClassViewKey::POOL, *loc)?.aliased,
+        ),
         DefKind::Constructor(m) => Some(class(db, m.owner)),
         DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
             let view = ClassViewKey::POOL;
-            let written = match vlie_extension_declarations::declared_member_declaration(db, view, m.owner, m.index)? {
+            let written = match vlie_extension_declarations::declared_member_declaration(
+                db, view, m.owner, m.index,
+            )? {
                 api::Declaration::Field(f) => Some(f.ty),
                 api::Declaration::Property(p) => p.ty,
                 api::Declaration::Method(f) => f.returns,
@@ -111,7 +113,8 @@ fn inferred<'db>(
     }
     let source = db.lookup_file(file)?;
     let tree = vlie_item_tree::queries::item_tree(db, source);
-    let ty = match vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path) {
+    let ty = match vlie_declaration_index::locate_class_path(tree, &member.owner.fqn(db).class_path)
+    {
         Some(loc) if matches!(symbol, DefKind::Function(_)) => {
             vlie_inference_bodies::inferred_member_return_type(
                 db,

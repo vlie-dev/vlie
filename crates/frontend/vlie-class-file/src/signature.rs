@@ -8,8 +8,8 @@
 //! - `MethodSignature`: type params + param types + return type + throws
 //! - `FieldSignature`: generic field type
 
-use vlie_binary_declarations::class_stub::{TypeArg, TypeParam, TypeRef};
 use thiserror::Error;
+use vlie_binary_declarations::class_stub::{TypeArg, TypeParam, TypeRef};
 
 /// Backstop on recursive type structure read from an untrusted signature.
 const MAX_TYPE_DEPTH: usize = 128;
@@ -485,5 +485,4 @@ mod tests {
         assert!(superclass.is_some());
         assert!(interfaces.is_empty());
     }
-
 }

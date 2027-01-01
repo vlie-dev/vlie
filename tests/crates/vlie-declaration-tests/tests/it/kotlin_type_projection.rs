@@ -157,4 +157,3 @@ fn raw_class_id_preserves_literal_interior_dollar_and_outer_arguments() {
         other => panic!("expected Named, got {other:?}"),
     }
 }
-

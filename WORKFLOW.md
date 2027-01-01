@@ -52,14 +52,15 @@ building, checking, and releasing Vlie requires only the Rust,
 JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
 (and no Python toolchain). Unless no Rust check reads what changed, they
 also get Clippy, the API documentation, the tests of the changed crates
-and of all their transitive dependents, and the gold fixtures
-that `cargo xtask verify --fast` picks for the change. A change to the
-root `Cargo.toml` or `Cargo.lock` selects the entire workspace and all gold fixtures. A change to a
-workflow or a tool gets the tests of `vlie-xtask`, which hold those to
-their rules, and a change to a file of an editor client, the guide, or
-the grammars that a Rust test reads gets the tests of that crate. A
-changed manifest, grammar or editor gets the dependency, grammar or
-editor checks. The merge queue and the nightly run get every test.
+and of all their transitive dependents, and the gold fixtures that
+`cargo xtask verify --fast` picks for the change. A change to the root
+`Cargo.toml` or `Cargo.lock` selects the entire workspace and all gold
+fixtures. A change to a workflow or a tool gets the tests of
+`vlie-xtask`, which hold those to their rules, and a change to a file of
+an editor client, the guide, or the grammars that a Rust test reads gets
+the tests of that crate. A changed manifest, grammar or editor gets the
+dependency, grammar or editor checks. The merge queue and the nightly
+run get every test.
 
 A crate whose tests start a tool, such as Gradle or `kotlinc`, gets a
 test job of its own, or several if its manifest splits its tests

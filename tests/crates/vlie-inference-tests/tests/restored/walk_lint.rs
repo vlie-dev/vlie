@@ -91,9 +91,15 @@ fn raw_call_with_annotated_type_variable_parameter_emits_unchecked_call() {
             use_site: None,
         }]),
         outward: 0,
-        inner: Box::new(vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new("E"))),
+        inner: Box::new(vlie_item_tree::TypeRef::named(
+            [],
+            vlie_item_tree::Name::new("E"),
+        )),
     };
-    assert!(names_variable(&annotated, &[vlie_item_tree::Name::new("E")]));
+    assert!(names_variable(
+        &annotated,
+        &[vlie_item_tree::Name::new("E")]
+    ));
 }
 
 #[test]

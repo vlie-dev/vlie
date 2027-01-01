@@ -74,7 +74,10 @@ fn receiver_qualifier(param: &SyntaxNode) -> Vec<SyntaxNode> {
 
 /// The receiver's name, `Outer.this` or `this`: javac reports a qualified one
 /// at its `.`, so the range runs from the qualifier through `this`.
-fn receiver_name_range(param: &SyntaxNode, this: &vlie_parse_queries::SyntaxToken) -> rowan::TextRange {
+fn receiver_name_range(
+    param: &SyntaxNode,
+    this: &vlie_parse_queries::SyntaxToken,
+) -> rowan::TextRange {
     let start = receiver_qualifier(param)
         .first()
         .map_or_else(|| this.text_range().start(), |q| q.text_range().start());
@@ -196,9 +199,9 @@ fn check_constructor_receiver(
             [SmolStr::new(&required)],
         );
         out.push(match ty.as_ref() {
-            Some(ty) => {
-                diagnostic.with_reported_at(vlie_parse_queries::positioning::javac_expression_position(ty))
-            }
+            Some(ty) => diagnostic.with_reported_at(
+                vlie_parse_queries::positioning::javac_expression_position(ty),
+            ),
             None => diagnostic,
         });
     }
@@ -301,7 +304,9 @@ impl SemanticVisitor for ReceiverParameterVisitor {
             // the `<` of a parameterized type.
             let reported = match (&ellipsis, &ty) {
                 (Some(ellipsis), _) => Some(ellipsis.text_range().start()),
-                (None, Some(ty)) => Some(vlie_parse_queries::positioning::javac_expression_position(ty)),
+                (None, Some(ty)) => Some(
+                    vlie_parse_queries::positioning::javac_expression_position(ty),
+                ),
                 (None, None) => None,
             };
             out.push(match reported {
@@ -574,7 +579,8 @@ fn type_decl_name(type_decl: &SyntaxNode) -> Option<String> {
 /// The simple (unqualified) name of a `CLASS_TYPE` — the identifier of its last
 /// `NAME_REF`, or a bare `IDENT` token.
 fn class_type_simple_name(class_type: &SyntaxNode) -> Option<String> {
-    if let vlie_item_tree::TypeRef::Named { name, .. } = vlie_item_tree::java_type_ref(class_type).unannotated()
+    if let vlie_item_tree::TypeRef::Named { name, .. } =
+        vlie_item_tree::java_type_ref(class_type).unannotated()
     {
         let s = name.as_str().to_string();
         if !s.is_empty() {
@@ -892,7 +898,9 @@ fn enclosing_instance_sites(class_decl: &SyntaxNode) -> Vec<rowan::TextRange> {
 
 /// The keyword of the explicit constructor invocation `call` is, `this` or
 /// `super`, and whether an expression qualifies it, `o.super()`.
-fn constructor_invocation_shape(call: &SyntaxNode) -> Option<(vlie_parse_queries::SyntaxToken, bool)> {
+fn constructor_invocation_shape(
+    call: &SyntaxNode,
+) -> Option<(vlie_parse_queries::SyntaxToken, bool)> {
     let mut before = false;
     for element in call.children_with_tokens() {
         match element.kind() {

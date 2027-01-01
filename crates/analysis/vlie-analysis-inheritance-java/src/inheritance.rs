@@ -13,10 +13,10 @@ use std::collections::hash_map::Entry;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassItem, MemberItem, Modifiers, Name, TypeRef};
 use vlie_declaration_types::DeclKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::ReturnSubstitution;
+use vlie_item_tree::{ClassItem, MemberItem, Modifiers, Name, TypeRef};
 use vlie_parse_queries::ast::java::modifier_annotations;
 use vlie_parse_queries::positioning::{declaration_header, declaration_keyword};
 use vlie_parse_queries::{AstNode, SyntaxNode};
@@ -118,7 +118,8 @@ impl SemanticVisitor for InvalidSupertypeVisitor {
         let Some(sref) = cls.superclass.as_ref() else {
             return;
         };
-        let Some(sid) = vlie_name_resolution::resolve_supertype_ref_in(cx.db(), cx.view(), tid, sref)
+        let Some(sid) =
+            vlie_name_resolution::resolve_supertype_ref_in(cx.db(), cx.view(), tid, sref)
         else {
             return;
         };
@@ -400,7 +401,8 @@ impl SemanticVisitor for NotAnOverrideVisitor {
         let Some(item) = class_item_of(cx, tid) else {
             return;
         };
-        let Some(overridden) = vlie_inference_bodies::overridden_methods(db, cx.file().file_id(db), tid)
+        let Some(overridden) =
+            vlie_inference_bodies::overridden_methods(db, cx.file().file_id(db), tid)
         else {
             return;
         };
@@ -417,7 +419,8 @@ impl SemanticVisitor for NotAnOverrideVisitor {
         // The closure reads `Object`'s methods when the class path holds
         // it, an interface's only the public ones (JLS 9.2); without it an
         // `Object` method name is exempt.
-        let object_read = vlie_declaration_index::resolve_type_id(db, "java.lang", "Object").is_some();
+        let object_read =
+            vlie_declaration_index::resolve_type_id(db, "java.lang", "Object").is_some();
         for (mname, annotation, name_range) in overriding {
             if !object_read && OBJECT_METHODS.contains(&mname.as_str()) {
                 continue;
@@ -657,7 +660,8 @@ impl SemanticVisitor for OverrideRulesVisitor {
                     else {
                         continue;
                     };
-                    let Some(b) = vlie_inference_bodies::member_parameters(db, &fim, tid, sid, target.index)
+                    let Some(b) =
+                        vlie_inference_bodies::member_parameters(db, &fim, tid, sid, target.index)
                     else {
                         continue;
                     };
@@ -965,9 +969,11 @@ fn report_unimplemented<'db>(
     if conflicting_parameterizations(cx, class).is_some() {
         return;
     }
-    let Some(undef) =
-        vlie_inference_bodies::first_unimplemented_abstract(cx.db(), cx.file().file_id(cx.db()), class)
-    else {
+    let Some(undef) = vlie_inference_bodies::first_unimplemented_abstract(
+        cx.db(),
+        cx.file().file_id(cx.db()),
+        class,
+    ) else {
         return;
     };
     let owner = undef
@@ -1092,8 +1098,12 @@ fn resolved_type_key(
             if qualifier.is_empty() && type_args.is_empty() && vars.contains(&name.as_str()) {
                 return Some(format!("tv:{name}"));
             }
-            let base =
-                vlie_name_resolution::resolve_type_ref_in_class_in(cx.db(), cx.view(), class, type_ref)?;
+            let base = vlie_name_resolution::resolve_type_ref_in_class_in(
+                cx.db(),
+                cx.view(),
+                class,
+                type_ref,
+            )?;
             let args = type_args
                 .iter()
                 .map(|a| resolved_type_key(cx, class, a, vars))
@@ -1132,7 +1142,8 @@ fn conflicting_parameterizations<'db>(
         let vars: FxHashSet<_> = item.type_params.iter().map(|p| p.name.as_str()).collect();
         let mut keyed: FxHashMap<_, (String, &TypeRef)> = FxHashMap::default();
         for sref in item.superclass.iter().chain(item.interfaces.iter()) {
-            let Some(base) = vlie_name_resolution::resolve_supertype_ref_in(db, cx.view(), tid, sref)
+            let Some(base) =
+                vlie_name_resolution::resolve_supertype_ref_in(db, cx.view(), tid, sref)
             else {
                 continue;
             };
@@ -1283,7 +1294,8 @@ impl SemanticVisitor for ConcreteInheritanceConflictVisitor {
             // javac reads the bounds as one class that has them all as
             // supertypes, at the type parameter.
             if let Some(bounds) = resolved_bounds(node, cx)
-                && let Some(conflict) = vlie_inference_bodies::intersection_conflict(db, from, &bounds)
+                && let Some(conflict) =
+                    vlie_inference_bodies::intersection_conflict(db, from, &bounds)
             {
                 out.push(Diagnostic::with_args(
                     conflict.reason.kind(),
@@ -1353,7 +1365,10 @@ fn resolved_bounds<'db>(
 /// The class type `node` writes, with its type arguments: a wildcard for one
 /// that is one, or isn't a class type or doesn't resolve to a class, such as
 /// a type variable. `None` when its own class doesn't resolve.
-fn class_type<'db>(node: &SyntaxNode, cx: &SemanticContext<'db>) -> Option<vlie_type_model::Type<'db>> {
+fn class_type<'db>(
+    node: &SyntaxNode,
+    cx: &SemanticContext<'db>,
+) -> Option<vlie_type_model::Type<'db>> {
     let base = cx.resolve_type_ref_at(node, &vlie_item_tree::java_type_ref(node))?;
     let args = node
         .children()
@@ -1363,7 +1378,10 @@ fn class_type<'db>(node: &SyntaxNode, cx: &SemanticContext<'db>) -> Option<vlie_
             arg.children()
                 .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
                 .and_then(|written| class_type(&written, cx))
-                .map_or(vlie_type_model::TypeArg::Star, vlie_type_model::TypeArg::Invariant)
+                .map_or(
+                    vlie_type_model::TypeArg::Star,
+                    vlie_type_model::TypeArg::Invariant,
+                )
         })
         .collect();
     Some(vlie_type_model::Type::new(
@@ -1447,7 +1465,8 @@ impl SemanticVisitor for NameClashSameErasureVisitor {
             let erased = (&m.name, erasures);
             // Compared as JLS 8.4.2 compares signatures, so a parameter name
             // never makes two same-signature methods a clash: those are J05007.
-            let src = vlie_analysis_declarations_java::redeclaration::written_signature(cst).unwrap_or_default();
+            let src = vlie_analysis_declarations_java::redeclaration::written_signature(cst)
+                .unwrap_or_default();
             match seen.entry(erased) {
                 Entry::Vacant(slot) => {
                     slot.insert(Some(src));

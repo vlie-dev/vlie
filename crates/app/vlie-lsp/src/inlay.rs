@@ -17,12 +17,12 @@ use gen_lsp_types::{
 };
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
+use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_salsa::VlieDatabase;
 use {
-    vlie_ide_decorations::inlay_hints::{HintKind, resolve_hint},
     vlie_ide_decorations::inlay_hints::InlayHint as Hint,
+    vlie_ide_decorations::inlay_hints::{HintKind, resolve_hint},
 };
-use vlie_ide_symbol_queries::symbol::SymbolId;
 
 use crate::convert::Converter;
 use crate::executor::{on_document, on_snapshot};
@@ -116,53 +116,56 @@ pub fn register(router: &mut Router<ServerState>) {
                 let language = file.language(db);
                 let mut cx = Converter::new(db, &uris, text.encoding);
                 let mut resolved = FxHashMap::default();
-                let hints = vlie_ide_decorations::inlay_hints::inlay_hints(db, file, requested, kinds)
-                    .into_iter()
-                    .filter_map(|hint: Hint| {
-                        let parts: Vec<Option<SymbolId>> =
-                            hint.parts.iter().map(|p| p.names.clone()).collect();
-                        let data = ResolveData::new(
-                            &uri,
-                            &hash,
-                            ResolveItem::InlayHint {
-                                parts: parts.clone(),
-                            },
-                        );
-                        let labels: Vec<InlayHintLabelPart> = hint
-                            .parts
-                            .into_iter()
-                            .map(|part| InlayHintLabelPart::new(part.text, None, None, None))
-                            .collect();
-                        // LSP has no kind for a lambda's result.
-                        let (kind, padding_left, padding_right) = match hint.kind {
-                            HintKind::Type => (Some(InlayHintKind::Type), false, false),
-                            HintKind::Parameter => (Some(InlayHintKind::Parameter), false, true),
-                            // Apart from the `{` before it and from an `it`
-                            // hint or the code after it.
-                            HintKind::Receiver => (Some(InlayHintKind::Type), true, true),
-                            HintKind::Return => (None, false, true),
-                        };
-                        let mut value = InlayHint {
-                            position: text.range(rowan::TextRange::empty(hint.offset)).start,
-                            label: Label::InlayHintLabelPartList(labels),
-                            kind,
-                            text_edits: None,
-                            tooltip: None,
-                            padding_left: Some(padding_left),
-                            padding_right: Some(padding_right),
-                            data: Some(data.to_value()?),
-                        };
-                        if eager {
-                            resolved
-                                .entry(parts)
-                                .or_insert_with_key(|parts| {
-                                    ResolvedLabels::new(db, &mut cx, parts, language)
-                                })
-                                .apply(&mut value);
-                        }
-                        Some(value)
-                    })
-                    .collect::<Vec<_>>();
+                let hints =
+                    vlie_ide_decorations::inlay_hints::inlay_hints(db, file, requested, kinds)
+                        .into_iter()
+                        .filter_map(|hint: Hint| {
+                            let parts: Vec<Option<SymbolId>> =
+                                hint.parts.iter().map(|p| p.names.clone()).collect();
+                            let data = ResolveData::new(
+                                &uri,
+                                &hash,
+                                ResolveItem::InlayHint {
+                                    parts: parts.clone(),
+                                },
+                            );
+                            let labels: Vec<InlayHintLabelPart> = hint
+                                .parts
+                                .into_iter()
+                                .map(|part| InlayHintLabelPart::new(part.text, None, None, None))
+                                .collect();
+                            // LSP has no kind for a lambda's result.
+                            let (kind, padding_left, padding_right) = match hint.kind {
+                                HintKind::Type => (Some(InlayHintKind::Type), false, false),
+                                HintKind::Parameter => {
+                                    (Some(InlayHintKind::Parameter), false, true)
+                                }
+                                // Apart from the `{` before it and from an `it`
+                                // hint or the code after it.
+                                HintKind::Receiver => (Some(InlayHintKind::Type), true, true),
+                                HintKind::Return => (None, false, true),
+                            };
+                            let mut value = InlayHint {
+                                position: text.range(rowan::TextRange::empty(hint.offset)).start,
+                                label: Label::InlayHintLabelPartList(labels),
+                                kind,
+                                text_edits: None,
+                                tooltip: None,
+                                padding_left: Some(padding_left),
+                                padding_right: Some(padding_right),
+                                data: Some(data.to_value()?),
+                            };
+                            if eager {
+                                resolved
+                                    .entry(parts)
+                                    .or_insert_with_key(|parts| {
+                                        ResolvedLabels::new(db, &mut cx, parts, language)
+                                    })
+                                    .apply(&mut value);
+                            }
+                            Some(value)
+                        })
+                        .collect::<Vec<_>>();
                 Some(hints)
             },
         )

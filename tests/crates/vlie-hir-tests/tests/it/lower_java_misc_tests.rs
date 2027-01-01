@@ -81,7 +81,9 @@ fn a_java_body_keeps_its_type_use_annotations() {
     for (id, expr) in result.body.exprs.iter() {
         match expr {
             vlie_hir_queries::Expr::Cast { target_type, .. } => cast = Some(target_type),
-            vlie_hir_queries::Expr::ArrayNew { element_type, .. } => made = Some((id, element_type)),
+            vlie_hir_queries::Expr::ArrayNew { element_type, .. } => {
+                made = Some((id, element_type))
+            }
             _ => {}
         }
     }

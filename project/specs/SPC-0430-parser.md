@@ -85,7 +85,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | Java 27 and Kotlin 2.5 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin_script` under `KT_SOURCE_FILE`, and `queries::parse_text` routes `Language::Java` files to `parse_java_at`  |
-| Owning crate   | `vlie-parse-queries` (`crates/syntax/vlie-parse-queries/src/parser/`)                                                                                                                                                                                                      |
+| Owning crate   | `vlie-parse-queries` (`crates/syntax/vlie-parse-queries/src/parser/`)                                                                                                                                                                                        |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
 
 ## Scope
@@ -145,17 +145,18 @@ Public entry points in `crates/syntax/vlie-syntax/src/parser/mod.rs`:
 | `parse_kotlin_script(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                           | Parse a Kotlin script (`.kts`), with top-level statements and expressions beside declarations                                 |
 | `parse_java_type`; in tests `parse_java_expr`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Fragment entry points, returning `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`                         |
 
-In `queries::parse_text` (`crates/syntax/vlie-parse-queries/src/queries.rs`),
+In `queries::parse_text`
+(`crates/syntax/vlie-parse-queries/src/queries.rs`),
 `Language::KotlinScript` routes to `parse_kotlin_script` (producing
 `KT_SOURCE_FILE` with statements beside declarations) and
 `Language::Java` routes to `parse_java_at` with the file's `path`, so a
 `module-info.java` takes the module entry point in `diet_cst` and
 `full_cst` alike. Every caller that holds a Java file's path passes it
-on too: `vlie-source-conformance-corpus`, `vlie-gold`, the edit transaction's syntax guard,
-`vlie fmt` (`format_source_at`), the agent output's re-parse, and
-`declaration_hash_of_text`. Text that is no file's, such as a library
-document, a completion probe or a range-format probe, is read as an
-ordinary compilation unit.
+on too: `vlie-source-conformance-corpus`, `vlie-gold`, the edit
+transaction's syntax guard, `vlie fmt` (`format_source_at`), the agent
+output's re-parse, and `declaration_hash_of_text`. Text that is no
+file's, such as a library document, a completion probe or a range-format
+probe, is read as an ordinary compilation unit.
 
 `ParseMode` controls body expansion:
 

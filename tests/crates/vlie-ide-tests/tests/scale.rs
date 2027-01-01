@@ -18,15 +18,15 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_item_tree::SymbolUnit;
-use vlie_item_tree::persist::PerFileIndex;
-use vlie_salsa::{Language, TestDb};
 use vlie_ide_symbol_queries::callables::{CallableLookup, kotlin_callables};
 use vlie_ide_symbol_queries::usages::UsageIndex;
 use vlie_ide_symbol_search::workspace_symbols::unit_index;
+use vlie_item_tree::SymbolUnit;
+use vlie_item_tree::persist::PerFileIndex;
+use vlie_salsa::{Language, TestDb};
 use {
-    vlie_ide_symbol_search::workspace_symbols::{FoundSymbol, workspace_symbols},
     vlie_ide_symbol_queries::SearchScope,
+    vlie_ide_symbol_search::workspace_symbols::{FoundSymbol, workspace_symbols},
 };
 
 // Measure indexing and reclamation with the server's allocator. An executable
@@ -97,7 +97,10 @@ fn a_50k_file_workspace_answers_symbol_queries() {
     assert_eq!(
         files
             .iter()
-            .map(|&file| vlie_ide_symbol_search::workspace_symbols::file_symbols(db.db(), file).len())
+            .map(
+                |&file| vlie_ide_symbol_search::workspace_symbols::file_symbols(db.db(), file)
+                    .len()
+            )
             .sum::<usize>(),
         1_000_000
     );

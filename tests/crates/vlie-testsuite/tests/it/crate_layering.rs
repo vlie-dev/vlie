@@ -85,9 +85,10 @@ fn the_parser_depends_on_no_model_builder() {
         "vlie-syntax-check-java",
         "vlie-syntax-check-kotlin",
     ];
-    let manifest = sources::read(&workspace_root().join("crates/syntax/vlie-parse-queries/Cargo.toml"))
-        .parse::<toml::Table>()
-        .expect("vlie-parse-queries must have a valid Cargo manifest");
+    let manifest =
+        sources::read(&workspace_root().join("crates/syntax/vlie-parse-queries/Cargo.toml"))
+            .parse::<toml::Table>()
+            .expect("vlie-parse-queries must have a valid Cargo manifest");
     let mut sections = vec![&manifest];
     if let Some(targets) = manifest.get("target") {
         let targets = targets.as_table().expect("target must be a table");
@@ -129,7 +130,15 @@ fn the_extension_data_model_depends_on_no_runtime() {
 /// dependency closure in the lockfile includes development dependencies.
 #[test]
 fn declaration_and_inference_crates_depend_on_no_runtime() {
-    assert_lock_dependencies(&["vlie-declaration-index", "vlie-declarations-kotlin", "vlie-extension-declarations", "vlie-inference-bodies"], &["starlark", "wasmtime"]);
+    assert_lock_dependencies(
+        &[
+            "vlie-declaration-index",
+            "vlie-declarations-kotlin",
+            "vlie-extension-declarations",
+            "vlie-inference-bodies",
+        ],
+        &["starlark", "wasmtime"],
+    );
 }
 
 fn assert_lock_dependencies(roots: &[&str], banned: &[&str]) {

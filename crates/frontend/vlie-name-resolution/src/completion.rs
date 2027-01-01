@@ -28,8 +28,8 @@ use vlie_type_model::{PrimitiveType, Type, TypeKind};
 
 use crate::import_map::FileImportMap;
 
-use vlie_statement_flow::{CompletionReader, Liveness, graph_for_body};
 use crate::constant::OnDemandConstants;
+use vlie_statement_flow::{CompletionReader, Liveness, graph_for_body};
 
 /// Attach on-demand name-aware constants to the structural statement reader.
 fn completion_reader<'a, 'db>(
@@ -39,10 +39,18 @@ fn completion_reader<'a, 'db>(
     bwsm: &'a BodyWithSourceMap<'db>,
     graph: Arc<FlowSkeleton<'db>>,
     is_enhanced: &'a dyn Fn(ExprId<'db>) -> bool,
-) -> CompletionReader<'a, 'db, impl FnMut(ExprId<'db>) -> Option<vlie_type_model::constant::Constant> + 'a> {
+) -> CompletionReader<
+    'a,
+    'db,
+    impl FnMut(ExprId<'db>) -> Option<vlie_type_model::constant::Constant> + 'a,
+> {
     let mut constants = None;
     CompletionReader::with_graph(bwsm, graph, is_enhanced, move |expr| {
-        constants.get_or_insert_with(|| OnDemandConstants::with_switches(db, func, bwsm, fim, is_enhanced)).eval(expr)
+        constants
+            .get_or_insert_with(|| {
+                OnDemandConstants::with_switches(db, func, bwsm, fim, is_enhanced)
+            })
+            .eval(expr)
     })
 }
 
@@ -68,11 +76,23 @@ pub fn completion<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     stmt: ExprId<'db>,
 ) -> Completion {
-    completion_with(completion_reader(db, fim, func, bwsm, graph_for_body(db, func, bwsm), &|_| false), stmt)
+    completion_with(
+        completion_reader(db, fim, func, bwsm, graph_for_body(db, func, bwsm), &|_| {
+            false
+        }),
+        stmt,
+    )
 }
 
 /// [`completion`] of a structural graph region with the caller's Java rules.
-fn completion_with<'db>(mut reader: CompletionReader<'_, 'db, impl FnMut(ExprId<'db>) -> Option<vlie_type_model::constant::Constant>>, stmt: ExprId<'db>) -> Completion {
+fn completion_with<'db>(
+    mut reader: CompletionReader<
+        '_,
+        'db,
+        impl FnMut(ExprId<'db>) -> Option<vlie_type_model::constant::Constant>,
+    >,
+    stmt: ExprId<'db>,
+) -> Completion {
     let can_complete_normally = !reader.expr(stmt, Liveness::Alive).is_dead();
     Completion {
         can_complete_normally,
@@ -344,7 +364,14 @@ pub fn block_ends_alive<'db>(
     root: ExprId<'db>,
     is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> bool {
-    let mut reader = completion_reader(db, fim, func, bwsm, graph_for_body(db, func, bwsm), is_enhanced);
+    let mut reader = completion_reader(
+        db,
+        fim,
+        func,
+        bwsm,
+        graph_for_body(db, func, bwsm),
+        is_enhanced,
+    );
     reader.state.revive_dead_code = true;
     !reader.expr(root, Liveness::Alive).is_dead()
 }

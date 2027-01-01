@@ -9,8 +9,8 @@ use vlie_workspace_writes::write::{WriteError, WriteOptions};
 
 use std::path::Path;
 use vlie_core::ContentHash;
-use vlie_salsa::Db;
 use vlie_ide_edit::transaction::RefactoringTransaction;
+use vlie_salsa::Db;
 use vlie_workspace_writes::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteOutcome,
 };
@@ -122,8 +122,7 @@ fn move_only_and_delete_only_batches_refuse_stale_disk_with_allow_dirty() {
     std::fs::write(&del_path, "class DeleteMe").unwrap();
 
     let mut db = TestDb::new();
-    let (_, mv_id) =
-        db.add_file_at(mv_path.to_str().unwrap(), "class MoveMe {}", Language::Java);
+    let (_, mv_id) = db.add_file_at(mv_path.to_str().unwrap(), "class MoveMe {}", Language::Java);
     let (_, del_id) = db.add_file_at(
         del_path.to_str().unwrap(),
         "class DeleteMe",

@@ -16,16 +16,16 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
-use vlie_item_tree::persist::PerFileIndex;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::{CheckoutId, Table};
 
+use crate::references::{ArchivedReferenceKind, ReferenceKind, file_references_with_contexts};
+use crate::symbol::{index_key, type_index_key};
 use vlie_ide_invalidation::declarations::workspace_declaration_fingerprint;
 use vlie_ide_invalidation::dependencies::{closure_fingerprint, has_untracked_dependency};
 use vlie_ide_invalidation::portable::stored_range;
-use crate::references::{ArchivedReferenceKind, ReferenceKind, file_references_with_contexts};
-use crate::symbol::{index_key, type_index_key};
 
 mod reference_keys;
 

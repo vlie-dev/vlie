@@ -10,17 +10,19 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie::cli::{KindFilter, NavigationOperation, SymbolScope};
+use vlie_ide_navigation_targets::target::{
+    TargetError, canonical_target, resolve_target, target_path,
+};
 use vlie_parse_queries::LineIndex;
 use vlie_salsa::VlieDatabase;
 use {
-    vlie_ide_symbol_queries::navigation::{Destination, declaration_for_target, symbol_at},
-    vlie_ide_declaration_rendering::library::destination,
-};
-use vlie_ide_navigation_targets::target::{TargetError, canonical_target, resolve_target, target_path};
-use {
     vlie_hir_queries::DefKind,
-    vlie_ide_symbol_queries::{hierarchy, implementation, references},
     vlie_ide_declaration_rendering::library,
+    vlie_ide_symbol_queries::{hierarchy, implementation, references},
+};
+use {
+    vlie_ide_declaration_rendering::library::destination,
+    vlie_ide_symbol_queries::navigation::{Destination, declaration_for_target, symbol_at},
 };
 
 mod inspection;
@@ -432,7 +434,11 @@ fn navigate<'db>(
             match declaration {
                 Destination::Workspace(nav) => {
                     db.lookup_file(nav.file).map_or_else(Vec::new, |file| {
-                        vlie_ide_navigation_targets::navigation_ext::type_definition(db, file, nav.focus_range.start())
+                        vlie_ide_navigation_targets::navigation_ext::type_definition(
+                            db,
+                            file,
+                            nav.focus_range.start(),
+                        )
                     })
                 }
                 Destination::Library(nav) => {

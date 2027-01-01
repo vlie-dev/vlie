@@ -77,8 +77,6 @@ fn compilation_views_of_one_source_keep_their_own_values() {
     assert_eq!(seen, [Some("main".to_owned()), Some("test".to_owned())]);
 }
 
-
-
 /// A path-keyed index whose value names where its file is and what compiles
 /// it, so a value read for another place or compilation shows.
 struct Placed;
@@ -144,7 +142,6 @@ fn an_attached_handle_follows_the_files_path_and_compilation() {
     assert_eq!(read(&db), Some(main));
 }
 
-
 /// REQ-8628: a stored value that is no valid archive isn't taken for an
 /// absent one, which would drop what the siblings read: the write fails and
 /// the store is rebuilt.
@@ -179,10 +176,6 @@ fn a_merge_into_an_invalid_archive_quarantines_the_store() {
     ));
     assert!(store.is_corrupt());
 }
-
-
-
-
 
 #[test]
 fn batch_write_excludes_modified_entries_from_references() {

@@ -21,9 +21,9 @@ use gen_lsp_types::{
     TypeHierarchySubtypesRequest, TypeHierarchySupertypesRequest, UniquenessLevel, Uri,
 };
 use serde_json::Value;
-use vlie_salsa::VlieDatabase;
 use vlie_ide_symbol_queries::symbol::SymbolId;
 use vlie_ide_symbol_queries::{Destination, HierarchyItem};
+use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
 use crate::document::Document;
@@ -194,15 +194,21 @@ pub fn register(router: &mut Router<ServerState>) {
             move |db, document, text| {
                 let offset = text.offset(at.position);
                 let tid = match document {
-                    Document::Workspace(file) => vlie_ide_symbol_queries::type_at(db, *file, offset),
+                    Document::Workspace(file) => {
+                        vlie_ide_symbol_queries::type_at(db, *file, offset)
+                    }
                     Document::Library(library) => {
-                        match vlie_ide_declaration_rendering::library::library_symbol_at(db, library, offset) {
+                        match vlie_ide_declaration_rendering::library::library_symbol_at(
+                            db, library, offset,
+                        ) {
                             Some((vlie_hir_queries::DefKind::Type(tid), _)) => Some(tid),
                             _ => None,
                         }
                     }
                 };
-                let Some(item) = tid.and_then(|tid| vlie_ide_navigation_targets::navigation_ext::type_item(db, tid)) else {
+                let Some(item) = tid.and_then(|tid| {
+                    vlie_ide_navigation_targets::navigation_ext::type_item(db, tid)
+                }) else {
                     return Ok(None);
                 };
                 let mut cx = Converter::new(db, &uris, text.encoding);
@@ -234,18 +240,22 @@ pub fn register(router: &mut Router<ServerState>) {
                         vlie_ide_symbol_queries::navigation::symbol_view(db, *file),
                     ),
                     Document::Library(library) => {
-                        let Some(view) = vlie_ide_declaration_rendering::library::document_view(db, library) else {
+                        let Some(view) =
+                            vlie_ide_declaration_rendering::library::document_view(db, library)
+                        else {
                             return Ok(None);
                         };
-                        let symbol = vlie_ide_declaration_rendering::library::library_symbol_at(db, library, offset)
-                            .map(|(symbol, _)| symbol)
-                            .filter(|symbol| {
-                                matches!(
-                                    symbol,
-                                    vlie_hir_queries::DefKind::Function(_)
-                                        | vlie_hir_queries::DefKind::Constructor(_)
-                                )
-                            });
+                        let symbol = vlie_ide_declaration_rendering::library::library_symbol_at(
+                            db, library, offset,
+                        )
+                        .map(|(symbol, _)| symbol)
+                        .filter(|symbol| {
+                            matches!(
+                                symbol,
+                                vlie_hir_queries::DefKind::Function(_)
+                                    | vlie_hir_queries::DefKind::Constructor(_)
+                            )
+                        });
                         (symbol.into_iter().collect(), view)
                     }
                 };
@@ -253,7 +263,9 @@ pub fn register(router: &mut Router<ServerState>) {
                 let items = symbols
                     .iter()
                     .filter_map(|symbol| {
-                        vlie_ide_navigation_targets::navigation_ext::callable_item_in(db, view, symbol)
+                        vlie_ide_navigation_targets::navigation_ext::callable_item_in(
+                            db, view, symbol,
+                        )
                     })
                     .filter_map(|item| call_item(&mut cx, &item).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
@@ -278,7 +290,9 @@ pub fn register(router: &mut Router<ServerState>) {
             state,
             symbol,
             move |db, view, symbol| {
-                let calls = vlie_ide_navigation_targets::navigation_ext::incoming_calls_in(db, view, &symbol);
+                let calls = vlie_ide_navigation_targets::navigation_ext::incoming_calls_in(
+                    db, view, &symbol,
+                );
                 let mut cx = Converter::new(db, &uris, encoding);
                 incoming(&mut cx, calls).map(Some)
             },
@@ -301,7 +315,9 @@ pub fn register(router: &mut Router<ServerState>) {
             state,
             symbol,
             move |db, view, symbol| {
-                let Some(own) = vlie_ide_navigation_targets::navigation_ext::callable_item_in(db, view, &symbol) else {
+                let Some(own) = vlie_ide_navigation_targets::navigation_ext::callable_item_in(
+                    db, view, &symbol,
+                ) else {
                     return Ok(None);
                 };
                 let mut cx = Converter::new(db, &uris, encoding);
@@ -309,7 +325,8 @@ pub fn register(router: &mut Router<ServerState>) {
                 let Destination::Workspace(caller) = own.target else {
                     return Ok(Some(Vec::new()));
                 };
-                let calls = vlie_ide_navigation_targets::navigation_ext::outgoing_calls(db, &symbol);
+                let calls =
+                    vlie_ide_navigation_targets::navigation_ext::outgoing_calls(db, &symbol);
                 let mut outgoing = Vec::new();
                 for call in calls {
                     let Some(to) = call_item(&mut cx, &call.item)? else {
@@ -334,9 +351,13 @@ pub fn register(router: &mut Router<ServerState>) {
             move |db, document, text| {
                 let offset = text.offset(at.position);
                 let found = match document {
-                    Document::Workspace(file) => vlie_ide_symbol_queries::moniker(db, *file, offset)?,
+                    Document::Workspace(file) => {
+                        vlie_ide_symbol_queries::moniker(db, *file, offset)?
+                    }
                     Document::Library(library) => {
-                        vlie_ide_navigation_targets::navigation_ext::library_moniker(db, library, offset)?
+                        vlie_ide_navigation_targets::navigation_ext::library_moniker(
+                            db, library, offset,
+                        )?
                     }
                 };
                 Some(vec![gen_lsp_types::Moniker {
@@ -344,7 +365,9 @@ pub fn register(router: &mut Router<ServerState>) {
                     identifier: found.identifier,
                     unique: match found.unique {
                         vlie_ide_symbol_queries::MonikerUnique::Global => UniquenessLevel::Scheme,
-                        vlie_ide_symbol_queries::MonikerUnique::Document => UniquenessLevel::Document,
+                        vlie_ide_symbol_queries::MonikerUnique::Document => {
+                            UniquenessLevel::Document
+                        }
                     },
                     kind: Some(match found.kind {
                         vlie_ide_symbol_queries::MonikerKind::Export => MonikerKind::Export,

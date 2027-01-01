@@ -16,8 +16,8 @@ use fst::automaton::Automaton;
 use fst::{IntoStreamer, Map, MapBuilder, Streamer};
 use smol_str::SmolStr;
 
-use vlie_binary_declarations::class_stub::{ClassKind, ClassStub, MemberKind, Visibility};
 use crate::library_callables::LibraryCallables;
+use vlie_binary_declarations::class_stub::{ClassKind, ClassStub, MemberKind, Visibility};
 
 /// What a library declaration is.
 #[derive(
@@ -384,8 +384,8 @@ impl LibrarySymbolIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vlie_binary_declarations::class_stub::{MemberStub, TypeRef};
     use fst::automaton::Subsequence;
+    use vlie_binary_declarations::class_stub::{MemberStub, TypeRef};
 
     fn names(index: &LibrarySymbolIndex, query: &str) -> Vec<String> {
         let mut found: Vec<String> = index

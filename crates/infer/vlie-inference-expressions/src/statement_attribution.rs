@@ -21,6 +21,10 @@ use vlie_inference_candidate_mapping_kotlin::deferred_lambda_compatibility::defe
 /// written.
 use vlie_inference_context::utils::is_java;
 use vlie_inference_context::utils::unboxed_primitive_infer;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::alias_assigned;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_assigned_narrowings;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::record_local_implications;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::record_ruled_out;
 use vlie_inference_functional::numeric_and_condition_attribution::binary_op_combine;
 use vlie_inference_functional::numeric_and_condition_attribution::check_java_condition;
 use vlie_inference_functional::numeric_and_condition_attribution::kotlin_operator_call;
@@ -43,10 +47,6 @@ use vlie_inference_receiver_lookup::operand_types::var_initializer_reads_itself;
 use vlie_inference_references_kotlin::callable_values::can_call;
 use vlie_inference_references_kotlin::callable_values::extension_function_takes;
 use vlie_inference_references_kotlin::patterns::infer_pat;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::alias_assigned;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_assigned_narrowings;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::record_local_implications;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::record_ruled_out;
 use vlie_inference_type_attribution::operand_attribution::is_member_body;
 use vlie_inference_type_attribution::operand_attribution::narrowings_of;
 use vlie_inference_type_attribution::operand_attribution::nullable_access;
@@ -756,13 +756,11 @@ pub fn nullable_receiver_extension_in_scope<'db, Walk: vlie_inference_context::E
     };
     let function = || extension_function_takes(ctx, access_expr, name, *actual);
     let property = |accepts: &dyn Fn(Type<'db>) -> bool| {
-        vlie_inference_candidate_mapping_kotlin::extension_property_receiver_fit::taking_receiver::<Walk>(
-            ctx,
-            access_expr,
-            name,
-            *actual,
-            &|property| accepts(property.ty),
-        )
+        vlie_inference_candidate_mapping_kotlin::extension_property_receiver_fit::taking_receiver::<
+            Walk,
+        >(ctx, access_expr, name, *actual, &|property| {
+            accepts(property.ty)
+        })
         .is_some()
     };
     match nullable_access(ctx, access_expr) {
@@ -1271,8 +1269,9 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // `PostStep` small; an arm past that has no step, so the switch ends.
     let (Some(arm), Ok(arm_index)) = (arms.get(idx), u32::try_from(idx)) else {
         if !is_java(ctx)
-            && vlie_inference_flow_attribution_kotlin::flow_match::in_progress_when_coverage(ctx, expr_id)
-                == Some(vlie_hir_queries::flow::WhenCoverage::Exhaustive)
+            && vlie_inference_flow_attribution_kotlin::flow_match::in_progress_when_coverage(
+                ctx, expr_id,
+            ) == Some(vlie_hir_queries::flow::WhenCoverage::Exhaustive)
         {
             ctx.refinements.end_normal_flow();
         }

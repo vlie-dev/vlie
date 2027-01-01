@@ -5,7 +5,10 @@ use std::fs;
 
 use std::path::{Path, PathBuf};
 use vlie_sync_inputs::build_inputs::resolved;
-use vlie_sync_inputs::hashes::{BUILD_INPUT_PATTERNS, build_files_and_inputs, collect_build_file_hashes, is_build_input, referenced_build_inputs};
+use vlie_sync_inputs::hashes::{
+    BUILD_INPUT_PATTERNS, build_files_and_inputs, collect_build_file_hashes, is_build_input,
+    referenced_build_inputs,
+};
 use vlie_test_support as _;
 
 fn write(root: &Path, rel: &str, content: &str) {
@@ -444,7 +447,9 @@ fn only_the_nearest_maven_options_are_hashed() {
             .filter(|key| key.ends_with(".mvn/maven.config"))
             .collect()
     };
-    let team = resolved(&base.path().join(".mvn/maven.config")).to_string_lossy().replace('\\', "/");
+    let team = resolved(&base.path().join(".mvn/maven.config"))
+        .to_string_lossy()
+        .replace('\\', "/");
     let child =
         "<project><parent><relativePath>../company/pom.xml</relativePath></parent></project>";
 
@@ -460,7 +465,6 @@ fn only_the_nearest_maven_options_are_hashed() {
     write(&mixed, "tools/pom.xml", "<project/>");
     assert_eq!(options(&mixed), [team.as_str()]);
 }
-
 
 /// REQ-0678: the options files a `.bazelrc` imports are hashed, whatever
 /// their names are, and one that isn't there yet is watched.
@@ -499,7 +503,6 @@ fn a_script_applied_through_the_root_directory_is_hashed() {
     let script = ["src/build/publish.gradle"];
     assert_eq!(hashed(dir.path(), &script), script);
 }
-
 
 #[test]
 fn referenced_build_inputs_normalizes_parent_references_for_existing_and_missing_files() {

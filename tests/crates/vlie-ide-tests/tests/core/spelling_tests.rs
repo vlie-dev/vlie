@@ -135,15 +135,16 @@ fn an_update_of_a_java_property_names_both_accessors() {
     let document = vlie_ide_symbol_queries::document::SyntaxDocument::File(file);
     for update in &uses[..3] {
         assert!(vlie_ide_symbol_queries::symbols_at(db, file, update.start()) == accessors);
-        let declared: Vec<TextSize> = vlie_ide_navigation_targets::navigation_ext::definition(db, file, update.start())
-            .into_iter()
-            .map(|to| match to {
-                vlie_ide_symbol_queries::Destination::Workspace(t) if t.file == java_id => {
-                    t.focus_range.start()
-                }
-                to => panic!("{to:?}"),
-            })
-            .collect();
+        let declared: Vec<TextSize> =
+            vlie_ide_navigation_targets::navigation_ext::definition(db, file, update.start())
+                .into_iter()
+                .map(|to| match to {
+                    vlie_ide_symbol_queries::Destination::Workspace(t) if t.file == java_id => {
+                        t.focus_range.start()
+                    }
+                    to => panic!("{to:?}"),
+                })
+                .collect();
         assert_eq!(declared, [at(java, "getSize", 0), at(java, "setSize", 0)]);
         assert_eq!(
             vlie_ide_symbol_queries::highlights(db, &document, update.start()),
@@ -151,9 +152,15 @@ fn an_update_of_a_java_property_names_both_accessors() {
         );
         let mut found = Vec::new();
         let view = vlie_ide_symbol_queries::navigation::symbol_view(db, file);
-        vlie_ide_symbol_queries::find_references_by_file_in(db, view, &accessors, true, &mut |batch| {
-            found.extend(batch.iter().map(|r| r.range));
-        });
+        vlie_ide_symbol_queries::find_references_by_file_in(
+            db,
+            view,
+            &accessors,
+            true,
+            &mut |batch| {
+                found.extend(batch.iter().map(|r| r.range));
+            },
+        );
         assert_eq!(found.len(), uses.len() + 2, "each use once: {found:?}");
     }
     assert!(vlie_ide_symbol_queries::symbols_at(db, file, uses[3].start()) == accessors[1..]);
@@ -232,7 +239,8 @@ fn spellings_rename_each_way_a_symbol_is_spelled() {
     }
     let java = "class J { int getName() { return 0; } boolean isOpen() { return true; } }";
     let (db, file) = TestDb::single_java(java);
-    let is_getter = vlie_ide_symbol_queries::symbol_at(db.db(), file, at(java, "isOpen", 0)).unwrap();
+    let is_getter =
+        vlie_ide_symbol_queries::symbol_at(db.db(), file, at(java, "isOpen", 0)).unwrap();
     let spellings = Spellings::of(db.db(), &is_getter).unwrap();
     assert!(
         spellings

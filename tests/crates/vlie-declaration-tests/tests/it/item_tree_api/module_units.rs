@@ -7,10 +7,10 @@ use parking_lot::Mutex;
 use salsa::Setter;
 use vlie_salsa::{ModuleAssignments, TestDb};
 
-use std::sync::Arc;
 use smol_str::SmolStr;
-use vlie_salsa::Db;
+use std::sync::Arc;
 use vlie_item_tree::{SymbolUnit, symbol_units, unit_files};
+use vlie_salsa::Db;
 
 #[salsa::tracked(returns(copy))]
 fn partition_file_count<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> usize {
@@ -36,9 +36,8 @@ fn moving_a_file_backdates_the_unaffected_module_partition() {
     let before = snapshot(fixture.db(), "java");
     assert_eq!(&*before, &[java]);
     assert_eq!(&*snapshot(fixture.db(), ""), &[loose]);
-    let count = |db: &dyn Db, name: &str| {
-        partition_file_count(db, SymbolUnit::new(db, SmolStr::new(name)))
-    };
+    let count =
+        |db: &dyn Db, name: &str| partition_file_count(db, SymbolUnit::new(db, SmolStr::new(name)));
     assert_eq!(count(fixture.db(), "java"), 1);
     assert_eq!(count(fixture.db(), "kotlin"), 1);
     logs.lock().as_mut().unwrap().clear();

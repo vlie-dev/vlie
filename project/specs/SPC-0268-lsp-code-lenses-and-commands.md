@@ -24,9 +24,9 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| Implementation | Implemented                                                                                      |
+| Field          | Value                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                             |
 | Owning modules | `crates/ide/vlie-ide-decorations/src/lenses.rs`, `crates/app/vlie-lsp/src/{lenses,commands,actions}.rs` |
 
 Reference and implementation code lenses (Java and Kotlin), lazy
@@ -87,12 +87,12 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
   non-`private` interface members, because `0` is informative when an
   implementation is required.
 - Shown only when at least one implementation/override exists
-  (`vlie_ide_symbol_queries::implementation::is_implemented`) on optionally
-  overridable declarations: non-`final` Java classes/methods, Kotlin
-  `open` classes/methods/properties, non-`final` Kotlin `override`
-  methods/properties inside extendable classes, and enums, which the
-  class bodies of their constants extend. An implementation is whatever
-  go to implementation returns, so the `actual`s of an `expect`
+  (`vlie_ide_symbol_queries::implementation::is_implemented`) on
+  optionally overridable declarations: non-`final` Java classes/methods,
+  Kotlin `open` classes/methods/properties, non-`final` Kotlin
+  `override` methods/properties inside extendable classes, and enums,
+  which the class bodies of their constants extend. An implementation is
+  whatever go to implementation returns, so the `actual`s of an `expect`
   declaration count (`SPC-0280`). Nearly every Java class and method is
   overridable, so displaying `0 implementations` above each would bury
   useful counts.
@@ -119,9 +119,9 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
   mapper on the current snapshot. When the content hash matches the
   payload, it computes the current count directly. After an edit, the
   `SymbolId` must resolve and the current list from
-  `vlie_ide_decorations::lenses::code_lenses` or `library_code_lenses` must
-  contain that symbol with the same lens kind at the lens's range in the
-  negotiated position encoding. Otherwise the server returns
+  `vlie_ide_decorations::lenses::code_lenses` or `library_code_lenses`
+  must contain that symbol with the same lens kind at the lens's range
+  in the negotiated position encoding. Otherwise the server returns
   `-32801 ContentModified` and the client requests a fresh lens list.
   The
   [Java and Kotlin session test](../../tests/crates/vlie-lsp-tests/tests/it/session.rs)

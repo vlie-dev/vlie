@@ -15,8 +15,8 @@ use gen_lsp_types::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_analysis::DriverEvent;
 use vlie_core::FileId;
-use vlie_salsa::{Db, VlieDatabase};
 use vlie_ide_diagnostic_reports::{CachedReport, Demand, DiagnosticCache, DiagnosticScope};
+use vlie_salsa::{Db, VlieDatabase};
 
 use crate::bridge::Client;
 use crate::diagnostics::FileReport;

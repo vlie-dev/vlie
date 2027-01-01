@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_item_tree::FileAstId;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::FileAstId;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
@@ -400,8 +400,8 @@ fn local_type(
             ty = narrowed;
         }
     }
-    let printer =
-        vlie_inference_bodies::TypePrinter::new(db).with_kotlin_style(file.language(db) != Language::Java);
+    let printer = vlie_inference_bodies::TypePrinter::new(db)
+        .with_kotlin_style(file.language(db) != Language::Java);
     Some(printer.display_type(ty))
 }
 

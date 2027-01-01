@@ -4,7 +4,7 @@
 use vlie_core::FileId;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::Name;
-use vlie_name_resolution::{file_import_map, ImportTarget, StarImportSource};
+use vlie_name_resolution::{ImportTarget, StarImportSource, file_import_map};
 use vlie_salsa::TestDb;
 
 use super::{CORRUPT_CLASS, jar_with_class, minimal_class_bytes, set_classpath_jars};
@@ -457,22 +457,45 @@ fn kotlin_compiled_kotlin_internal_and_private_class_imports_respect_metadata_vi
     // JVM package-private.
     let java_cross_view = vlie_declaration_index::ClassViewKey::of_file(db.db(), java_cross_id);
     let java_same_view = vlie_declaration_index::ClassViewKey::of_file(db.db(), java_same_id);
-    let internal_tid =
-        vlie_declaration_index::resolve_type_id_in_view(db.db(), java_cross_view, "lib", "InternalClass")
-            .expect("lib.InternalClass on classpath");
-    let private_tid =
-        vlie_declaration_index::resolve_type_id_in_view(db.db(), java_cross_view, "lib", "PrivateClass")
-            .expect("lib.PrivateClass on classpath");
+    let internal_tid = vlie_declaration_index::resolve_type_id_in_view(
+        db.db(),
+        java_cross_view,
+        "lib",
+        "InternalClass",
+    )
+    .expect("lib.InternalClass on classpath");
+    let private_tid = vlie_declaration_index::resolve_type_id_in_view(
+        db.db(),
+        java_cross_view,
+        "lib",
+        "PrivateClass",
+    )
+    .expect("lib.PrivateClass on classpath");
     assert!(
-        vlie_name_resolution::type_imports::is_java_importable_type(db.db(), java_cross_view, internal_tid, "app"),
+        vlie_name_resolution::type_imports::is_java_importable_type(
+            db.db(),
+            java_cross_view,
+            internal_tid,
+            "app"
+        ),
         "Java star import must still see compiled Kotlin internal class as JVM public"
     );
     assert!(
-        !vlie_name_resolution::type_imports::is_java_importable_type(db.db(), java_cross_view, private_tid, "app"),
+        !vlie_name_resolution::type_imports::is_java_importable_type(
+            db.db(),
+            java_cross_view,
+            private_tid,
+            "app"
+        ),
         "cross-package Java star import must not see compiled Kotlin top-level private class"
     );
     assert!(
-        vlie_name_resolution::type_imports::is_java_importable_type(db.db(), java_same_view, private_tid, "lib"),
+        vlie_name_resolution::type_imports::is_java_importable_type(
+            db.db(),
+            java_same_view,
+            private_tid,
+            "lib"
+        ),
         "same-package Java star import must see compiled Kotlin top-level private class as JVM package-private"
     );
 }

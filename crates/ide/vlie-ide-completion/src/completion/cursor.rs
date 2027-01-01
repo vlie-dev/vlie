@@ -9,7 +9,9 @@ use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_parse_queries::queries::ParseResult;
 use vlie_parse_queries::token_cache::{Edit, TokenCache, TokenSnapshot};
-use vlie_parse_queries::{ParseMode, SyntaxNode, SyntaxToken, TextEdit, incremental_reparse, parse_text};
+use vlie_parse_queries::{
+    ParseMode, SyntaxNode, SyntaxToken, TextEdit, incremental_reparse, parse_text,
+};
 use vlie_syntax_kind::SyntaxKind;
 
 const MARKER: &str = "__VLIE_CURSOR__";
@@ -39,12 +41,13 @@ impl CursorSyntax {
         {
             // The fallback's space can make a written member name look like
             // a type and the marker look like its declared variable name.
-            let detached_prefix =
-                if matches!(offsets, SourceOffsets::Truncated(_)) && !replace.is_empty() {
-                    vlie_parse_queries::positioning::token_at_offset(root, replace.end()).left_biased()
-                } else {
-                    None
-                };
+            let detached_prefix = if matches!(offsets, SourceOffsets::Truncated(_))
+                && !replace.is_empty()
+            {
+                vlie_parse_queries::positioning::token_at_offset(root, replace.end()).left_biased()
+            } else {
+                None
+            };
             let name = detached_prefix.as_ref().unwrap_or(&marker);
             let before =
                 std::iter::successors(name.prev_token(), SyntaxToken::prev_token).find(|token| {
@@ -203,7 +206,8 @@ fn parse_cursor(
 
 fn marker_token(parse: &ParseResult, range: TextRange) -> Option<SyntaxToken> {
     let root = parse.cst();
-    let token = vlie_parse_queries::positioning::token_at_offset(&root, range.start()).right_biased()?;
+    let token =
+        vlie_parse_queries::positioning::token_at_offset(&root, range.start()).right_biased()?;
     (token.kind() == SyntaxKind::IDENT && token.text_range().contains_range(range)).then_some(token)
 }
 

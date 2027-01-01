@@ -9,10 +9,10 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::{Value, json};
 use vlie::cli::OutputFormat;
+use vlie_binary_archives::{JdkSource, check_jdk_readable, inspect_jdk};
 use vlie_sync_dispatch::Freshness;
 use vlie_sync_dispatch::sync::{Launcher, LauncherInspection, LauncherJvm, ModelInspection};
 use vlie_sync_dispatch::{BuildSystem, ProjectConfig};
-use vlie_binary_archives::{JdkSource, check_jdk_readable, inspect_jdk};
 
 use crate::project_cli::{format_error_chain, plain, report_failure};
 
@@ -351,16 +351,16 @@ fn network(root: &Path, system: BuildSystem) -> Section {
         "proxy_variable_name": variable.as_ref().map(|p| p.source.as_str()),
     });
     match (proxy, variable, tool) {
-        (None, Some(_), vlie_sync_dispatch::BuildTool::Maven | vlie_sync_dispatch::BuildTool::Gradle) => {
-            Section::new(
-                Status::Warning,
-                "A proxy variable is set, but the build tool has no proxy configured.",
-                Some(
-                    "Set the proxy in the settings file: Maven and Gradle don't read the variable.",
-                ),
-                details,
-            )
-        }
+        (
+            None,
+            Some(_),
+            vlie_sync_dispatch::BuildTool::Maven | vlie_sync_dispatch::BuildTool::Gradle,
+        ) => Section::new(
+            Status::Warning,
+            "A proxy variable is set, but the build tool has no proxy configured.",
+            Some("Set the proxy in the settings file: Maven and Gradle don't read the variable."),
+            details,
+        ),
         (Some(_), ..) => Section::new(Status::Ok, "A proxy applies.", None, details),
         _ => Section::new(Status::Ok, "No proxy configured.", None, details),
     }
@@ -661,7 +661,8 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
 
 fn daemon_configuration() -> Section {
     let mut warnings = Vec::new();
-    let config = vlie_sync_dispatch::config::DaemonConfig::effective(|warning| warnings.push(warning));
+    let config =
+        vlie_sync_dispatch::config::DaemonConfig::effective(|warning| warnings.push(warning));
     let (filter, notice) = vlie::logging::daemon_filter(config.log_level, false);
     warnings.extend(notice);
     Section::new(

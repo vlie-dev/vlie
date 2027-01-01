@@ -17,9 +17,6 @@ use vlie_project_model::wrapper::BuildSystem;
 
 use crate::capture_policy;
 use crate::flight::{BuildInFlight, BuildOutcome, InFlight};
-use vlie_sync_inputs::freshness::{self, Freshness, StaleInput, model_freshness};
-use vlie_sync_inputs::hashes;
-use vlie_sync_inputs::inputs::BuildFiles;
 use crate::model_file::{self, load_project_config};
 use crate::nested;
 use crate::options::{SyncError, SyncOptions, SyncStart};
@@ -29,6 +26,9 @@ use crate::run::{
 };
 use crate::selection::{build_tool_display, detect_build_system, selected_build_system};
 use crate::template;
+use vlie_sync_inputs::freshness::{self, Freshness, StaleInput, model_freshness};
+use vlie_sync_inputs::hashes;
+use vlie_sync_inputs::inputs::BuildFiles;
 
 /// The most times one sync runs its build tool: once, and once more when a
 /// build file changed while the first run read them.

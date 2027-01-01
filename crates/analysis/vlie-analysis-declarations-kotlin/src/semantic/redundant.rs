@@ -7,8 +7,8 @@
 
 use smol_str::SmolStr;
 use vlie_declarations_kotlin::{ExpandedType, expand_kotlin_type};
-use vlie_item_tree::Name;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::Name;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 

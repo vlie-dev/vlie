@@ -37,8 +37,8 @@ states:
 - **Emitting crates**: `vlie-parse-queries`
   (`crates/syntax/vlie-syntax-check-java/src/label.rs`) for `J05004`;
   `vlie-analysis`
-  (`crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs` for
-  `J05001`–`J05003` and `J05005`–`J05015`,
+  (`crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`
+  for `J05001`–`J05003` and `J05005`–`J05015`,
   `crates/analysis/vlie-analysis-hir-java/src/java/pattern_redeclaration.rs`
   for `J05005` and `J05011` over pattern variables, and
   `crates/analysis/vlie-analysis-hir-java/src/java/synthetic_names.rs`
@@ -65,11 +65,12 @@ synthetic enclosing-instance field clashes with a superclass field.
   `crates/syntax/vlie-syntax-check-java/src/label.rs`).
 - `J05001`, `J05003`, and `J05015` are cross-unit semantic-analysis
   checks (`CrossUnitDuplicateCheck` in
-  `crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`) that
-  query the workspace type index, file compilations, and
+  `crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`)
+  that query the workspace type index, file compilations, and
   `package-info.java` registry.
 - `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks
-  in `crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`
+  in
+  `crates/analysis/vlie-analysis-declarations-java/src/redeclaration.rs`
   (`RedeclarationCheck`, `MemberRedeclarationCheck`,
   `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST and
   source file name.
@@ -103,10 +104,10 @@ reported at each copy after the first in workspace file order (which
 stands in for javac's command line, because `Enter.visitClassDef`
 reports `duplicate.class` at the copy it enters second, REQ-4350).
 Compilation membership uses `same_compilation` over `CompilationScope`
-(`crates/frontend/vlie-item-tree/src/compilation_scope.rs`): a
-file's recorded `CompilationId` from `FileCompilations`, else its build
-module from `ModuleAssignments` (including convention-detected modules
-in unsynced builds), else the workspace. Two files match only when their
+(`crates/frontend/vlie-item-tree/src/compilation_scope.rs`): a file's
+recorded `CompilationId` from `FileCompilations`, else its build module
+from `ModuleAssignments` (including convention-detected modules in
+unsynced builds), else the workspace. Two files match only when their
 `CompilationScope` values are equal, excluding source-path files. Thus a
 module's `main` and `test` compilations never collide, two views of one
 shared file count as one declaration, and a file in a recorded

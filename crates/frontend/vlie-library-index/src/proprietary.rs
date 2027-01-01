@@ -72,7 +72,9 @@ fn read_once(image: &Path, hash: [u8; 16]) -> Arc<FxHashSet<SmolStr>> {
                     Some(packages) => (Arc::new(packages), current),
                     None => (Arc::default(), false),
                 },
-                Err(vlie_binary_archives::jimage::JImageError::NotFound(_)) => (Arc::default(), current),
+                Err(vlie_binary_archives::jimage::JImageError::NotFound(_)) => {
+                    (Arc::default(), current)
+                }
                 Err(_) => (Arc::default(), false),
             }
         },

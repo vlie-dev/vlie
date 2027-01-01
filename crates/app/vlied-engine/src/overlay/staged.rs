@@ -12,8 +12,8 @@ use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Setter as _;
 use vlie_core::{ContentHash, FileId};
-use vlie_salsa::{Db as _, DiagnosticsConfig, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_ide_invalidation::dependents::{ChangedFile, dependent_files};
+use vlie_salsa::{Db as _, DiagnosticsConfig, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
 

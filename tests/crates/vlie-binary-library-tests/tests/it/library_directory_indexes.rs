@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use smol_str::SmolStr;
 use std::fs::File;
 use std::path::Path;
-use smol_str::SmolStr;
-use vlie_salsa::InternedPath;
 use vlie_library_index::{jar_class_index, jdk_release_view, lookup_class_stub, service_providers};
+use vlie_salsa::InternedPath;
 
 /// A classpath entry may be a *directory* of `.class` files, not only a
 /// JAR — Gradle puts a version catalog's generated accessors in one with
@@ -25,7 +25,10 @@ fn a_class_directory_indexes_by_fqn() {
     std::fs::write(root.join("org/gradle/accessors/dm/notes.txt"), b"ignored").unwrap();
 
     let db = vlie_salsa::VlieDatabase::new();
-    let index = jar_class_index(&db, vlie_salsa::JarEntry::new(root.to_owned(), [0; 16]).jar_id(&db));
+    let index = jar_class_index(
+        &db,
+        vlie_salsa::JarEntry::new(root.to_owned(), [0; 16]).jar_id(&db),
+    );
     assert_eq!(
         index.class_path_for("org.gradle.accessors.dm.LibrariesForLibs"),
         Some("org/gradle/accessors/dm/LibrariesForLibs.class"),
@@ -69,7 +72,14 @@ fn directory_service_changes_select_a_new_jar_identity() {
     let second = hash();
     assert_ne!(first, second);
     assert_eq!(providers(second), [SmolStr::new("p.Two")]);
-    assert_eq!(jar_class_index(&db, vlie_salsa::JarEntry::new(root.to_owned(), second).jar_id(&db)).len(), 1);
+    assert_eq!(
+        jar_class_index(
+            &db,
+            vlie_salsa::JarEntry::new(root.to_owned(), second).jar_id(&db)
+        )
+        .len(),
+        1
+    );
     std::fs::remove_file(descriptor).unwrap();
     assert_eq!(initial, hash());
     assert!(providers(hash()).is_empty());
@@ -81,7 +91,10 @@ fn directory_service_changes_select_a_new_jar_identity() {
 /// `java_compiler` does not reject it as `J06009`.
 #[test]
 fn ct_sym_stubs_clear_host_class_file_version() {
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(Path::to_path_buf)
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };

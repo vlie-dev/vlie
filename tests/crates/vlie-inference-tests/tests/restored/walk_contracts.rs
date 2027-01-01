@@ -45,9 +45,24 @@ fn escaping_member_run_on_type_param_and_anonymous_object_not_marked_in_place() 
     db.seal_workspace();
     let db = db.db();
     let file_id = sf.file_id(db);
-    let type_param_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
-    let anon_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(3), 0);
-    let plain_fn = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(4), 0);
+    let type_param_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
+    let anon_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(3),
+        0,
+    );
+    let plain_fn = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(4),
+        0,
+    );
 
     let tp_res = crate::infer_compat::inference_cyclic(db, type_param_fn);
     assert!(

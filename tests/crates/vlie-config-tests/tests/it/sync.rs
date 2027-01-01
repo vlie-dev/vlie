@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_config::sync::{valid_profile, valid_property, valid_variable, validate_bazel_target_pattern, validate_init_script, validate_workspace_relative_path};
-
+use vlie_config::sync::{
+    valid_profile, valid_property, valid_variable, validate_bazel_target_pattern,
+    validate_init_script, validate_workspace_relative_path,
+};
 
 #[test]
 fn init_script_paths_name_files_on_either_platform() {

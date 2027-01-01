@@ -7,8 +7,8 @@
 use vlie_core::Language::{self, Java, Kotlin};
 use vlie_salsa::TestDb;
 
-use vlie_ide_completion::completion::completion;
 use super::completion_public::labels;
+use vlie_ide_completion::completion::completion;
 
 /// The names offered at the end of `text`, followed by `rest`.
 fn offered(text: &str, rest: &str) -> Vec<String> {

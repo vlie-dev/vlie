@@ -10,11 +10,11 @@ states: [REQ-5801, REQ-5802, REQ-5803]
 
 ## Status
 
-| Field                | Value                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                           |
-| Implemented codes    | **3** (`3 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K05001`–`K05003`              |
-| Reserved codes       | **0**                                                                                     |
+| Field                | Value                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented**                                                                                        |
+| Implemented codes    | **3** (`3 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K05001`–`K05003`                           |
+| Reserved codes       | **0**                                                                                                  |
 | Emitting crate       | `vlie-analysis-declarations-kotlin` (`semantic/redeclaration.rs`, `semantic/redeclaration/package.rs`) |
 
 All 3 descriptors are declared in

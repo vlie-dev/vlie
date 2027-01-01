@@ -12,7 +12,9 @@ use salsa::Database as _;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::FileId;
 use vlie_hir_queries::{DefKind, ExprId, FunctionLoc, InferenceResult};
-use vlie_inference_bodies::{BodyWithChanges, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload};
+use vlie_inference_bodies::{
+    BodyWithChanges, ChangedCall, ChangedMethod, ChangedSignatures, NewOverload,
+};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_type_model::{Nullability, Type, TypeKind};
 
@@ -65,7 +67,8 @@ impl<'db> After<'db> {
         let mut changes = ChangedSignatures::default();
         for entry in family {
             let body = changed_method(db, entry, sig, |_, ty, vararg| inside(db, ty, vararg));
-            if let Some(func) = vlie_inference_bodies::member_function(db, entry.view, entry.member) {
+            if let Some(func) = vlie_inference_bodies::member_function(db, entry.view, entry.member)
+            {
                 changes.bodies.insert(func.declared(db), body);
             }
             if sig.keep_delegating_overload {
@@ -152,9 +155,12 @@ impl<'db> After<'db> {
                 if uses.is_empty() {
                     continue;
                 }
-                let Some(body) =
-                    vlie_inference_bodies::inference_with_changes(db, func, &self.changes, &mut bodies)
-                else {
+                let Some(body) = vlie_inference_bodies::inference_with_changes(
+                    db,
+                    func,
+                    &self.changes,
+                    &mut bodies,
+                ) else {
                     continue;
                 };
                 // A changed parameter list can take a call, or leave it
@@ -166,8 +172,13 @@ impl<'db> After<'db> {
                 // A reference to one of several methods tells the choice of
                 // the method around it less (JLS 15.12.2.2).
                 let moves_other = uses.iter().any(|usage| usage.is_reference)
-                    && vlie_inference_bodies::inference_with_changes(db, func, &unchanged, &mut old_bodies)
-                        .is_some_and(|old| first_difference(db, file, func, &old, &body).is_some());
+                    && vlie_inference_bodies::inference_with_changes(
+                        db,
+                        func,
+                        &unchanged,
+                        &mut old_bodies,
+                    )
+                    .is_some_and(|old| first_difference(db, file, func, &old, &body).is_some());
                 if !body.lost.is_empty() || !uses.iter().all(keeps) || moves_other {
                     return Err(Refusal::OtherOverload(sig.new_name.clone()));
                 }
@@ -278,7 +289,8 @@ impl<'db> After<'db> {
         let mut bodies = Bodies::default();
         for &(file, func) in &*self.reached {
             db.unwind_if_revision_cancelled();
-            let before = vlie_inference_bodies::inference_with_changes(db, func, &unchanged, &mut bodies);
+            let before =
+                vlie_inference_bodies::inference_with_changes(db, func, &unchanged, &mut bodies);
             let (Some(before), Some(after)) = (before, self.bodies.get(&func)) else {
                 continue;
             };

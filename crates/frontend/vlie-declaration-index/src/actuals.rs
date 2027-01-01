@@ -14,8 +14,8 @@ use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
 use crate::decl_queries::compilation_distance;
-use vlie_item_tree::queries::item_tree;
 use crate::{ClassViewKey, workspace_type_index};
+use vlie_item_tree::queries::item_tree;
 use vlie_item_tree::{Item, Modifiers};
 
 /// Files of a source set another compilation refines that declare a

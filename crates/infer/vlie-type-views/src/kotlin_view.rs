@@ -122,8 +122,8 @@ pub fn top_class<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'db> {
     {
         return any;
     }
-    let base =
-        vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object").unwrap_or_else(|| {
+    let base = vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")
+        .unwrap_or_else(|| {
             vlie_salsa::TypeId::new(
                 db,
                 vlie_salsa::DeclOrigin::Error,
@@ -478,7 +478,9 @@ pub fn array_element<'db>(
                     [TypeArg::Star | TypeArg::Contravariant(_)] => Some(Type::new(
                         db,
                         TypeKind::Applied {
-                            base: vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "Any")?,
+                            base: vlie_declaration_index::kotlin_builtin_type_id_in_view(
+                                db, view, "Any",
+                            )?,
                             args: Box::default(),
                             outer: None,
                         },

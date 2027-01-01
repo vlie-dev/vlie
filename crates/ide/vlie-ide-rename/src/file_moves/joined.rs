@@ -14,13 +14,14 @@ use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{MemberDecl, MemberDeclKind};
-use vlie_item_tree::{Modifiers, TypeRef, Visibility};
 use vlie_hir_queries::{DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
+use vlie_item_tree::{Modifiers, TypeRef, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use super::packages::Plan;
 use super::reach::User;
+use super::signature_compatibility::{takes, throws_more};
 use super::uses::{is_callable, is_selected};
 use super::{package_of, packages};
 use crate::access::{Access, is_body_class};
@@ -30,7 +31,6 @@ use crate::member_stub::Declared;
 use crate::navigation::{file_bodies, symbol_view, type_decl};
 use crate::references::ReferenceKind;
 use crate::rename::{RenameError, local_changes, surroundings};
-use super::signature_compatibility::{takes, throws_more};
 
 const NEW_OVERRIDE: RenameError = RenameError::NotRenamable {
     reason: "a package-private method that a subclass in the new package would then override",
@@ -371,7 +371,9 @@ impl<'db> User<'_, 'db> {
                 return true;
             }
             let owner = match *symbol {
-                DefKind::Type(class) => vlie_declaration_index::enclosing_class_type_id_in(db, self.view, class),
+                DefKind::Type(class) => {
+                    vlie_declaration_index::enclosing_class_type_id_in(db, self.view, class)
+                }
                 _ => vlie_analysis_symbols::symbol::owner_of(symbol),
             };
             uses.iter()

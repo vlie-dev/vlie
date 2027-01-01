@@ -9,8 +9,8 @@
 use std::sync::Arc;
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{ExprId, InferenceResult, MemberId};
+use vlie_item_tree::TypeRef;
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
@@ -46,7 +46,8 @@ impl<'db> Instantiation<'db> {
         if let Some(receiver) = self.receiver {
             class_arguments(db, view, receiver, member.owner, kotlin, &mut out);
         }
-        let Some(names) = vlie_inference_bodies::method_type_param_names(db, view, member.owner, member.index)
+        let Some(names) =
+            vlie_inference_bodies::method_type_param_names(db, view, member.owner, member.index)
         else {
             return out;
         };

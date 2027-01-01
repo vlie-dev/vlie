@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::build_inputs::BuildInputs;
-use vlie_project_model::model::{MODEL_FEATURES, ProjectConfig};
 use super::hashes::{BuildStates, build_files_and_inputs};
 use super::input_hash::{BuildInput, InputChange, hash_build_input};
+use vlie_project_model::model::{MODEL_FEATURES, ProjectConfig};
 use vlie_project_model::model_file::PROJECT_CONFIG_PATH;
 
 /// The build files a sync reads at the root of a build, in the order one of

@@ -138,7 +138,9 @@ thread_local! {
 fn named<'db>(declared: &Parameters<'db>, label: &str) -> Option<DefKind<'db>> {
     #[cfg(test)]
     LABEL_PROBES.set(LABEL_PROBES.get() + 1);
-    declared.get(vlie_parse_queries::identifier_name(label)).copied()
+    declared
+        .get(vlie_parse_queries::identifier_name(label))
+        .copied()
 }
 
 /// The label of the value argument `argument`: the name before its `=`.
@@ -262,7 +264,12 @@ pub fn annotation_label<'db>(
         let member = type_decl(db, symbol_view(db, file), owner)
             .members_by_name(db, &element)
             .iter()
-            .find(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))?
+            .find(|m| {
+                matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Method { .. }
+                )
+            })?
             .member_index;
         Some(DefKind::Function(MemberId::new(owner, member)))
     })

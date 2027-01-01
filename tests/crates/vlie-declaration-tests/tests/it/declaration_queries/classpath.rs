@@ -61,7 +61,11 @@ fn stdlib_builtins_keep_their_kotlin_facts() {
         .members(db)
         .iter()
         .find(|m| {
-            m.name.as_str() == "length" && matches!(m.kind, vlie_declaration_types::MemberDeclKind::Property { .. })
+            m.name.as_str() == "length"
+                && matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Property { .. }
+                )
         })
         .expect("String.length")
         .member_index;
@@ -535,9 +539,9 @@ fn resolve_type_id_in_view_isolates_unrelated_module_source() {
 
 #[test]
 fn classpath_package_members_obey_binary_kotlin_api_availability() {
-    use vlie_declaration_index::{KotlinApiUseSite, SinceKotlinVersion};
-    use vlie_core::KotlinVersion;
     use vlie_binary_declarations::kotlin_model::KotlinClassifier;
+    use vlie_core::KotlinVersion;
+    use vlie_declaration_index::{KotlinApiUseSite, SinceKotlinVersion};
 
     let Some(path) = vlie_binary_archives::detect_kotlin_stdlib() else {
         vlie_test_support::lacks("the Kotlin standard library jar", false);

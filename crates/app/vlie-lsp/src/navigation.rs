@@ -17,8 +17,8 @@ use gen_lsp_types::{
 };
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
-use vlie_salsa::VlieDatabase;
 use vlie_ide_symbol_queries::Destination;
+use vlie_salsa::VlieDatabase;
 
 use crate::convert::Converter;
 use crate::document::Document;
@@ -98,8 +98,10 @@ fn go_to<R, F, T>(
                     ),
                     Document::Library(library) => (
                         in_library(db, library, offset),
-                        vlie_ide_declaration_rendering::library::library_symbol_at(db, library, offset)
-                            .map(|(_, range)| range),
+                        vlie_ide_declaration_rendering::library::library_symbol_at(
+                            db, library, offset,
+                        )
+                        .map(|(_, range)| range),
                     ),
                 };
                 let origin = text.range(name.unwrap_or(rowan::TextRange::empty(offset)));
@@ -112,8 +114,11 @@ fn go_to<R, F, T>(
 }
 
 /// A go-to request's answer in a library document.
-type LibraryFind =
-    fn(&VlieDatabase, &vlie_ide_declaration_rendering::library::LibraryDocument, rowan::TextSize) -> Vec<Destination>;
+type LibraryFind = fn(
+    &VlieDatabase,
+    &vlie_ide_declaration_rendering::library::LibraryDocument,
+    rowan::TextSize,
+) -> Vec<Destination>;
 
 /// The workspace implementations of the type or method named in a library
 /// document.
@@ -236,29 +241,33 @@ fn workspace_symbols(
     encoding: crate::position::Encoding,
 ) -> Result<Vec<WorkspaceSymbol>, ResponseError> {
     let mut cx = Converter::new(db, uris, encoding);
-    vlie_ide_symbol_search::workspace_symbols::workspace_symbols(db, query, &vlie_ide_symbol_queries::SearchScope::Workspace)
-        .into_iter()
-        // The workspace scope searches no classpath class.
-        .filter_map(|found| match found {
-            vlie_ide_symbol_search::workspace_symbols::FoundSymbol::Workspace(symbol) => Some(symbol),
-            vlie_ide_symbol_search::workspace_symbols::FoundSymbol::Library(_) => None,
+    vlie_ide_symbol_search::workspace_symbols::workspace_symbols(
+        db,
+        query,
+        &vlie_ide_symbol_queries::SearchScope::Workspace,
+    )
+    .into_iter()
+    // The workspace scope searches no classpath class.
+    .filter_map(|found| match found {
+        vlie_ide_symbol_search::workspace_symbols::FoundSymbol::Workspace(symbol) => Some(symbol),
+        vlie_ide_symbol_search::workspace_symbols::FoundSymbol::Library(_) => None,
+    })
+    .map(|symbol| {
+        Ok(WorkspaceSymbol {
+            location: WorkspaceSymbolLocation::Location(
+                cx.range(symbol.file, symbol.selection_range)?,
+            ),
+            data: None,
+            base_symbol_information: BaseSymbolInformation {
+                name: symbol.name.to_string(),
+                kind: crate::structure::symbol_kind(symbol.kind),
+                tags: symbol.deprecated.then(|| vec![SymbolTag::Deprecated]),
+                container_name: (!symbol.container.is_empty())
+                    .then(|| symbol.container.to_string()),
+            },
         })
-        .map(|symbol| {
-            Ok(WorkspaceSymbol {
-                location: WorkspaceSymbolLocation::Location(
-                    cx.range(symbol.file, symbol.selection_range)?,
-                ),
-                data: None,
-                base_symbol_information: BaseSymbolInformation {
-                    name: symbol.name.to_string(),
-                    kind: crate::structure::symbol_kind(symbol.kind),
-                    tags: symbol.deprecated.then(|| vec![SymbolTag::Deprecated]),
-                    container_name: (!symbol.container.is_empty())
-                        .then(|| symbol.container.to_string()),
-                },
-            })
-        })
-        .collect()
+    })
+    .collect()
 }
 
 /// Register the navigation handlers.
@@ -332,17 +341,22 @@ pub fn register(router: &mut Router<ServerState>) {
                         }
                         Document::Library(library) => {
                             let Some((symbol, _)) =
-                                vlie_ide_declaration_rendering::library::library_symbol_at(db, library, offset)
+                                vlie_ide_declaration_rendering::library::library_symbol_at(
+                                    db, library, offset,
+                                )
                             else {
                                 return out.finish().map(|_| None);
                             };
-                            let Some(view) = vlie_ide_declaration_rendering::library::document_view(db, library)
+                            let Some(view) =
+                                vlie_ide_declaration_rendering::library::document_view(db, library)
                             else {
                                 return out.finish().map(|_| None);
                             };
                             if include_declaration {
                                 for location in
-                                    vlie_ide_declaration_rendering::library::library_definition(db, library, offset)
+                                    vlie_ide_declaration_rendering::library::library_definition(
+                                        db, library, offset,
+                                    )
                                 {
                                     out.library(&location);
                                 }
@@ -366,7 +380,9 @@ pub fn register(router: &mut Router<ServerState>) {
         router,
         |n| n.definition_links,
         vlie_ide_navigation_targets::navigation_ext::definition,
-        |db, document, offset| vlie_ide_declaration_rendering::library::library_definition(db, document, offset),
+        |db, document, offset| {
+            vlie_ide_declaration_rendering::library::library_definition(db, document, offset)
+        },
         |targets| match targets {
             Targets::Links(links) => DefinitionResponse::DefinitionLinkList(links),
             Targets::Locations(l) => DefinitionResponse::Definition(Definition::LocationList(l)),
@@ -377,7 +393,9 @@ pub fn register(router: &mut Router<ServerState>) {
         router,
         |n| n.declaration_links,
         vlie_ide_navigation_targets::navigation_ext::declaration,
-        |db, document, offset| vlie_ide_declaration_rendering::library::library_definition(db, document, offset),
+        |db, document, offset| {
+            vlie_ide_declaration_rendering::library::library_definition(db, document, offset)
+        },
         |targets| match targets {
             Targets::Links(links) => DeclarationResponse::DeclarationLinkList(links),
             Targets::Locations(locations) => {
@@ -390,7 +408,9 @@ pub fn register(router: &mut Router<ServerState>) {
         router,
         |n| n.type_definition_links,
         vlie_ide_navigation_targets::navigation_ext::type_definition,
-        |db, document, offset| vlie_ide_declaration_rendering::library::library_type_definition(db, document, offset),
+        |db, document, offset| {
+            vlie_ide_declaration_rendering::library::library_type_definition(db, document, offset)
+        },
         |targets| match targets {
             Targets::Links(links) => TypeDefinitionResponse::DefinitionLinkList(links),
             Targets::Locations(l) => {

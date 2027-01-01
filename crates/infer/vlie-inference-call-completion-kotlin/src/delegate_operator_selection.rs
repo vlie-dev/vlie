@@ -249,9 +249,10 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             continue;
         };
         if extension.takes_arity(arity + 1) {
-            let operator = vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(
-                ctx, &name,
-            );
+            let operator =
+                vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(
+                    ctx, &name,
+                );
             extensions.push(Extension {
                 formal,
                 result,
@@ -303,8 +304,10 @@ pub fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .iter()
         .filter_map(|candidate| operator_member::<Walk>(ctx, &candidate.name))
         .collect();
-    let unmarked =
-        !vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(ctx, &first.name);
+    let unmarked = !vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(
+        ctx,
+        &first.name,
+    );
     let pairs = if let [candidate] = selected.as_slice()
         && !unmarked
         && candidate.accessible

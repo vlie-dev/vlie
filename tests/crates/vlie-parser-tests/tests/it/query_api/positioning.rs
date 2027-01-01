@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rowan::{TextRange, TextSize, TokenAtOffset};
 use vlie_parse_queries::positioning::*;
 use vlie_parse_queries::{ParseMode, parse_java};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
-use rowan::{TextRange, TextSize, TokenAtOffset};
 use vlie_syntax_kind::SyntaxKind;
 
 fn range_of(source: &str, text: &str) -> TextRange {
@@ -197,8 +197,7 @@ fn first_of(root: &SyntaxNode, kind: SyntaxKind) -> SyntaxNode {
 
 #[test]
 fn a_header_runs_from_the_first_modifier_to_the_name() {
-    let source =
-        "class Base {}\n\n// note\n@Deprecated non-sealed class Child extends Base {}\n";
+    let source = "class Base {}\n\n// note\n@Deprecated non-sealed class Child extends Base {}\n";
     let root = root(source);
     let decl = root
         .descendants()

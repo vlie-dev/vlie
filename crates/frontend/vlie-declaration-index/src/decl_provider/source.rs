@@ -15,7 +15,6 @@ use vlie_item_tree::item_tree::{
     TypeRef, Visibility,
 };
 
-use vlie_declaration_types::item_nav::{compute_fqn, navigate_class_item, navigate_class_item_arc};
 use super::kotlin_api::{
     self, KotlinApiAvailability, source_api_availability, source_property_api_availability,
 };
@@ -26,6 +25,7 @@ use super::{
     MemberDeclKind, ParamDecl, SourceLocation, SupertypeTypeArg, TypeDeclKind, TypeParamDecl,
     inline_param_kind,
 };
+use vlie_declaration_types::item_nav::{compute_fqn, navigate_class_item, navigate_class_item_arc};
 
 /// A class source declares, holding its own class item and the header its
 /// file resolves names through, never the rest of the file: an edit to
@@ -167,9 +167,11 @@ impl DeclProvider for SourceTypeDecl {
                             if qualifier.is_empty() {
                                 (!self.class.type_params.iter().any(|tp| tp.name == *name)
                                     && !method.type_params.iter().any(|tp| tp.name == *name))
-                                .then_some(vlie_binary_declarations::ArrayParamElement::Unqualified(
-                                    name.as_str(),
-                                ))
+                                .then_some(
+                                    vlie_binary_declarations::ArrayParamElement::Unqualified(
+                                        name.as_str(),
+                                    ),
+                                )
                             } else {
                                 qualifier_strs.extend(qualifier.iter().map(Name::as_str));
                                 Some(vlie_binary_declarations::ArrayParamElement::Qualified(
@@ -208,7 +210,11 @@ impl DeclProvider for SourceTypeDecl {
         self.class.modifiers.contains(Modifiers::DEPRECATED_BY_DOC)
     }
 
-    fn member_deprecation(&self, _db: &dyn Db, member_index: u32) -> vlie_binary_declarations::Deprecation {
+    fn member_deprecation(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> vlie_binary_declarations::Deprecation {
         let Some(member) = self.class.members.get(member_index as usize) else {
             return vlie_binary_declarations::Deprecation::None;
         };
@@ -685,9 +691,14 @@ pub(super) fn source_param_decls(params: &[ParamItem]) -> Box<[ParamDecl]> {
 /// comment carries `@deprecated` when `by_doc`: its `@Deprecated`, else the
 /// doc comment's, which javac's parser turns into `Flags.DEPRECATED` with no
 /// `forRemoval` (`JavacParser.modifiersOpt`).
-fn source_deprecation(annotations: &[Annotation], by_doc: bool) -> vlie_binary_declarations::Deprecation {
+fn source_deprecation(
+    annotations: &[Annotation],
+    by_doc: bool,
+) -> vlie_binary_declarations::Deprecation {
     match annotation_deprecation(annotations) {
-        vlie_binary_declarations::Deprecation::None if by_doc => vlie_binary_declarations::Deprecation::Deprecated,
+        vlie_binary_declarations::Deprecation::None if by_doc => {
+            vlie_binary_declarations::Deprecation::Deprecated
+        }
         found => found,
     }
 }

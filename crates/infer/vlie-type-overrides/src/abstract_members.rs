@@ -198,7 +198,11 @@ pub fn closure_members<'db>(
     from: FileId,
     class: TypeId<'db>,
 ) -> Option<std::sync::Arc<InheritedMethodClosure<'db>>> {
-    let set = inherited_method_closure(db, vlie_declaration_index::ClassViewKey::of_file(db, from), class);
+    let set = inherited_method_closure(
+        db,
+        vlie_declaration_index::ClassViewKey::of_file(db, from),
+        class,
+    );
     set.complete.then_some(set)
 }
 
@@ -534,23 +538,23 @@ pub fn intersection_conflict<'db>(
         FxHashMap::default();
     for (set_idx, (base, args, set)) in sets.iter().enumerate() {
         for &owner in &set.order {
-            let reach = vlie_type_relations::override_return::owner_reach(db, view, *base, owner).map(
-                |reach| {
+            let reach = vlie_type_relations::override_return::owner_reach(db, view, *base, owner)
+                .map(|reach| {
                     reach.map(|types| {
                         types
                             .into_iter()
                             .map(|t| substituted(*base, args, t))
                             .collect()
                     })
-                },
-            );
+                });
             reaches.insert((set_idx, owner), reach);
         }
     }
     let returned = |(set_idx, m): (usize, &Method<'db>)| {
         let (base, args, _) = &sets[set_idx];
-        let ret =
-            vlie_type_relations::member_parameters::declared_return(db, &fim, *base, m.owner, m.index)?;
+        let ret = vlie_type_relations::member_parameters::declared_return(
+            db, &fim, *base, m.owner, m.index,
+        )?;
         let ret = substituted(*base, args, ret);
         (!ret.has_error(db)).then_some(ret)
     };
@@ -802,9 +806,10 @@ pub fn parameterized_collisions<'db>(
             let declared: Vec<(&Method<'db>, Erasures)> = group
                 .into_iter()
                 .filter_map(|m| {
-                    let as_declared = vlie_type_relations::member_parameters::erased_parameter_names(
-                        db, view, sid, sid, m.index,
-                    )?;
+                    let as_declared =
+                        vlie_type_relations::member_parameters::erased_parameter_names(
+                            db, view, sid, sid, m.index,
+                        )?;
                     Some((m, as_declared))
                 })
                 .collect();
@@ -848,8 +853,12 @@ pub fn parameterized_collisions<'db>(
 /// leaves an abstract method unimplemented (`ClassSymbol.markAbstractIfNeeded`).
 /// A constant without a class body then creates an abstract class.
 pub fn enum_marked_abstract<'db>(db: &'db dyn Db, from: FileId, enum_class: TypeId<'db>) -> bool {
-    source_class(db, vlie_declaration_index::ClassViewKey::of_file(db, from), enum_class)
-        .is_some_and(|item| item.is_implicitly_sealed_enum())
+    source_class(
+        db,
+        vlie_declaration_index::ClassViewKey::of_file(db, from),
+        enum_class,
+    )
+    .is_some_and(|item| item.is_implicitly_sealed_enum())
         && first_unimplemented_abstract(db, from, enum_class).is_some()
 }
 

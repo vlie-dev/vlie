@@ -4,8 +4,10 @@
 use rowan::{GreenNode, TextRange, TextSize};
 use vlie_diagnostics::Diagnostic;
 
-use vlie_parse_queries::parser::reparse::{Language, TextEdit, apply_edits, brace_interior, find_reparse_boundary};
 use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::parser::reparse::{
+    Language, TextEdit, apply_edits, brace_interior, find_reparse_boundary,
+};
 use vlie_parse_queries::parser::{ParseMode, parse_java, parse_kotlin};
 use vlie_parse_queries::token_cache::TokenSnapshot;
 

@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 use smol_str::SmolStr;
 use vlie_extension_starlark::ExtensionOrigin;
+use vlie_salsa::ExtensionHost as _;
 use vlie_workspace_extensions::{
     CollectedScripts, ExtensionTrust, PROJECT_EXTENSIONS_DIR, collect_extensions, collect_scripts,
     list_scripts,
 };
-use vlie_salsa::ExtensionHost as _;
 
 fn write(root: &Path, dir: &str, name: &str, entry: &str) {
     let dir = root.join(PROJECT_EXTENSIONS_DIR).join(dir);

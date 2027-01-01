@@ -689,7 +689,12 @@ fn the_client_depends_on_transport_and_configuration() {
     let graph = dependencies(&["dependencies", "build-dependencies"], false);
     assert_eq!(
         graph["vlie"],
-        ["vlie-agent-setup", "vlie-config", "vlie-ipc", "vlie-release-check"]
+        [
+            "vlie-agent-setup",
+            "vlie-config",
+            "vlie-ipc",
+            "vlie-release-check"
+        ]
     );
     assert_eq!(graph["vlie-agent-setup"], ["vlie-ipc"]);
     assert_eq!(graph["vlie-config"], ["vlie-core"]);
@@ -1051,9 +1056,8 @@ fn workspace_reads_source_text_through_the_vfs_only() {
 /// the same responsibility sentence for each workspace package.
 #[test]
 fn every_crate_has_one_responsibility_description() {
-    let specification = sources::read(
-        &workspace_root().join("project/specs/SPC-0100-vlie-architecture.md"),
-    );
+    let specification =
+        sources::read(&workspace_root().join("project/specs/SPC-0100-vlie-architecture.md"));
     let (_, section) = specification
         .split_once("### Workspace crates\n")
         .expect("workspace crate inventory");
@@ -1068,41 +1072,77 @@ fn every_crate_has_one_responsibility_description() {
         let (name, rest) = row.split_once('`').expect("crate name in a purpose row");
         let (_, description) = rest.split_once(" | ").expect("crate purpose column");
         let description = description.strip_suffix(" |").expect("end of purpose row");
-        assert!(descriptions.insert(name, description).is_none(), "duplicate purpose for {name}");
+        assert!(
+            descriptions.insert(name, description).is_none(),
+            "duplicate purpose for {name}"
+        );
     }
     for directory in sources::all_package_dirs() {
         let manifest: toml::Table = sources::read(&directory.join("Cargo.toml"))
-            .parse().expect("valid package manifest");
+            .parse()
+            .expect("valid package manifest");
         let package = &manifest["package"];
         let name = package["name"].as_str().expect("package name");
-        let description = package["description"].as_str().expect("package description");
-        assert_eq!(descriptions.remove(name), Some(description), "{name}: manifest and SPC-0100");
+        let description = package["description"]
+            .as_str()
+            .expect("package description");
+        assert_eq!(
+            descriptions.remove(name),
+            Some(description),
+            "{name}: manifest and SPC-0100"
+        );
         // Binary-only and integration-test-only packages document their
         // responsibility at the executable or integration target root.
         let source_root = ["src/lib.rs", "src/main.rs", "tests/it/main.rs"]
-            .into_iter().map(|path| directory.join(path)).find(|path| path.is_file())
-            .or_else(|| manifest.get("test").and_then(toml::Value::as_array)
-                .and_then(|tests| tests.iter().find_map(|test| test.get("path")?.as_str()))
-                .map(|path| directory.join(path)))
+            .into_iter()
+            .map(|path| directory.join(path))
+            .find(|path| path.is_file())
             .or_else(|| {
-                let mut roots: Vec<_> = std::fs::read_dir(directory.join("tests")).ok()?
-                    .filter_map(Result::ok).map(|entry| entry.path())
-                    .map(|path| if path.is_dir() { path.join("main.rs") } else { path })
-                    .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "rs"))
+                manifest
+                    .get("test")
+                    .and_then(toml::Value::as_array)
+                    .and_then(|tests| tests.iter().find_map(|test| test.get("path")?.as_str()))
+                    .map(|path| directory.join(path))
+            })
+            .or_else(|| {
+                let mut roots: Vec<_> = std::fs::read_dir(directory.join("tests"))
+                    .ok()?
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .map(|path| {
+                        if path.is_dir() {
+                            path.join("main.rs")
+                        } else {
+                            path
+                        }
+                    })
+                    .filter(|path| {
+                        path.is_file() && path.extension().is_some_and(|ext| ext == "rs")
+                    })
                     .collect();
                 roots.sort();
                 roots.into_iter().next()
             })
             .unwrap_or_else(|| panic!("{name} has no crate or integration target root"));
         let source = sources::read(&source_root);
-        let documented = source.lines()
+        let documented = source
+            .lines()
             .skip_while(|line| !line.starts_with("//!"))
             .map_while(|line| line.strip_prefix("//!"))
             .map(str::trim)
             .skip_while(|line| line.is_empty())
             .take_while(|line| !line.is_empty())
-            .collect::<Vec<_>>().join(" ");
-        assert_eq!(documented, description, "{name}: {} and Cargo.toml", source_root.display());
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(
+            documented,
+            description,
+            "{name}: {} and Cargo.toml",
+            source_root.display()
+        );
     }
-    assert!(descriptions.is_empty(), "SPC-0100 names absent crates: {descriptions:?}");
+    assert!(
+        descriptions.is_empty(),
+        "SPC-0100 names absent crates: {descriptions:?}"
+    );
 }

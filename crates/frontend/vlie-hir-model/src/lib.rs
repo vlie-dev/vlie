@@ -8,11 +8,11 @@
 //! [`BodySites`], and shared lowering context for the Vlie platform.
 
 #[cfg(test)]
-use vlie_test_support as _;
-#[cfg(test)]
 use vlie_declarations_kotlin as _;
 #[cfg(test)]
 use vlie_extension_declarations as _;
+#[cfg(test)]
+use vlie_test_support as _;
 
 pub mod binding;
 pub mod call_labels;
@@ -659,4 +659,3 @@ pub fn unwrap_annotated_lambda<'db>(
     }
     matches!(body.exprs[expr], Expr::Lambda { .. }).then_some(expr)
 }
-

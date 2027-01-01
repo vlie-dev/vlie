@@ -10,9 +10,9 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
+use vlie_name_completion::CompletionCandidateKind;
 use vlie_parse_queries::positioning::significant_token_before;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
-use vlie_name_completion::CompletionCandidateKind;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::Type;
@@ -115,7 +115,8 @@ pub(super) fn names<'db>(
         }
     }
     let hidden = |tid: TypeId<'db>| {
-        !lambdas.markers.is_empty() && lambdas.hides(&vlie_name_resolution::dsl_markers_of(db, file, tid))
+        !lambdas.markers.is_empty()
+            && lambdas.hides(&vlie_name_resolution::dsl_markers_of(db, file, tid))
     };
     out.extend(
         extension_receiver_members(site, &visible)

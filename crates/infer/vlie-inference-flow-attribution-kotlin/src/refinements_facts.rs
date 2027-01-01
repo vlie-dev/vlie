@@ -11,9 +11,9 @@ use vlie_hir_queries::{BindingId, Body, BodyScopes, Expr, ExprId};
 use vlie_salsa::Db;
 use vlie_type_model::{InferTy, Type, TypeKind};
 
+use vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
-use vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target;
 
 /// Facts established by one outcome of a boolean condition.
 pub type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
@@ -58,8 +58,9 @@ pub fn non_null_facts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     && let Some(target) =
                         resolve_fact_target::<Walk>(ctx, place_read(body, *operand))
                 {
-                    let narrowed =
-                        vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, cast_ty);
+                    let narrowed = vlie_type_hierarchy::kotlin_nullability::non_null(
+                        ctx.db, ctx.view, cast_ty,
+                    );
                     facts.push((target, Narrowing::IsType(narrowed)));
                 }
                 value = *operand;
@@ -206,7 +207,9 @@ pub fn type_excludes_null<'db>(
             TypeKind::Error | TypeKind::InferVar { .. } => {}
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::Flexible { upper, .. } => pending.push(*upper),
-            TypeKind::Captured { .. } if ty.nullability(db) == vlie_type_model::Nullability::NotNull => {
+            TypeKind::Captured { .. }
+                if ty.nullability(db) == vlie_type_model::Nullability::NotNull =>
+            {
                 pending.extend(ty.captured_upper(db));
             }
             TypeKind::TypeParam { owner, index } => {

@@ -155,7 +155,6 @@ impl Drop for SnapshotGuard {
 mod tests {
     use super::*;
 
-
     /// Handing off a burst of live snapshots scans at most a geometric
     /// series of slots, and a later purge discards dropped claims.
     #[test]
@@ -200,6 +199,4 @@ mod tests {
             }
         }
     }
-
-
 }

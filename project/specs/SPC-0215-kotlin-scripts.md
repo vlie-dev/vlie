@@ -10,9 +10,9 @@ states: [REQ-9833, REQ-9908, REQ-9807, REQ-5627]
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                                               |
+| Field                   | Value                                                                                                                                                                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                                                                               |
 | Owning crates / modules | `vlie-core` (`language.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-formatter`, `vlie-sync-gradle` (`model.rs`), `vlie-lsp` (`notebooks.rs`), `vlie-lsp-session` (`workspace.rs`), `vlie-analysis`, `vlie-hir-queries`, `vlie-inference-bodies`, the IDE query crates |
 
 ## Scope
@@ -43,9 +43,9 @@ formats the declarations it recognizes.
   (`crates/base/vlie-core/src/language.rs`) maps the `.kts` extension
   and participates in string-template lexing.
 - **Parsing**: `vlie_parse_queries::parse_text`
-  (`crates/syntax/vlie-parse-queries/src/queries.rs`) is the one place that
-  picks a parser for a language. It routes `Language::KotlinScript` to
-  `parse_kotlin_script`, whose `parse_script_file` accepts statements
+  (`crates/syntax/vlie-parse-queries/src/queries.rs`) is the one place
+  that picks a parser for a language. It routes `Language::KotlinScript`
+  to `parse_kotlin_script`, whose `parse_script_file` accepts statements
   and expressions beside declarations at the top level. All of them are
   children of `KT_SOURCE_FILE`, so the item tree collects a script's
   declarations as it does a source file's, and linked label editing

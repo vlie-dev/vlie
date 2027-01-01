@@ -337,8 +337,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             value,
             expected,
         } => {
-            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(ctx, target)
-            {
+            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(
+                ctx, target,
+            ) {
                 sched_child(stack, value);
             } else {
                 sched_child_with_expected(stack, value, Expected::Type(expected));

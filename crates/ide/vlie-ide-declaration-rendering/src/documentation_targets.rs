@@ -20,14 +20,16 @@ pub fn document_link_destination(
     range: TextRange,
 ) -> Option<Destination> {
     if file.language(db) == vlie_core::Language::Java {
-        let target = vlie_analysis_documentation::documentation::java_reference_at(db, file, range)?;
+        let target =
+            vlie_analysis_documentation::documentation::java_reference_at(db, file, range)?;
         return destination_of(db, file, target);
     }
     let reference = file
         .content(db)
         .get(usize::from(range.start())..usize::from(range.end()))?;
     let root = SyntaxDocument::File(file).root(db);
-    let token = vlie_parse_queries::positioning::token_at_offset(&root, range.start()).right_biased()?;
+    let token =
+        vlie_parse_queries::positioning::token_at_offset(&root, range.start()).right_biased()?;
     if token.kind() != SyntaxKind::DOC_COMMENT
         || !references(&token, file.language(db)).contains(&range)
     {
@@ -43,14 +45,17 @@ pub fn resolve_reference(
     doc: &SyntaxToken,
     reference: &str,
 ) -> Option<Destination> {
-    let target =
-        vlie_analysis_documentation::documentation::resolve_reference(db, file, doc, reference, accepts)?;
+    let target = vlie_analysis_documentation::documentation::resolve_reference(
+        db, file, doc, reference, accepts,
+    )?;
     destination_of(db, file, target)
 }
 
 fn destination_of(db: &dyn Db, file: SourceFile, target: DocTarget<'_>) -> Option<Destination> {
     match target {
-        DocTarget::Symbol(symbol) => crate::library::destination(db, Some(file.file_id(db)), &symbol),
+        DocTarget::Symbol(symbol) => {
+            crate::library::destination(db, Some(file.file_id(db)), &symbol)
+        }
         DocTarget::Local(target) => Some(Destination::Workspace(target)),
     }
 }
@@ -80,4 +85,3 @@ fn accepts(
         actual.split('<').next() == Some(simple)
     })
 }
-

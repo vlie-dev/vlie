@@ -33,7 +33,10 @@ fn compare_reports(baseline: &str, candidate: &str) -> ComparedOutput {
         .and_then(|line| line.split_once(" -> "))
         .expect("mismatch counts");
     let after = after.split_once(" (net ").unwrap().0;
-    fn listed<'a>(lines: &mut impl Iterator<Item = &'a str>, header: &str) -> Vec<(String, String)> {
+    fn listed<'a>(
+        lines: &mut impl Iterator<Item = &'a str>,
+        header: &str,
+    ) -> Vec<(String, String)> {
         let count = lines
             .next()
             .and_then(|line| line.strip_prefix(header))
@@ -49,7 +52,10 @@ fn compare_reports(baseline: &str, candidate: &str) -> ComparedOutput {
             .collect()
     }
     let newly_failing = listed(&mut lines, "newly failing units: ");
-    let missing = listed(&mut lines, "baseline files or units missing from the candidate: ");
+    let missing = listed(
+        &mut lines,
+        "baseline files or units missing from the candidate: ",
+    );
     assert!(lines.next().is_none(), "{stdout}");
     ComparedOutput {
         baseline_mismatches: before.parse().unwrap(),

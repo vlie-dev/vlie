@@ -3,7 +3,10 @@
 
 use vlie_test_support as _;
 
-use vlie_core::{Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, SourceSetKind, classify_source_set, kotlin_default_named_import};
+use vlie_core::{
+    Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, SourceSetKind, classify_source_set,
+    kotlin_default_named_import,
+};
 
 #[test]
 fn common_main_is_common() {

@@ -28,13 +28,13 @@ use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 use vlie_diagnostics::Diagnostic;
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 use vlie_salsa::{SourceFile, VlieDatabase};
 use {
+    vlie_ide_edit::fix_api::CodeAction as OfferedAction,
     vlie_ide_edit::fix_api::{ActionAnchor, ActionKind, FixData},
     vlie_ide_quick_fixes::fixes::{FixRegistry, Listing},
-    vlie_ide_edit::fix_api::CodeAction as OfferedAction,
 };
-use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 
 use crate::bridge::Client;
 use crate::diagnostics::FileReport;

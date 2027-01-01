@@ -5,8 +5,8 @@
 //! 15.11).
 
 use smol_str::SmolStr;
-use vlie_item_tree::{Name, TypeParam, TypeRef};
 use vlie_declaration_index::TypeParameterScope;
+use vlie_item_tree::{Name, TypeParam, TypeRef};
 use vlie_salsa::{Db, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -303,7 +303,10 @@ pub fn bound_offers_member<'db>(
                 .member(db, *member_index)
                 .is_some_and(|member| {
                     member.visibility != vlie_item_tree::Visibility::Private
-                        && matches!(member.kind, vlie_declaration_types::MemberDeclKind::Method { .. }) == invoked
+                        && matches!(
+                            member.kind,
+                            vlie_declaration_types::MemberDeclKind::Method { .. }
+                        ) == invoked
                         && (sole_bound || crate::is_inherited(db, *owner, &member))
                 })
         })

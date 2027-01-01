@@ -14,8 +14,8 @@ use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use salsa::Database as _;
 use vlie_hir_queries::{BinaryOp, BindingId, DefKind, Expr, ExprId, FunctionLoc, Stmt};
-use vlie_parse_queries::SyntaxNode;
 use vlie_name_resolution::constant::body_constants;
+use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_type_model::constant::Constant;
@@ -97,7 +97,12 @@ fn narrowed_to<'db>(
     func: FunctionLoc<'db>,
     expr: ExprId<'db>,
 ) -> Option<PrimitiveType> {
-    let own = primitive(db, vlie_inference_bodies::inference(db, func).expr_types.get(expr)?)?;
+    let own = primitive(
+        db,
+        vlie_inference_bodies::inference(db, func)
+            .expr_types
+            .get(expr)?,
+    )?;
     let target = vlie_inference_bodies::body_lowering_facts(db, func).assignment_target(expr)?;
     let target = primitive(db, target)?;
     narrows(own, target).then_some(target)
@@ -107,7 +112,9 @@ fn narrowed_to<'db>(
 fn primitive(db: &dyn Db, ty: Type<'_>) -> Option<PrimitiveType> {
     match ty.kind(db) {
         TypeKind::Primitive(primitive) => Some(*primitive),
-        _ => vlie_inference_bodies::boxed_primitive_of(db, crate::implementation::class_of(db, ty)?),
+        _ => {
+            vlie_inference_bodies::boxed_primitive_of(db, crate::implementation::class_of(db, ty)?)
+        }
     }
 }
 

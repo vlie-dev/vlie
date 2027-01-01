@@ -36,12 +36,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                    |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Owning crates and modules | `vlie-inference-bodies` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `lowering_facts.rs`, `type_records.rs`, `when_case.rs`, `schema_properties.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-hir-queries` (`inference.rs` and `inference/flow.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`; `flow.rs`: `flow_skeleton`) |
-| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                    |
-| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                 |
+| Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory)                                                                                                                                                                       |
+| Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                                                                                                                                                                                                    |
 
 Per-function bidirectional type inference, the non-recursive heap
 worklist driver, deferred lambda resolution, eleven body-level
@@ -53,8 +53,8 @@ navigation consumption are implemented.
 ## Scope
 
 This specification defines per-function body type inference in
-`vlie-inference-bodies`: assigning a resolved `Type` to every expression in a
-function or field-initializer body, resolving calls, paths, field
+`vlie-inference-bodies`: assigning a resolved `Type` to every expression
+in a function or field-initializer body, resolving calls, paths, field
 accesses, constructors, and method references to `DefId` targets, and
 emitting body-level semantic diagnostics (REQ-2200, REQ-2201).
 
@@ -65,32 +65,33 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
 ## Boundary
 
 - `InferenceResult` and its compact side-table types (`ExprTypeMap`,
-  `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir-queries`
-  (`inference.rs`), `vlie-hir-model` (`sparse.rs`); the `inference`
-  dispatcher and Salsa queries `inference_acyclic`, `inference_cyclic`,
-  `inference_complete`, `body_inference_with_facts` (behind
-  `body_lowering_facts`), `implicit_return` (the tracked fixpoint query
-  behind the untracked public wrapper `fn_inferred_return_type`), and
-  `type_diagnostics` live in `vlie-inference-bodies`, which depends on `vlie-hir-queries`
-  and `vlie-name-resolution` with no cycle.
+  `SparseMap`, `SparseSet`, `InferenceExtras`) live in
+  `vlie-hir-queries` (`inference.rs`), `vlie-hir-model` (`sparse.rs`);
+  the `inference` dispatcher and Salsa queries `inference_acyclic`,
+  `inference_cyclic`, `inference_complete`, `body_inference_with_facts`
+  (behind `body_lowering_facts`), `implicit_return` (the tracked
+  fixpoint query behind the untracked public wrapper
+  `fn_inferred_return_type`), and `type_diagnostics` live in
+  `vlie-inference-bodies`, which depends on `vlie-hir-queries` and
+  `vlie-name-resolution` with no cycle.
 - Inputs per function body are `BodyWithSourceMap` (HIR `Body`,
   `BodyScopes`, `BodySourceMap`) and `FileImportMap`. Declared implicit
   receivers, DSL markers, and coroutine receivers are resolved in
-  `vlie-name-resolution` before inference reads them. Inference supplies the
-  implicit receiver types of enclosing lambdas to extension property
+  `vlie-name-resolution` before inference reads them. Inference supplies
+  the implicit receiver types of enclosing lambdas to extension property
   resolution.
-- `vlie-cfg-queries` (definite assignment, liveness, reachability, SSA, flow
-  diagnostics) sits above `vlie-inference-bodies` and does not feed back into
-  inference.
+- `vlie-cfg-queries` (definite assignment, liveness, reachability, SSA,
+  flow diagnostics) sits above `vlie-inference-bodies` and does not feed
+  back into inference.
 - Every generic call is solved by the constraint engine in
   `crates/infer/vlie-inference-constraints/src/` via `walk/solve.rs`
   (`SPC-0570`).
 - Body-level Java name, receiver, value-position, `var`-initializer,
   abstract-instantiation, and return-value diagnostics stay as model
-  by-products in `vlie-inference-bodies` rather than separate `vlie-analysis`
-  semantic visitors because the inference walk already holds the scope
-  chain, expression types, and enclosing return expectation, avoiding
-  recomputing types outside the walk.
+  by-products in `vlie-inference-bodies` rather than separate
+  `vlie-analysis` semantic visitors because the inference walk already
+  holds the scope chain, expression types, and enclosing return
+  expectation, avoiding recomputing types outside the walk.
 - the IDE owner crates (`navigation.rs`, hover, completion, inlay hints)
   consumes `InferenceResult`'s expression types and resolution maps
   directly.
@@ -142,11 +143,11 @@ flowchart TD
   walk is measured, and diagnostic check executions are counted only by
   the publishing walk.
 - `infer_body_maybe_facts_cycle_initial` increments
-  `counters::CYCLE_SEEDS` (`vlie_inference_bodies::cycle_initials`) and returns an
-  empty `InferenceResult` so mutually recursive bodies converge without
-  panicking (REQ-2210). Because `Error` types compare equal under
-  structural `PartialEq`, cycle recovery terminates without repeated
-  iterations (REQ-7921).
+  `counters::CYCLE_SEEDS` (`vlie_inference_bodies::cycle_initials`) and
+  returns an empty `InferenceResult` so mutually recursive bodies
+  converge without panicking (REQ-2210). Because `Error` types compare
+  equal under structural `PartialEq`, cycle recovery terminates without
+  repeated iterations (REQ-7921).
 - Returns an owned `Arc<InferenceResult>`, never arena-borrowed data
   from the walk (REQ-8556).
 - **`fn_inferred_return_type(db, func: FunctionLoc) -> Option<Type>`**:
@@ -237,9 +238,10 @@ recovery is monitored through `vlie_inference_bodies::cycle_initials`
 
 ### `InferenceContext` and `InferenceTable`
 
-`InferenceContext<'db>` (`crates/infer/vlie-inference-context/src/lib.rs`) holds
-per-body mutable state created at the start of `inference_inner` and
-consumed by `fixup`:
+`InferenceContext<'db>`
+(`crates/infer/vlie-inference-context/src/lib.rs`) holds per-body
+mutable state created at the start of `inference_inner` and consumed by
+`fixup`:
 
 - Compilation identity: `db`, `file: FileId`, `view: ClassViewKey`,
   `func: FunctionLoc`, `bwsm: Arc<BodyWithSourceMap>`, and
@@ -261,9 +263,9 @@ consumed by `fixup`:
   owns its arena of states, pending branch, loop and exception edges,
   and safe-call outcome nodes. Each state's `FlowFacts` holds persistent
   narrowing, implication and alias maps. Structural jump targets and
-  evaluation points come from `vlie_hir_queries::flow::flow_skeleton`. Inference
-  publishes dead normal exits, lambda invocation kinds and outcomes, and
-  typed match coverage in `InferenceResult` (`SPC-0620`).
+  evaluation points come from `vlie_hir_queries::flow::flow_skeleton`.
+  Inference publishes dead normal exits, lambda invocation kinds and
+  outcomes, and typed match coverage in `InferenceResult` (`SPC-0620`).
 - Deferred and post-pass tracking: `deferred_lambdas`, `lambda_targets`,
   `lambda_inference_sites`, `functional_targets`,
   `serializable_functions`, `final_bindings`, `hidden_members`,
@@ -276,15 +278,15 @@ Inference intentionally avoids a per-body bump or scratch arena because
 attributes hot paths via `vlie_core::alloc_stats::measure_allocs` and
 fixes concentrated allocation sources first.
 
-`InferenceTable<'db>` (`crates/infer/vlie-inference-context/src/table.rs`) is a
-hand-rolled union-find table (`nodes: Vec<Node>` with union-by-rank and
-path splitting, parallel `var_data: Vec<VarData>` holding `equal_to`)
-used for body-local `InferTy::Var` bindings, iterative
-`shallow_resolve`, and `resolve_completely`. `unify` verifies matching
-numeric families when pairing numeric literals with resolved types.
-Per-body inference needs no transactional snapshots because overload
-candidate checking runs in isolated constraint-engine `Problem`
-instances per `SPC-0570`.
+`InferenceTable<'db>`
+(`crates/infer/vlie-inference-context/src/table.rs`) is a hand-rolled
+union-find table (`nodes: Vec<Node>` with union-by-rank and path
+splitting, parallel `var_data: Vec<VarData>` holding `equal_to`) used
+for body-local `InferTy::Var` bindings, iterative `shallow_resolve`, and
+`resolve_completely`. `unify` verifies matching numeric families when
+pairing numeric literals with resolved types. Per-body inference needs
+no transactional snapshots because overload candidate checking runs in
+isolated constraint-engine `Problem` instances per `SPC-0570`.
 
 `InferenceTable::unify` returns a plain `bool` and never panics rather
 than returning a `UnificationResult` enum carrying remaining constraints
@@ -297,11 +299,11 @@ Per-function tracked queries bound edit invalidation to one body, and a
 single bidirectional pass avoids duplicating traversal for lambdas and
 generic calls. The body walk is completely non-recursive (REQ-2202),
 driven by an explicit LIFO heap worklist in
-`crates/infer/vlie-inference-bodies/src/worklist_walk.rs`. Using a heap worklist avoids
-native stack overflow without a depth cap that would corrupt deeply
-nested valid expressions, at the cost of continuation-passing complexity
-in `walk/expr.rs` (where mismatched `PushExpected`/`PopExpected` steps
-fail silently).
+`crates/infer/vlie-inference-bodies/src/worklist_walk.rs`. Using a heap
+worklist avoids native stack overflow without a depth cap that would
+corrupt deeply nested valid expressions, at the cost of
+continuation-passing complexity in `walk/expr.rs` (where mismatched
+`PushExpected`/`PopExpected` steps fail silently).
 
 - `Step` schedules expression and statement evaluation, pushes and pops
   expected types and return and yield targets, and dispatches
@@ -341,21 +343,21 @@ fail silently).
 - **Literals**: Produce `IntLiteral`, `LongLiteral`, `FloatLiteral`, or
   `DoubleLiteral` per suffix, resolved via unification or at fixup.
 - **Java operators and conditionals**: A single static Java operator
-  table in `vlie_type_model::constant` (`REQ-9734`) applies JLS 5.6 unary and
-  binary numeric promotion and JLS 15.25 conditional typing, including
-  `byte` with `char` promoting to `int`, constant narrowing via
-  `vlie_resolve::constant`, a conditional of two operands of one wrapper
-  class typed as that wrapper (compared by class, not by interned type
-  identity, which also carries nullability), as are the results of a
-  standalone switch expression, wrapper unboxing (with `==` treating
-  wrappers as references when paired with references per JLS 15.21), and
-  HIR retention of unary `+` so `+b` promotes.
+  table in `vlie_type_model::constant` (`REQ-9734`) applies JLS 5.6
+  unary and binary numeric promotion and JLS 15.25 conditional typing,
+  including `byte` with `char` promoting to `int`, constant narrowing
+  via `vlie_resolve::constant`, a conditional of two operands of one
+  wrapper class typed as that wrapper (compared by class, not by
+  interned type identity, which also carries nullability), as are the
+  results of a standalone switch expression, wrapper unboxing (with `==`
+  treating wrappers as references when paired with references per JLS
+  15.21), and HIR retention of unary `+` so `+b` promotes.
 - **Java raw-type field access**: In `field_type_through_receiver`
-  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), non-static instance
-  fields reached through a raw receiver or raw supertype take their
-  erased declared type (`member_of_raw_type` and `erasure`, JLS 4.8,
-  `REQ-2347`), while static fields (including interface and annotation
-  fields) keep their declared type.
+  (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), non-static
+  instance fields reached through a raw receiver or raw supertype take
+  their erased declared type (`member_of_raw_type` and `erasure`, JLS
+  4.8, `REQ-2347`), while static fields (including interface and
+  annotation fields) keep their declared type.
 - **Class literals**: Java `Foo.class` types as `java.lang.Class<Foo>`
   (`REQ-8468`). Kotlin `Foo::class` types as
   `kotlin.reflect.KClass<Foo>` for a bare, nested, qualified or generic
@@ -663,8 +665,8 @@ calls (`REQ-1474`, `REQ-1495`), and helper calls (`REQ-1494`).
 ### Phase 4: Fixup and compact `InferenceResult`
 
 `InferenceContext::fixup_with_lowering_facts`
-(`crates/infer/vlie-inference-context/src/lib.rs`) converts every transient
-`InferTy` into a ground `Type<'db>` and packs the output into
+(`crates/infer/vlie-inference-context/src/lib.rs`) converts every
+transient `InferTy` into a ground `Type<'db>` and packs the output into
 `vlie_hir_queries::InferenceResult`:
 
 | `InferTy`           | Resolution in `InferenceTable::resolve_completely`                                                          |
@@ -751,20 +753,20 @@ During fixup:
   no known bound represents unknown invocation count. `lambda_outcomes`
   records whether an attributed lambda completes normally, including a
   reachable local return. The typed stage in
-  `vlie-hir-queries/src/inference/flow.rs` specializes the structural graph's
-  edges through `InferenceResult::typed_successors`. `TypedFlow::new`
-  takes the structural skeleton and inference result. Its `successors`,
-  `value_exception`, `nonlocal_loop_jumps` and `skeleton` methods expose
-  the attributed graph and its routes to the diagnostic materializer.
-  `structural_edge` finds the typed counterpart of an edge's original
-  kind, preserving the port identity even when attribution closes that
-  edge. A literal's creation is independent of its invocation. A
-  required invocation kills the bypass at its call's invocation point,
-  after all arguments have evaluated. A repeated or unknown invocation
-  adds the back edge to the body entry when normal completion is
-  possible. A non-completing lambda kills its invocation's normal
-  continuation. Escaping callable bodies do not supply flow facts to
-  their creation sites. `capture_in_place_closures` records the
+  `vlie-hir-queries/src/inference/flow.rs` specializes the structural
+  graph's edges through `InferenceResult::typed_successors`.
+  `TypedFlow::new` takes the structural skeleton and inference result.
+  Its `successors`, `value_exception`, `nonlocal_loop_jumps` and
+  `skeleton` methods expose the attributed graph and its routes to the
+  diagnostic materializer. `structural_edge` finds the typed counterpart
+  of an edge's original kind, preserving the port identity even when
+  attribution closes that edge. A literal's creation is independent of
+  its invocation. A required invocation kills the bypass at its call's
+  invocation point, after all arguments have evaluated. A repeated or
+  unknown invocation adds the back edge to the body entry when normal
+  completion is possible. A non-completing lambda kills its invocation's
+  normal continuation. Escaping callable bodies do not supply flow facts
+  to their creation sites. `capture_in_place_closures` records the
   classification used by capture analysis (`SPC-0610`, `SPC-0620`). The
   diagnostic `body_flow_graph` query in `vlie-cfg-queries` caches
   materialization of the completed structural and typed flow.
@@ -798,27 +800,28 @@ During fixup:
   navigation joins the two (`SPC-0290`).
 - **`compound_assign_operators` contract
   (`SparseMap<ExprId, CompoundAssignOperator>`)**: For a Kotlin compound
-  assignment `x op= e`, `vlie-inference-expressions` (`assign_operator.rs`)
-  records, for a Kotlin built-in target type, the operator the language
-  gives it: `Value` for numbers, `Char`, `String` and read-only
-  collections, and `Assign` for mutable collections, `java.util` ones
-  and their subtypes included, since JVM signatures erase the read-only
-  and mutable split. For any other type it looks up the assignment
-  operator (`plusAssign`, …) and the value operator (`plus`, …) among
-  the target type's members and the extension functions in scope, and
-  records `Assign` when the assignment operator applies to `e` and the
-  value operator doesn't, its result isn't assignable to `x`, or `x`
-  can't be reassigned; `Value` when the value operator alone applies and
-  its result is assignable. An ambiguous or unresolved assignment, or
-  one with an operand of an unknown type, records nothing (`SPC-0560`).
+  assignment `x op= e`, `vlie-inference-expressions`
+  (`assign_operator.rs`) records, for a Kotlin built-in target type, the
+  operator the language gives it: `Value` for numbers, `Char`, `String`
+  and read-only collections, and `Assign` for mutable collections,
+  `java.util` ones and their subtypes included, since JVM signatures
+  erase the read-only and mutable split. For any other type it looks up
+  the assignment operator (`plusAssign`, …) and the value operator
+  (`plus`, …) among the target type's members and the extension
+  functions in scope, and records `Assign` when the assignment operator
+  applies to `e` and the value operator doesn't, its result isn't
+  assignable to `x`, or `x` can't be reassigned; `Value` when the value
+  operator alone applies and its result is assignable. An ambiguous or
+  unresolved assignment, or one with an operand of an unknown type,
+  records nothing (`SPC-0560`).
   `InferenceResult::compound_assign_operator(expr)` reads it, and flow
   lowers the write it implies (`SPC-0620`).
 - **`type_names` contract (`SparseMap<ExprId, TypeName>`)**:
-  `vlie-inference-bodies` records `TypeName::Type(TypeId)` for bare type paths
-  (`infer_path`) and nested-type or package-qualified type segments
-  (`infer_field_access`), and `TypeName::ClassLiteral(TypeId)` for class
-  literals (`Expr::ClassLiteral`, peeling array dimensions to the
-  element class). `InferenceResult::type_name(expr)` returns both
+  `vlie-inference-bodies` records `TypeName::Type(TypeId)` for bare type
+  paths (`infer_path`) and nested-type or package-qualified type
+  segments (`infer_field_access`), and `TypeName::ClassLiteral(TypeId)`
+  for class literals (`Expr::ClassLiteral`, peeling array dimensions to
+  the element class). `InferenceResult::type_name(expr)` returns both
   variants so `vlie_analysis::spelling::resolutions` maps them to
   `DefKind::Type` (filtering out bare type paths already present in
   `path_resolutions`), whereas `InferenceResult::named_type(expr)`
@@ -845,7 +848,8 @@ dependencies (REQ-9102):
   `LoweringCtx::alloc_anonymous_class`
   (`Expr::NewAnonymous::anonymous_type_id`) and `inner_class_type`
   (`this` resolution) mint `DeclOrigin::Anonymous` through the single
-  shared `vlie_hir_queries::anonymous_class_type_id(db, declaring_fn, anon_idx)`
+  shared
+  `vlie_hir_queries::anonymous_class_type_id(db, declaring_fn, anon_idx)`
   helper (flattened `file`, `top_level`, `nesting`, `member_index`,
   `inner`, and `anon_index` with `FqName::empty`), guaranteeing that the
   `TypeId` of `this` equals the enclosing `new` expression's

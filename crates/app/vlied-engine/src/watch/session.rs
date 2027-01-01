@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
+use vlie_ide_diagnostic_reports::{
+    CrossFileSurface, DiagnosticCache, Invalidation, file_cross_file_surface,
+};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
-use vlie_ide_diagnostic_reports::{CrossFileSurface, DiagnosticCache, Invalidation, file_cross_file_surface};
 use vlie_vfs::{
     ChangePipeline, FileDurability, PipelineSenders, SourceRootId, SourceRootRegistry,
     ValidatedChange, Vfs,

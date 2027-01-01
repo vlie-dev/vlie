@@ -157,7 +157,15 @@ pub(super) fn source_action_with(
     options: &FormatOptions,
 ) -> Option<String> {
     let layout = || options.imports;
-    let actions = vlie_ide_quick_fixes::fixes::code_actions(db.db(), file, None, &[], shown, &|k| k == kind, &layout);
+    let actions = vlie_ide_quick_fixes::fixes::code_actions(
+        db.db(),
+        file,
+        None,
+        &[],
+        shown,
+        &|k| k == kind,
+        &layout,
+    );
     let action = actions.first()?;
     assert_eq!(action.kind, kind);
     let fix = compute_fix(db.db(), file, &action.data, options).unwrap();
@@ -239,12 +247,18 @@ fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
     let unused = unused(text, "import java.io.File;");
     let missing = unresolved_in(DiagnosticKind::UnresolvedTypeRef, text, "Missing");
 
-    let after = vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, std::slice::from_ref(&unused), &options);
+    let after = vlie_ide_quick_fixes::fixes::organized_text(
+        db.db(),
+        file,
+        std::slice::from_ref(&unused),
+        &options,
+    );
     assert_eq!(
         after.as_deref(),
         Some("package q;\nimport java.util.Map;\nclass A { Map<String, String> m; Missing x; }\n")
     );
-    let after = vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[unused, missing], &options);
+    let after =
+        vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[unused, missing], &options);
     assert_eq!(
         after.as_deref(),
         Some(
@@ -255,7 +269,10 @@ fn organize_keeps_unused_imports_of_a_file_with_an_unresolved_name() {
     let (file, _) =
         db.add_java("package q;\nimport java.io.File;\nimport java.util.Map;\nclass A {}\n");
     db.seal_workspace();
-    assert_eq!(vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[], &options), None);
+    assert_eq!(
+        vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[], &options),
+        None
+    );
 }
 
 /// REQ-9931: every kind of unresolved name, in Java and Kotlin, keeps the
@@ -282,7 +299,12 @@ fn each_unresolved_name_kind_keeps_the_unused_imports() {
     ];
     for kind in kinds {
         let missing = unresolved_in(kind, text, "Missing");
-        let after = vlie_ide_quick_fixes::fixes::organized_text(db.db(), file, &[unused.clone(), missing], &options);
+        let after = vlie_ide_quick_fixes::fixes::organized_text(
+            db.db(),
+            file,
+            &[unused.clone(), missing],
+            &options,
+        );
         assert_eq!(
             after.as_deref(),
             Some(
@@ -663,7 +685,12 @@ fn eager_fixes_share_an_import_and_isolate_invalid_sites() {
         file,
         shown.iter(),
         &FormatOptions::default(),
-        |tx| Some(vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits)),
+        |tx| {
+            Some(vlie_ide_edit::transaction::apply(
+                text,
+                &tx.file_edits[0].edits,
+            ))
+        },
     );
     for (index, original, replacement) in [(0, "0", "Objects.hash(0)"), (2, "2", "Objects.hash(2)")]
     {
@@ -763,7 +790,10 @@ fn rewrite(text: &str, old: &str, new: &str, name: Option<(u32, &str, bool)>) ->
     let actions = code_actions(db.db(), file, &[diagnostic]);
     let action = actions.first()?;
     let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
-    Some(vlie_ide_edit::transaction::apply(text, &tx.file_edits[0].edits))
+    Some(vlie_ide_edit::transaction::apply(
+        text,
+        &tx.file_edits[0].edits,
+    ))
 }
 
 #[test]

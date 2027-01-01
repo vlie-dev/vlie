@@ -451,7 +451,8 @@ pub(super) fn register_local_class(
     while let Some((node, parent, anonymous)) = stack.pop() {
         ann_args.extend(annotations::kotlin_args_on(&node));
         let file = ctx.func.file(ctx.db);
-        let Some(item) = vlie_item_tree::class_item_from_node(file, &node, vlie_core::Language::Kotlin)
+        let Some(item) =
+            vlie_item_tree::class_item_from_node(file, &node, vlie_core::Language::Kotlin)
         else {
             continue;
         };

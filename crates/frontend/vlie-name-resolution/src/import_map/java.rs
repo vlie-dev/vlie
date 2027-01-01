@@ -9,8 +9,8 @@ use std::cell::Cell;
 use smallvec::SmallVec;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_item_tree::{Name, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{Name, Visibility};
 use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
 
 use crate::types::ImportTarget;
@@ -75,12 +75,24 @@ pub(super) fn inaccessible_import<'db>(
             class
         } else {
             match enclosing {
-                None => vlie_declaration_index::resolve_type_id_from(db, importing, &fqn.package, name.as_str()),
-                Some(outer) => vlie_declaration_index::declared_nested_type_id_in(db, view, outer, name.as_str()),
+                None => vlie_declaration_index::resolve_type_id_from(
+                    db,
+                    importing,
+                    &fqn.package,
+                    name.as_str(),
+                ),
+                Some(outer) => vlie_declaration_index::declared_nested_type_id_in(
+                    db,
+                    view,
+                    outer,
+                    name.as_str(),
+                ),
             }?
         };
         enclosing = Some(current);
-        let access = match vlie_declaration_index::type_decl_from(db, importing, current).visibility(db) {
+        let access = match vlie_declaration_index::type_decl_from(db, importing, current)
+            .visibility(db)
+        {
             // kotlinc gives a private top-level class package access.
             Visibility::Private if depth > 0 => "private",
             Visibility::Private | Visibility::PackagePrivate if !same_package => "package-private",
@@ -158,7 +170,9 @@ pub(super) fn resolve_import_path<'db>(
     match hits.as_slice() {
         [] => {
             // Not a source type — try the classpath (JDK / dependency JARs).
-            if let Some(tid) = vlie_declaration_index::classpath_type_id_from(db, index.from(), &package, name) {
+            if let Some(tid) =
+                vlie_declaration_index::classpath_type_id_from(db, index.from(), &package, name)
+            {
                 report_uncompletable_import(db, tid, path, at, importing, diagnostics);
                 return ImportTarget::Type(tid);
             }
@@ -255,11 +269,9 @@ pub(super) fn report_uncompletable_owner<'db>(
         let top = if i == 0 {
             vlie_declaration_index::resolve_type_id_from(db, importing, "", seg)
         } else {
-            index
-                .lookup(&pkg, seg)
-                .first()
-                .copied()
-                .or_else(|| vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg))
+            index.lookup(&pkg, seg).first().copied().or_else(|| {
+                vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg)
+            })
         };
         if i > 0 {
             chains.retain_mut(|current| {
@@ -276,9 +288,8 @@ pub(super) fn report_uncompletable_owner<'db>(
                         *current = type_id;
                         true
                     }
-                    vlie_declaration_index::NestedLookup::Inherited { .. } | vlie_declaration_index::NestedLookup::Absent => {
-                        false
-                    }
+                    vlie_declaration_index::NestedLookup::Inherited { .. }
+                    | vlie_declaration_index::NestedLookup::Absent => false,
                 }
             });
             let resolved = top.or_else(|| chains.first().copied());
@@ -411,7 +422,8 @@ pub(super) fn prefix_names_type<'db>(
         #[cfg(test)]
         bump_owner_scan_step();
         let found = !index.lookup(&pkg, seg).is_empty()
-            || vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg).is_some();
+            || vlie_declaration_index::classpath_type_id_from(db, index.from(), &pkg, seg)
+                .is_some();
         if found {
             return true;
         }
@@ -445,7 +457,9 @@ fn walk_nested_type_path<'db>(
     for split in first..path.len().saturating_sub(1) {
         let pkg = dotted(&path[..split]);
         let top_name = path[split].as_str();
-        let Some(mut current) = vlie_declaration_index::resolve_type_id_from(db, from, &pkg, top_name) else {
+        let Some(mut current) =
+            vlie_declaration_index::resolve_type_id_from(db, from, &pkg, top_name)
+        else {
             continue;
         };
 
@@ -495,7 +509,9 @@ fn walk_nested_type_path<'db>(
 fn sees_unnamed_package(db: &dyn Db, file: FileId) -> bool {
     db.lookup_file(file).is_none_or(|source| {
         source.language(db) != Language::Java
-            || vlie_item_tree::queries::file_header(db, source).package.is_none()
+            || vlie_item_tree::queries::file_header(db, source)
+                .package
+                .is_none()
     })
 }
 
@@ -609,7 +625,8 @@ pub(super) fn resolve_static_member<'db>(
     // No static member of the name: javac's `cant.resolve.location`, when the
     // owner's declaration could be read to know.
     if targets.is_empty()
-        && vlie_declaration_index::type_decl_from(db, from_file, type_id).kind(db) != vlie_declaration_types::DeclKind::Error
+        && vlie_declaration_index::type_decl_from(db, from_file, type_id).kind(db)
+            != vlie_declaration_types::DeclKind::Error
     {
         let full_path = format_smolstr!("{}.{}", dotted(class_path), member.as_str());
         diagnostics.push(Diagnostic::with_args(

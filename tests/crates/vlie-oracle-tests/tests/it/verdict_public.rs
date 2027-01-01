@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use vlie_fixtures::inferred_types::{
-    SemanticShape, SemanticType, TYPE_SIDECAR_SUFFIX, TypeNullability, TypePosition,
-    TypeRecord, TypeRole, TypeSnapshot, TypeSourceRange, fixture_type_hash,
+    SemanticShape, SemanticType, TYPE_SIDECAR_SUFFIX, TypeNullability, TypePosition, TypeRecord,
+    TypeRole, TypeSnapshot, TypeSourceRange, fixture_type_hash,
 };
 use vlie_fixtures::{FixtureCompiler, ReferencePins, Verdict};
 
@@ -19,14 +19,21 @@ fn workspace_root() -> PathBuf {
 }
 
 fn verdict_command() -> Command {
-    let mut command = Command::new(vlie_test_support::workspace_bin("vlie-oracle", "vlie-oracle"));
+    let mut command = Command::new(vlie_test_support::workspace_bin(
+        "vlie-oracle",
+        "vlie-oracle",
+    ));
     command.arg("verdict");
     command
 }
 
 fn java_launcher() -> PathBuf {
     std::env::var_os("JAVA_HOME")
-        .map(|home| Path::new(&home).join("bin").join(format!("java{}", std::env::consts::EXE_SUFFIX)))
+        .map(|home| {
+            Path::new(&home)
+                .join("bin")
+                .join(format!("java{}", std::env::consts::EXE_SUFFIX))
+        })
         .filter(|java| java.is_file())
         .unwrap_or_else(|| PathBuf::from("java"))
 }
@@ -35,9 +42,14 @@ fn pinned_java() -> Option<(PathBuf, String)> {
     let pins = ReferencePins::load(&workspace_root()).unwrap();
     let java = java_launcher();
     let version_output = Command::new(&java).arg("-version").output().ok();
-    let version_text = version_output.as_ref().map(|output| String::from_utf8_lossy(&output.stderr)).unwrap_or_default();
-    let version = version_text.split_once("version \"")
-        .and_then(|(_, rest)| rest.split('"').next()).unwrap_or_default();
+    let version_text = version_output
+        .as_ref()
+        .map(|output| String::from_utf8_lossy(&output.stderr))
+        .unwrap_or_default();
+    let version = version_text
+        .split_once("version \"")
+        .and_then(|(_, rest)| rest.split('"').next())
+        .unwrap_or_default();
     if !pins.javac.pins(version) {
         assert!(std::env::var_os("CI").is_none(), "CI requires pinned javac");
         return None;
@@ -83,19 +95,34 @@ fn compact_migration_preserves_compiler_observations_and_rejects_stale_input() {
     snapshot.schema = 1;
     let legacy = serde_json::to_vec_pretty(&snapshot).unwrap();
     fs::write(&record, &legacy).unwrap();
-    let result = verdict_command().args(["--compact-types", "--dry-run"]).arg(&fixture).output().unwrap();
+    let result = verdict_command()
+        .args(["--compact-types", "--dry-run"])
+        .arg(&fixture)
+        .output()
+        .unwrap();
     assert!(result.status.success(), "{result:?}");
     assert_eq!(fs::read(&record).unwrap(), legacy);
-    let result = verdict_command().arg("--compact-types").arg(&fixture).output().unwrap();
+    let result = verdict_command()
+        .arg("--compact-types")
+        .arg(&fixture)
+        .output()
+        .unwrap();
     assert!(result.status.success(), "{result:?}");
     let compact = fs::read(&record).unwrap();
     assert!(compact.len() < legacy.len());
     assert_eq!(TypeSnapshot::from_compact_json(&compact).unwrap(), original);
 
     fs::write(&fixture, b"class Types { int n = 2; }\n").unwrap();
-    let error = verdict_command().arg("--compact-types").arg(&fixture).output().unwrap();
+    let error = verdict_command()
+        .arg("--compact-types")
+        .arg(&fixture)
+        .output()
+        .unwrap();
     assert!(!error.status.success(), "{error:?}");
-    assert!(String::from_utf8_lossy(&error.stderr).contains("stale"), "{error:?}");
+    assert!(
+        String::from_utf8_lossy(&error.stderr).contains("stale"),
+        "{error:?}"
+    );
     assert_eq!(fs::read(&record).unwrap(), compact);
 }
 
@@ -117,7 +144,12 @@ fn rejected_kotlin_module_retains_java_and_kotlin_attribution() {
          fun broken(): String = shared.Support.value()\n",
     )
     .unwrap();
-    let result = verdict_command().arg("--java").arg(java).arg(&input).output().unwrap();
+    let result = verdict_command()
+        .arg("--java")
+        .arg(java)
+        .arg(&input)
+        .output()
+        .unwrap();
     assert!(result.status.success(), "{result:?}");
 
     let source = fs::read_to_string(input).unwrap();

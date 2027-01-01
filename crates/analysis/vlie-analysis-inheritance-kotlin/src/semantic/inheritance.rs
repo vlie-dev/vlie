@@ -10,10 +10,12 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::{ClassItem, ClassKind, DeclarationNodeTable, MemberItem, Modifiers, PackageName, TypeRef};
 use vlie_declaration_types::DeclKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::{Comparer, OverrideTable, TableMember};
+use vlie_item_tree::{
+    ClassItem, ClassKind, DeclarationNodeTable, MemberItem, Modifiers, PackageName, TypeRef,
+};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -49,7 +51,11 @@ fn supertype_table<'db>(
     node.children()
         .find(|c| c.kind() == SyntaxKind::KT_SUPER_TYPE_LIST)?;
     let tid = declared_class(cx, node)?;
-    Some(vlie_inference_bodies::override_table(cx.db(), cx.view(), tid))
+    Some(vlie_inference_bodies::override_table(
+        cx.db(),
+        cx.view(),
+        tid,
+    ))
 }
 
 /// Accessible members other than `Any`'s. An inherited member carries

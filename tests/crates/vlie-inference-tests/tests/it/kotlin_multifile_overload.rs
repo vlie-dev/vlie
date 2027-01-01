@@ -19,7 +19,8 @@ fn setup_with_fixture_jar(
         Language::Java => TestDb::single_java(source),
         _ => TestDb::single_kotlin(source),
     };
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join(jar_name);
     let content = std::fs::read(&jar_path)
         .unwrap_or_else(|e| panic!("failed to read fixture jar {jar_name}: {e}"));
@@ -49,7 +50,11 @@ fn diagnostics_with_fixture_jar(
     let (db, sf) = setup_with_fixture_jar(language, jar_name, source);
     vlie_hir_queries::file_functions(db.db(), sf)
         .into_iter()
-        .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+        .flat_map(|func| {
+            vlie_inference_bodies::inference(db.db(), func)
+                .diagnostics
+                .clone()
+        })
         .collect()
 }
 
@@ -179,18 +184,27 @@ fn kotlin_multifile_package_members_skip_forwarding_facade() {
     let db = db.db();
     let file_id = sf.file_id(db);
     let view = vlie_declaration_index::ClassViewKey::of_file(db, file_id);
-    let facade_tid =
-        vlie_declaration_index::classpath_type_id(db, "lib.multifile", "AssertionsKt").expect("AssertionsKt");
-    let part_tid = vlie_declaration_index::classpath_type_id(db, "lib.multifile", "AssertionsKt__AssertionsKt")
-        .expect("AssertionsKt__AssertionsKt");
+    let facade_tid = vlie_declaration_index::classpath_type_id(db, "lib.multifile", "AssertionsKt")
+        .expect("AssertionsKt");
+    let part_tid = vlie_declaration_index::classpath_type_id(
+        db,
+        "lib.multifile",
+        "AssertionsKt__AssertionsKt",
+    )
+    .expect("AssertionsKt__AssertionsKt");
 
-    assert!(vlie_declaration_index::type_decl_in(db, view, facade_tid).is_kotlin_multifile_facade(db));
-    assert!(!vlie_declaration_index::type_decl_in(db, view, part_tid).is_kotlin_multifile_facade(db));
+    assert!(
+        vlie_declaration_index::type_decl_in(db, view, facade_tid).is_kotlin_multifile_facade(db)
+    );
+    assert!(
+        !vlie_declaration_index::type_decl_in(db, view, part_tid).is_kotlin_multifile_facade(db)
+    );
 
     for name in ["assertEquals", "assertNull"] {
-        let owners: Vec<_> = vlie_declaration_index::classpath_package_members(db, view, "lib.multifile", name)
-            .map(|(owner, _)| owner)
-            .collect();
+        let owners: Vec<_> =
+            vlie_declaration_index::classpath_package_members(db, view, "lib.multifile", name)
+                .map(|(owner, _)| owner)
+                .collect();
         assert_eq!(
             owners,
             vec![part_tid],
@@ -422,7 +436,8 @@ fun check() {
 /// top-level functions, matching `kotlinc 2.4.20`.
 #[test]
 fn source_top_level_facade_shadows_same_fqn_classpath_facade() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let jar_path = fixtures.join("kotlin-multifile-assertions.jar");
     let build_jars = || {
         let content = std::fs::read(&jar_path).expect("kotlin-multifile-assertions.jar");
@@ -506,7 +521,11 @@ fun deletedImported() {
 
         let decl_diags: Vec<_> = vlie_hir_queries::file_functions(db.db(), decl_sf)
             .into_iter()
-            .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+            .flat_map(|func| {
+                vlie_inference_bodies::inference(db.db(), func)
+                    .diagnostics
+                    .clone()
+            })
             .collect();
         assert!(
             decl_diags.is_empty(),
@@ -576,7 +595,11 @@ fun callLibraryBesideClassOnlySource() {
 
         let diags: Vec<_> = vlie_hir_queries::file_functions(db.db(), caller_sf)
             .into_iter()
-            .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+            .flat_map(|func| {
+                vlie_inference_bodies::inference(db.db(), func)
+                    .diagnostics
+                    .clone()
+            })
             .collect();
         assert!(
             diags.is_empty(),
@@ -612,7 +635,11 @@ fun callBothLibAndSource(): Int {
 
         let diags: Vec<_> = vlie_hir_queries::file_functions(db.db(), caller_sf)
             .into_iter()
-            .flat_map(|func| vlie_inference_bodies::inference(db.db(), func).diagnostics.clone())
+            .flat_map(|func| {
+                vlie_inference_bodies::inference(db.db(), func)
+                    .diagnostics
+                    .clone()
+            })
             .collect();
         assert!(
             diags.is_empty(),
@@ -649,7 +676,8 @@ fun checkAmbiguous() {
 }
 "#,
     );
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
     let mut jars = Vec::new();
     for jar_name in [
         "kotlin-multifile-assertions.jar",

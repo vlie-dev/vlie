@@ -6,10 +6,12 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
+use vlie_binary_declarations::kotlin_model::{
+    JvmMemberSignature, KotlinMemberInfo, KotlinPropertyRole,
+};
+use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
-use vlie_binary_declarations::kotlin_model::{JvmMemberSignature, KotlinMemberInfo, KotlinPropertyRole};
-use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 
 /// The type that declares a member, or the type itself.
 pub fn owner_of<'db>(symbol: &DefKind<'db>) -> Option<TypeId<'db>> {
@@ -71,7 +73,8 @@ pub fn declared_symbol<'db>(
     match vlie_declaration_index::declared_member(db, view, member.owner, member.index) {
         vlie_declaration_index::DeclaredMember::Type(tid) => DefKind::Type(tid),
         vlie_declaration_index::DeclaredMember::Member { owner, index } => {
-            match vlie_declaration_index::type_decl_in(db, view.declared(), owner).member(db, index) {
+            match vlie_declaration_index::type_decl_in(db, view.declared(), owner).member(db, index)
+            {
                 Some(found) => member_symbol(owner, &found),
                 None => *symbol,
             }
@@ -92,15 +95,17 @@ fn declared_in_kotlin_source(db: &dyn Db, tid: TypeId<'_>) -> bool {
 }
 
 /// The symbol of `owner`'s member `found`, by the kind its declaration has.
-pub fn member_symbol<'db>(owner: TypeId<'db>, found: &vlie_declaration_types::MemberDecl) -> DefKind<'db> {
+pub fn member_symbol<'db>(
+    owner: TypeId<'db>,
+    found: &vlie_declaration_types::MemberDecl,
+) -> DefKind<'db> {
     let id = MemberId::new(owner, found.member_index);
     match found.kind {
         vlie_declaration_types::MemberDeclKind::Method { .. } => DefKind::Function(id),
         vlie_declaration_types::MemberDeclKind::Constructor { .. } => DefKind::Constructor(id),
         vlie_declaration_types::MemberDeclKind::Property { .. } => DefKind::Property(id),
-        vlie_declaration_types::MemberDeclKind::Field { .. } | vlie_declaration_types::MemberDeclKind::EnumConstant => {
-            DefKind::Field(id)
-        }
+        vlie_declaration_types::MemberDeclKind::Field { .. }
+        | vlie_declaration_types::MemberDeclKind::EnumConstant => DefKind::Field(id),
     }
 }
 

@@ -83,8 +83,15 @@ fn run_rejects_zero_runs_and_zero_positions() {
         lsp: LspArgs,
     }
     let base = |runs: usize, positions: usize, gate: bool| {
-        let mut args = vec!["bench".to_owned(), "--project".to_owned(), "hikaricp".to_owned(),
-            "--runs".to_owned(), runs.to_string(), "--positions".to_owned(), positions.to_string()];
+        let mut args = vec![
+            "bench".to_owned(),
+            "--project".to_owned(),
+            "hikaricp".to_owned(),
+            "--runs".to_owned(),
+            runs.to_string(),
+            "--positions".to_owned(),
+            positions.to_string(),
+        ];
         if gate {
             args.push("--gate".to_owned());
         }

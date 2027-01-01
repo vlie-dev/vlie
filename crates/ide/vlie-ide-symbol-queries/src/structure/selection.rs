@@ -77,7 +77,8 @@ pub fn selection_ranges(
                 }
             };
             let offset = offset.min(root.text_range().end());
-            let token = vlie_parse_queries::positioning::token_at_offset(&root, offset).right_biased();
+            let token =
+                vlie_parse_queries::positioning::token_at_offset(&root, offset).right_biased();
             let mut node = match &token {
                 Some(token) => {
                     if !token.kind().is_trivia() || is_comment(token.kind()) {

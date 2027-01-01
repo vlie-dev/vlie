@@ -161,7 +161,8 @@ pub(super) fn related_members<'db>(
             return found;
         }
     }
-    let candidates: Vec<_> = if let Some(items) = vlie_hir_queries::local_or_anon_members(db, owner) {
+    let candidates: Vec<_> = if let Some(items) = vlie_hir_queries::local_or_anon_members(db, owner)
+    {
         items
             .iter()
             .enumerate()

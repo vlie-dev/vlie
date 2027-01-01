@@ -10,9 +10,11 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_core::Language;
-use vlie_item_tree::decl_syntax::{annotation_nodes, class_parameter_annotation_nodes, parameter_nodes};
-use vlie_item_tree::{ClassParameterRole, ImportItem};
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::decl_syntax::{
+    annotation_nodes, class_parameter_annotation_nodes, parameter_nodes,
+};
+use vlie_item_tree::{ClassParameterRole, ImportItem};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind;

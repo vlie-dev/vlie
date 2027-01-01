@@ -36,8 +36,9 @@ states:
 - `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and
   `SerialMemberCheck` for `J31003`–`J31014` and `J31017`–`J31019` in
   `crates/analysis/vlie-analysis-declarations-java/src/serial.rs`).
-- `vlie-inference-bodies` (`crates/infer/vlie-inference-diagnostics/src/serial_access.rs`
-  for `J31015`–`J31016`).
+- `vlie-inference-bodies`
+  (`crates/infer/vlie-inference-diagnostics/src/serial_access.rs` for
+  `J31015`–`J31016`).
 
 ## Scope
 
@@ -71,8 +72,8 @@ The whole-catalog contract is defined in `SPC-1000`.
   can fire multiple codes; a record's `writeReplace` and `readResolve`
   are checked as well.
 - **Inference post-pass (`vlie-inference-bodies`):**
-  `crates/infer/vlie-inference-diagnostics/src/serial_access.rs` emits `J31015`
-  (under `-Xlint:serial`) and `J31016` (under
+  `crates/infer/vlie-inference-diagnostics/src/serial_access.rs` emits
+  `J31015` (under `-Xlint:serial`) and `J31016` (under
   `-XDwarnOnAccessToMembers`, which also enables `serial`).
 
 ## Behaviour
@@ -314,9 +315,9 @@ otherwise the functional interface type inferred for the lambda; classes
 declared inside a serializable lambda check their bodies in the lambda's
 context, matching javac's copied class environment (REQ-6811). A member
 selection (`o.f` or `o.m`) fires at its `.`. Level: Warning. Stage: type
-inference post-pass (`vlie-inference-bodies`). Lint: `serial` (off by default).
-javac ref: `compiler.warn.access.to.member.from.serializable.lambda`.
-Message:
+inference post-pass (`vlie-inference-bodies`). Lint: `serial` (off by
+default). javac ref:
+`compiler.warn.access.to.member.from.serializable.lambda`. Message:
 `"This serializable lambda uses '{0}', a member of a platform package that isn't public, which deserializing it may not reach. Use a public member, or make the lambda not serializable."`
 
 ### J31016 AccessToMemberFromSerializableElement

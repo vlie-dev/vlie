@@ -42,8 +42,8 @@ pub fn use_fixture_archives(db: &mut TestDb) {
 /// If a fixture archive cannot be read.
 pub fn use_archives(db: &mut TestDb, paths: impl IntoIterator<Item = PathBuf>) {
     let entry = |path: PathBuf| {
-        let hash = vlie_runtime::hash_archive(&path)
-            .expect("invariant: test fixture archive is readable");
+        let hash =
+            vlie_runtime::hash_archive(&path).expect("invariant: test fixture archive is readable");
         JarEntry::new(path, *hash.as_bytes())
     };
     let jars: Vec<JarEntry> = paths.into_iter().map(entry).collect();

@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::{FileId, Language};
+use vlie_item_tree::{
+    DeclarationNodeTable, FileAstId, Item, MemberItem, declaration_node, declaration_nodes,
+    extract_item_tree,
+};
 use vlie_parse_queries::{AstNode, ParseMode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
-use vlie_item_tree::{DeclarationNodeTable, FileAstId, Item, MemberItem, declaration_node, declaration_nodes, extract_item_tree};
 
 fn root(text: &str, language: Language) -> SyntaxNode {
     match language {
@@ -140,9 +143,7 @@ fn malformed_fields_keep_following_declaration_ids_aligned() {
                 .members
                 .iter()
                 .find_map(|member| match member {
-                    MemberItem::Method(method) if method.name.as_str() == "after" => {
-                        Some(method)
-                    }
+                    MemberItem::Method(method) if method.name.as_str() == "after" => Some(method),
                     _ => None,
                 })
                 .expect("recovery should preserve the following method");

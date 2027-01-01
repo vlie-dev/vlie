@@ -690,7 +690,8 @@ pub(super) fn enrich_members_with_relocations(
                     &member.name,
                     &member.jvm_descriptor,
                 );
-                member.visibility = vlie_binary_declarations::class_stub::Visibility::from_kotlin(func.visibility);
+                member.visibility =
+                    vlie_binary_declarations::class_stub::Visibility::from_kotlin(func.visibility);
                 member.modality = stub_modality(func.modality);
                 member.nullability = type_nullability(&func.return_type);
                 let params = jvm_param_nullability(&func);
@@ -1009,11 +1010,16 @@ fn add_property(
     // The property's JVM type is the getter's return type, or the backing
     // field's type when there is no getter, such as for `const val`.
     let typed_by = getter.or(backing_field);
-    let (return_type, deprecation) =
-        typed_by.map_or((None, vlie_binary_declarations::class_stub::Deprecation::None), |i| {
+    let (return_type, deprecation) = typed_by.map_or(
+        (
+            None,
+            vlie_binary_declarations::class_stub::Deprecation::None,
+        ),
+        |i| {
             let m = &stub.members[i];
             (m.signature.return_type.clone(), m.deprecation)
-        });
+        },
+    );
     for (slot, role) in [
         (getter, KotlinPropertyRole::Getter),
         (setter, KotlinPropertyRole::Setter),
@@ -1151,7 +1157,8 @@ pub(super) fn enrich_constructors_with_relocations(
                 .flatten()
             }
         };
-        let visibility = vlie_binary_declarations::class_stub::Visibility::from_kotlin(ctor.visibility);
+        let visibility =
+            vlie_binary_declarations::class_stub::Visibility::from_kotlin(ctor.visibility);
         match index {
             Some(i) => {
                 claimed[i] = true;

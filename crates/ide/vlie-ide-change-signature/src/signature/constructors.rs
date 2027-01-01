@@ -321,7 +321,8 @@ fn calls_implicitly(
             .into_iter()
             .find(|&func| {
                 vlie_hir_queries::is_default_constructor(db, func)
-                    && vlie_hir_queries::body_base_offset(db, func) == declaration.text_range().start()
+                    && vlie_hir_queries::body_base_offset(db, func)
+                        == declaration.text_range().start()
             })
     };
     func.and_then(|func| implicit_super(db, func))

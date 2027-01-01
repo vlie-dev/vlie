@@ -18,6 +18,7 @@ use vlie_inference_candidate_mapping_kotlin::candidate_preparation::CalledValue;
 use vlie_inference_candidate_mapping_kotlin::candidate_preparation::extension_receiver_types;
 use vlie_inference_candidate_mapping_kotlin::candidate_preparation::select_through_receiver;
 use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates;
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_inference_context::utils::record_postponed_bindings;
@@ -35,7 +36,6 @@ use vlie_inference_receiver_lookup::call_site::is_callback_argument;
 use vlie_inference_receiver_lookup::call_site::is_infix_call_expr;
 use vlie_inference_receiver_lookup::call_site::package_segments;
 use vlie_inference_receiver_lookup::call_site::record_kotlin_argument_facts;
-use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates;
 use vlie_inference_type_attribution::invocation_types::is_extension_function;
 use vlie_inference_type_attribution::invocation_types::is_lexical_function_value;
 use vlie_inference_type_attribution::invocation_types::nested_class_of_name;

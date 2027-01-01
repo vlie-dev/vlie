@@ -13,10 +13,10 @@ use vlie_analysis_declarations_java::{
     checked, class_kind, construction, context, exceptions, generics, redeclaration, resolution,
     serial, unused_imports,
 };
-use vlie_analysis_documentation_java::doc_comment;
 use vlie_analysis_declarations_kotlin::semantic as kotlin_declarations;
-use vlie_analysis_inheritance_kotlin::semantic as kotlin_inheritance;
+use vlie_analysis_documentation_java::doc_comment;
 use vlie_analysis_inheritance_java::{inheritance, name_clash};
+use vlie_analysis_inheritance_kotlin::semantic as kotlin_inheritance;
 use vlie_analysis_modules::modules;
 use vlie_analysis_types_java::{
     auxiliary, class_file_access, compatibility, declared_types, identity, lambda_params,

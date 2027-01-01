@@ -5,9 +5,7 @@
 //! and file times.
 
 use super::build::{COMPILE_RECORDS, ModelLifecycle, model_lifecycle};
-use super::lifecycle_tests::{
-    archive, calls, effective_pom, fake_project, ran_test_compile,
-};
+use super::lifecycle_tests::{archive, calls, effective_pom, fake_project, ran_test_compile};
 use super::*;
 
 /// A built reactor of two aggregators, the root and `g`, and two modules:

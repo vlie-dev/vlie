@@ -177,10 +177,7 @@ pub fn trim_margin(text: &JvmString, prefix: &JvmString) -> Option<Constant> {
 
 /// Evaluates `kotlin.text` unary string intrinsics gated by
 /// `LanguageFeature.IntrinsicConstEvaluation`, for a string that is kept.
-pub fn string_intrinsic_unary(
-    canonical_name: &str,
-    receiver: &Constant,
-) -> Option<Constant> {
+pub fn string_intrinsic_unary(canonical_name: &str, receiver: &Constant) -> Option<Constant> {
     let Constant::String(text) = receiver else {
         return None;
     };

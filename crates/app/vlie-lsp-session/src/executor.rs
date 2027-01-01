@@ -75,17 +75,16 @@ pub fn register(router: &mut crate::router::Router<ServerState>) {
     jobs::register(router);
 }
 pub use self::reruns::{
-    PendingTurn, Rebuilds, indexed, indexing_failed, resume_waiting,
-    workspace_turn,
+    PendingTurn, Rebuilds, indexed, indexing_failed, resume_waiting, workspace_turn,
 };
 use self::resuming::Resume;
 pub use self::resuming::{Resuming, Snapshots};
-use vlie_lsp_scheduling::superseding::{CancelHandle, Ticket};
 use crate::cancellation::revision_cancelled;
-use vlie_lsp_scheduling::snapshots::SnapshotGuard;
 use crate::server::ServerState;
 use vlie_lsp_scheduling::execution::{Run, Started, analysis_scheduler, submit, unwound};
 use vlie_lsp_scheduling::revisions::Reruns;
+use vlie_lsp_scheduling::snapshots::SnapshotGuard;
+use vlie_lsp_scheduling::superseding::{CancelHandle, Ticket};
 
 /// What a run hands its analysis thread with its work and snapshot: the
 /// cancellation a newer request for the same document trips (REQ-1355),
@@ -313,8 +312,8 @@ where
 
 #[cfg(test)]
 pub mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use gen_lsp_types::Uri;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use vlie_core::FileId;
     use vlie_lsp_scheduling::superseding::Superseding;
     use vlie_lsp_tests::scheduling::{holding, occupied};

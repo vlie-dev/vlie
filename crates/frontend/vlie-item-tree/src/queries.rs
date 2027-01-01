@@ -244,7 +244,6 @@ mod tests {
     use vlie_core::ContentHash;
     use vlie_salsa::{Language, SourceFile, VlieDatabase};
 
-
     /// REQ-3001: the tree locates a declaration by its `FileAstId` alone. A
     /// syntax node can't cross a query boundary, and a source offset moves
     /// with every edit above it, which would break the tree's equality
@@ -266,22 +265,6 @@ mod tests {
             );
         }
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     #[test]
     fn adopt_shared_item_tree_rebases_file_id_and_matches_fresh_parse() {
@@ -319,5 +302,4 @@ mod tests {
         assert_eq!(adopted.file, file_b);
         assert_eq!(*adopted, *fresh_b);
     }
-
 }

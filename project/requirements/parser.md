@@ -996,7 +996,8 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs,
+- tests:
+  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs,
   tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
@@ -1662,7 +1663,8 @@ field initializers.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,
   tests/layers/cst/kotlin/unit_kotlin_diet_secondary_constructor_body_becomes_stub.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_property_setter_becomes_stub.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_property_initializer_becomes_stub.kt,
@@ -1824,7 +1826,8 @@ declared in a body.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
+- tests:
+  [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
   tests/crates/vlie-hir-tests/tests/it/lower_misc_tests.rs,
   tests/crates/vlie-hir-tests/tests/it/main.rs]
 
@@ -1962,7 +1965,8 @@ declarations.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
+- tests:
+  [crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_annotations.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_destructuring.rs,
   tests/crates/vlie-testsuite/tests/layers.rs,
@@ -1994,7 +1998,8 @@ destructuring patterns.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
+- tests:
+  [crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs]
 
 Corpus extraction MUST recognize `// MODULE:`, `// FILE:` and `//FILE:`
 sections, assign each unit a distinct name and its own language, and
@@ -2095,7 +2100,8 @@ the glued identifier run without an unrelated cascade.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
+- tests:
+  [tests/crates/vlie-parser-tests/tests/it/kotlin_syntax_checks/version_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,

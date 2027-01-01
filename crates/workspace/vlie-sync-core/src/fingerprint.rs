@@ -10,9 +10,9 @@ use std::path::Path;
 use vlie_core::KotlinVersion;
 
 use super::config::ProjectConfig;
-use vlie_sync_inputs::hashes::collect_build_file_hashes;
 use super::jdk;
 use super::options::{BuildTool, SyncError, SyncOptions};
+use vlie_sync_inputs::hashes::collect_build_file_hashes;
 
 /// The blake3 digest of [`Inputs`]. Sibling worktrees that agree on all of
 /// them share one fingerprint.

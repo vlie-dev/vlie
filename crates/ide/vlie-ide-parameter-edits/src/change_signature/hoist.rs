@@ -152,9 +152,12 @@ fn leaves_type_open(evaluation: &Evaluation<'_>, call: &SyntaxNode) -> bool {
         return false;
     };
     let decl = crate::navigation::type_decl(db, access.view, member.owner);
-    let constructs = decl
-        .member(db, member.index)
-        .is_some_and(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }));
+    let constructs = decl.member(db, member.index).is_some_and(|m| {
+        matches!(
+            m.kind,
+            vlie_declaration_types::MemberDeclKind::Constructor { .. }
+        )
+    });
     let open: Vec<String> = if constructs {
         decl.type_params(db)
             .iter()

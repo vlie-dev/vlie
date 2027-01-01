@@ -22,10 +22,10 @@ use std::cmp::Ordering;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassItem, ClassKind, Item, ItemTree, MemberItem, Modifiers, Visibility};
 use vlie_declaration_types::ItemLoc;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::FunctionLoc;
+use vlie_item_tree::{ClassItem, ClassKind, Item, ItemTree, MemberItem, Modifiers, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
@@ -157,7 +157,10 @@ pub(super) struct StackFrame<'db> {
 }
 
 impl<'db> Warning<'db> {
-    fn is_suppressed(&self, suppressions: &[vlie_analysis_suppression::suppression::Suppression]) -> bool {
+    fn is_suppressed(
+        &self,
+        suppressions: &[vlie_analysis_suppression::suppression::Suppression],
+    ) -> bool {
         let kind = DiagnosticKind::PossibleThisEscape;
         self.stack.iter().rev().any(|frame| {
             frame.suppressible

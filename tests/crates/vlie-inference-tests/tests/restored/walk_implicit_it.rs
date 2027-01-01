@@ -16,7 +16,12 @@ fn informs_target_handles_2000_nested_blocks_without_stack_overflow() {
     let (sf, file_id) = db.add_kotlin("fun f() {}");
     db.seal_workspace();
     let db_ref = db.db();
-    let func = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let mut bwsm = (*vlie_hir_queries::function_body(db_ref, func)).clone();
 
     let mut literal_cur = bwsm.body.exprs.alloc(Expr::Literal(Literal {

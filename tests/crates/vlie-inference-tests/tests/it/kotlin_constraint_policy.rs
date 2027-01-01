@@ -147,7 +147,9 @@ fn kotlin_fixation_constrains_other_nested_variables() {
     session.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!session.inconsistent);
     assert_eq!(
@@ -725,9 +727,7 @@ fn captured_nullable_projection_against_nullable_var_satisfies_non_null_bound() 
         solve_case(u_n, true),
         (
             false,
-            Some(vlie_type_hierarchy::kotlin_nullability::definitely_non_null(
-                db, view, u_ty
-            ))
+            Some(vlie_type_hierarchy::kotlin_nullability::definitely_non_null(db, view, u_ty))
         )
     );
     assert_eq!(solve_case(v_n, true), (false, Some(v_ty)));
@@ -749,7 +749,8 @@ fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradic
     let db = db.db();
     let view = ClassViewKey::POOL;
     let lookup = |name| {
-        vlie_declaration_index::resolve_type_id_in_view(db, view, "", name).expect("class declared in TestDb")
+        vlie_declaration_index::resolve_type_id_in_view(db, view, "", name)
+            .expect("class declared in TestDb")
     };
     let animal = Type::new(
         db,
@@ -817,7 +818,9 @@ fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradic
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!sess.inconsistent);
     assert_eq!(sess.var(a).and_then(|v| v.instantiation), Some(animal));
@@ -829,7 +832,9 @@ fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradic
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!sess.inconsistent);
     assert_eq!(
@@ -846,7 +851,9 @@ fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradic
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(sess.inconsistent);
 
@@ -857,7 +864,9 @@ fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradic
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!sess.inconsistent);
     assert_eq!(sess.var(eq).and_then(|v| v.instantiation), Some(cap_animal));
@@ -881,7 +890,9 @@ fn kotlin_policy_approximates_top_level_and_nested_captures_and_checks_contradic
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!sess.inconsistent);
     assert_eq!(sess.var(up).and_then(|v| v.instantiation), Some(dog));
@@ -917,7 +928,9 @@ fn kotlin_only_input_types_rejects_widened_common_supertype() {
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(sess.inconsistent);
 
@@ -930,7 +943,9 @@ fn kotlin_only_input_types_rejects_widened_common_supertype() {
     sess.solve(
         db,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!sess.inconsistent);
     assert_eq!(sess.var(u).and_then(|v| v.instantiation), Some(animal));
@@ -973,7 +988,9 @@ fn kotlin_only_input_types_rejects_widened_common_supertype() {
     sess.solve(
         db2,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(!sess.inconsistent);
     assert_eq!(sess.var(ok).and_then(|v| v.instantiation), Some(p));
@@ -988,7 +1005,9 @@ fn kotlin_only_input_types_rejects_widened_common_supertype() {
     sess.solve(
         db2,
         &KotlinPolicy,
-        vlie_inference_constraints::CompletionMode::Kotlin(vlie_inference_constraints::KotlinCompletionMode::Full),
+        vlie_inference_constraints::CompletionMode::Kotlin(
+            vlie_inference_constraints::KotlinCompletionMode::Full,
+        ),
     );
     assert!(sess.inconsistent);
 }

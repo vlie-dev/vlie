@@ -94,7 +94,11 @@ fn named_fragment(names: &[&str], package: Option<&[u8]>, classes: &[&[u8]]) -> 
 }
 
 fn package(names: &[&str], payload: &[u8], flavor: Flavor) -> Result<Fragment, ProtoError> {
-    parse_fragment(&named_fragment(names, Some(payload), &[]), flavor, Some("p.FKt"))
+    parse_fragment(
+        &named_fragment(names, Some(payload), &[]),
+        flavor,
+        Some("p.FKt"),
+    )
 }
 
 fn class_type(index: u64) -> Vec<u8> {
@@ -117,20 +121,39 @@ fn package_function(names: &[&str], function: &[u8], flavor: Flavor) -> ClassStu
 }
 
 fn function<'a>(stub: &'a ClassStub, name: &str) -> &'a KotlinFunction {
-    stub.members.iter().find_map(|member| {
-        member.kotlin_info.as_ref()?.function().filter(|f| f.name == name)
-    }).expect("decoded function")
+    stub.members
+        .iter()
+        .find_map(|member| {
+            member
+                .kotlin_info
+                .as_ref()?
+                .function()
+                .filter(|f| f.name == name)
+        })
+        .expect("decoded function")
 }
 
 fn property<'a>(stub: &'a ClassStub, name: &str) -> &'a KotlinProperty {
-    stub.members.iter().find_map(|member| {
-        member.kotlin_info.as_ref()?.property().filter(|p| p.name == name)
-    }).expect("decoded property")
+    stub.members
+        .iter()
+        .find_map(|member| {
+            member
+                .kotlin_info
+                .as_ref()?
+                .property()
+                .filter(|p| p.name == name)
+        })
+        .expect("decoded property")
 }
 
 #[test]
 fn metadata_qualified_names_require_valid_parent_indices() {
-    let bytes = fragment(&["a", "B"], &[(-2, 0, 0), (-1, 1, 0)], None, &[&[24, 0], &[24, 1]]);
+    let bytes = fragment(
+        &["a", "B"],
+        &[(-2, 0, 0), (-1, 1, 0)],
+        None,
+        &[&[24, 0], &[24, 1]],
+    );
     let decoded = parse_fragment(&bytes, Flavor::Builtins, None).unwrap();
     assert_eq!(decoded.classes.len(), 1);
     assert_eq!(decoded.classes[0].fqn, "B");
@@ -138,7 +161,12 @@ fn metadata_qualified_names_require_valid_parent_indices() {
 
 #[test]
 fn a_cyclic_qualified_name_chain_fails() {
-    let bytes = fragment(&["a", "B"], &[(0, 0, 0), (-1, 1, 0)], None, &[&[24, 0], &[24, 1]]);
+    let bytes = fragment(
+        &["a", "B"],
+        &[(0, 0, 0), (-1, 1, 0)],
+        None,
+        &[&[24, 0], &[24, 1]],
+    );
     let decoded = parse_fragment(&bytes, Flavor::Builtins, None).unwrap();
     assert_eq!(decoded.classes.len(), 1);
     assert_eq!(decoded.classes[0].fqn, "B");
@@ -161,13 +189,19 @@ fn metadata_field_counts_are_bounded() {
     let mut message = [16, 0].repeat(1 << 20);
     assert!(package(&[], &message, Flavor::Klib).is_ok());
     message.extend_from_slice(&[16, 0]);
-    assert_eq!(package(&[], &message, Flavor::Klib).unwrap_err(), ProtoError::TooManyFields);
+    assert_eq!(
+        package(&[], &message, Flavor::Klib).unwrap_err(),
+        ProtoError::TooManyFields
+    );
 
     let mut class = vec![24, 0];
     field_msg(7, &vec![0; 1 << 20], &mut class);
     field_msg(7, &[0], &mut class);
     let bytes = named_fragment(&["p.C"], None, &[&class]);
-    assert_eq!(parse_fragment(&bytes, Flavor::Klib, None).unwrap_err(), ProtoError::TooManyFields);
+    assert_eq!(
+        parse_fragment(&bytes, Flavor::Klib, None).unwrap_err(),
+        ProtoError::TooManyFields
+    );
 }
 
 #[test]
@@ -175,7 +209,10 @@ fn metadata_rejects_out_of_range_field_numbers() {
     for field in [0, 1 << 29] {
         let mut message = Vec::new();
         field_varint(field, 3, &mut message);
-        assert_eq!(package(&[], &message, Flavor::Klib).unwrap_err(), ProtoError::InvalidField(u64::from(field)));
+        assert_eq!(
+            package(&[], &message, Flavor::Klib).unwrap_err(),
+            ProtoError::InvalidField(u64::from(field))
+        );
     }
     let mut message = Vec::new();
     field_varint((1 << 29) - 1, 3, &mut message);
@@ -185,12 +222,18 @@ fn metadata_rejects_out_of_range_field_numbers() {
 
 #[test]
 fn a_truncated_length_is_an_error() {
-    assert_eq!(parse_fragment(&[0x0a, 0x05, 0x01], Flavor::Klib, None).unwrap_err(), ProtoError::Truncated);
+    assert_eq!(
+        parse_fragment(&[0x0a, 0x05, 0x01], Flavor::Klib, None).unwrap_err(),
+        ProtoError::Truncated
+    );
 }
 
 #[test]
 fn an_overlong_varint_is_an_error() {
-    assert_eq!(parse_fragment(&[0xff; 12], Flavor::Klib, None).unwrap_err(), ProtoError::VarintOverflow);
+    assert_eq!(
+        parse_fragment(&[0xff; 12], Flavor::Klib, None).unwrap_err(),
+        ProtoError::VarintOverflow
+    );
 }
 
 #[test]
@@ -206,23 +249,40 @@ fn a_ten_byte_varint_cannot_exceed_u64() {
     field_msg(2, &argument, &mut annotation);
     let mut class = vec![24, 0];
     field_msg(25, &annotation, &mut class);
-    let decoded = parse_fragment(&named_fragment(&["p.C", "value"], None, &[&class]), Flavor::Klib, None).unwrap();
+    let decoded = parse_fragment(
+        &named_fragment(&["p.C", "value"], None, &[&class]),
+        Flavor::Klib,
+        None,
+    )
+    .unwrap();
     let info = decoded.classes[0].kotlin_info.as_ref().unwrap();
-    assert_eq!(info.annotations[0].arguments[0].1, KotlinAnnotationValue::Long(i64::MIN));
+    assert_eq!(
+        info.annotations[0].arguments[0].1,
+        KotlinAnnotationValue::Long(i64::MIN)
+    );
 
     bytes[9] = 2;
-    assert_eq!(parse_fragment(&bytes, Flavor::Klib, None).unwrap_err(), ProtoError::VarintOverflow);
+    assert_eq!(
+        parse_fragment(&bytes, Flavor::Klib, None).unwrap_err(),
+        ProtoError::VarintOverflow
+    );
     bytes[..9].fill(0x80);
     let mut length = vec![0x0a];
     length.extend(bytes);
-    assert_eq!(parse_fragment(&length, Flavor::Klib, None).unwrap_err(), ProtoError::VarintOverflow);
+    assert_eq!(
+        parse_fragment(&length, Flavor::Klib, None).unwrap_err(),
+        ProtoError::VarintOverflow
+    );
 }
 
 #[test]
 fn a_huge_length_does_not_overflow() {
     let mut data = vec![0x0a];
     varint(u64::MAX, &mut data);
-    assert_eq!(parse_fragment(&data, Flavor::Klib, None).unwrap_err(), ProtoError::Truncated);
+    assert_eq!(
+        parse_fragment(&data, Flavor::Klib, None).unwrap_err(),
+        ProtoError::Truncated
+    );
 }
 
 #[test]
@@ -235,14 +295,20 @@ fn a_cyclic_type_table_is_bounded() {
     let mut payload = Vec::new();
     field_msg(30, &table, &mut payload);
     field_msg(3, &function, &mut payload);
-    assert_eq!(package(&["a.B", "f"], &payload, Flavor::Jvm).unwrap_err(), ProtoError::TooDeep);
+    assert_eq!(
+        package(&["a.B", "f"], &payload, Flavor::Jvm).unwrap_err(),
+        ProtoError::TooDeep
+    );
 }
 
 #[test]
 fn first_nullable_rejects_a_length_delimited_field() {
     let mut payload = Vec::new();
     field_msg(30, &[0x12, 0], &mut payload);
-    assert_eq!(package(&[], &payload, Flavor::Jvm).unwrap_err(), ProtoError::WireType { field: 2, wire: 2 });
+    assert_eq!(
+        package(&[], &payload, Flavor::Jvm).unwrap_err(),
+        ProtoError::WireType { field: 2, wire: 2 }
+    );
 }
 
 #[test]
@@ -259,7 +325,10 @@ fn metadata_repeated_type_messages_have_a_byte_limit() {
     for _ in 0..16_384 {
         field_msg(3, &function, &mut payload);
     }
-    assert_eq!(package(&["p.C", "f"], &payload, Flavor::Klib).unwrap_err(), ProtoError::TypeTableTooLarge);
+    assert_eq!(
+        package(&["p.C", "f"], &payload, Flavor::Klib).unwrap_err(),
+        ProtoError::TypeTableTooLarge
+    );
 }
 
 #[test]
@@ -273,7 +342,10 @@ fn first_nullable_marks_the_tail_of_the_table() {
     field_msg(30, &table, &mut payload);
     field_msg(3, &[16, 1, 56, 0], &mut payload);
     field_msg(3, &[16, 2, 56, 1], &mut payload);
-    let stub = package(&["a.B", "first", "tail"], &payload, Flavor::Jvm).unwrap().facade.unwrap();
+    let stub = package(&["a.B", "first", "tail"], &payload, Flavor::Jvm)
+        .unwrap()
+        .facade
+        .unwrap();
     assert!(!function(&stub, "first").return_type.nullable);
     assert!(function(&stub, "tail").return_type.nullable);
 }
@@ -283,8 +355,17 @@ fn constructor_flags_follow_the_shared_visibility_field() {
     let mut class = vec![24, 0];
     field_msg(8, &[8, (1 << 4) | (3 << 1)], &mut class);
     field_msg(8, &[8, 0], &mut class);
-    let decoded = parse_fragment(&named_fragment(&["p.C"], None, &[&class]), Flavor::Builtins, None).unwrap();
-    let ctors: Vec<_> = decoded.classes[0].members.iter().filter_map(|m| m.kotlin_info.as_ref()?.constructor()).collect();
+    let decoded = parse_fragment(
+        &named_fragment(&["p.C"], None, &[&class]),
+        Flavor::Builtins,
+        None,
+    )
+    .unwrap();
+    let ctors: Vec<_> = decoded.classes[0]
+        .members
+        .iter()
+        .filter_map(|m| m.kotlin_info.as_ref()?.constructor())
+        .collect();
     assert_eq!(ctors.len(), 2);
     assert!(ctors[0].is_secondary);
     assert_eq!(ctors[0].visibility, KotlinVisibility::Public);
@@ -302,11 +383,21 @@ fn class_mapper_matches_kotlin() {
         ("kotlin.collections.MutableList", "Ljava/util/List;"),
         ("kotlin.collections.Map$Entry", "Ljava/util/Map$Entry;"),
         ("kotlin.Function1", "Lkotlin/jvm/functions/Function1;"),
-        ("kotlin.Int$Companion", "Lkotlin/jvm/internal/IntCompanionObject;"),
+        (
+            "kotlin.Int$Companion",
+            "Lkotlin/jvm/internal/IntCompanionObject;",
+        ),
         ("a.b.Outer$Inner", "La/b/Outer$Inner;"),
     ] {
-        let stub = package_function(&[name, "f"], &function_message(1, &class_type(0)), Flavor::Jvm);
-        assert_eq!(function(&stub, "f").jvm_signature.as_ref().unwrap().desc, format!("(){descriptor}"));
+        let stub = package_function(
+            &[name, "f"],
+            &function_message(1, &class_type(0)),
+            Flavor::Jvm,
+        );
+        assert_eq!(
+            function(&stub, "f").jvm_signature.as_ref().unwrap().desc,
+            format!("(){descriptor}")
+        );
     }
 }
 
@@ -329,7 +420,12 @@ fn a_nullable_type_parameter_type_decodes() {
     field_msg(5, &[8, 0, 16, 0], &mut class);
     field_msg(5, &[8, 1, 16, 1], &mut class);
     field_msg(9, &f, &mut class);
-    let decoded = parse_fragment(&named_fragment(&names, None, &[&class]), Flavor::Builtins, None).unwrap();
+    let decoded = parse_fragment(
+        &named_fragment(&names, None, &[&class]),
+        Flavor::Builtins,
+        None,
+    )
+    .unwrap();
     let func = function(&decoded.classes[0], "get");
     assert_eq!(func.name, "get");
     assert!(func.return_type.nullable);
@@ -401,7 +497,10 @@ fn declaration_types_parameters_and_flags_survive_decoding() {
     let decoded = parse_fragment(&bytes, Flavor::Jvm, Some("p.FKt")).unwrap();
     let facade = decoded.facade.as_ref().unwrap();
     let fun = function(facade, "f");
-    assert_eq!(fun.annotations[0].arguments[0].1, KotlinAnnotationValue::Byte(5));
+    assert_eq!(
+        fun.annotations[0].arguments[0].1,
+        KotlinAnnotationValue::Byte(5)
+    );
     for flag in [
         KotlinModifiers::INFIX,
         KotlinModifiers::TAILREC,
@@ -414,8 +513,7 @@ fn declaration_types_parameters_and_flags_survive_decoding() {
     assert!(fun.context_receivers.is_empty());
     assert!(fun.value_parameters[0].crossinline && fun.value_parameters[0].declares_default);
     assert!(
-        fun.value_parameters[1].noinline
-            && fun.value_parameters[1].vararg_element_type.is_some()
+        fun.value_parameters[1].noinline && fun.value_parameters[1].vararg_element_type.is_some()
     );
     assert!(fun.return_type.definitely_non_null);
     assert!(fun.return_type.flexible_upper_bound.is_some());
@@ -424,8 +522,18 @@ fn declaration_types_parameters_and_flags_survive_decoding() {
         KotlinClassifier::TypeAlias(_)
     ));
     let alias = &facade.kotlin_info.as_ref().unwrap().type_aliases[0];
-    assert_eq!(alias.expanded_type.as_ref().unwrap(), &fun.context_parameters[0].ty);
-    assert_eq!(decoded.classes[0].kotlin_info.as_ref().unwrap().sealed_subclasses, ["p.Child"]);
+    assert_eq!(
+        alias.expanded_type.as_ref().unwrap(),
+        &fun.context_parameters[0].ty
+    );
+    assert_eq!(
+        decoded.classes[0]
+            .kotlin_info
+            .as_ref()
+            .unwrap()
+            .sealed_subclasses,
+        ["p.Child"]
+    );
 }
 
 #[test]
@@ -445,17 +553,11 @@ fn non_conclusion_effect_condition_kind_maps_to_other() {
     let mut standard = Vec::new();
     field_varint(1, 2, &mut standard); // RETURNS_NOT_NULL
     field_msg(3, &cond, &mut standard);
-    assert_eq!(
-        read(&standard),
-        KotlinEffectKind::ReturnsNotNull
-    );
+    assert_eq!(read(&standard), KotlinEffectKind::ReturnsNotNull);
 
     let mut reversed = standard;
     field_varint(5, 1, &mut reversed); // RETURNS_CONDITION
-    assert_eq!(
-        read(&reversed),
-        KotlinEffectKind::Other(1)
-    );
+    assert_eq!(read(&reversed), KotlinEffectKind::Other(1));
 }
 
 #[test]
@@ -520,10 +622,19 @@ fn hidden_api_version_requirements_decode_from_table() {
     field_msg(32, &req_table, &mut pkg);
 
     let decoded = package(&names, &pkg, Flavor::Jvm).unwrap().facade.unwrap();
-    assert_eq!(function(&decoded, names[1]).hidden_api_since, Some((2, 4, 1)));
+    assert_eq!(
+        function(&decoded, names[1]).hidden_api_since,
+        Some((2, 4, 1))
+    );
     assert_eq!(function(&decoded, names[2]).hidden_api_since, None);
-    assert_eq!(property(&decoded, names[3]).hidden_api_since, Some((2, 0, 20)));
-    assert_eq!(decoded.kotlin_info.as_ref().unwrap().type_aliases[0].hidden_api_since, Some((2, 4, 1)));
+    assert_eq!(
+        property(&decoded, names[3]).hidden_api_since,
+        Some((2, 0, 20))
+    );
+    assert_eq!(
+        decoded.kotlin_info.as_ref().unwrap().type_aliases[0].hidden_api_since,
+        Some((2, 4, 1))
+    );
 
     // Class and constructor `version_requirement` fields.
     let mut ctor = Vec::new();
@@ -533,22 +644,24 @@ fn hidden_api_version_requirements_decode_from_table() {
     field_msg(8, &ctor, &mut cls);
     field_varint(31, 2, &mut cls);
     field_msg(32, &req_table, &mut cls);
-    let decoded = parse_fragment(&named_fragment(&names, None, &[&cls]), Flavor::Jvm, None).unwrap();
+    let decoded =
+        parse_fragment(&named_fragment(&names, None, &[&cls]), Flavor::Jvm, None).unwrap();
     let decoded_cls = &decoded.classes[0];
-    assert_eq!(decoded_cls.kotlin_info.as_ref().unwrap().hidden_api_since, Some((2, 4, 1)));
-    let ctor = decoded_cls.members.iter().find_map(|m| m.kotlin_info.as_ref()?.constructor()).unwrap();
+    assert_eq!(
+        decoded_cls.kotlin_info.as_ref().unwrap().hidden_api_since,
+        Some((2, 4, 1))
+    );
+    let ctor = decoded_cls
+        .members
+        .iter()
+        .find_map(|m| m.kotlin_info.as_ref()?.constructor())
+        .unwrap();
     assert_eq!(ctor.hidden_api_since, Some((2, 0, 20)));
 }
 
 #[test]
 fn property_accessor_annotations_decode_across_flavors() {
-    let names = [
-        "kotlin.Int",
-        "prop",
-        "kotlin.SinceKotlin",
-        "version",
-        "2.1",
-    ];
+    let names = ["kotlin.Int", "prop", "kotlin.SinceKotlin", "version", "2.1"];
     let mut val_msg = Vec::new();
     field_varint(1, 8, &mut val_msg); // STRING
     field_varint(5, 4, &mut val_msg); // "2.1"
@@ -609,7 +722,18 @@ fn value_parameter(name: u64, ty: &[u8], function: &mut Vec<u8>) {
 
 #[test]
 fn metadata_uses_reference_array_elements_and_nonvoid_fields() {
-    let names = ["kotlin.Int", "kotlin.Array", "kotlin.IntArray", "kotlin.Unit", "f", "unit", "a", "b", "c", "d"];
+    let names = [
+        "kotlin.Int",
+        "kotlin.Array",
+        "kotlin.IntArray",
+        "kotlin.Unit",
+        "f",
+        "unit",
+        "a",
+        "b",
+        "c",
+        "d",
+    ];
     let int = class_type(0);
     let ints = argument_type(1, 2, &int);
     let projected = argument_type(1, 0, &int);
@@ -629,13 +753,31 @@ fn metadata_uses_reference_array_elements_and_nonvoid_fields() {
     field_msg(100, &[10, 0], &mut prop);
     let mut payload = Vec::new();
     field_msg(4, &prop, &mut payload);
-    let stub = package(&names, &payload, Flavor::Jvm).unwrap().facade.unwrap();
-    assert_eq!(property(&stub, "unit").jvm.field.as_ref().unwrap().desc, "Lkotlin/Unit;");
+    let stub = package(&names, &payload, Flavor::Jvm)
+        .unwrap()
+        .facade
+        .unwrap();
+    assert_eq!(
+        property(&stub, "unit").jvm.field.as_ref().unwrap().desc,
+        "Lkotlin/Unit;"
+    );
 }
 
 #[test]
 fn default_method_desc_handles_suspend_nullable_primitives_and_arrays() {
-    let names = ["kotlin.Int", "kotlin.String", "kotlin.Array", "kotlin.Unit", "kotlin.coroutines.SuspendFunction1", "f", "a", "b", "c", "d", "e"];
+    let names = [
+        "kotlin.Int",
+        "kotlin.String",
+        "kotlin.Array",
+        "kotlin.Unit",
+        "kotlin.coroutines.SuspendFunction1",
+        "f",
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+    ];
     let mut nullable_int = class_type(0);
     field_varint(3, 1, &mut nullable_int);
     let string = class_type(1);
@@ -655,11 +797,16 @@ fn default_method_desc_handles_suspend_nullable_primitives_and_arrays() {
     let mut f = function_message(5, &unit);
     value_parameter(6, &string, &mut f);
     let stub = package_function(&names, &f, Flavor::Jvm);
-    assert_eq!(function(&stub, "f").jvm_signature.as_ref().unwrap().desc, "(Ljava/lang/String;)V");
+    assert_eq!(
+        function(&stub, "f").jvm_signature.as_ref().unwrap().desc,
+        "(Ljava/lang/String;)V"
+    );
 }
 
 fn jvm_metadata(names: &[&str], types: &[u8], kind: i32, body: &[u8]) -> ClassStub {
-    use vlie_metadata_kotlin::kotlin_metadata::{MetadataAnnotation, enrich_class_stub_with_kotlin_metadata_with_discarded};
+    use vlie_metadata_kotlin::kotlin_metadata::{
+        MetadataAnnotation, enrich_class_stub_with_kotlin_metadata_with_discarded,
+    };
 
     let mut data = vec![0]; // UTF8 mode marker.
     varint(types.len() as u64, &mut data);
@@ -701,7 +848,10 @@ fn the_jvm_name_resolver_applies_records() {
     let pool = ["", "a/Outer$Inner", "b/X$Y", "f"];
     for (index, expected) in [(0, "kotlin.Int"), (1, "a.Outer$Inner"), (2, "b.X$Y")] {
         let stub = jvm_function(&pool, &types, 3, &class_type(index));
-        assert_eq!(function(&stub, "f").return_type.class_name(), Some(expected));
+        assert_eq!(
+            function(&stub, "f").return_type.class_name(),
+            Some(expected)
+        );
     }
     let mut transforms = Vec::new();
     record(&mut transforms, &[(4, 1), (4, 8), (5, 58), (5, 47), (3, 2)]);
@@ -731,17 +881,26 @@ fn decode_type_populates_raw_class_id_only_for_dollar_names() {
     let names = ["p/Outer.Inner", "p/Outer$1.Inner$2", "p/Foo$Bar", "f"];
     let ordinary = jvm_function(&names, &[], 3, &class_type(0));
     let ty = &function(&ordinary, "f").return_type;
-    assert_eq!(ty.classifier, KotlinClassifier::Class("p.Outer$Inner".into()));
+    assert_eq!(
+        ty.classifier,
+        KotlinClassifier::Class("p.Outer$Inner".into())
+    );
     assert_eq!(ty.raw_class_id(), None);
     assert!(std::mem::size_of::<KotlinTypeProjection>() <= 128);
 
     let nested = jvm_function(&names, &[], 3, &class_type(1));
     let ty = &function(&nested, "f").return_type;
-    assert_eq!(ty.classifier, KotlinClassifier::Class("p.Outer$1$Inner$2".into()));
+    assert_eq!(
+        ty.classifier,
+        KotlinClassifier::Class("p.Outer$1$Inner$2".into())
+    );
     assert_eq!(ty.raw_class_id(), Some("p/Outer$1.Inner$2"));
 
     let alias = jvm_function(&names, &[], 3, &[96, 2]);
     let ty = &function(&alias, "f").return_type;
-    assert_eq!(ty.classifier, KotlinClassifier::TypeAlias("p.Foo$Bar".into()));
+    assert_eq!(
+        ty.classifier,
+        KotlinClassifier::TypeAlias("p.Foo$Bar".into())
+    );
     assert_eq!(ty.raw_class_id(), Some("p/Foo$Bar"));
 }

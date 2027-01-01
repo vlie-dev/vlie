@@ -4,9 +4,9 @@
 mod tests {
     use std::path::PathBuf;
     use vlie_project_model::wrapper::BuildSystem;
-    use vlie_sync_core::{CaptureMode, ProjectConfig, SyncOptions};
     use vlie_sync_core::capture::{self, CapturedModel};
     use vlie_sync_core::capture_policy::{Uncaptured, last_capture_mode, record, with_capture};
+    use vlie_sync_core::{CaptureMode, ProjectConfig, SyncOptions};
 
     /// REQ-6951: a sync with capture off makes no capture kit, whether or
     /// not the caller handed it one, so no plugin is built and no compile is

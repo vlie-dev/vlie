@@ -18,14 +18,14 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
 use vlie_core::{ContentHash, FileId};
-use vlie_sync_dispatch::config::MAX_SCRIPT_TICKS;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_runtime::evaluation::EvalMode;
 use vlie_salsa::Db;
 use vlie_script::{
     Arguments, Attached, Invocation, Limits, PackagedScriptInfo, PackagedScripts, RunOutput,
     Script, ScriptError, Snapshot,
 };
-use vlie_ide_edit::transaction::RefactoringTransaction;
+use vlie_sync_dispatch::config::MAX_SCRIPT_TICKS;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace_extensions::PackagedScript;
 
@@ -57,7 +57,8 @@ pub fn read_script_file(root: &Path, path: &Path, directory: &Path) -> Result<Sc
     let workspace = root
         .canonicalize()
         .map_err(|e| format!("cannot resolve workspace directory {}: {e}", root.display()))?;
-    if (confined || file.starts_with(&workspace)) && !vlie_sync_dispatch::is_workspace_trusted(root) {
+    if (confined || file.starts_with(&workspace)) && !vlie_sync_dispatch::is_workspace_trusted(root)
+    {
         return Err(format!(
             "{} is in this workspace, which isn't trusted, so it doesn't run; run 'vlie sync \
              --trust' to trust it",
@@ -356,7 +357,8 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
-                formats: vlie_sync_dispatch::FormatConfigs::new(config_path).map_err(CheckError::from)?,
+                formats: vlie_sync_dispatch::FormatConfigs::new(config_path)
+                    .map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: false,
                 editor: None,
@@ -399,7 +401,8 @@ impl ScriptWorkspace {
             check: CheckSettings {
                 project_root: loaded.project_root,
                 config_path: config_path.map(Path::to_path_buf),
-                formats: vlie_sync_dispatch::FormatConfigs::new(config_path).map_err(CheckError::from)?,
+                formats: vlie_sync_dispatch::FormatConfigs::new(config_path)
+                    .map_err(CheckError::from)?,
                 jobs: loaded.jobs,
                 is_base: true,
                 editor: None,

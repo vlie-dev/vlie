@@ -73,7 +73,9 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
     );
     assert!(matches!(
         check_res,
-        Err(CheckError::Config(vlie_sync_dispatch::ConfigError::Toml { .. }))
+        Err(CheckError::Config(
+            vlie_sync_dispatch::ConfigError::Toml { .. }
+        ))
     ));
     assert_eq!(check_warnings, [expected.as_str()]);
 
@@ -112,7 +114,9 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
     );
     assert!(matches!(
         watch_res,
-        Err(WatchError::Config(vlie_sync_dispatch::ConfigError::Toml { .. }))
+        Err(WatchError::Config(
+            vlie_sync_dispatch::ConfigError::Toml { .. }
+        ))
     ));
     let watch_stderr = String::from_utf8(watch_stderr).unwrap();
     assert!(

@@ -14,9 +14,9 @@
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::DeclarationNodeTable;
-use vlie_extension_declarations::extensions::ClassFact;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_extension_declarations::extensions::ClassFact;
+use vlie_item_tree::DeclarationNodeTable;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 

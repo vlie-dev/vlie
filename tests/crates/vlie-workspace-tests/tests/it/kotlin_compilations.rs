@@ -253,7 +253,10 @@ fn kotlin_jvm_target_8_reads_toolchain_jdk_not_java_release() {
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(Path::to_path_buf)
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
@@ -390,7 +393,10 @@ fn kotlin_jdk_release_restricts_kotlin_without_affecting_java() {
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(Path::to_path_buf)
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
@@ -506,7 +512,10 @@ fn kotlin_nested_supertype_absent_at_java_release_resolves_through_kotlin_platfo
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(Path::to_path_buf)
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
@@ -599,7 +608,10 @@ fn kotlin_missing_java_home_release_falls_back_to_host_platform_in_pool() {
     use std::path::Path;
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(Path::to_path_buf)
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
@@ -712,7 +724,10 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
     use std::path::{Path, PathBuf};
     use vlie_diagnostics::{DiagnosticKind, Severity};
 
-    let Some(host_image) = vlie_binary_archives::detect_jdk().path().map(Path::to_path_buf) else {
+    let Some(host_image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(Path::to_path_buf)
+    else {
         vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
         return;
     };

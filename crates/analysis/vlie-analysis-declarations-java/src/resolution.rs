@@ -5,8 +5,8 @@
 //! declaration that resolves to nothing.
 
 use smol_str::SmolStr;
-use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
@@ -184,7 +184,8 @@ fn report_qualified(
                 owner = declared;
                 continue;
             }
-            let inherited = vlie_name_resolution::inherited_nested_types_in(cx.db(), cx.view(), owner, key);
+            let inherited =
+                vlie_name_resolution::inherited_nested_types_in(cx.db(), cx.view(), owner, key);
             match inherited.as_slice() {
                 [] => {
                     // A supertype that doesn't resolve could declare it.

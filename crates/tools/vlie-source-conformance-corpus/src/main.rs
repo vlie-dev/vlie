@@ -10,8 +10,8 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-use vlie_source_conformance_corpus::corpus;
 use vlie_real_project_corpus::check_corpus;
+use vlie_source_conformance_corpus::corpus;
 
 use std::process::ExitCode;
 

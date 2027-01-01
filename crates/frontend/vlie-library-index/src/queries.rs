@@ -15,17 +15,17 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
 
-use vlie_binary_archives::automatic_module::JarModule;
-use vlie_class_file::class_references::ClassReferences;
-use vlie_binary_declarations::class_stub::{ClassStub, UnreadableClass};
 use crate::disk_cache::{self, default_cache_dir};
-use vlie_binary_archives::jar::{
-    JarClassIndex, JarReadError, JarReader, KotlinFacades, MAX_ENTRY_BYTES, read_bounded,
-};
 use crate::library_callables::CallablesBuilder;
 use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
 use crate::stub_memo::{Decoded, stub_memo};
 use crate::symbol_cache::ArchiveValue;
+use vlie_binary_archives::automatic_module::JarModule;
+use vlie_binary_archives::jar::{
+    JarClassIndex, JarReadError, JarReader, KotlinFacades, MAX_ENTRY_BYTES, read_bounded,
+};
+use vlie_binary_declarations::class_stub::{ClassStub, UnreadableClass};
+use vlie_class_file::class_references::ClassReferences;
 use vlie_core::{ContentHash, FileStamp, SERVICE_DESCRIPTOR_PREFIX, classpath_service_name};
 use vlie_runtime::archive_memo::ArchiveMemo;
 
@@ -267,7 +267,8 @@ fn read_stub(
             // toolchain JDK. Their header version is an artifact of the host
             // `ct.sym`, not a bytecode version javac rejects or warns on
             // (BUG-1011, REQ-9472).
-            if vlie_binary_archives::jar::is_ct_sym_path(reader.path) && path_str.ends_with(".sig") {
+            if vlie_binary_archives::jar::is_ct_sym_path(reader.path) && path_str.ends_with(".sig")
+            {
                 stub.read_notes.major = 0;
                 stub.read_notes.minor = 0;
             }
@@ -372,7 +373,8 @@ fn jar_module_once(path: &Path, hash: [u8; 16], release: Option<u16>) -> Option<
     MEMO.get_or_init_if(
         (fingerprint, hash),
         || {
-            let (module, identity) = vlie_binary_archives::automatic_module::identified_jar_module(path, release);
+            let (module, identity) =
+                vlie_binary_archives::automatic_module::identified_jar_module(path, release);
             (module.map(Arc::new), matches_identity(hash, identity))
         },
         |(_, current)| *current,
@@ -421,7 +423,8 @@ fn services_once(path: &Path, hash: [u8; 16]) -> Arc<Services> {
     MEMO.get_or_init_if(
         (fingerprint, hash),
         || {
-            let Ok((archive, identity)) = vlie_binary_archives::jar::open_archive_identified(path) else {
+            let Ok((archive, identity)) = vlie_binary_archives::jar::open_archive_identified(path)
+            else {
                 return (Arc::default(), false);
             };
             (
@@ -821,7 +824,9 @@ pub fn jar_callable_index<'db>(
 fn jar_may_hold_callables<'db>(db: &'db dyn Db, jar: JarId<'db>) -> bool {
     let path = jar.path(db);
     let archive = Path::new(path.as_str());
-    if (is_jimage_path(archive) || vlie_binary_archives::jar::is_ct_sym_path(archive)) && !archive.is_dir() {
+    if (is_jimage_path(archive) || vlie_binary_archives::jar::is_ct_sym_path(archive))
+        && !archive.is_dir()
+    {
         return false;
     }
     let (classes, state) = jar_class_index_view(db, jar);
@@ -1537,7 +1542,10 @@ struct ClassReader<'a> {
 
 enum ClassSource {
     JImage(Arc<vlie_binary_archives::jimage::JImage>),
-    Jar(Box<JarReader<vlie_binary_archives::jar::JarBytes>>, Option<ContentHash>),
+    Jar(
+        Box<JarReader<vlie_binary_archives::jar::JarBytes>>,
+        Option<ContentHash>,
+    ),
     /// A class directory snapshot can verify each class by its own bytes.
     Directory(Option<Arc<DirectorySnapshot>>),
 }
@@ -1720,10 +1728,9 @@ pub fn jdk_has_class_at(
         cached_jar_class_index(&entry.path, entry.hash, Some(release))
     } else if entry.jdk_platform {
         let dir = entry.path.parent()?;
-        match classpath
-            .iter()
-            .find(|jar| vlie_binary_archives::jar::is_ct_sym_path(&jar.path) && jar.path.parent() == Some(dir))
-        {
+        match classpath.iter().find(|jar| {
+            vlie_binary_archives::jar::is_ct_sym_path(&jar.path) && jar.path.parent() == Some(dir)
+        }) {
             Some(jar) => cached_jar_class_index(&jar.path, jar.hash, Some(release)),
             None => index_from_path(&dir.join("ct.sym"), Some(release)),
         }
@@ -1919,7 +1926,8 @@ pub(crate) mod tests {
         INSTALL.call_once(|| {
             tracing::subscriber::set_global_default(
                 tracing_subscriber::registry().with(DecodeObserver),
-            ).expect("install decoder observer");
+            )
+            .expect("install decoder observer");
         });
     }
 
@@ -1929,16 +1937,27 @@ pub(crate) mod tests {
     struct DecodeObserver;
 
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for DecodeObserver {
-        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
             let field = match event.metadata().target() {
                 "vlie_class_file::decode" => "hash",
                 _ => return,
             };
             struct Visitor<'a>(&'a str);
             impl tracing::field::Visit for Visitor<'_> {
-                fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
                     if field.name() == self.0 {
-                        *DECODE_EVENTS.lock().entry(format!("{value:?}")).or_default() += 1;
+                        *DECODE_EVENTS
+                            .lock()
+                            .entry(format!("{value:?}"))
+                            .or_default() += 1;
                     }
                 }
             }
@@ -1951,8 +1970,6 @@ pub(crate) mod tests {
         let hash = ContentHash::of_bytes(bytes).to_string();
         DECODE_EVENTS.lock().get(&hash).copied().unwrap_or_default()
     }
-
-
 
     #[test]
     fn transient_index_failures_share_the_warning_for_one_path() {
@@ -2227,11 +2244,7 @@ pub(crate) mod tests {
             lookup_class_stub(&db, jar, InternedPath::new(&db, SmolStr::from(path)))
                 .expect("the class parses")
         };
-        let parses = || {
-            classes
-                .each_ref()
-                .map(|class| parse_count(class))
-        };
+        let parses = || classes.each_ref().map(|class| parse_count(class));
 
         assert_eq!(parses(), [0, 0, 0, 0]);
         look_up(&paths[0]);
@@ -2633,5 +2646,4 @@ mod class_directory {
         let persisted = crate::disk_cache::read_archive_index(&hash, Some(8));
         assert!(persisted.is_none_or(|index| index == cold));
     }
-
 }

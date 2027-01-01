@@ -5,18 +5,18 @@
 
 use std::path::Path;
 #[cfg(unix)]
-use std::process::Command;
-#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
+use std::process::Command;
 
 #[cfg(unix)]
 use super::fixture::{
     archive, calls, effective_pom, fake_project, generated_sources, ran_test_compile,
 };
 use super::sync_maven;
-use vlie_sync_core::SyncOptions;
 #[cfg(unix)]
 use vlie_sync_core::SyncError;
+use vlie_sync_core::SyncOptions;
 use vlie_sync_core::config::ClasspathItem;
 
 /// REQ-9504: a single-module project built since it last changed gets no
@@ -45,7 +45,10 @@ fn the_model_is_read_in_one_maven_run() {
     assert_eq!(runs.len(), 1, "{log}");
     assert!(runs[0].starts_with("help:effective-pom"), "{log}");
     assert!(runs[0].contains("dependency:list"), "{log}");
-    assert!(runs[0].contains("-Dmaven.build.cache.enabled=false"), "{log}");
+    assert!(
+        runs[0].contains("-Dmaven.build.cache.enabled=false"),
+        "{log}"
+    );
 }
 
 /// REQ-9511, REQ-9516: a project that was never built generates its

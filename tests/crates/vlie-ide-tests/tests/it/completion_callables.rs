@@ -80,9 +80,10 @@ fn a_safe_call_offers_extensions_on_a_non_null_receiver() {
     let user = "package app\nfun f(text: String?) {\n    text?.\n}\n";
     let found = complete(&[EXTENSIONS, user], "text?.");
     assert!(
-        found.items.iter().any(|item| {
-            item.label == "shout" && item.import.as_deref() == Some("ext.shout")
-        }),
+        found
+            .items
+            .iter()
+            .any(|item| { item.label == "shout" && item.import.as_deref() == Some("ext.shout") }),
         "{:?}",
         labels(&found)
     );

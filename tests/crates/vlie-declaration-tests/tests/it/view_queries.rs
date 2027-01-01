@@ -6,7 +6,11 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use vlie_declaration_index::{ClassViewKey, companion_type_id, companion_type_id_in, declared_nested_type_id_in, enclosing_class_type_id_in, enclosing_instance_class, enclosing_instance_class_in, resolve_type_id_in_view, type_decl_in};
+use vlie_declaration_index::{
+    ClassViewKey, companion_type_id, companion_type_id_in, declared_nested_type_id_in,
+    enclosing_class_type_id_in, enclosing_instance_class, enclosing_instance_class_in,
+    resolve_type_id_in_view, type_decl_in,
+};
 use vlie_declaration_types::SupertypeTypeArg;
 use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FqName, JarEntry, Language, TestDb};
 
@@ -490,8 +494,13 @@ fn classpath_package_members_skips_multifile_facade_dispatcher() {
     db.seal_workspace();
 
     let db = db.db();
-    let members: Vec<_> =
-        vlie_declaration_index::classpath_package_members(db, ClassViewKey::POOL, "lib.flow", "flowOf").collect();
+    let members: Vec<_> = vlie_declaration_index::classpath_package_members(
+        db,
+        ClassViewKey::POOL,
+        "lib.flow",
+        "flowOf",
+    )
+    .collect();
     assert_eq!(
         members.len(),
         2,
@@ -666,9 +675,12 @@ fn a_projected_member_maps_to_its_kotlin_declaration() {
 /// owners. This test exercises the linked Kotlin JVM projection provider.
 #[test]
 fn method_type_param_owner_returns_none_for_missing_or_error_class_and_maps_kotlin_facade() {
+    use vlie_declaration_index::{
+        classpath_type_id, method_type_param_owner, source_facade, source_method_type_param_owner,
+        type_decl,
+    };
     use vlie_declaration_types::{ItemLoc, MemberDeclKind};
     use vlie_item_tree::Name;
-    use vlie_declaration_index::{classpath_type_id, method_type_param_owner, source_facade, source_method_type_param_owner, type_decl};
     use vlie_salsa::{DeclOrigin, TypeId};
 
     let mut fixture = TestDb::new();

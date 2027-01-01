@@ -145,7 +145,8 @@ fn a_class_is_found_in_module_directives() {
     let module = "module m {\n    uses p.A;\n    provides p.A with p.A;\n}\n";
     let (_, id) = db.add_file_at("module-info.java", module, vlie_salsa::Language::Java);
     db.seal_workspace();
-    let symbol = vlie_ide_symbol_queries::navigation::symbol_at(db.db(), class, at(text, "A", 0)).unwrap();
+    let symbol =
+        vlie_ide_symbol_queries::navigation::symbol_at(db.db(), class, at(text, "A", 0)).unwrap();
     let found = find_references(db.db(), &symbol, false);
     assert_eq!(
         found
@@ -420,7 +421,8 @@ fn every_operator_form_references_its_function() {
                     .map(|r| (r.file, r.range.start(), r.kind))
                     .collect();
                 assert_eq!(from_operator, expected, "{function}");
-                let found = vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, offset);
+                let found =
+                    vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, offset);
                 let [vlie_ide_symbol_queries::Destination::Workspace(target)] = &found[..] else {
                     panic!("{function}: {found:?}");
                 };
@@ -516,10 +518,11 @@ fn a_constructor_is_found_at_the_new_expressions_that_call_it() {
         [(id, at(text, "P(1, 2)", 0), ReferenceKind::Read)]
     );
     let two = symbol_at(db.db(), file, at(text, "P(int x, int y)", 0)).unwrap();
-    let callers: Vec<String> = vlie_ide_navigation_targets::navigation_ext::incoming_calls(db.db(), &two)
-        .into_iter()
-        .map(|call| call.item.name.to_string())
-        .collect();
+    let callers: Vec<String> =
+        vlie_ide_navigation_targets::navigation_ext::incoming_calls(db.db(), &two)
+            .into_iter()
+            .map(|call| call.item.name.to_string())
+            .collect();
     assert_eq!(callers, ["f"]);
 }
 
@@ -539,7 +542,11 @@ fn a_kotlin_property_is_found_at_its_java_accessor_calls() {
         .map(|(_, start, _)| start)
         .collect();
     assert_eq!(found, [at(java, "setSize", 0), at(java, "getSize", 0)]);
-    let back = vlie_ide_navigation_targets::navigation_ext::definition(db.db(), java_file, at(java, "getSize", 0));
+    let back = vlie_ide_navigation_targets::navigation_ext::definition(
+        db.db(),
+        java_file,
+        at(java, "getSize", 0),
+    );
     assert!(
         matches!(&back[..], [vlie_ide_symbol_queries::Destination::Workspace(t)] if t.focus_range.start() == at(kt, "size", 0)),
         "{back:?}"
@@ -586,7 +593,12 @@ pub(super) fn definition_at(
     needle: &str,
     nth: usize,
 ) -> Option<TextSize> {
-    match &vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, at(text, needle, nth))[..] {
+    match &vlie_ide_navigation_targets::navigation_ext::definition(
+        db.db(),
+        file,
+        at(text, needle, nth),
+    )[..]
+    {
         [vlie_ide_symbol_queries::Destination::Workspace(t)] => Some(t.focus_range.start()),
         _ => None,
     }
@@ -630,7 +642,8 @@ fn definition_on_a_java_setter_call_lands_on_the_kotlin_property() {
         definition_at(&db, java_file, java, "clear", 0),
         Some(at(kt, "clear", 0))
     );
-    let hover = vlie_ide_declaration_rendering::hover(db.db(), java_file, at(java, "setSize", 0)).unwrap();
+    let hover =
+        vlie_ide_declaration_rendering::hover(db.db(), java_file, at(java, "setSize", 0)).unwrap();
     assert!(
         hover.markdown.contains("void setSize(int"),
         "{}",
@@ -719,7 +732,11 @@ fn a_java_call_reaches_every_part_of_a_multifile_facade() {
     let (java_file, _) = db.add_java(java);
     db.seal_workspace();
     for (name, file, text) in [("first", a_id, &a), ("second", b_id, &b)] {
-        let found = vlie_ide_navigation_targets::navigation_ext::definition(db.db(), java_file, at(java, name, 0));
+        let found = vlie_ide_navigation_targets::navigation_ext::definition(
+            db.db(),
+            java_file,
+            at(java, name, 0),
+        );
         assert!(
             matches!(&found[..], [vlie_ide_symbol_queries::Destination::Workspace(t)]
                     if t.file == file && t.focus_range.start() == at(text, name, 0)),
@@ -1059,8 +1076,11 @@ fn java_to_kotlin_override_references_and_implementations_in_shared_platform_com
     let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
     db.db_mut().set_file_compilations(table);
 
-    let impls =
-        vlie_ide_symbol_queries::implementation::implementation(db.db(), java_file, at(java, "run", 0));
+    let impls = vlie_ide_symbol_queries::implementation::implementation(
+        db.db(),
+        java_file,
+        at(java, "run", 0),
+    );
     assert!(
         impls.iter().any(|t| t.file == kt_id),
         "Go to Implementation on Java Runnable.run must include Kotlin Job.run: {impls:?}"

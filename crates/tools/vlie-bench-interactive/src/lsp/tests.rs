@@ -496,4 +496,3 @@ fn readiness_fails_on_persistent_cancellation_or_other_errors() {
         }
     }
 }
-

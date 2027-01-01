@@ -53,12 +53,12 @@ states:
 
 ## Status
 
-| Field                    | Value                                                                                                                                                                                                                                                    |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                    | Partially implemented                                                                                                                                                                                                                                    |
+| Field                    | Value                                                                                                                                                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                    | Partially implemented                                                                                                                                                                                                                                               |
 | Owning crate and modules | `vlie-inference-bodies`: `walk/candidate.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/java_call.rs`, `walk/call.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/resolve.rs`, `walk/solve.rs`, `walk/expr.rs` |
-| Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                                                                                           |
-| Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                                                                                          |
+| Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                                                                                                      |
+| Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                                                                                                     |
 
 Java call inference, JLS §15.12.2 phased overload selection, Kotlin
 scope-level overload selection, uniform invocation signatures across
@@ -216,15 +216,16 @@ All HIR- and syntax-shaped call preparation—candidate lookup,
 argument-to-parameter pairing, Kotlin trailing-lambda alignment,
 extension receiver checks, diamond candidates, deferred-lambda
 scheduling, and method-reference shaping—stays in
-`crates/infer/vlie-inference-bodies/src/` before entering `walk/solve.rs` and
-`crates/infer/vlie-inference-constraints/src/`. Shaping is not pushed into
-`InferencePolicy` because policies govern bound reduction, scheduling,
-and resolution without viewing HIR, keeping `infer/` free of
-syntax-shaped cases. Method references are not desugared to lambdas
-because a reference names a declaration whose own parameters and
-unbound-receiver arity shift drive `REQ-2310` and `REQ-2311`. Cost: call
-shaping stays large across `walk/{call,java_call,func}.rs` and debugging
-a call spans both the walk and the solver.
+`crates/infer/vlie-inference-bodies/src/` before entering
+`walk/solve.rs` and `crates/infer/vlie-inference-constraints/src/`.
+Shaping is not pushed into `InferencePolicy` because policies govern
+bound reduction, scheduling, and resolution without viewing HIR, keeping
+`infer/` free of syntax-shaped cases. Method references are not
+desugared to lambdas because a reference names a declaration whose own
+parameters and unbound-receiver arity shift drive `REQ-2310` and
+`REQ-2311`. Cost: call shaping stays large across
+`walk/{call,java_call,func}.rs` and debugging a call spans both the walk
+and the solver.
 
 ## Behaviour
 
@@ -823,10 +824,11 @@ source function of another file is no candidate.
   before falling back to scope-based resolution (REQ-2300, REQ-2320).
   Simple-name calls inside a local or anonymous class to its own
   declared methods read signatures via
-  `vlie_hir_queries::local_or_anon_member_method` (including generic methods),
-  and a local class constructor's explicit or implicit `super(...)` call
-  resolves its superclass through `supertypes::local_supertypes`, which
-  keeps the type arguments of its clause.
+  `vlie_hir_queries::local_or_anon_member_method` (including generic
+  methods), and a local class constructor's explicit or implicit
+  `super(...)` call resolves its superclass through
+  `supertypes::local_supertypes`, which keeps the type arguments of its
+  clause.
 - After Java overload selection, `infer_call_combine` checks whether the
   selected method needs an instance. A simple call uses the nearest
   enclosing class that declares or inherits the method. A type qualifier
@@ -907,14 +909,14 @@ source function of another file is no candidate.
   excludes Java `static` fields and Java and Kotlin enum entries on
   instance receivers (`is_static_value`, under
   `FieldScope::InstanceOnly` in `vlie-inference-bodies` and
-  `ClosureFieldScope::InstanceOnly` in `vlie-name-resolution`), so such a member
-  neither hides an inherited instance field nor shadows a synthetic
-  property or extension property while static type qualifiers and Java
-  lookups retain full field access. A decoded Kotlin property takes
-  precedence over its same-named JVM backing field for Kotlin receiver
-  access, including the visibility check and recorded member identity.
-  Across a Kotlin receiver's supertypes and across all member classes of
-  a multi-bound type parameter or smart-cast intersection, an
+  `ClosureFieldScope::InstanceOnly` in `vlie-name-resolution`), so such
+  a member neither hides an inherited instance field nor shadows a
+  synthetic property or extension property while static type qualifiers
+  and Java lookups retain full field access. A decoded Kotlin property
+  takes precedence over its same-named JVM backing field for Kotlin
+  receiver access, including the visibility check and recorded member
+  identity. Across a Kotlin receiver's supertypes and across all member
+  classes of a multi-bound type parameter or smart-cast intersection, an
   inaccessible Java field (source or bytecode) never hides an accessible
   inherited Kotlin property of the same name, while a declared Java
   instance field still hides an inherited Java field of its name. For
@@ -983,15 +985,15 @@ source function of another file is no candidate.
   annotation family in SPC-0500), bytecode (`ACC_VARARGS` read into both
   `MemberKind::Method::is_vararg` and
   `MemberKind::Constructor::is_vararg` in
-  `vlie-library-index/src/class_parser.rs` and mapped to `Modifiers::VARARG` in
-  `vlie-declaration-index/src/decl_provider.rs`), and Kotlin's JVM projection
-  (`jvm_projection.rs`) model varargs parameters as a
-  `Modifiers::VARARG`-flagged `TypeRef::Array` (`T[]`), not bare `T`.
-  Modeling Java `T...` as flagged `T[]` allows overload resolution to
-  expand the varargs tail (`T` per element) and accept a direct `T[]`
-  argument while distinguishing `T...` from plain `T[]` strictly through
-  `Modifiers::VARARG` rather than a trailing-array heuristic (REQ-2346,
-  REQ-7911). By contrast, Kotlin's declared view
+  `vlie-library-index/src/class_parser.rs` and mapped to
+  `Modifiers::VARARG` in `vlie-declaration-index/src/decl_provider.rs`),
+  and Kotlin's JVM projection (`jvm_projection.rs`) model varargs
+  parameters as a `Modifiers::VARARG`-flagged `TypeRef::Array` (`T[]`),
+  not bare `T`. Modeling Java `T...` as flagged `T[]` allows overload
+  resolution to expand the varargs tail (`T` per element) and accept a
+  direct `T[]` argument while distinguishing `T...` from plain `T[]`
+  strictly through `Modifiers::VARARG` rather than a trailing-array
+  heuristic (REQ-2346, REQ-7911). By contrast, Kotlin's declared view
   (`collector/kotlin/decl.rs`) keeps `Modifiers::VARARG` on the
   unwrapped element type `T` (matching `Candidate::params`).
 - **Propagation and consumer invariants**:
@@ -1258,7 +1260,8 @@ compatibility (JLS §15.12.2.1):
 ### Java single-pass `CallSelection` and diamond creations
 
 Every Java invocation computes overload resolution once as a
-`CallSelection` (`crates/infer/vlie-inference-invocation-java/src/invocation_checks.rs`)
+`CallSelection`
+(`crates/infer/vlie-inference-invocation-java/src/invocation_checks.rs`)
 consumed by both typing and diagnosis:
 
 - **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):**

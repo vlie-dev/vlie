@@ -74,10 +74,20 @@ const MODULE_THEMES: &[(&str, &[&str])] = &[
 /// Whether `krate` is an analysis crate whose source paths `MODULE_THEMES`
 /// maps to diagnostic themes.
 fn is_analysis_crate(krate: &str) -> bool {
-    matches!(krate, "vlie-name-resolution" | "vlie-name-completion" | "vlie-source-index" | "vlie-statement-flow" | "vlie-constant-evaluation" | "vlie-type-model" | "vlie-workspace-type-index" | "vlie-extension-declarations")
-        || krate.starts_with("vlie-analysis")
+    matches!(
+        krate,
+        "vlie-name-resolution"
+            | "vlie-name-completion"
+            | "vlie-source-index"
+            | "vlie-statement-flow"
+            | "vlie-constant-evaluation"
+            | "vlie-type-model"
+            | "vlie-workspace-type-index"
+            | "vlie-extension-declarations"
+    ) || krate.starts_with("vlie-analysis")
         || krate.starts_with("vlie-cfg-")
-        || krate.starts_with("vlie-declaration") || krate.starts_with("vlie-item-")
+        || krate.starts_with("vlie-declaration")
+        || krate.starts_with("vlie-item-")
         || krate.starts_with("vlie-hir-")
         || krate.starts_with("vlie-inference-")
         || krate.starts_with("vlie-type-")
@@ -346,7 +356,12 @@ mod tests {
 
     #[test]
     fn a_core_change_samples_every_theme_and_runs_the_pipeline_tree() {
-        let chosen = chosen(&["crates/frontend/vlie-type-model/src/lib.rs"], true, "", "");
+        let chosen = chosen(
+            &["crates/frontend/vlie-type-model/src/lib.rs"],
+            true,
+            "",
+            "",
+        );
         assert_eq!(chosen.len(), 2 * PER_THEME + 40);
         for largest in ["Typed_39.java", "Cast_39.kt"] {
             assert!(chosen.iter().any(|path| path.ends_with(largest)));

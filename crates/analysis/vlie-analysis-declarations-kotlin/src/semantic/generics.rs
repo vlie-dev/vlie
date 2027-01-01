@@ -11,9 +11,9 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;
-use vlie_item_tree::{TypeRef, Variance};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::SubtypeChecker;
+use vlie_item_tree::{TypeRef, Variance};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
@@ -27,8 +27,10 @@ mod bounds;
 mod parameter_uses;
 
 pub use bounds::KotlinTypeParamBoundErrorsCheck;
-pub use parameter_uses::{KotlinCompanionExtensionReceiverCheck, KotlinTypeParameterInCatchClauseCheck};
 pub(super) use parameter_uses::companion_receiver_type_parameter;
+pub use parameter_uses::{
+    KotlinCompanionExtensionReceiverCheck, KotlinTypeParameterInCatchClauseCheck,
+};
 
 /// A bare `Applied` type for `tid` with no type arguments — enough for a
 /// subtype comparison against a class-kind bound.
@@ -697,7 +699,8 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
             .and_then(|inner| {
-                if let TypeRef::Named { name, .. } = vlie_item_tree::kotlin_type_ref(&inner).unannotated()
+                if let TypeRef::Named { name, .. } =
+                    vlie_item_tree::kotlin_type_ref(&inner).unannotated()
                 {
                     Some(SmolStr::new(name.as_str()))
                 } else {

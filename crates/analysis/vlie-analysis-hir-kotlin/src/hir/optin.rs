@@ -8,15 +8,15 @@ mod aliases;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
-use vlie_item_tree::decl_syntax::kotlin_node_annotations;
-use vlie_item_tree::{Annotation, TypeRef, queries::item_tree};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::DeclKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{DefKind, Expr, ExprId, HirNode};
+use vlie_item_tree::decl_syntax::kotlin_node_annotations;
+use vlie_item_tree::{Annotation, TypeRef, queries::item_tree};
+use vlie_name_resolution::{FileImportMap, resolve_type_ref_to_id};
 use vlie_parse_queries::AstNode;
 use vlie_parse_queries::ast::kotlin::KtName;
-use vlie_name_resolution::{FileImportMap, resolve_type_ref_to_id};
 use vlie_salsa::{Db, DeclOrigin, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;
@@ -441,7 +441,10 @@ fn resolved_source_level(
         };
         let decl = vlie_declaration_index::type_decl_from(db, loc.file, member.owner);
         let field = decl.member(db, member.index)?;
-        if matches!(field.kind, vlie_declaration_types::MemberDeclKind::EnumConstant) {
+        if matches!(
+            field.kind,
+            vlie_declaration_types::MemberDeclKind::EnumConstant
+        ) {
             return Some(SmolStr::new(field.name.as_str()));
         }
     }

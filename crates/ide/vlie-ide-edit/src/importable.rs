@@ -121,7 +121,9 @@ pub fn classpath_type_is_nameable(db: &dyn Db, file: SourceFile, fqn: &str) -> b
     let Some(tid) = vlie_declaration_index::classpath_type_id(db, &ty.package, top) else {
         return true;
     };
-    if vlie_declaration_index::classpath_type_id_from(db, file.file_id(db), &ty.package, top).is_none() {
+    if vlie_declaration_index::classpath_type_id_from(db, file.file_id(db), &ty.package, top)
+        .is_none()
+    {
         return false;
     }
     if ty.package != own_package
@@ -189,7 +191,8 @@ pub fn workspace_type_is_accessible(
         return false;
     };
     let index = vlie_declaration_index::workspace_type_index(db);
-    let visible = vlie_declaration_index::visible_types(db, from.file_id(db), index.lookup(package, top));
+    let visible =
+        vlie_declaration_index::visible_types(db, from.file_id(db), index.lookup(package, top));
     let Some(tid) = visible
         .iter()
         .copied()

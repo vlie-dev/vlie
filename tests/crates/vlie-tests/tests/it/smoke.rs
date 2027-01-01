@@ -2550,7 +2550,10 @@ fn check_watch_reports_a_stale_model_once() {
     )
     .unwrap();
     model.model_features = vlie_sync_dispatch::MODEL_FEATURES;
-    model.build_files = Some(vlie_sync_dispatch::collect_build_file_hashes(root, Some(&model)));
+    model.build_files = Some(vlie_sync_dispatch::collect_build_file_hashes(
+        root,
+        Some(&model),
+    ));
     vlie_sync_dispatch::write_project_config(root, &model).unwrap();
     std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
 
@@ -4144,7 +4147,9 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
 
         let output = check(&[]);
         assert_clean(&output);
-        let model = vlie_sync_dispatch::load_project_config(root).unwrap().unwrap();
+        let model = vlie_sync_dispatch::load_project_config(root)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             model.build_system.as_deref(),
             Some(tool.to_lowercase().as_str())

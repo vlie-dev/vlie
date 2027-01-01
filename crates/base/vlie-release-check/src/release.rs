@@ -336,6 +336,4 @@ mod tests {
                 .map(|config| config.release_check)
         ));
     }
-
-
 }

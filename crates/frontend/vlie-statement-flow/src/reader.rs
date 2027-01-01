@@ -14,11 +14,12 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir_queries::flow::{FlowArm, FlowControl, FlowJumpKind, FlowSkeleton, flow_skeleton};
-use vlie_hir_queries::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, Pat, PatId, Stmt, StmtId};
+use vlie_hir_queries::{
+    BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, Pat, PatId, Stmt, StmtId,
+};
 use vlie_salsa::Db;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::constant::Constant;
-
 
 /// The three states of javac's `Flow.Liveness`. The strict JLS 14.22
 /// judgment uses `Alive` and `Dead` alone.
@@ -882,4 +883,3 @@ impl<'a, 'db, C: FnMut(ExprId<'db>) -> Option<Constant>> CompletionReader<'a, 'd
         false
     }
 }
-

@@ -51,7 +51,8 @@ pub fn cursor_scope<'db>(
 ) -> Option<CursorScope<'db>> {
     let at = gap.end();
     let mut best: Option<(TextRange, CursorScope<'db>)> = None;
-    let token = vlie_parse_queries::positioning::token_at_offset(root, gap.start()).left_biased()?;
+    let token =
+        vlie_parse_queries::positioning::token_at_offset(root, gap.start()).left_biased()?;
     let site = token.parent()?;
     let unclosed: Vec<TextRange> = unclosed_around(&token)
         .map(|node| node.text_range())

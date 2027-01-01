@@ -58,16 +58,17 @@ states:
 - **Emitting crates:**
 - `vlie-parse-queries` (`DocCommentSyntax` in
   `crates/syntax/vlie-syntax-check-java/src/doc_comment.rs`, backed by
-  `crates/syntax/vlie-documentation-comment/src/scan.rs` for `J28001`, `J28004`,
-  `J28007`, `J28017`, and `J28018`;
-  `crates/syntax/vlie-documentation-comment/src/scan_tags.rs` for `J28002`,
-  `J28003`, `J28008`–`J28011`, `J28016`, and `J28017`;
-  `crates/syntax/vlie-documentation-comment/src/scan_html.rs` for `J28005` and
-  `J28006`; and `crates/syntax/vlie-documentation-comment/src/reference.rs` for
+  `crates/syntax/vlie-documentation-comment/src/scan.rs` for `J28001`,
+  `J28004`, `J28007`, `J28017`, and `J28018`;
+  `crates/syntax/vlie-documentation-comment/src/scan_tags.rs` for
+  `J28002`, `J28003`, `J28008`–`J28011`, `J28016`, and `J28017`;
+  `crates/syntax/vlie-documentation-comment/src/scan_html.rs` for
+  `J28005` and `J28006`; and
+  `crates/syntax/vlie-documentation-comment/src/reference.rs` for
   `J28012`–`J28015`).
 - `vlie-analysis` (`MissingDocumentationCheck` in
-  `crates/analysis/vlie-analysis-documentation-java/src/doc_comment.rs` for
-  `J28019`–`J28022`, and `DocReferenceCheck` in
+  `crates/analysis/vlie-analysis-documentation-java/src/doc_comment.rs`
+  for `J28019`–`J28022`, and `DocReferenceCheck` in
   `crates/analysis/vlie-analysis-documentation-java/src/doc_comment/references.rs`
   for `J28023`–`J28033`).
 
@@ -116,13 +117,13 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
 - **Override exemption:** For `J28019`, `J28021`, and `J28022`, a
   non-static, non-private method is exempt when it overrides a supertype
   method under JLS §8.4.8.1, resolved through
-  `vlie_inference_bodies::overridden_methods` by comparing erased parameter types
-  as members of the declaring class (including generic substitutions,
-  class-file supertypes, anonymous classes, enum constant bodies, and
-  named member types nested inside anonymous or enum constant bodies).
-  When `java.lang.Object`, a supertype, or a method's signature cannot
-  be resolved, the method is treated as overriding so no false positive
-  is reported.
+  `vlie_inference_bodies::overridden_methods` by comparing erased
+  parameter types as members of the declaring class (including generic
+  substitutions, class-file supertypes, anonymous classes, enum constant
+  bodies, and named member types nested inside anonymous or enum
+  constant bodies). When `java.lang.Object`, a supertype, or a method's
+  signature cannot be resolved, the method is treated as overriding so
+  no false positive is reported.
 - **Attachment and Markdown comments (JEP 467):** A declaration attaches
   to the last documentation comment before its first token. A Markdown
   documentation comment counts as one: a contiguous run of `///` lines,
@@ -139,8 +140,8 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   breaks. The reader rejects empty, reordered, repeated, or
   nonconsecutive token runs before computing relative offsets. An empty
   attached Markdown run also has no first token.
-  `vlie_parse_queries::doc_comment::parse_markdown` parses valid runs into an
-  owned `DocComment` tree (`main_description`, `block_tags`, and
+  `vlie_parse_queries::doc_comment::parse_markdown` parses valid runs
+  into an owned `DocComment` tree (`main_description`, `block_tags`, and
   `problems`) with all ranges relative to the first `///` token's start,
   matching javac's `DocCommentParser` in `MARKDOWN` mode: `&` and `<`
   are literal text (no entities or HTML are parsed); `\` is literal text
@@ -158,11 +159,11 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   theme `28` codes then analyze the parsed comment the same way as a
   `/** */` comment (REQ-6834).
 - **Traditional comment parsing and doc-comment tree:** For a `/** */`
-  comment token, `vlie_parse_queries::doc_comment::parse` strips `/**`, `*/`,
-  and each line's leading whitespace and `*` characters, translates
-  `\uXXXX` escapes, and returns an owned, `Arc`-free `DocComment`
-  holding `problems`, `main_description` (`Vec<DocNode>`), and
-  `block_tags` (`Vec<BlockTag>`), along with `has_main_description`,
+  comment token, `vlie_parse_queries::doc_comment::parse` strips `/**`,
+  `*/`, and each line's leading whitespace and `*` characters,
+  translates `\uXXXX` escapes, and returns an owned, `Arc`-free
+  `DocComment` holding `problems`, `main_description` (`Vec<DocNode>`),
+  and `block_tags` (`Vec<BlockTag>`), along with `has_main_description`,
   `inherits_doc`, and `doc_tags` accessors over the tree. Tree nodes
   represent text runs, HTML character entities, HTML start tags (name,
   attributes with quoting kind, raw value, value range, and parsed
@@ -194,10 +195,11 @@ theme `82`. The whole-catalog contract is defined in `SPC-1000`.
   problems inside discarded constructs or HTML attribute values are not
   reported (while HTML attribute `value_nodes` still retain their parsed
   entities and inline tags).
-- **Standard tag table:** `vlie_parse_queries::doc_comment::STANDARD_TAGS` and
-  `lookup_tag` expose a static table of all 27 standard javac 25 block
-  and inline tags (`TagSpec`), recording each tag's form (`Block`,
-  `Inline`, or `Both`), content requirement (`TagContent::None`,
+- **Standard tag table:**
+  `vlie_parse_queries::doc_comment::STANDARD_TAGS` and `lookup_tag`
+  expose a static table of all 27 standard javac 25 block and inline
+  tags (`TagSpec`), recording each tag's form (`Block`, `Inline`, or
+  `Both`), content requirement (`TagContent::None`,
   `TagContent::Optional`, or `TagContent::Required`), whether it may
   repeat in one comment, and the `DeclarationKinds` it applies to.
 - **Reference resolution:** A reference of the `reference` group is read
@@ -296,8 +298,8 @@ warning reported by javac 25 under `-Xdoclint` (SPC-1000).
 
 An `&` followed by neither an entity name nor `#` with decimal digits or
 `#x` with hex digits fires at the last character read (REQ-5329). Level:
-Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac
-ref: `compiler.err.dc.bad.entity`. Message:
+Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
+javac ref: `compiler.err.dc.bad.entity`. Message:
 `"This '&' starts no HTML entity. Write '&amp;' for an ampersand, or complete the entity, as in '&lt;'."`
 
 ### J28002 DocBadInlineTag
@@ -313,16 +315,16 @@ CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
 
 `@param <T` with no closing `>` after the type parameter name fires at
 the character immediately after the name (REQ-5331). Level: Error.
-Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
-`compiler.err.dc.gt.expected`. Message:
+Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac
+ref: `compiler.err.dc.gt.expected`. Message:
 `"A type parameter's '@param' name needs its closing '>'. Write '@param <T>'."`
 
 ### J28004 DocIdentifierExpected
 
 `@param` or `@serialField` whose name does not start with a Java
 identifier character fires at the tag's last character (REQ-5332).
-Level: Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
-javac ref: `compiler.err.dc.identifier.expected`. Message:
+Level: Error. Stage: CST validator (`vlie-parse-queries`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.identifier.expected`. Message:
 `"This tag needs a name here. Write the name of the parameter or the field it documents."`
 
 ### J28005 DocInvalidHtml
@@ -338,8 +340,8 @@ character read (REQ-5333). Level: Error. Stage: CST validator
 
 A `<` that starts no complete start tag, end tag, comment, or doctype
 fires at the `<`, and the characters after it are scanned again as text
-(REQ-5334). Level: Error. Stage: CST validator (`vlie-parse-queries`). Lint:
-`-Xdoclint`. javac ref: `compiler.err.dc.malformed.html`. Message:
+(REQ-5334). Level: Error. Stage: CST validator (`vlie-parse-queries`).
+Lint: `-Xdoclint`. javac ref: `compiler.err.dc.malformed.html`. Message:
 `"This '<' starts no well-formed HTML tag. Complete the tag, or write '&lt;' for a literal '<'."`
 
 ### J28007 DocMissingSemicolon
@@ -363,22 +365,22 @@ the tag's last character (REQ-5336). Level: Error. Stage: CST validator
 
 An `@` starting a block tag, or `{@` starting an inline tag, with no tag
 name after it fires at the character after the `@` (REQ-5337). Level:
-Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac
-ref: `compiler.err.dc.no.tag.name`. Message:
+Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
+javac ref: `compiler.err.dc.no.tag.name`. Message:
 `"This '@' starts a tag but no tag name follows. Add the name, or write '&#64;' for a literal '@'."`
 
 ### J28010 DocNoTitle
 
 `@spec` with a URL and no title fires at the tag's last character
-(REQ-5338). Level: Error. Stage: CST validator (`vlie-parse-queries`). Lint:
-`-Xdoclint`. javac ref: `compiler.err.dc.no.title`. Message:
+(REQ-5338). Level: Error. Stage: CST validator (`vlie-parse-queries`).
+Lint: `-Xdoclint`. javac ref: `compiler.err.dc.no.title`. Message:
 `"This '@spec' tag gives a URL but no title. Add the title after the URL."`
 
 ### J28011 DocNoUrl
 
 `@spec` with no URL fires at the tag's last character (REQ-5339). Level:
-Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`. javac
-ref: `compiler.err.dc.no.url`. Message:
+Error. Stage: CST validator (`vlie-parse-queries`). Lint: `-Xdoclint`.
+javac ref: `compiler.err.dc.no.url`. Message:
 `"This '@spec' tag gives no URL. Add the URL and a title."`
 
 ### J28012 DocRefAnnotationsNotAllowed
@@ -392,8 +394,9 @@ annotation (REQ-5340). Level: Error. Stage: CST validator
 ### J28013 DocRefBadParens
 
 A reference whose first `)` after `(` is not its last character fires at
-that `)` (REQ-5341). Level: Error. Stage: CST validator (`vlie-parse-queries`).
-Lint: `-Xdoclint`. javac ref: `compiler.err.dc.ref.bad.parens`. Message:
+that `)` (REQ-5341). Level: Error. Stage: CST validator
+(`vlie-parse-queries`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.ref.bad.parens`. Message:
 `"Text follows this reference's parameter list. End the reference at its ')'."`
 
 ### J28014 DocRefSyntaxError

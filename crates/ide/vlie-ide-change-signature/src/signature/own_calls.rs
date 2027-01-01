@@ -6,9 +6,9 @@
 
 use rustc_hash::FxHashMap;
 use salsa::Database as _;
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::{ExprId, FunctionLoc};
 use vlie_inference_bodies::{ChangedArgument, ChangedCall};
+use vlie_item_tree::Modifiers;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 use vlie_syntax_kind::SyntaxKind::ENUM_CONSTANT;
@@ -113,7 +113,10 @@ fn call_expression<'db>(
     let func = crate::cursor_scope::bodies_around(db, file, node)
         .into_iter()
         .find(|&func| vlie_hir_queries::is_enum_constant(db, func))?;
-    Some((func, vlie_hir_queries::function_body(db, func).body.body_expr?))
+    Some((
+        func,
+        vlie_hir_queries::function_body(db, func).body.body_expr?,
+    ))
 }
 
 /// The arguments of `call` after the change, `None` in place of one whose

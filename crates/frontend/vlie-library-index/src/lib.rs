@@ -42,26 +42,42 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-pub mod queries;
-mod disk_cache;
 mod cache_lifecycle;
 mod cache_writer;
-mod symbol_cache;
-mod stub_memo;
-mod prefetch;
-mod timing;
+mod disk_cache;
+mod jdk_modules;
 mod library_callables;
 mod library_symbols;
-mod jdk_modules;
+mod prefetch;
 mod proprietary;
+pub mod queries;
+mod stub_memo;
+mod symbol_cache;
+mod timing;
 
-pub use prefetch::{Prefetch, prefetch_archives};
-pub use queries::{has_kotlin_metadata, jdk_has_class_at, jdk_release_view, ClassLocation, IndexBuilds, MergedClassIndex, archive_service_providers, classpath_class_index, classpath_class_references, classpath_jar_indexes, index_builds, jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name, jar_services, jar_symbol_index, lookup_class_stub, service_providers, set_memo_capacity};
-pub use jdk_modules::{jdk_module_archive_for_file, jdk_module_archive_for_platform, jdk_module_archive_for_release, jdk_module_descriptors_for_archive, jdk_module_descriptors_for_file, jdk_module_descriptors_for_release};
-pub use library_callables::{ANY_RECEIVER, LibraryCallable, LibraryCallableKind, LibraryCallables};
-pub use library_symbols::{LibraryClassName, LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind, library_class_name};
-pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};
-pub use disk_cache::{CacheError, LibraryCacheLease, clear_library_cache, compact_library_cache, default_cache_dir, invalidate_stale_cache, library_cache_status, open_stub_cache, open_stub_cache_at, record_archives};
-pub use proprietary::{jdk_proprietary_packages};
-pub use timing::{stub_decode_elapsed};
+pub use disk_cache::{
+    CacheError, LibraryCacheLease, clear_library_cache, compact_library_cache, default_cache_dir,
+    invalidate_stale_cache, library_cache_status, open_stub_cache, open_stub_cache_at,
+    record_archives,
+};
+pub use jdk_modules::{
+    jdk_module_archive_for_file, jdk_module_archive_for_platform, jdk_module_archive_for_release,
+    jdk_module_descriptors_for_archive, jdk_module_descriptors_for_file,
+    jdk_module_descriptors_for_release,
+};
+pub use library_callables::{ANY_RECEIVER, LibraryCallable, LibraryCallableKind, LibraryCallables};
+pub use library_symbols::{
+    LibraryClassName, LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind, library_class_name,
+};
+pub use prefetch::{Prefetch, prefetch_archives};
+pub use proprietary::jdk_proprietary_packages;
+pub use queries::{
+    ClassLocation, IndexBuilds, MergedClassIndex, archive_service_providers, classpath_class_index,
+    classpath_class_references, classpath_jar_indexes, has_kotlin_metadata, index_builds,
+    jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
+    jar_services, jar_symbol_index, jdk_has_class_at, jdk_release_view, lookup_class_stub,
+    service_providers, set_memo_capacity,
+};
+pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
+pub use timing::stub_decode_elapsed;

@@ -34,13 +34,13 @@ fn a_library_method_hover_shows_source_names_or_else_types() {
 #[test]
 fn kotlin_library_hover_and_signature_help_show_platform_types() {
     let text = "import p.Box\nfun f(box: Box) { box.put(\"a\", 1) }";
-    let (db, file, _dir) =
-        vlie_ide_tests::test_jar::nameless_box_in(text, None, Language::Kotlin);
+    let (db, file, _dir) = vlie_ide_tests::test_jar::nameless_box_in(text, None, Language::Kotlin);
     let start = text.find("put(").unwrap() as u32;
     let hovered = hover(db.db(), file, TextSize::from(start + 1)).unwrap();
     let expected = "fun put(String!, Int): Unit";
     assert!(hovered.markdown.contains(expected), "{}", hovered.markdown);
-    let help = vlie_ide_signature::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
+    let help =
+        vlie_ide_signature::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
     assert_eq!(help.signatures[0].label, expected);
 }
 
@@ -347,7 +347,8 @@ fn hover_links_resolved_documentation_references() {
         let mut db = TestDb::new();
         let file = db.add_file_lang(text, language).0;
         db.seal_workspace();
-        let uri = |destination: &vlie_ide_symbol_queries::navigation::Destination| match destination {
+        let uri = |destination: &vlie_ide_symbol_queries::navigation::Destination| match destination
+        {
             vlie_ide_symbol_queries::navigation::Destination::Workspace(target) => {
                 Some(format!("vlie:{}", &text[target.focus_range]))
             }
@@ -614,7 +615,8 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
             .count()
     };
     {
-        let symbol = vlie_ide_symbol_queries::symbol_at(db.db(), file, at(text, "count()", 0)).unwrap();
+        let symbol =
+            vlie_ide_symbol_queries::symbol_at(db.db(), file, at(text, "count()", 0)).unwrap();
         *logs.lock() = Some(Vec::new());
         let first = source_documentation(db.db(), &symbol).unwrap();
         assert_eq!(&*first, "Counts.");
@@ -631,7 +633,8 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
     // An edit to the comment runs the query once and shows the new text.
     let edited_text = text.replace("Counts.", "Counts the items.");
     db.set_file_text(file, &edited_text);
-    let symbol = vlie_ide_symbol_queries::symbol_at(db.db(), file, at(&edited_text, "count()", 0)).unwrap();
+    let symbol =
+        vlie_ide_symbol_queries::symbol_at(db.db(), file, at(&edited_text, "count()", 0)).unwrap();
     *logs.lock() = Some(Vec::new());
     let edited = source_documentation(db.db(), &symbol).unwrap();
     assert_eq!(&*edited, "Counts the items.");
@@ -643,7 +646,10 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
 /// without a JDK.
 #[test]
 fn a_library_constructor_shows_no_return_type() {
-    let Some(image) = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()) else {
+    let Some(image) = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(|p| p.to_path_buf())
+    else {
         return;
     };
     let text = "class A { Object f() { return new StringBuilder(\"x\"); } }";
@@ -652,7 +658,9 @@ fn a_library_constructor_shows_no_return_type() {
     let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(vec![entry]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
     db.db_mut().set_classpath(classpath);
-    let Some(symbol) = vlie_ide_symbol_queries::symbol_at(db.db(), file, at(text, "StringBuilder", 0)) else {
+    let Some(symbol) =
+        vlie_ide_symbol_queries::symbol_at(db.db(), file, at(text, "StringBuilder", 0))
+    else {
         return;
     };
     let view = vlie_ide_symbol_queries::navigation::symbol_view(db.db(), file);

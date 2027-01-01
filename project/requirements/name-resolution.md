@@ -160,7 +160,8 @@ not resolve, the resolver MUST NOT report a diagnostic.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   tests/crates/vlie-name-resolution-tests/tests/scope_lookup.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -330,7 +331,8 @@ In a qualified class instance creation `outer.new Inner()`, the name
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 When the same name is visible from several scope layers at a position,
@@ -431,7 +433,8 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   crates/frontend/vlie-name-resolution/src/import_map.rs,
   tests/crates/vlie-ide-tests/tests/core/access_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_members.rs]
@@ -508,7 +511,8 @@ to another top-level type of the default package.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/name_lookup.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST NOT panic; an unresolved name yields an empty
@@ -533,7 +537,8 @@ struct field.
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
-The `vlie-hir-queries` crate MUST NOT depend on the `vlie-name-resolution` crate.
+The `vlie-hir-queries` crate MUST NOT depend on the
+`vlie-name-resolution` crate.
 
 ## REQ-2540
 
@@ -594,7 +599,8 @@ visible to sibling statements.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-name-resolution-tests/tests/it/java_statement_completion.rs,
+- tests:
+  [tests/crates/vlie-name-resolution-tests/tests/it/java_statement_completion.rs,
   crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_non_exhaustive_switch.java,

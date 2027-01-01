@@ -11,9 +11,9 @@ states:
 
 ## Status
 
-| Attribute      | Value                                                                                                                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — full Java and Kotlin pipelines, diet/full modes, subtree incremental reparse, and CST validation are live                                                                                                 |
+| Attribute      | Value                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — full Java and Kotlin pipelines, diet/full modes, subtree incremental reparse, and CST validation are live                                                                                                        |
 | Owning crates  | `vlie-syntax` (`lexer/`, `analysis/`), `vlie-parse-queries` (`src/parser/`, `src/queries.rs`), `vlie-ast-java` (`src/`), `vlie-syntax-kind` (`syntax_kind/`), `vlie-diagnostics` (`src/diagnostics/`), `vlie-runtime` (`depth.rs`) |
 
 ## Scope
@@ -36,8 +36,8 @@ protocol-agnostic diagnostic orchestration belongs to `SPC-0220`.
 
 The parser entry points are defined in
 `crates/syntax/vlie-syntax/src/parser/mod.rs` and re-exported from
-`crates/syntax/vlie-parse-queries/src/lib.rs`. The shared file-name predicate
-`is_java_module_info_path` is defined in
+`crates/syntax/vlie-parse-queries/src/lib.rs`. The shared file-name
+predicate `is_java_module_info_path` is defined in
 `crates/base/vlie-core/src/language.rs` and re-exported by the parser:
 
 ```rust
@@ -96,7 +96,7 @@ pub struct Parse<T: AstNode> {
 | Mode   | Behavior                                                                                                                                                                                                                                                               | Consumers                                                                                                      |
 | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `Full` | Expands every declaration and body into CST nodes                                                                                                                                                                                                                      | `full_cst`, `syntax_check_diagnostics`, `syntax_diagnostics`, HIR lowering, formatting, open-file IDE features |
-| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, non-`const` Kotlin property initializer, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `parser_diagnostics`, `ItemTree` (`vlie-declaration-index`), cross-file indexing                                 |
+| `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, non-`const` Kotlin property initializer, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `parser_diagnostics`, `ItemTree` (`vlie-declaration-index`), cross-file indexing                   |
 
 A Kotlin expression stub ends where the full parser ends the expression.
 An unclosed `(` or `[` in one ends at the declaration it runs into, so
@@ -109,16 +109,16 @@ Java `static final` field initializers, Kotlin `const val` initializers
 
 ### Salsa query boundary
 
-`crates/syntax/vlie-parse-queries/src/queries.rs` (detailed in `SPC-0470`)
-exposes the pipeline to the rest of the workspace through `ParseResult`
-(`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and eight tracked queries:
-`lexed`, `diet_cst`, `full_cst`, `lexer_diagnostics`,
+`crates/syntax/vlie-parse-queries/src/queries.rs` (detailed in
+`SPC-0470`) exposes the pipeline to the rest of the workspace through
+`ParseResult` (`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and eight
+tracked queries: `lexed`, `diet_cst`, `full_cst`, `lexer_diagnostics`,
 `parser_diagnostics`, `full_parser_diagnostics`,
 `syntax_check_diagnostics`, and `syntax_diagnostics`. Full-CST
 diagnostics (`syntax_check_diagnostics`, `syntax_diagnostics`) are
-computed only for files a `DiagnosticScope` (the IDE owner crates, `SPC-0220`)
-admits. `SyntaxNode` values are never stored across Salsa query
-boundaries.
+computed only for files a `DiagnosticScope` (the IDE owner crates,
+`SPC-0220`) admits. `SyntaxNode` values are never stored across Salsa
+query boundaries.
 
 ## Behaviour
 
@@ -184,15 +184,15 @@ before any name resolution or type inference runs.
 
 ### Pipeline invariants
 
-| Invariant           | Requirement | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lossless text       | `REQ-1185`  | Every source byte lands in one leaf token in both `Full` and `Diet` modes; invalid regions are wrapped in `ERROR` nodes that retain their original text. Verified by property tests in `tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`.                                                                                                                                                                                                                                                                                    |
-| No panics           | `REQ-1186`  | Lexers always advance on any valid UTF-8 input. Deep nesting is bounded by the thread-local recursion counter `vlie_syntax_kind::depth::MAX_DEPTH` (`2_000`) and its native counterpart `MAX_NATIVE_DEPTH` (`256`), which emit `JInternalLimit`/`KInternalLimit` via `Parser::depth_exceeded`, and by the tree height limit of `TreeSink` (`SPC-0440`).                                                                                                                                                                                   |
-| Finite time         | `REQ-1187`  | Lexers advance by at least one byte per iteration. The parser enforces `DEFAULT_FUEL = 256` calls to `current` without `bump`, caps parser errors at `MAX_ERRORS_PER_FILE = 100`, and enforces `MAX_DEPTH = 2_000`.                                                                                                                                                                                                                                                                                                                       |
-| Determinism         | `REQ-1188`  | All stages are pure, synchronous functions of source text, language, and parse mode; `ParseResult` uses structural `PartialEq`/`Eq` so Salsa backdates identical parses.                                                                                                                                                                                                                                                                                                                                                                  |
-| Typed diagnostics   | `REQ-1189`  | Every lexer, parser, and syntax-analysis diagnostic uses a stable `DiagnosticKind` variant from `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.                                                                                                                                                                                                                                                                                                                                                                                   |
+| Invariant           | Requirement | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lossless text       | `REQ-1185`  | Every source byte lands in one leaf token in both `Full` and `Diet` modes; invalid regions are wrapped in `ERROR` nodes that retain their original text. Verified by property tests in `tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`.                                                                                                                                                                                                                                                                                                                                                           |
+| No panics           | `REQ-1186`  | Lexers always advance on any valid UTF-8 input. Deep nesting is bounded by the thread-local recursion counter `vlie_syntax_kind::depth::MAX_DEPTH` (`2_000`) and its native counterpart `MAX_NATIVE_DEPTH` (`256`), which emit `JInternalLimit`/`KInternalLimit` via `Parser::depth_exceeded`, and by the tree height limit of `TreeSink` (`SPC-0440`).                                                                                                                                                                                                                                                          |
+| Finite time         | `REQ-1187`  | Lexers advance by at least one byte per iteration. The parser enforces `DEFAULT_FUEL = 256` calls to `current` without `bump`, caps parser errors at `MAX_ERRORS_PER_FILE = 100`, and enforces `MAX_DEPTH = 2_000`.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Determinism         | `REQ-1188`  | All stages are pure, synchronous functions of source text, language, and parse mode; `ParseResult` uses structural `PartialEq`/`Eq` so Salsa backdates identical parses.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Typed diagnostics   | `REQ-1189`  | Every lexer, parser, and syntax-analysis diagnostic uses a stable `DiagnosticKind` variant from `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Phase separation    | `REQ-1190`  | Enforced by crate boundaries: `vlie-parse-queries` depends only on `crates/base/` (`vlie-core`, `vlie-compiler-options`, `vlie-diagnostics`, `vlie-runtime`, `vlie-salsa`) and `crates/syntax/` (`vlie-syntax-kind`, `vlie-syntax`, `vlie-ast-java`, `vlie-ast-kotlin`, `vlie-documentation-comment`, `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-syntax-check-java`, `vlie-syntax-check-kotlin`), never on `vlie-declaration-index*`, `vlie-hir-queries*`, `vlie-name-resolution`, `vlie-type-model`, `vlie-inference-bodies*`, `vlie-cfg-queries*`, or `vlie-analysis*`. `SyntaxCheck` takes no `&dyn Db`. |
-| No synthetic tokens | `REQ-1191`  | Neither parser inserts synthetic tokens into the CST for missing syntax. Neither Java nor Kotlin lexers emit `SIGNIFICANT_NEWLINE` (Kotlin lexes `NEWLINE` trivia and checks `has_newline_before` / `at_newline_boundary` in the parser). Java missing-token expectations and Kotlin `kt_expect` emit a point at the preceding token’s end. The missing Kotlin typealias `=` points at the current token.                                                                                                                                 |
+| No synthetic tokens | `REQ-1191`  | Neither parser inserts synthetic tokens into the CST for missing syntax. Neither Java nor Kotlin lexers emit `SIGNIFICANT_NEWLINE` (Kotlin lexes `NEWLINE` trivia and checks `has_newline_before` / `at_newline_boundary` in the parser). Java missing-token expectations and Kotlin `kt_expect` emit a point at the preceding token’s end. The missing Kotlin typealias `=` points at the current token.                                                                                                                                                                                                        |
 
 Vlie uses a lossless Rowan red-green CST (wrapping invalid regions in
 `ERROR` nodes that retain their original text) rather than a

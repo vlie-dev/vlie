@@ -12,7 +12,6 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-
 use crate::candidate_preparation::ReceiverRecovery;
 use crate::candidate_preparation::value_callee_type;
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
@@ -60,12 +59,7 @@ impl<'db> ReceiverMiss<'db> {
     ) -> Option<InferTy<'db>> {
         let result = match self {
             Self::WrongReceiver(Some(ReceiverRecovery::Extension(reached))) => {
-                let candidate =
-                    crate::extension_candidate::candidate(
-                        ctx,
-                        call.expr_id,
-                        reached,
-                    )?;
+                let candidate = crate::extension_candidate::candidate(ctx, call.expr_id, reached)?;
                 let result = candidate.result.read(ctx);
                 if let Some((owner, count)) = candidate.own_type_params() {
                     let witnesses = if call.type_args.len() == count {
@@ -173,12 +167,14 @@ pub fn body_class_call_candidates<'db>(
                 continue;
             }
             let params = erased_params(&name);
-            let overridden = position > 0 && params.is_some() && met.iter().any(|(m, p)| {
-                *p == params
-                    && declaring(m)
-                        .zip(declaring(&name))
-                        .is_some_and(|(sub, sup)| {
-                            sub != sup
+            let overridden = position > 0
+                && params.is_some()
+                && met.iter().any(|(m, p)| {
+                    *p == params
+                        && declaring(m)
+                            .zip(declaring(&name))
+                            .is_some_and(|(sub, sup)| {
+                                sub != sup
                                 && super_bases
                                     .entry(sub)
                                     .or_insert_with(|| {
@@ -200,8 +196,8 @@ pub fn body_class_call_candidates<'db>(
                                         .collect()
                                     })
                                     .contains(&sup)
-                        })
-            });
+                            })
+                });
             if !overridden {
                 met.push((name, params));
             }

@@ -109,10 +109,10 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use vlie_lexing::lexer;
     use crate::parser::ParseMode;
     use crate::parser::core::Parser;
     use crate::parser::token_source::TokenSource;
+    use vlie_lexing::lexer;
 
     /// The end of the group that opens at the first token of `source`.
     fn end_of_first(source: &str) -> Option<usize> {

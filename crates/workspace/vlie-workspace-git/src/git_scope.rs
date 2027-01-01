@@ -653,7 +653,8 @@ impl GitScope {
             &self.root,
             vlie_workspace_extensions::ExtensionTrust::Trusted,
         );
-        let extension_config = vlie_workspace_extensions::read_extension_config(&self.root, &config_names);
+        let extension_config =
+            vlie_workspace_extensions::read_extension_config(&self.root, &config_names);
         let extension_paths: FxHashSet<PathBuf> = extension_config
             .watched_paths()
             .into_iter()

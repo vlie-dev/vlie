@@ -117,7 +117,8 @@ fn the_rule_is_stated_for_the_record() {
     assert!(rule_description().contains("floor(i * (n - 1) / (c - 1))"));
 }
 
-const SOURCE_FILE: &str = r#"{"k":"file","file":"A.java","module":":","compilation":"main","lines":21,"chars":200}"#;
+const SOURCE_FILE: &str =
+    r#"{"k":"file","file":"A.java","module":":","compilation":"main","lines":21,"chars":200}"#;
 
 #[test]
 fn a_constructor_call_s_signature_is_named_by_its_class() {
@@ -204,7 +205,8 @@ fn the_rule_takes_the_first_the_last_and_evenly_spaced_sites() {
             .collect();
         lines.push(SUMMARY.to_string());
         let facts = Facts::parse(std::path::Path::new("/p"), &lines.join("\n")).unwrap();
-        facts.positions(Category::StatementLabel, count)
+        facts
+            .positions(Category::StatementLabel, count)
             .iter()
             .map(|site| site.position.line() as usize)
             .collect()

@@ -74,7 +74,8 @@ pub fn stated_nullability(
         {
             Some(Nullability::Unknown)
         }
-        vlie_binary_declarations::MemberNullability::Unknown | vlie_binary_declarations::MemberNullability::Checked => None,
+        vlie_binary_declarations::MemberNullability::Unknown
+        | vlie_binary_declarations::MemberNullability::Checked => None,
     }
 }
 
@@ -134,7 +135,9 @@ pub fn map_stub_modality(m: vlie_binary_declarations::Modality) -> Modifiers {
         vlie_binary_declarations::Modality::Abstract => Modifiers::ABSTRACT,
         vlie_binary_declarations::Modality::Final => Modifiers::FINAL,
         vlie_binary_declarations::Modality::Sealed => Modifiers::SEALED,
-        vlie_binary_declarations::Modality::Open | vlie_binary_declarations::Modality::Concrete => Modifiers::EMPTY,
+        vlie_binary_declarations::Modality::Open | vlie_binary_declarations::Modality::Concrete => {
+            Modifiers::EMPTY
+        }
     }
 }
 
@@ -201,7 +204,9 @@ pub fn map_stub_member(ms: &vlie_binary_declarations::MemberStub, member_index: 
     let constructor = ms.kotlin_info.as_ref().and_then(|info| info.constructor());
     // The class file of an `open val` doesn't keep a subclass from
     // overriding it, which a smart cast reads.
-    if property.is_some_and(|p| p.modality == vlie_binary_declarations::kotlin_model::KotlinModality::Open) {
+    if property
+        .is_some_and(|p| p.modality == vlie_binary_declarations::kotlin_model::KotlinModality::Open)
+    {
         modifiers |= Modifiers::OPEN;
     }
     if let Some(flags) = function
@@ -350,7 +355,9 @@ pub fn map_stub_member(ms: &vlie_binary_declarations::MemberStub, member_index: 
 /// Whether a Kotlin metadata parameter type can be inlined: non-nullable and
 /// a Kotlin function class (`FunctionN` / `SuspendFunctionN`), never a type
 /// parameter or non-functional class.
-pub fn kotlin_metadata_type_is_inlinable(ty: &vlie_binary_declarations::kotlin_model::KotlinType) -> bool {
+pub fn kotlin_metadata_type_is_inlinable(
+    ty: &vlie_binary_declarations::kotlin_model::KotlinType,
+) -> bool {
     if ty.nullable {
         return false;
     }
@@ -400,7 +407,9 @@ pub fn stub_type_ref_to_def_type_ref_with(
             }
             t
         }
-        vlie_binary_declarations::TypeRef::Single(name) => named_type_ref(name.as_str(), Box::new([]), nullable),
+        vlie_binary_declarations::TypeRef::Single(name) => {
+            named_type_ref(name.as_str(), Box::new([]), nullable)
+        }
         vlie_binary_declarations::TypeRef::TypeVariable(name) => TypeRef::TypeVariable {
             name: Name::new(name.as_str()),
             nullable,
@@ -414,22 +423,28 @@ pub fn stub_type_ref_to_def_type_ref_with(
             let type_args: Box<[TypeRef]> = args
                 .iter()
                 .map(|a| match a {
-                    vlie_binary_declarations::TypeArg::Type(t) => stub_type_ref_to_def_type_ref_with(t, nullable),
-                    vlie_binary_declarations::TypeArg::Wildcard { bound: Some(t) } => TypeRef::Wildcard {
-                        bound: Some((
-                            WildcardBound::Extends,
-                            Box::new(stub_type_ref_to_def_type_ref_with(t, nullable)),
-                        )),
-                    },
+                    vlie_binary_declarations::TypeArg::Type(t) => {
+                        stub_type_ref_to_def_type_ref_with(t, nullable)
+                    }
+                    vlie_binary_declarations::TypeArg::Wildcard { bound: Some(t) } => {
+                        TypeRef::Wildcard {
+                            bound: Some((
+                                WildcardBound::Extends,
+                                Box::new(stub_type_ref_to_def_type_ref_with(t, nullable)),
+                            )),
+                        }
+                    }
                     vlie_binary_declarations::TypeArg::Wildcard { bound: None } => {
                         TypeRef::Wildcard { bound: None }
                     }
-                    vlie_binary_declarations::TypeArg::SuperWildcard { bound } => TypeRef::Wildcard {
-                        bound: Some((
-                            WildcardBound::Super,
-                            Box::new(stub_type_ref_to_def_type_ref_with(bound, nullable)),
-                        )),
-                    },
+                    vlie_binary_declarations::TypeArg::SuperWildcard { bound } => {
+                        TypeRef::Wildcard {
+                            bound: Some((
+                                WildcardBound::Super,
+                                Box::new(stub_type_ref_to_def_type_ref_with(bound, nullable)),
+                            )),
+                        }
+                    }
                 })
                 .collect();
             let inner = named_type_ref(base.as_str(), type_args, nullable);
@@ -497,11 +512,7 @@ pub fn split_stub_type_path(path: &str) -> (Box<[Name]>, &str) {
     (qualifier, simple_name)
 }
 
-pub fn named_type_ref(
-    name: &str,
-    type_args: Box<[TypeRef]>,
-    nullable: Nullability,
-) -> TypeRef {
+pub fn named_type_ref(name: &str, type_args: Box<[TypeRef]>, nullable: Nullability) -> TypeRef {
     if let Some(prim) = stub_primitive_name(name) {
         return TypeRef::Primitive(prim);
     }

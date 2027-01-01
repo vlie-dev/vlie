@@ -78,7 +78,10 @@ fn records_that_share_no_figure_are_refused() {
 
 #[test]
 fn invalid_cold_records_cannot_be_compared() {
-    let valid = record("4", vec![Figure::new("total", Unit::Seconds, vec![1.0, 1.1])]);
+    let valid = record(
+        "4",
+        vec![Figure::new("total", Unit::Seconds, vec![1.0, 1.1])],
+    );
     let mut invalid = valid.clone();
     invalid.projects[0].invalid_reason = Some("cold condition failed".to_string());
     assert!(
@@ -97,7 +100,10 @@ fn invalid_cold_records_cannot_be_compared() {
 
 #[test]
 fn nightly_records_compare_only_on_the_same_runner_class() {
-    let mut base = record("4", vec![Figure::new("total", Unit::Seconds, vec![1.0, 1.1])]);
+    let mut base = record(
+        "4",
+        vec![Figure::new("total", Unit::Seconds, vec![1.0, 1.1])],
+    );
     base.kind = "lsp-gate".into();
     base.conditions.runner_class = Some("hosted".into());
     let mut change = base.clone();
@@ -264,7 +270,11 @@ fn is_regression(base: &Stats, change: &Stats) -> bool {
     let record_of = |stats: &Stats| {
         record(
             "1",
-            vec![Figure::new("total", Unit::Seconds, vec![stats.min, stats.max])],
+            vec![Figure::new(
+                "total",
+                Unit::Seconds,
+                vec![stats.min, stats.max],
+            )],
         )
     };
     let result = comparison_output(&record_of(base), &record_of(change));

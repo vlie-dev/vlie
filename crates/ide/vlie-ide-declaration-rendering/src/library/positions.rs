@@ -6,8 +6,8 @@
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::{ClassItem, FileAstId, Item, ItemTree, MemberItem};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::{ClassItem, FileAstId, Item, ItemTree, MemberItem};
 use vlie_parse_queries::SyntaxToken;
 use vlie_salsa::{Db, TypeId};
 
@@ -120,7 +120,12 @@ fn class_symbols<'db>(
             let MemberItem::TypeAlias(alias) = member else {
                 return None;
             };
-            let found = vlie_declarations_kotlin::declared_type_alias(db, view, owner, alias.name.as_str())?;
+            let found = vlie_declarations_kotlin::declared_type_alias(
+                db,
+                view,
+                owner,
+                alias.name.as_str(),
+            )?;
             Some((alias.ast_id, DefKind::TypeAlias(found)))
         }));
     }

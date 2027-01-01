@@ -11,11 +11,9 @@ fn valid_dense_and_sparse_snapshot_namespaces_succeed() {
     assert_eq!(empty.next_free_id(), 0);
     assert_eq!(empty.max_id(), None);
 
-    let dense = SnapshotIdentityNamespace::validate(
-        3,
-        [FileId::new(0), FileId::new(1), FileId::new(2)],
-    )
-    .expect("dense snapshot");
+    let dense =
+        SnapshotIdentityNamespace::validate(3, [FileId::new(0), FileId::new(1), FileId::new(2)])
+            .expect("dense snapshot");
     assert_eq!(dense.file_count(), 3);
     assert_eq!(dense.id_count(), 3);
     assert_eq!(dense.max_id(), Some(FileId::new(2)));
@@ -90,18 +88,12 @@ fn snapshot_namespace_rejects_reserved_out_of_range_sparse_duplicate_and_excess_
     );
 
     assert_eq!(
-        SnapshotIdentityNamespace::validate(
-            3,
-            [FileId::new(4), FileId::new(1), FileId::new(4)]
-        ),
+        SnapshotIdentityNamespace::validate(3, [FileId::new(4), FileId::new(1), FileId::new(4)]),
         Err(SnapshotIdentityError::Duplicate(FileId::new(4)))
     );
 
     assert_eq!(
-        SnapshotIdentityNamespace::validate(
-            2,
-            [FileId::new(0), FileId::new(1), FileId::new(2)]
-        ),
+        SnapshotIdentityNamespace::validate(2, [FileId::new(0), FileId::new(1), FileId::new(2)]),
         Err(SnapshotIdentityError::TooManyIds {
             count: 3,
             file_count: 2,

@@ -33,11 +33,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                                                                                                              |
+| Field                | Value                                                                                                                                                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                                                     |
 | Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `changes.rs`, `interner.rs`, `working_set.rs`), `vlie-workspace-extensions` (`extensions.rs`), `vlie-workspace-git` (`delta.rs`, `git_scope.rs`, `attach.rs`, `ref_overlay.rs`) |
-| Related crates       | `vlie-project-model` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                                                        |
+| Related crates       | `vlie-project-model` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                                                               |
 
 ## Scope
 
@@ -94,10 +94,10 @@ ordinary roots (preserving symlink parent traversal) and joins relative
 components with native separators under Windows verbatim (`\\?\`) roots.
 
 `vlie-workspace` sits as the bridge layer above `vlie-vfs`,
-`vlie-salsa`, and `vlie-sync-dispatch` so `vlie-vfs` and `vlie-salsa` remain
-independent (REQ-1000). It exposes a two-phase scan-and-apply pipeline
-so callers can perform filesystem and archive I/O off the Salsa database
-thread, alongside synchronous convenience wrappers:
+`vlie-salsa`, and `vlie-sync-dispatch` so `vlie-vfs` and `vlie-salsa`
+remain independent (REQ-1000). It exposes a two-phase scan-and-apply
+pipeline so callers can perform filesystem and archive I/O off the Salsa
+database thread, alongside synchronous convenience wrappers:
 
 | Entry point                                                                                 | Phase                 | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -131,25 +131,25 @@ recognized Java and Kotlin source file of the detected project
 (REQ-8723). `vlie-workspace` reads only files on disk
 (`.vlie/project.json`, `.vlie.toml`, source files, and archives) and
 never spawns Gradle, Maven, or build wrapper scripts; any pre-answer
-build sync runs beforehand through `vlie_sync_dispatch::ensure_model_current`
-under the workspace trust gate (`SPC-0160`). A daemon session reuses the
-initial bootstrap and reconciles disk changes through the workspace
-change layer until its model or other bootstrap inputs change
-(`SPC-0755`). `BootstrapFingerprint` holds the inputs of an editor
-workspace and reads them again through the path the folder was named by,
-since the search for `.vlie.toml` goes upward from that path. The inputs
-stay current for a folder named by another path than its canonical one,
-and change when a symbolic link leads to another folder.
-`ProjectSettings` is what a configuration gives one project: its
-settings, the canonical path of its folder, and the path-scoped lint
-settings as they apply to the project. `BootstrapSettings` holds it, so
-two paths of one root or of one configuration file are the same inputs,
-also for a configuration above a linked root, while two links that the
-globs of such a configuration tell apart are not. `same_settings`
-compares two configurations without a project. Both
-`apply_workspace_scan` and `apply_classpath` merge across multiple
-workspace roots so multi-root LSP workspaces accumulate files, modules,
-compilations, and classpath entries cleanly.
+build sync runs beforehand through
+`vlie_sync_dispatch::ensure_model_current` under the workspace trust
+gate (`SPC-0160`). A daemon session reuses the initial bootstrap and
+reconciles disk changes through the workspace change layer until its
+model or other bootstrap inputs change (`SPC-0755`).
+`BootstrapFingerprint` holds the inputs of an editor workspace and reads
+them again through the path the folder was named by, since the search
+for `.vlie.toml` goes upward from that path. The inputs stay current for
+a folder named by another path than its canonical one, and change when a
+symbolic link leads to another folder. `ProjectSettings` is what a
+configuration gives one project: its settings, the canonical path of its
+folder, and the path-scoped lint settings as they apply to the project.
+`BootstrapSettings` holds it, so two paths of one root or of one
+configuration file are the same inputs, also for a configuration above a
+linked root, while two links that the globs of such a configuration tell
+apart are not. `same_settings` compares two configurations without a
+project. Both `apply_workspace_scan` and `apply_classpath` merge across
+multiple workspace roots so multi-root LSP workspaces accumulate files,
+modules, compilations, and classpath entries cleanly.
 
 ## Behaviour
 
@@ -250,10 +250,10 @@ winning for per-path metadata (`path_versions`, `path_modules`,
    `target/generated-sources/`), so generated sources are indexed like
    any other source root (REQ-7421).
 2. **Convention detection**: Falls back to
-   `vlie_sync_dispatch::detect_project` (Gradle, Maven, and Bazel build layout
-   heuristics) when no synced model exists or the synced model lists no
-   source roots; falls back further to walking `workspace_root` directly
-   when no build files exist.
+   `vlie_sync_dispatch::detect_project` (Gradle, Maven, and Bazel build
+   layout heuristics) when no synced model exists or the synced model
+   lists no source roots; falls back further to walking `workspace_root`
+   directly when no build files exist.
 3. **Unconditional catch-all**: Always walks `workspace_root` last
    (skipping build/VCS output directories) so partial syncs or
    unrecognized layouts never drop recognized Java or Kotlin files
@@ -410,11 +410,11 @@ Salsa inputs from the resolved roots:
   unknown module), while two unassigned files in an unsynced workspace
   with neither compilations nor module assignments both have `Workspace`
   scope and compare workspace-wide.
-- **Scoped type visibility**: `vlie-declaration-index` scopes declaration visibility
-  by module dependencies and compilation edges recorded in
-  `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files
-  and modules without complete dependency edges (`deps: None`) fall back
-  to workspace-wide visibility.
+- **Scoped type visibility**: `vlie-declaration-index` scopes
+  declaration visibility by module dependencies and compilation edges
+  recorded in `ModuleAssignments` and `FileCompilations`. Unassigned
+  catch-all files and modules without complete dependency edges
+  (`deps: None`) fall back to workspace-wide visibility.
 - **Generated-source provenance (`REQ-7423`)**: `apply_workspace_scan`
   records synced source roots marked `generated: true` in
   `ModuleAssignments::generated_roots`, and
@@ -681,14 +681,15 @@ at a resolved Git ref without a worktree (`SPC-0140`, `REQ-6223`).
 ### Repository group identity
 
 `discover_common_dir` and `discover_repo_group` (`repo_group.rs` in
-`vlie-sync-dispatch`, re-exported by `vlie-workspace`) name the Git repository
-a workspace root belongs to without starting `git`, so sibling worktrees
-of one repository share one `RepoGroupId`. From the canonical root and
-then each ancestor, discovery looks for a `.git` entry. On Unix it stops
-at a filesystem boundary; on other platforms it runs to the filesystem
-root. In a confined worker the walk also stops at the workspace grant.
-Git file reads and directory observations use authorized handles, so a
-linked or special entry cannot admit an external Git directory.
+`vlie-sync-dispatch`, re-exported by `vlie-workspace`) name the Git
+repository a workspace root belongs to without starting `git`, so
+sibling worktrees of one repository share one `RepoGroupId`. From the
+canonical root and then each ancestor, discovery looks for a `.git`
+entry. On Unix it stops at a filesystem boundary; on other platforms it
+runs to the filesystem root. In a confined worker the walk also stops at
+the workspace grant. Git file reads and directory observations use
+authorized handles, so a linked or special entry cannot admit an
+external Git directory.
 
 - **`.git` directory**: A directory holding `HEAD`, `objects/` and
   `refs/` is the common directory. Any other `.git` directory is skipped

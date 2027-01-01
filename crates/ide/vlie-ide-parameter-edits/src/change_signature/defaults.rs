@@ -8,8 +8,8 @@ use std::fmt::{Display, Write};
 use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::{Modifiers, TypeRef};
 use vlie_hir_queries::FunctionLoc;
+use vlie_item_tree::{Modifiers, TypeRef};
 use vlie_parse_queries::{ParseMode, SyntaxNode};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::constant::Constant;
@@ -41,7 +41,8 @@ impl AddedParameter {
             return Err(Refusal::ParameterPosition);
         }
         let text = format!("fun added({source}) {{}}");
-        let parse = vlie_parse_queries::parse_text("added.kt", &text, Language::Kotlin, ParseMode::Full);
+        let parse =
+            vlie_parse_queries::parse_text("added.kt", &text, Language::Kotlin, ParseMode::Full);
         let root = parse.cst();
         let function = root
             .children()

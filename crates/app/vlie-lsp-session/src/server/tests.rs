@@ -492,13 +492,14 @@ impl Warming {
         let (release, gate) = std::sync::mpsc::channel::<()>();
         let gate = parking_lot::Mutex::new(gate);
         let log = warmed.clone();
-        state.workspace.classpath_prefetch = vlie_library_index::Prefetch::with_warm(move |archive| {
-            let thread = std::thread::current().name().unwrap_or_default().to_owned();
-            log.lock().push((thread, archive.path.clone()));
-            let _ = sender.send(archive.path.clone());
-            // A closed gate lets everything through.
-            let _ = gate.lock().recv();
-        });
+        state.workspace.classpath_prefetch =
+            vlie_library_index::Prefetch::with_warm(move |archive| {
+                let thread = std::thread::current().name().unwrap_or_default().to_owned();
+                log.lock().push((thread, archive.path.clone()));
+                let _ = sender.send(archive.path.clone());
+                // A closed gate lets everything through.
+                let _ = gate.lock().recv();
+            });
         Warming {
             warmed,
             entered,
@@ -1112,7 +1113,8 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
     let source = state.workspace.db.lookup_file(file_id).unwrap();
     let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let _ = vlie_item_tree::persist::persist(&state.workspace.db, &ws_store, &[source], &indexes);
-    let presence = vlie_item_tree::persist::probe(&state.workspace.db, &ws_store, &[source], &indexes);
+    let presence =
+        vlie_item_tree::persist::probe(&state.workspace.db, &ws_store, &[source], &indexes);
     vlie_item_tree::persist::attach(&mut state.workspace.db, &ws_store, &[source], &presence);
     state
         .workspace

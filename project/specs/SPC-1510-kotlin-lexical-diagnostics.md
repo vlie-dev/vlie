@@ -43,9 +43,9 @@ states:
 
 ## Status
 
-| Field                      | Value                                                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Declared codes (`kind.rs`) | **29** error descriptors, of which **27** emit. `K00018` and `K00019` have no emitter.                                        |
+| Field                      | Value                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Declared codes (`kind.rs`) | **29** error descriptors, of which **27** emit. `K00018` and `K00019` have no emitter.                                                      |
 | Emitting crate             | `vlie-lexing` (`lexer/kotlin/{mod.rs,string.rs,number.rs}` for 26 lexer codes), `vlie-syntax-check-kotlin` (`src/literals.rs` for `K00016`) |
 
 All 29 descriptors are declared in

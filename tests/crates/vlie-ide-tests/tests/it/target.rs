@@ -4,12 +4,11 @@
 use rowan::TextSize;
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::DefKind;
-use vlie_salsa::{Language, TestDb, VlieDatabase};
-use vlie_ide_symbol_queries::navigation::def_target;
 use vlie_ide_navigation_targets::target::*;
+use vlie_ide_symbol_queries::navigation::def_target;
+use vlie_salsa::{Language, TestDb, VlieDatabase};
 use {
-    vlie_ide_symbol_search::workspace_symbols::LibrarySymbol,
-    vlie_ide_symbol_queries::SymbolKind,
+    vlie_ide_symbol_queries::SymbolKind, vlie_ide_symbol_search::workspace_symbols::LibrarySymbol,
 };
 
 #[test]
@@ -185,7 +184,8 @@ fn source_records_and_extension_properties_have_distinct_targets() {
 fn assert_source_declarations_round_trip(db: &VlieDatabase) {
     for file in files(db) {
         for symbol in vlie_ide_symbol_search::workspace_symbols::file_symbols(db, file).iter() {
-            let decl = vlie_ide_symbol_queries::symbol_at(db, file, symbol.selection_range.start()).unwrap();
+            let decl = vlie_ide_symbol_queries::symbol_at(db, file, symbol.selection_range.start())
+                .unwrap();
             let target = canonical_target(db, decl).unwrap();
             assert!(resolve_target(db, &target).unwrap() == decl, "{target}");
             if let DefKind::Type(owner) = decl {
@@ -349,7 +349,10 @@ fn anonymous_class_targets_round_trip_at_the_opening_keyword() {
             "{target}"
         );
         let nav = def_target(db, &declaration).unwrap();
-        assert!(vlie_ide_symbol_queries::navigation::declaration_for_target(db, &nav) == Some(declaration));
+        assert!(
+            vlie_ide_symbol_queries::navigation::declaration_for_target(db, &nav)
+                == Some(declaration)
+        );
     }
 }
 
@@ -381,7 +384,10 @@ fn local_class_targets_round_trip_at_the_name() {
             "{target}"
         );
         let nav = def_target(db, &declaration).unwrap();
-        assert!(vlie_ide_symbol_queries::navigation::declaration_for_target(db, &nav) == Some(declaration));
+        assert!(
+            vlie_ide_symbol_queries::navigation::declaration_for_target(db, &nav)
+                == Some(declaration)
+        );
     }
 }
 

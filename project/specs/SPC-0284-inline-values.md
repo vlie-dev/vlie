@@ -10,10 +10,10 @@ states: [REQ-9853, REQ-9854, REQ-1358]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                        |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                                                                                               |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates     | `crates/ide/vlie-ide-decorations/src/inline_values.rs`, `crates/app/vlie-lsp/src/inline_values.rs`, `crates/app/vlie-lsp-session/src/refresh.rs`, `crates/app/vlie-lsp-session/src/registration.rs` |
-| Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                                                            |
+| Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                                                                   |
 
 ## Scope
 
@@ -38,7 +38,8 @@ position encoding, and latency budgets are specified by `SPC-0260`.
 
 ## Boundary
 
-`vlie_ide_decorations::inline_values` exposes the protocol-agnostic lookup API:
+`vlie_ide_decorations::inline_values` exposes the protocol-agnostic
+lookup API:
 
 ```rust
 pub struct InlineLookup {
@@ -75,8 +76,8 @@ In `crates/app/vlie-lsp`:
 
 ### Stop-line anchoring and variable lookup
 
-`vlie_ide_decorations::inline_values::inline_values` computes lookups in four
-steps (`REQ-9853`, `REQ-1358`):
+`vlie_ide_decorations::inline_values::inline_values` computes lookups in
+four steps (`REQ-9853`, `REQ-1358`):
 
 1. **Anchor on the stop line (`stop_line`)**: Computes the byte range of
    the single line where `stopped.end` falls (clamped to file length,

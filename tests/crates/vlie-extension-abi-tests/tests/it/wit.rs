@@ -258,7 +258,8 @@ fn braced(kind: &str, items: impl Iterator<Item = String>) -> String {
 
 /// Every public struct and enum of the model sources, as its WIT binding.
 fn rust_model() -> BTreeMap<String, String> {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/ext/vlie-extension-abi/src");
+    let src =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/ext/vlie-extension-abi/src");
     let mut model = BTreeMap::new();
     for entry in std::fs::read_dir(src).expect("the crate has sources") {
         let path = entry.expect("a directory entry").path();

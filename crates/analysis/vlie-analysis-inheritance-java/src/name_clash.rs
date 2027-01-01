@@ -23,9 +23,9 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_item_tree::{FunctionItem, MemberItem, Modifiers};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::InheritedMethod;
+use vlie_item_tree::{FunctionItem, MemberItem, Modifiers};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
@@ -126,7 +126,9 @@ fn clash<'db>(
     let mut overridden = Vec::new();
     let mut unrelated = FxHashMap::default();
     for &d in candidates {
-        let Some(params) = vlie_inference_bodies::clash_parameters(db, fim, class, d.owner, d.index) else {
+        let Some(params) =
+            vlie_inference_bodies::clash_parameters(db, fim, class, d.owner, d.index)
+        else {
             continue;
         };
         let Some(matches) = sym.subsignature(db, class, &params) else {

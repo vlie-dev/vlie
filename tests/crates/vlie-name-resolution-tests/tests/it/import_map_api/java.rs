@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use vlie_core::{FileId, Language};
+use vlie_diagnostics::DiagnosticKind;
 use vlie_item_tree::Name;
 use vlie_item_tree::queries::item_tree;
-use vlie_diagnostics::DiagnosticKind;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb};
 use vlie_name_resolution::{FileImportMap, ImportTarget, StarImportSource, file_import_map};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb};
 
 #[test]
 fn java_single_type_import_resolves() {
@@ -50,10 +50,15 @@ fn a_warm_import_map_parses_only_to_report() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let indexes = [vlie_item_tree::persist::erased::<vlie_item_tree::persist::ItemTreeIndex>()];
-    let store =
-        vlie_item_tree::persist::open_workspace_store_in(dir.path(), &dir.path().join("cache"), &indexes)
-            .unwrap();
+    let indexes = [vlie_item_tree::persist::erased::<
+        vlie_item_tree::persist::ItemTreeIndex,
+    >()];
+    let store = vlie_item_tree::persist::open_workspace_store_in(
+        dir.path(),
+        &dir.path().join("cache"),
+        &indexes,
+    )
+    .unwrap();
     let mut cold = TestDb::new();
     let files = open(&mut cold);
     vlie_item_tree::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
@@ -552,11 +557,13 @@ fn java_import_module_resolves_project_transitive_and_visible_names() {
     let priv_ref = vlie_item_tree::TypeRef::named([], Name::new("PackagePrivate"));
 
     assert_eq!(
-        vlie_name_resolution::resolve_type_ref_to_id(db.db(), &map, &mid_ref).map(|id| id.fqn(db.db()).display()),
+        vlie_name_resolution::resolve_type_ref_to_id(db.db(), &map, &mid_ref)
+            .map(|id| id.fqn(db.db()).display()),
         Some("com.acme.mid.api.MidType".to_string())
     );
     assert_eq!(
-        vlie_name_resolution::resolve_type_ref_to_id(db.db(), &map, &core_ref).map(|id| id.fqn(db.db()).display()),
+        vlie_name_resolution::resolve_type_ref_to_id(db.db(), &map, &core_ref)
+            .map(|id| id.fqn(db.db()).display()),
         Some("com.acme.core.api.CoreType".to_string())
     );
     assert_eq!(

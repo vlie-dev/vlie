@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::time::Instant;
 use serde_json::Value;
-use vlie_bench_harness::judge::{failure, judge_from, satisfies};
+use std::time::Instant;
 use vlie_bench_harness::facts::{check, positions::Expected};
+use vlie_bench_harness::judge::{failure, judge_from, satisfies};
 use vlie_bench_harness::lsp_client::{Response, WaitError};
 use vlie_bench_harness::outcome::Outcome;
 use vlie_test_support as _;
@@ -12,7 +12,6 @@ use vlie_test_support as _;
 use std::time::Duration;
 
 use serde_json::json;
-
 
 /// A figure that starts before its request runs to the answer's first
 /// byte, whatever the check of a large answer takes after it (REQ-3930).

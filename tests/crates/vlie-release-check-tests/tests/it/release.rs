@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use semver::Version;
 use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use semver::Version;
 use vlie_release_check::{Clock, ReleaseTransport, UreqReleaseTransport, check_with};
 
 const RELEASES: &str = "https://api.github.com/repos/vlie-dev/vlie/releases?per_page=30";
@@ -14,14 +14,18 @@ const DAY: u64 = 86_400;
 
 struct At(u64);
 impl Clock for At {
-    fn now_unix_secs(&self) -> Option<u64> { Some(self.0) }
+    fn now_unix_secs(&self) -> Option<u64> {
+        Some(self.0)
+    }
 }
 
 /// A one-shot transport fixture accepts the expected URL and turns release
 /// tags into feed JSON; policy and persistence still run in the public checker.
 struct OnceFeed<F>(Mutex<Option<F>>);
 impl<F> ReleaseTransport for OnceFeed<F>
-where F: FnOnce() -> Option<(Option<String>, Option<String>)> + Send {
+where
+    F: FnOnce() -> Option<(Option<String>, Option<String>)> + Send,
+{
     fn get_bytes(&self, url: &str, _: u64) -> Option<Vec<u8>> {
         assert_eq!(url, RELEASES);
         let (stable, preview) = self.0.lock().unwrap().take().expect("only one lookup")()?;
@@ -40,7 +44,14 @@ fn check_fixture(
     now: u64,
     notify: impl FnOnce(String) -> bool,
 ) -> Option<()> {
-    check_with(dir, &OnceFeed(Mutex::new(Some(lookup))), &At(now), current, executable, notify)
+    check_with(
+        dir,
+        &OnceFeed(Mutex::new(Some(lookup))),
+        &At(now),
+        current,
+        executable,
+        notify,
+    )
 }
 
 /// Redirect only the transport's destination to a local test server. The
@@ -51,7 +62,12 @@ struct LocalFeed<'a> {
     received: AtomicBool,
 }
 impl<'a> LocalFeed<'a> {
-    fn new(url: &'a str) -> Self { Self { url, received: AtomicBool::new(false) } }
+    fn new(url: &'a str) -> Self {
+        Self {
+            url,
+            received: AtomicBool::new(false),
+        }
+    }
 }
 impl ReleaseTransport for LocalFeed<'_> {
     fn get_bytes(&self, url: &str, max_bytes: u64) -> Option<Vec<u8>> {
@@ -70,7 +86,14 @@ fn check_local(
     now: u64,
     notify: impl FnOnce(String) -> bool,
 ) -> Option<()> {
-    check_with(dir, &LocalFeed::new(url), &At(now), current, executable, notify)
+    check_with(
+        dir,
+        &LocalFeed::new(url),
+        &At(now),
+        current,
+        executable,
+        notify,
+    )
 }
 
 /// Read the persisted release choices the public check produced, distinguishing
@@ -78,12 +101,23 @@ fn check_local(
 fn fetch(url: &str) -> Option<(Option<String>, Option<String>)> {
     let dir = tempfile::tempdir().unwrap();
     let transport = LocalFeed::new(url);
-    let _ = check_with(dir.path(), &transport, &At(DAY), &Version::parse("0.0.0").unwrap(), Path::new("vlie"), |_| false);
+    let _ = check_with(
+        dir.path(),
+        &transport,
+        &At(DAY),
+        &Version::parse("0.0.0").unwrap(),
+        Path::new("vlie"),
+        |_| false,
+    );
     if !transport.received.load(Ordering::Relaxed) {
         return None;
     }
-    let state: serde_json::Value = serde_json::from_slice(&fs::read(dir.path().join("release-check.json")).unwrap()).unwrap();
-    Some((state["stable"].as_str().map(str::to_owned), state["preview"].as_str().map(str::to_owned)))
+    let state: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("release-check.json")).unwrap()).unwrap();
+    Some((
+        state["stable"].as_str().map(str::to_owned),
+        state["preview"].as_str().map(str::to_owned),
+    ))
 }
 
 #[test]
@@ -111,11 +145,19 @@ fn release_notice_upgrade_commands() {
         ("/opt/vlie/vlied", "Install both binaries from"),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        check_fixture(dir.path(), || Some((Some(version.to_string()), None)), &Version::parse("1.0.0").unwrap(), Path::new(path), DAY, |notice| {
-            assert!(notice.contains(command), "{path}: {notice}");
-            assert!(notice.contains("releases/tag/v2.0.0"));
-            true
-        }).unwrap();
+        check_fixture(
+            dir.path(),
+            || Some((Some(version.to_string()), None)),
+            &Version::parse("1.0.0").unwrap(),
+            Path::new(path),
+            DAY,
+            |notice| {
+                assert!(notice.contains(command), "{path}: {notice}");
+                assert!(notice.contains("releases/tag/v2.0.0"));
+                true
+            },
+        )
+        .unwrap();
     }
 }
 
@@ -127,38 +169,23 @@ fn release_notice_concurrent_check_does_not_wait_for_network() {
     let current = Version::parse("1.0.0").unwrap();
     std::thread::scope(|scope| {
         let worker = scope.spawn(|| {
-            check_local(
-                dir.path(),
-            &url,
-                &current,
-                Path::new("vlie"),
-                DAY,
-                |_| panic!("a failed request must be silent"),
-            )
+            check_local(dir.path(), &url, &current, Path::new("vlie"), DAY, |_| {
+                panic!("a failed request must be silent")
+            })
         });
         let (socket, _) = listener.accept().unwrap();
         assert!(
-            check_local(
-                dir.path(),
-            &url,
-                &current,
-                Path::new("vlie"),
-                DAY,
-                |_| { panic!("a competing check must be silent") }
-            )
+            check_local(dir.path(), &url, &current, Path::new("vlie"), DAY, |_| {
+                panic!("a competing check must be silent")
+            })
             .is_none()
         );
         drop(socket);
         assert!(worker.join().unwrap().is_none());
         assert_eq!(
-            check_local(
-                dir.path(),
-            &url,
-                &current,
-                Path::new("vlie"),
-                DAY,
-                |_| { panic!("a failed attempt is not retried that day") }
-            ),
+            check_local(dir.path(), &url, &current, Path::new("vlie"), DAY, |_| {
+                panic!("a failed attempt is not retried that day")
+            }),
             None
         );
     });
@@ -379,43 +406,24 @@ fn release_notice_uses_channel_and_is_once_per_version() {
     let dir = tempfile::tempdir().unwrap();
     let current = Version::parse("1.0.0").unwrap();
     let path = Path::new("/home/user/.cargo/bin/vlie");
-    check_local(
-        dir.path(),
-            &url,
-        &current,
-        path,
-        DAY,
-        |notice| {
-            assert!(notice.contains("2.0.0"));
-            assert!(notice.contains("cargo install"));
-            true
-        },
-    )
+    check_local(dir.path(), &url, &current, path, DAY, |notice| {
+        assert!(notice.contains("2.0.0"));
+        assert!(notice.contains("cargo install"));
+        true
+    })
     .unwrap();
     let request = server.join().unwrap();
     assert!(request.starts_with("GET /?per_page=30 HTTP/1.1"));
     assert!(!request.contains("1.0.0"));
     assert!(!request.to_ascii_lowercase().contains("authorization:"));
-    check_local(
-        dir.path(),
-            &url,
-        &current,
-        path,
-        DAY,
-        |_| panic!("duplicate notice"),
-    )
+    check_local(dir.path(), &url, &current, path, DAY, |_| {
+        panic!("duplicate notice")
+    })
     .unwrap();
     let preview = Version::parse("1.0.0-alpha").unwrap();
-    check_local(
-        dir.path(),
-            &url,
-        &preview,
-        path,
-        DAY,
-        |notice| {
-            assert!(notice.contains("3.0.0-beta"));
-            true
-        },
-    )
+    check_local(dir.path(), &url, &preview, path, DAY, |notice| {
+        assert!(notice.contains("3.0.0-beta"));
+        true
+    })
     .unwrap();
 }

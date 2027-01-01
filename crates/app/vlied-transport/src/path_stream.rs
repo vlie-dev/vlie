@@ -8,10 +8,10 @@ use std::io;
 use std::sync::Arc;
 
 use serde_json::Value;
-use vlie_lsp_protocol::logging::DAEMON_TARGET;
 use vlie_ipc::jsonrpc::{
     Envelope, Frame, FrameDecoder, FrameError, INTERNAL_ERROR, MAX_BODY, Rejection, encode,
 };
+use vlie_lsp_protocol::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::path_map::SessionPaths;
 
 mod translate;
@@ -474,8 +474,10 @@ mod tests {
     fn lsp_translation_rejects_duplicate_translated_uri_keys() {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
-        let uri =
-            vlie_lsp_protocol::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+        let uri = vlie_lsp_protocol::uri::from_path(
+            &directory.path().canonicalize().unwrap().join("A.java"),
+        )
+        .0;
         let alternate = uri.replace("A.java", "%41.java");
         assert_ne!(uri, alternate);
         let mut message = serde_json::json!({"changes": {(uri): [], (alternate): []}});
@@ -639,8 +641,10 @@ mod tests {
         let alternate = ordinary.replacen("file:", "FILE:", 1);
         let mut message = serde_json::json!({"uri": alternate, "changes": {(alternate): []}});
         translate_message(&mut message, &paths, Direction::Incoming).unwrap();
-        let canonical =
-            vlie_lsp_protocol::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+        let canonical = vlie_lsp_protocol::uri::from_path(
+            &directory.path().canonicalize().unwrap().join("A.java"),
+        )
+        .0;
         assert_eq!(message["uri"], canonical);
         assert!(message["changes"].get(&canonical).is_some());
     }

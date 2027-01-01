@@ -4,7 +4,9 @@
 mod tests {
     use std::path::Path;
     use vlie_core::{JavaVersion, KotlinVersion};
-    use vlie_fixtures::{FixtureCompiler, ReferencePins, ReferencePinsError, Verdict, fixture_source_hash};
+    use vlie_fixtures::{
+        FixtureCompiler, ReferencePins, ReferencePinsError, Verdict, fixture_source_hash,
+    };
 
     const PINS: &str = "[javac]\nversion = \"25.0.5\"\n[javac.releases]\n26 = \"26.0.2.1\"\n\
                         [kotlinc]\nversion = \"2.5.0\"\n[kotlinc.releases]\n\"2.0\" = \"2.4.21\"\n";

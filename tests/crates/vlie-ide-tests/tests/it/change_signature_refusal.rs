@@ -3,12 +3,12 @@
 
 //! Regression test for change-signature receiver overload refusal.
 
-use vlie_salsa::TestDb;
-use vlie_ide_edit::formatting::FormatOptions;
-use vlie_ide_symbol_queries::navigation::symbol_at;
-use vlie_ide_parameter_edits::change_signature::Refusal;
 use vlie_ide_change_signature::refactor_signature::{ChangeSignatureOptions, change_signature};
+use vlie_ide_edit::formatting::FormatOptions;
 use vlie_ide_edit::transaction::TransactionError;
+use vlie_ide_parameter_edits::change_signature::Refusal;
+use vlie_ide_symbol_queries::navigation::symbol_at;
+use vlie_salsa::TestDb;
 
 /// A call on a subclass sees the overloads the subclass adds.
 #[test]

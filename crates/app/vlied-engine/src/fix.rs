@@ -10,16 +10,16 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
 use vlie_diagnostics::{Diagnostic, Severity};
-use vlie_parse_queries::LineIndex;
-use vlie_sync_dispatch::FormatConfigs;
-use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_ide_diagnostic_reports::reported_severity;
+use vlie_parse_queries::LineIndex;
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_sync_dispatch::FormatConfigs;
+use vlie_vfs::Vfs;
+use vlie_workspace_writes::write::{RestoreOutcome, WriteError, WriteOptions, WriteOutcome};
 use {
     vlie_ide_edit::fix_api::{ActionKind, CodeAction},
     vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
 };
-use vlie_vfs::Vfs;
-use vlie_workspace_writes::write::{RestoreOutcome, WriteError, WriteOptions, WriteOutcome};
 
 use crate::output::line_col_utf16;
 use crate::transaction::{ConvertError, render_unified_diff, to_write_batch_with_reader};

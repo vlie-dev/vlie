@@ -7,8 +7,8 @@ use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
 
 use super::NullabilityScope;
-use vlie_type_overrides::override_table::TableMember;
 use vlie_type_hierarchy::type_resolve::substitute_owner_type_params;
+use vlie_type_overrides::override_table::TableMember;
 use vlie_type_relations::member_parameters::{
     declared_signature, java_enhancements, resolve_kotlin_member_type_ref,
 };
@@ -139,8 +139,10 @@ pub(super) fn enhance<'db>(
         apply_signatures(ctx, &[signature], params, ret, flexible);
         return;
     }
-    if !matches!(member.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
-        || member.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+    if !matches!(
+        member.kind,
+        vlie_declaration_types::MemberDeclKind::Method { .. }
+    ) || member.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
         || member.visibility == vlie_item_tree::Visibility::Private
     {
         return;
@@ -249,7 +251,8 @@ fn predefined_signature<'db>(
     ) {
         return None;
     }
-    let arguments = vlie_type_relations::override_return::owner_reach(db, ctx.view, owner, declaring)??;
+    let arguments =
+        vlie_type_relations::override_return::owner_reach(db, ctx.view, owner, declaring)??;
     let enclosing =
         vlie_type_relations::override_return::owner_enclosing(db, ctx.view, owner, declaring);
     let resolve = |reference: &vlie_item_tree::TypeRef| {

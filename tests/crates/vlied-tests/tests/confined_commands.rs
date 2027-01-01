@@ -15,10 +15,10 @@ mod unix {
     use std::process::Command;
 
     use vlie_runtime::filesystem;
-    use vlied_format::{FmtOptions, run_fmt};
     use vlied::output::write_report;
     use vlied::read_overlays;
     use vlied::script::read_script_file;
+    use vlied_format::{FmtOptions, run_fmt};
 
     const UNFORMATTED: &str = "class A{}";
 

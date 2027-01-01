@@ -5,9 +5,9 @@
 //! `this`-escape analysis (`J24011`).
 
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassItem, ClassKind, MemberItem, Modifiers, Visibility};
 use vlie_declaration_types::ItemLoc;
 use vlie_hir_queries::{ExprId, FunctionLoc, InnerClass, InnerMember, InnerStep};
+use vlie_item_tree::{ClassItem, ClassKind, MemberItem, Modifiers, Visibility};
 use vlie_parse_queries::AstNode;
 use vlie_parse_queries::ast::java::Block;
 use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
@@ -33,7 +33,9 @@ impl<'a, 'db> Scope<'a, 'db> {
             .source_map
             .expr_source(root)
             .and_then(|p| p.as_ref())
-            .and_then(|p| p.node_in_file(self.root, vlie_hir_queries::body_base_offset(self.db, func)))
+            .and_then(|p| {
+                p.node_in_file(self.root, vlie_hir_queries::body_base_offset(self.db, func))
+            })
         else {
             return false;
         };
@@ -236,7 +238,9 @@ impl<'a, 'db> Scope<'a, 'db> {
         let body = &vlie_hir_queries::function_body(self.db, creator).body;
         let inner = InnerClass::Local(local_index);
         let (method_index, _) = (0..)
-            .map_while(|i| vlie_hir_queries::inner_method_info(body, inner, i).map(|info| (i, info)))
+            .map_while(|i| {
+                vlie_hir_queries::inner_method_info(body, inner, i).map(|info| (i, info))
+            })
             .filter(|(_, info)| info.is_constructor())
             .nth(ordinal)?;
         Some(creator.child(
@@ -306,7 +310,9 @@ impl<'a, 'db> Scope<'a, 'db> {
                     return vlie_hir_queries::local_class_type_id(self.db, &bwsm.body, creator, p);
                 }
                 if let Some(a) = info.parent_anonymous_index {
-                    return Some(vlie_hir_queries::anonymous_class_type_id(self.db, creator, a));
+                    return Some(vlie_hir_queries::anonymous_class_type_id(
+                        self.db, creator, a,
+                    ));
                 }
                 self.owner_class_of_func(creator)
             }

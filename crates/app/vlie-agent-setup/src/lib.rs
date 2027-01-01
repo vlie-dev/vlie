@@ -52,9 +52,9 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
+pub mod agents;
 mod atomic_output;
 pub mod cli;
-pub mod agents;
 pub mod command;
 pub mod patch;
 mod record;

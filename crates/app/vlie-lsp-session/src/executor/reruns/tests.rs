@@ -10,11 +10,11 @@ use salsa::Database;
 use vlie_core::FileId;
 use vlie_salsa::VlieDatabase;
 
-use vlie_lsp_tests::scheduling::{holding, occupied, write_within};
 use super::super::{Lease, reused, start, start_on};
 use super::*;
 use crate::guard::Update;
 use vlie_lsp_scheduling::snapshots::{MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard};
+use vlie_lsp_tests::scheduling::{holding, occupied, write_within};
 
 /// REQ-9922: an edit that lands while a request runs cancels the run,
 /// and the request answers from a rerun on the edited text, never as
@@ -264,10 +264,7 @@ fn a_parked_run_never_executes_on_the_indexing_peer() {
 fn a_deferred_run_is_refused_after_a_workspace_change() {
     let original = ServerState::for_test();
     let mut replacement = ServerState::for_test();
-    assert_eq!(
-        original.snapshot_version(),
-        replacement.snapshot_version(),
-    );
+    assert_eq!(original.snapshot_version(), replacement.snapshot_version(),);
     let (sender, receiver) = oneshot::channel();
     let mut wanted = wanted_run(
         sender,

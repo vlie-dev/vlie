@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
+use vlie_binary_archives::JarClassIndex;
+use vlie_binary_declarations::ClassStub;
 use vlie_core::Language;
 use vlie_item_tree::Item;
 use vlie_salsa::Db;
-use vlie_binary_declarations::ClassStub;
-use vlie_binary_archives::JarClassIndex;
 
 use super::sources::{ArchivedSource, SourceClass, SourceLayout, Sources, attached_sources};
 use super::{archive_hex, class_stub, document_path, parse_document_path};

@@ -77,20 +77,21 @@ pub fn captured_type<'db>(
     capture: &CaptureOf<'db>,
 ) -> Type<'db> {
     let object = || {
-        vlie_declaration_index::resolve_type_id_in_view(db, sess.view, "java.lang", "Object").map_or_else(
-            || Type::new_error(db),
-            |base| {
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::Unknown,
-                )
-            },
-        )
+        vlie_declaration_index::resolve_type_id_in_view(db, sess.view, "java.lang", "Object")
+            .map_or_else(
+                || Type::new_error(db),
+                |base| {
+                    Type::new(
+                        db,
+                        TypeKind::Applied {
+                            base,
+                            args: Box::new([]),
+                            outer: None,
+                        },
+                        Nullability::Unknown,
+                    )
+                },
+            )
     };
     let (upper, lower) = match &capture.wildcard {
         TypeArg::Covariant(t) => (sess.substitute(db, *t), None),

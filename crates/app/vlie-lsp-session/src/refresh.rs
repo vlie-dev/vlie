@@ -215,7 +215,10 @@ fn tracks(state: &ServerState, file: FileId) -> bool {
         && state.open.values().any(|document| document.file == file)
 }
 
-fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_ide_invalidation::DeclarationHash> {
+fn declaration_hash(
+    state: &ServerState,
+    file: FileId,
+) -> Option<vlie_ide_invalidation::DeclarationHash> {
     let source = state.workspace.db.lookup_file(file)?;
     Some(vlie_ide_invalidation::file_declaration_hash(
         &state.workspace.db,
@@ -612,7 +615,8 @@ mod tests {
             let file = state.open[Path::new(path)].file;
             let source = state.workspace.db.lookup_file(file).unwrap();
             let document = SyntaxDocument::File(source);
-            let initial_folds = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
+            let initial_folds =
+                vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
             assert_eq!(initial_folds.len(), 2, "{language}");
             take_due(&mut state);
 

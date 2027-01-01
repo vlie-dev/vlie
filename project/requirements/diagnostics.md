@@ -61,8 +61,8 @@ through `Diagnostic::with_args`.
 - verifier: person
 
 Each diagnostic MUST be emitted from the stage its card's **Emission**
-line names: `vlie_parse_queries`, `vlie_resolve`, `vlie_inference_bodies`, `vlie_cfg_queries` or
-`vlie_analysis`.
+line names: `vlie_parse_queries`, `vlie_resolve`,
+`vlie_inference_bodies`, `vlie_cfg_queries` or `vlie_analysis`.
 
 ## REQ-0518
 
@@ -842,7 +842,8 @@ flicker.
 - revised: 2026-12-24
 - verification: judgement
 - verifier: person
-- tests: [tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs,
   crates/app/vlie-lsp-session/src/delivery/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
@@ -983,7 +984,8 @@ trigger predicate, with any compiler key only in a trailing
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-analysis-tests/tests/it/kotlin_semantic_registry.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/kotlin_semantic_registry.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs]
 
 Each diagnostic MUST be emitted in exactly one way: as a by-product of

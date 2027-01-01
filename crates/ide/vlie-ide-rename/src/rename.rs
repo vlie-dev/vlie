@@ -15,8 +15,8 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_core::{FileId, Language};
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::Modifiers;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, VlieDatabase};
 
 use crate::navigation::{
@@ -444,7 +444,9 @@ pub fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>)
         let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(db)) else {
             return false;
         };
-        return class.modifiers.contains(vlie_item_tree::Modifiers::SYNTHETIC)
+        return class
+            .modifiers
+            .contains(vlie_item_tree::Modifiers::SYNTHETIC)
             || member.is_some_and(|index| {
                 class
                     .members
@@ -456,7 +458,8 @@ pub fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>)
     if declarations.synthetic_members().is_empty() {
         return false;
     }
-    let Some(loc) = vlie_declaration_index::locate_class_path(&declarations.tree, &owner.fqn(db).class_path)
+    let Some(loc) =
+        vlie_declaration_index::locate_class_path(&declarations.tree, &owner.fqn(db).class_path)
     else {
         return false;
     };
@@ -547,7 +550,9 @@ fn canonical_parameter<'db>(
     let target = def_target(db, &DefKind::Constructor(constructor))?;
     let source = db.lookup_file(target.file)?;
     let root = vlie_parse_queries::SyntaxNode::new_root(
-        vlie_parse_queries::queries::full_cst(db, source).green().clone(),
+        vlie_parse_queries::queries::full_cst(db, source)
+            .green()
+            .clone(),
     );
     let node = vlie_parse_queries::positioning::token_at_offset(&root, target.focus_range.start())
         .right_biased()?
@@ -635,8 +640,10 @@ pub fn renamed_facade<'db>(
     file_name: &str,
 ) -> Option<(vlie_salsa::TypeId<'db>, SmolStr)> {
     let facade = vlie_declaration_index::source_facade(db, file)?;
-    let renamed =
-        vlie_item_tree::jvm_names::facade_class(vlie_item_tree::queries::item_tree(db, file), file_name)?;
+    let renamed = vlie_item_tree::jvm_names::facade_class(
+        vlie_item_tree::queries::item_tree(db, file),
+        file_name,
+    )?;
     let old = fqn_name(db, facade)?;
     (!renamed.pinned && renamed.name != old).then_some((facade, renamed.name))
 }
@@ -688,7 +695,10 @@ pub use hiding::{local_changes, surroundings};
 use occurrences::text_occurrences;
 use override_names::FamilyNames;
 use shadowing::{expression_scopes, in_scope, is_simple_name, scopes_overlap, shadowing};
-pub use vlie_ide_symbol_queries::identifier::{fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name, kotlin_path, kotlin_quoted};
+pub use vlie_ide_symbol_queries::identifier::{
+    fits_java_slot, is_identifier, is_plain_identifier, is_restricted_type_name, kotlin_name,
+    kotlin_path, kotlin_quoted,
+};
 
 #[cfg(test)]
 mod tests;

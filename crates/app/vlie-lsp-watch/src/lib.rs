@@ -226,17 +226,18 @@ fn watchable_target(file: &Path) -> Option<PathBuf> {
 
 impl ConfigWatch {
     /// Add coverage for project configuration and lint baseline targets.
-    pub fn with_projects(self, roots: &[PathBuf], baselines: impl Iterator<Item = PathBuf>) -> Self {
+    pub fn with_projects(
+        self,
+        roots: &[PathBuf],
+        baselines: impl Iterator<Item = PathBuf>,
+    ) -> Self {
         let mut config = self;
         config.extension_targets = config
             .files
             .iter()
             .filter_map(|file| watchable_target(file))
             .collect();
-        let canonical_roots: Vec<_> = roots
-            .iter()
-            .map(|root| Vfs::canonical_path(root))
-            .collect();
+        let canonical_roots: Vec<_> = roots.iter().map(|root| Vfs::canonical_path(root)).collect();
         config.project_files = roots
             .iter()
             // All of them, not only the one in effect, so falling back from
@@ -253,8 +254,7 @@ impl ConfigWatch {
             .filter(|file| needs_config_watch(file, &canonical_roots))
             .collect();
         config.target_project_files();
-        config.baseline_files = baselines.map(|path| canonical_target_path(&path))
-            .collect();
+        config.baseline_files = baselines.map(|path| canonical_target_path(&path)).collect();
         config.baseline_watch_targets = config
             .baseline_files
             .iter()
@@ -273,7 +273,10 @@ impl ConfigWatch {
     }
 
     /// Coverage names and imported paths supplied by the extension loader.
-    pub fn extensions(names: vlie_workspace_extensions::ConfigNames, files: BTreeSet<PathBuf>) -> Self {
+    pub fn extensions(
+        names: vlie_workspace_extensions::ConfigNames,
+        files: BTreeSet<PathBuf>,
+    ) -> Self {
         ConfigWatch {
             names,
             files,
@@ -288,14 +291,19 @@ impl ConfigWatch {
 
     /// Keep known external project paths until their generation ends.
     pub fn retain_projects(&mut self, previous: &Self) {
-        self.project_files.extend(previous.project_files.iter().cloned());
+        self.project_files
+            .extend(previous.project_files.iter().cloned());
         self.target_project_files();
     }
 
     /// Keep known imports while discovery reads their replacements.
     pub fn retain_extensions(&mut self, previous: &Self) {
         self.files.extend(previous.files.iter().cloned());
-        self.extension_targets = self.files.iter().filter_map(|file| watchable_target(file)).collect();
+        self.extension_targets = self
+            .files
+            .iter()
+            .filter_map(|file| watchable_target(file))
+            .collect();
     }
 
     /// Whether a report may bring or remove a project configuration.
@@ -436,7 +444,11 @@ impl NativeTargets {
 /// configuration file name under every folder, and each imported file no
 /// folder holds, by its directory where the client takes relative patterns
 /// and by its path otherwise.
-pub fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWatch) -> Vec<Value> {
+pub fn extension_config_watchers(
+    roots: &[PathBuf],
+    relative: bool,
+    watch: &ConfigWatch,
+) -> Vec<Value> {
     let globs: Vec<String> = watch.names.names().map(|n| format!("**/{n}")).collect();
     let mut out: Vec<Value> = if relative && !roots.is_empty() {
         roots

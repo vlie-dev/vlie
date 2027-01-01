@@ -19,9 +19,9 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_salsa::{Db, FileId, Name, SourceFile, TypeId};
 
-use vlie_declaration_visibility::compilation_sees;
 use crate::source_facades::source_facade;
 use vlie_declaration_types::TypeAliasLoc;
+use vlie_declaration_visibility::compilation_sees;
 use vlie_item_tree::item_tree::Visibility;
 use vlie_item_tree::module_units::{SymbolUnit, symbol_units, unit_files};
 
@@ -344,11 +344,7 @@ pub(crate) fn source_file_is_multifile(db: &dyn Db, source: SourceFile) -> bool 
 
 /// Workspace Kotlin source files in `package` whose JVM facade simple name is
 /// `facade_name`, probed from the tracked per-module, per-package table.
-pub fn source_files_for_facade(
-    db: &dyn Db,
-    package: &str,
-    facade_name: &str,
-) -> Vec<FileId> {
+pub fn source_files_for_facade(db: &dyn Db, package: &str, facade_name: &str) -> Vec<FileId> {
     let mut files = Vec::new();
     for &unit in named(package_facade_units(db), package).flatten() {
         let table = unit_kotlin_facades(db, unit);

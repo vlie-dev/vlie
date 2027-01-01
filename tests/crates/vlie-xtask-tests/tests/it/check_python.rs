@@ -86,10 +86,7 @@ fn root_mise_has_no_python_and_policies_workflow_enforces_check_python() -> Resu
     );
 
     let policies = fs::read_to_string(root.join(".github/workflows/policies.yml"))?;
-    assert!(
-        policies
-            .contains("cargo test --locked -p vlie-xtask-tests check_python")
-    );
+    assert!(policies.contains("cargo test --locked -p vlie-xtask-tests check_python"));
     assert!(
         policies.contains("mise run check-python"),
         "policies.yml must run the check-python task"

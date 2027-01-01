@@ -37,7 +37,8 @@ pub fn when_case<'db>(
     let id = vlie_declaration_index::canonical_in_view(db, view, referenced?);
     matches!(
         vlie_declaration_index::type_decl_from(db, from, id).kind(db),
-        vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+        vlie_declaration_types::DeclKind::Object
+            | vlie_declaration_types::DeclKind::CompanionObject
     )
     .then_some(WhenCase::Class(id))
 }

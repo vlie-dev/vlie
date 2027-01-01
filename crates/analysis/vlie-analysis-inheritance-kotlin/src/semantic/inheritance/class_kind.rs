@@ -90,9 +90,12 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
             let Some(param_type) = value_class_param_type(item) else {
                 return;
             };
-            let Some(next) =
-                vlie_name_resolution::resolve_type_ref_in_class_in(cx.db(), cx.view(), current, param_type)
-            else {
+            let Some(next) = vlie_name_resolution::resolve_type_ref_in_class_in(
+                cx.db(),
+                cx.view(),
+                current,
+                param_type,
+            ) else {
                 return;
             };
 

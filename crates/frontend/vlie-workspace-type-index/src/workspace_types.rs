@@ -8,8 +8,8 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_item_tree::file_types::indexed_file_types;
+use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
 use crate::source_facades::{source_facade, source_facade_classes};
 

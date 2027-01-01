@@ -16,10 +16,10 @@
 
 use rowan::TextRange;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Name};
 use vlie_hir_queries::{BindingId, FunctionLoc, ScopeIdx};
-use vlie_parse_queries::{SyntaxNode, SyntaxToken};
+use vlie_item_tree::{MemberItem, Name};
 use vlie_name_resolution::{Namespace, ResolvedName};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
@@ -101,7 +101,12 @@ pub(super) fn chain_receiver<'db>(
                 Lookup::UnknownType => return None,
                 Lookup::NotFound => match named_type(db, file, std::slice::from_ref(&segment)) {
                     Some(tid) => Step::Type(tid),
-                    None if vlie_declaration_index::package_exists(db, file.language(db), segment.text()) => {
+                    None if vlie_declaration_index::package_exists(
+                        db,
+                        file.language(db),
+                        segment.text(),
+                    ) =>
+                    {
                         Step::Package
                     }
                     None => return None,
@@ -141,7 +146,12 @@ pub(super) fn chain_receiver<'db>(
             },
             Step::Package => match named_type(db, file, &path) {
                 Some(tid) => Step::Type(tid),
-                None if vlie_declaration_index::package_exists(db, file.language(db), &dotted(&path)) => {
+                None if vlie_declaration_index::package_exists(
+                    db,
+                    file.language(db),
+                    &dotted(&path),
+                ) =>
+                {
                     Step::Package
                 }
                 None => return None,
@@ -888,8 +898,10 @@ class T {{
                 vlie_name_resolution::Namespace::Value,
                 &vlie_inference_bodies::InferredFacts,
             );
-            let resolved_is_local =
-                matches!(resolved.first(), Some(vlie_name_resolution::ResolvedName::Local(_)));
+            let resolved_is_local = matches!(
+                resolved.first(),
+                Some(vlie_name_resolution::ResolvedName::Local(_))
+            );
             assert_eq!(
                 resolved_is_local, expected_introduced,
                 "{label}: resolve_name_in_body got {resolved:?}"

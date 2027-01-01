@@ -125,8 +125,7 @@ fn a_conflict_renders_from_its_context() {
 #[test]
 fn vlie_own_check_gets_the_invoked_commands_usage() {
     let args: Vec<String> = ["vlie", "-q", "check", "-v"].map(str::to_owned).to_vec();
-    let rendered =
-        UsageError::new(&Probe::command(), &args, "--quiet conflicts with --verbose");
+    let rendered = UsageError::new(&Probe::command(), &args, "--quiet conflicts with --verbose");
     assert_eq!(rendered.usage, "usage: vlie check [OPTIONS]");
     let args = ["vlie", "--config", "sync", "check"].map(str::to_owned);
     let rendered = UsageError::new(&Probe::command(), &args, "invalid option combination");
@@ -142,7 +141,8 @@ fn invoked_path_stops_at_double_dash_and_missing_required_renders() {
             &Probe::command(),
             &["vlie".to_owned()],
             "unexpected argument",
-        ).usage,
+        )
+        .usage,
     );
 
     let command = Command::new("vlie").arg(Arg::new("target").required(true));
@@ -211,8 +211,7 @@ fn value_count_no_equals_invalid_utf8_suggestions_and_fallback_render() {
     }
 
     let fallback_err = clap::Error::raw(ErrorKind::Format, "");
-    let rendered =
-        UsageError::from_clap(&Probe::command(), &["vlie".to_owned()], &fallback_err);
+    let rendered = UsageError::from_clap(&Probe::command(), &["vlie".to_owned()], &fallback_err);
     assert_eq!(rendered.message, "invalid command line");
 
     // Clap suggestions append ` (a similar one: '...')` when present.

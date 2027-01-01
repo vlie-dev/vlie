@@ -16,9 +16,9 @@
 //! (`vlie_source_index::unresolved_type_name`).
 
 use smol_str::SmolStr;
-use vlie_item_tree::{Name, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BodyClassSignaturePlace, BodyClassSignatureType};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_type_model::TypeKind;
 
@@ -138,8 +138,10 @@ impl<'db> Pass<'_, 'db> {
         for (i, segment) in names.iter().enumerate().skip(from) {
             // javac stops at a class it can't complete, which is that class
             // file's error.
-            if vlie_name_resolution::uncompletable_prefix(self.db, self.fim.file, 1, |_| Some(owner))
-                .is_some()
+            if vlie_name_resolution::uncompletable_prefix(self.db, self.fim.file, 1, |_| {
+                Some(owner)
+            })
+            .is_some()
             {
                 return;
             }
@@ -367,7 +369,12 @@ impl<'db> Pass<'_, 'db> {
     /// A type variable bounded by `classes`, `Object` for none.
     fn with_object(&self, mut classes: Vec<TypeId<'db>>) -> Named<'db> {
         if classes.is_empty() {
-            match vlie_declaration_index::resolve_type_id_in_view(self.db, self.view, "java.lang", "Object") {
+            match vlie_declaration_index::resolve_type_id_in_view(
+                self.db,
+                self.view,
+                "java.lang",
+                "Object",
+            ) {
                 Some(object) => classes.push(object),
                 None => return Named::OpaqueTypeVariable,
             }

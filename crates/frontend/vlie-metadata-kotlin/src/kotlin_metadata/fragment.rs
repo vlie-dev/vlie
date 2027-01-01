@@ -80,7 +80,9 @@ pub(crate) fn fragment_members(
                     .last()
                     .is_some_and(|p| p.vararg_element_type.is_some()),
             },
-            visibility: vlie_binary_declarations::class_stub::Visibility::from_kotlin(ctor.visibility),
+            visibility: vlie_binary_declarations::class_stub::Visibility::from_kotlin(
+                ctor.visibility,
+            ),
             modality: Modality::Final,
             signature: MemberSignature {
                 param_types: ctor
@@ -115,7 +117,9 @@ pub(crate) fn fragment_members(
                 setter: None,
                 backing_field: None,
             },
-            visibility: vlie_binary_declarations::class_stub::Visibility::from_kotlin(prop.visibility),
+            visibility: vlie_binary_declarations::class_stub::Visibility::from_kotlin(
+                prop.visibility,
+            ),
             modality: stub_modality(prop.modality),
             signature: MemberSignature {
                 return_type: Some(crate::kotlin_builtins::erased_type_ref(&prop.return_type)),

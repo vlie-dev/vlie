@@ -45,9 +45,9 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                   |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                                                                             |
 | Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-protocol/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace-writes/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-engine/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-engine/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-engine/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-engine/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-session/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
@@ -369,9 +369,9 @@ pub enum Layout { Formatted, Unformatted }
 `splice(db, file, splices, options) -> Result<Layout, TransactionError>`
 takes old nodes and anchors from the file's `full_cst` tree, and new
 nodes from the construction modules
-(`vlie_parse_queries::ast::{java, kotlin}::make`) or reused from a file. It
-applies the changes to the green tree, prints the new tree once with the
-file's `FormatOptions` (`vlie_formatter::splice::format_splices`,
+(`vlie_parse_queries::ast::{java, kotlin}::make`) or reused from a file.
+It applies the changes to the green tree, prints the new tree once with
+the file's `FormatOptions` (`vlie_formatter::splice::format_splices`,
 `SPC-0340`) and records one text edit per spliced region against the
 original ranges. Every byte outside the regions stays, including
 neighboring comments and badly formatted code (`REQ-1442`). The same
@@ -430,11 +430,12 @@ validation and performs these checks in order:
 3. Each range starts and ends on UTF-8 character boundaries in the
    input, including empty insertions. Out-of-bounds or split-character
    ranges produce `StaleContent`.
-4. `vlie_parse_queries::queries::file_error_count(db, source)`, the errors of
-   the lexer and of the full parse, is the baseline. The service lexes
-   and parses the patched text (`text_error_count`) and returns
-   `BreaksSyntax` if the count increases (`REQ-1438`). It takes both,
-   since the parser reports nothing where the lexer reported a fault.
+4. `vlie_parse_queries::queries::file_error_count(db, source)`, the
+   errors of the lexer and of the full parse, is the baseline. The
+   service lexes and parses the patched text (`text_error_count`) and
+   returns `BreaksSyntax` if the count increases (`REQ-1438`). It takes
+   both, since the parser reports nothing where the lexer reported a
+   fault.
 5. Delete and move sources must exist. Duplicate deletions and edits
    combined with deletion of that file are refused. `InvalidTarget`
    covers invalid paths, duplicate move sources, moving a deleted file,
@@ -476,9 +477,9 @@ the workspace, not about syntax, so `validate` stays syntax-only.
 file, or a create targets a path, that is:
 
 - a copy of a library document under the extracted-library root
-  (`vlie_ide_declaration_rendering::library::extracted_root`, shared with the language
-  server), refused as `Library` for a library class's source or
-  `Decompiled` for a stub rendered from bytecode; or
+  (`vlie_ide_declaration_rendering::library::extracted_root`, shared
+  with the language server), refused as `Library` for a library class's
+  source or `Decompiled` for a stub rendered from bytecode; or
 - generated, as `vlie_salsa::is_generated_path` decides it: under a
   source root the project model declares generated, or under a
   conventional generated-source directory below the workspace root. An
@@ -548,8 +549,8 @@ other edit is a plain `TextEdit`.
 ### Atomic disk writer (`crates/workspace/vlie-workspace-writes/src/write.rs`)
 
 `vlie_workspace::write` provides the shared atomic disk writer API.
-Because `vlie-workspace` does not depend on the IDE owner crates, the writer
-accepts owned filesystem operations in a `WriteBatch`:
+Because `vlie-workspace` does not depend on the IDE owner crates, the
+writer accepts owned filesystem operations in a `WriteBatch`:
 
 - `replacements: Vec<FileReplacement>` —
   `(path, expected_hash, new_text, encoding)` for existing files;

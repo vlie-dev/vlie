@@ -84,4 +84,3 @@ pub fn unwound<T>(payload: &(dyn Any + Send), revision_cancelled: impl FnOnce() 
         Run::Panicked(vlie_lsp_protocol::panic_message(payload))
     }
 }
-

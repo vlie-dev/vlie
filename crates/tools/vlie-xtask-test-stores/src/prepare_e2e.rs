@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use vlie_xtask_core::filesystem::copy_tree;
 use crate::maven_repository::{Installed, Maven, run_offline, warm_cache};
+use vlie_xtask_core::filesystem::copy_tree;
 
 const MODEL_GOALS: &[&str] = &[
     "help:effective-pom",
@@ -52,8 +52,13 @@ fn prepare(
     }
     copy_tree(&e2e.join("maven"), &project)?;
     let source = project.join("src/main/java/example/App.java");
-    std::fs::write(&source, std::fs::read_to_string(&source).with_context(|| format!("reading {}", source.display()))?.replace(BROKEN, FIXED))
-        .with_context(|| format!("writing {}", source.display()))?;
+    std::fs::write(
+        &source,
+        std::fs::read_to_string(&source)
+            .with_context(|| format!("reading {}", source.display()))?
+            .replace(BROKEN, FIXED),
+    )
+    .with_context(|| format!("writing {}", source.display()))?;
     if !cache_hit {
         warm_cache(maven, &project, GOALS)?;
     }

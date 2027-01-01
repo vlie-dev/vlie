@@ -69,7 +69,9 @@ pub(super) struct PublicOutput {
 pub(super) fn public_call(root: Option<&Path>, args: &[&str]) -> Result<PublicOutput> {
     let test = std::thread::current();
     let name = test.name().unwrap();
-    let arguments: Vec<_> = std::iter::once("xtask").chain(args.iter().copied()).collect();
+    let arguments: Vec<_> = std::iter::once("xtask")
+        .chain(args.iter().copied())
+        .collect();
     let mut command = Command::new(std::env::current_exe()?);
     command
         .args(["--exact", name, "--nocapture"])

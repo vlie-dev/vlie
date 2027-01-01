@@ -5,8 +5,8 @@
 
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_item_tree::{Name, TypeRef};
 use vlie_declaration_index::{TypeParameterScope, TypeScope};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -177,11 +177,15 @@ pub(super) fn resolve_in_class_scope<'db>(
                     // The member type shadows every type of its name the
                     // file imports, so a member it lacks names nothing.
                     Some(QualifierHead::Member(start)) => {
-                        let view = vlie_declaration_index::ClassViewKey::of_file(db, file_import_map.file);
+                        let view =
+                            vlie_declaration_index::ClassViewKey::of_file(db, file_import_map.file);
                         return rest.iter().chain([name]).try_fold(start, |owner, segment| {
                             match crate::resolve_nested_type_in(db, view, owner, segment.as_str()) {
                                 vlie_declaration_index::NestedLookup::Declared(id)
-                                | vlie_declaration_index::NestedLookup::Inherited { type_id: id, .. } => Some(id),
+                                | vlie_declaration_index::NestedLookup::Inherited {
+                                    type_id: id,
+                                    ..
+                                } => Some(id),
                                 vlie_declaration_index::NestedLookup::Absent => None,
                             }
                         });
@@ -307,7 +311,8 @@ pub fn resolve_supertype_ref_in<'db>(
     owner: TypeId<'db>,
     type_ref: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    resolve_supertype_ref(db, owner, type_ref).map(|tid| vlie_declaration_index::canonical_in_view(db, view, tid))
+    resolve_supertype_ref(db, owner, type_ref)
+        .map(|tid| vlie_declaration_index::canonical_in_view(db, view, tid))
 }
 
 /// What the first name of a qualified type name `T.Member` denotes in the
@@ -404,7 +409,9 @@ pub(super) fn innermost_class_scope_name<'db>(
                 denotes,
             })
         };
-        if let Some(declared) = vlie_declaration_index::declared_nested_type_id_in(db, view, class, name) {
+        if let Some(declared) =
+            vlie_declaration_index::declared_nested_type_id_in(db, view, class, name)
+        {
             return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
         }
         let decl = vlie_declaration_index::type_decl_in(db, view, class);
@@ -417,8 +424,10 @@ pub(super) fn innermost_class_scope_name<'db>(
             return found(ClassScopeDenotes::TypeVar(tp.clone()));
         }
         if file_import_map.language.is_kotlin()
-            && let Some(companion) = vlie_declarations_kotlin::companion_classifier_scope(db, view, class, header)
-            && let Some(declared) = vlie_declaration_index::declared_nested_type_id_in(db, view, companion, name)
+            && let Some(companion) =
+                vlie_declarations_kotlin::companion_classifier_scope(db, view, class, header)
+            && let Some(declared) =
+                vlie_declaration_index::declared_nested_type_id_in(db, view, companion, name)
         {
             return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
         }

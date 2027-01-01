@@ -5,10 +5,10 @@
 
 use vlie_test_support as _;
 
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use serde_json::{Value, json};
 use vlie_lsp_protocol::uri;
 use vlie_lsp_watch::{InputWatch, input_watchers, watchers};
 use vlie_sync_dispatch::{BuildInputs, ProjectConfig, check_model};
@@ -22,7 +22,10 @@ fn external_build() -> (tempfile::TempDir, PathBuf, PathBuf, InputWatch) {
         (root.join("settings.gradle"), "includeBuild '../shared'\n"),
         (outside.join("settings.gradle"), "includeBuild 'logic'\n"),
         (outside.join("logic/settings.gradle"), ""),
-        (outside.join("logic/build.gradle"), "plugins { id 'groovy-gradle-plugin' }\n"),
+        (
+            outside.join("logic/build.gradle"),
+            "plugins { id 'groovy-gradle-plugin' }\n",
+        ),
         (outside.join("logic/src/main/groovy/Plugin.groovy"), ""),
     ] {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -31,12 +34,12 @@ fn external_build() -> (tempfile::TempDir, PathBuf, PathBuf, InputWatch) {
     let model: ProjectConfig = serde_json::from_value(json!({
         "version": 2, "build_system": "gradle", "modules": [],
         "included_builds": [outside.to_string_lossy()]
-    })).unwrap();
+    }))
+    .unwrap();
     let (_, inputs) = check_model(&root, Some(&model));
     let watch = InputWatch::of(std::slice::from_ref(&root), &[Arc::new(inputs)]);
     (dir, root, outside, watch)
 }
-
 
 /// A `.vlie.toml` above every folder gets a watcher of its own where the
 /// client takes relative patterns, and one inside a folder needs none.
@@ -97,12 +100,15 @@ fn a_build_input_at_the_filesystem_root_is_watched_by_its_path() {
     let model: ProjectConfig = serde_json::from_value(json!({
         "version": 2, "build_system": "gradle", "modules": [],
         "build_files": { (outside.to_string_lossy().to_string()): "old" }
-    })).unwrap();
+    }))
+    .unwrap();
     let (_, inputs) = check_model(&root, Some(&model));
     let watch = InputWatch::of(&[root], &[Arc::new(inputs)]);
-    assert!(input_watchers(&watch, false).iter().any(|entry| {
-        entry["globPattern"] == vlie_core::logical_path(&outside).as_str()
-    }));
+    assert!(
+        input_watchers(&watch, false)
+            .iter()
+            .any(|entry| { entry["globPattern"] == vlie_core::logical_path(&outside).as_str() })
+    );
 }
 
 #[test]
@@ -129,21 +135,31 @@ fn watch_coverage_external_build_trees_include_all_conventional_inputs() {
         .into_iter()
         .filter(|pattern| {
             let glob = pattern["globPattern"].as_str().unwrap();
-            (glob.starts_with(&prefix) && glob.contains("/**/"))
-                || glob == root_pattern.as_str()
+            (glob.starts_with(&prefix) && glob.contains("/**/")) || glob == root_pattern.as_str()
         })
         .collect();
     let conventional_count = watchers(&[], false, &BTreeSet::new()).len() - 3;
     // The build's own plugin sources have their independent recursive glob.
     assert_eq!(
-        patterns.iter().filter(|pattern| {
-            let glob = pattern["globPattern"].as_str().unwrap();
-            glob == root_pattern.as_str() || glob.starts_with(&format!("{prefix}**/"))
-        }).count(),
+        patterns
+            .iter()
+            .filter(|pattern| {
+                let glob = pattern["globPattern"].as_str().unwrap();
+                glob == root_pattern.as_str() || glob.starts_with(&format!("{prefix}**/"))
+            })
+            .count(),
         conventional_count + 1
     );
-    assert!(patterns.iter().any(|pattern| pattern.to_string().contains("BUILD.bazel")));
-    assert!(patterns.iter().any(|pattern| pattern.to_string().contains("*.gradle.kts")));
+    assert!(
+        patterns
+            .iter()
+            .any(|pattern| pattern.to_string().contains("BUILD.bazel"))
+    );
+    assert!(
+        patterns
+            .iter()
+            .any(|pattern| pattern.to_string().contains("*.gradle.kts"))
+    );
     drop((parent, root));
 }
 
@@ -206,16 +222,30 @@ fn a_plugin_project_in_a_folder_is_watched_whole() {
     assert!(watch.trees().is_empty(), "{watch:?}");
     let sources = root.join("build-logic/src");
     let plugin_root = root.join("build-logic/src/main");
-    let patterns: Vec<_> = input_watchers(&watch, false).into_iter()
+    let patterns: Vec<_> = input_watchers(&watch, false)
+        .into_iter()
         .map(|watcher| watcher["globPattern"].as_str().unwrap().to_owned())
         .collect();
-    let plugin_globs: Vec<_> = patterns.iter().filter(|pattern| pattern.ends_with("/**/*")).collect();
-    assert_eq!(plugin_globs, [ &format!("{}/**/*", vlie_core::logical_path(&plugin_root)) ]);
-    let targets: BTreeSet<_> = patterns.into_iter().filter(|pattern| !pattern.ends_with("/**/*")).collect();
+    let plugin_globs: Vec<_> = patterns
+        .iter()
+        .filter(|pattern| pattern.ends_with("/**/*"))
+        .collect();
+    assert_eq!(
+        plugin_globs,
+        [&format!("{}/**/*", vlie_core::logical_path(&plugin_root))]
+    );
+    let targets: BTreeSet<_> = patterns
+        .into_iter()
+        .filter(|pattern| !pattern.ends_with("/**/*"))
+        .collect();
     let sources = vlie_core::logical_path(&sources);
     let plugin = vlie_core::logical_path(&plugin_root);
-    assert!(!targets.iter().any(|file| file.starts_with(sources.as_str()) && file != plugin.as_str()),
-        "the tree's watcher covers its files: {watch:?}");
+    assert!(
+        !targets
+            .iter()
+            .any(|file| file.starts_with(sources.as_str()) && file != plugin.as_str()),
+        "the tree's watcher covers its files: {watch:?}"
+    );
     // The inherited configuration files and plugin root are the explicit
     // targets of the client patterns.
     let inherited = root
@@ -234,5 +264,8 @@ fn a_plugin_project_in_a_folder_is_watched_whole() {
         .chain([plugin_root])
         .map(|path| vlie_core::logical_path(&path).to_string())
         .collect();
-    assert_eq!(targets, expected, "the plugin root itself is watched for replacement: {watch:?}");
+    assert_eq!(
+        targets, expected,
+        "the plugin root itself is watched for replacement: {watch:?}"
+    );
 }

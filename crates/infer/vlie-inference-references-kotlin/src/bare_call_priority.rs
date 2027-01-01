@@ -19,11 +19,11 @@ use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::choos
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::declarations;
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::fits_receiver;
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::in_scope;
-/// Declarations of one name in one layer.
-use vlie_inference_invocation_java::bare_call_receiver_scope::receivers_before;
 use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare;
 use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::map_candidate_for_shape;
 use vlie_inference_flow_attribution_kotlin::smart_cast_application::unmapped_value_can_invoke;
+/// Declarations of one name in one layer.
+use vlie_inference_invocation_java::bare_call_receiver_scope::receivers_before;
 
 /// Of `found`, one layer's declarations, what the call `expr` of `name`
 /// reads, or the extensions of a nearer implicit receiver. A declaration

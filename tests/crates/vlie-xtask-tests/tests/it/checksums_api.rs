@@ -6,8 +6,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
-use vlie_xtask_release::release::{ReleaseArgs, run};
 use vlie_xtask_release::release::checksums::{SUMS, check, record};
+use vlie_xtask_release::release::{ReleaseArgs, run};
 
 #[derive(Parser)]
 struct ReleaseCall {
@@ -16,19 +16,34 @@ struct ReleaseCall {
 }
 
 fn write(directory: &Path, version: &str) -> ExitCode {
-    let args = ReleaseCall::parse_from(["release", "checksums", directory.to_str().unwrap(), "--version", version]);
+    let args = ReleaseCall::parse_from([
+        "release",
+        "checksums",
+        directory.to_str().unwrap(),
+        "--version",
+        version,
+    ]);
     run(args.args)
 }
 
 fn archives(version: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for (platform, extension) in [
-        ("linux-x64-glibc", "tar.gz"), ("linux-arm64-glibc", "tar.gz"),
-        ("linux-x64-musl", "tar.gz"), ("linux-arm64-musl", "tar.gz"),
-        ("darwin-x64", "tar.gz"), ("darwin-arm64", "tar.gz"),
-        ("win32-x64", "zip"), ("win32-arm64", "zip"),
+        ("linux-x64-glibc", "tar.gz"),
+        ("linux-arm64-glibc", "tar.gz"),
+        ("linux-x64-musl", "tar.gz"),
+        ("linux-arm64-musl", "tar.gz"),
+        ("darwin-x64", "tar.gz"),
+        ("darwin-arm64", "tar.gz"),
+        ("win32-x64", "zip"),
+        ("win32-arm64", "zip"),
     ] {
-        fs::write(dir.path().join(format!("vlie-{version}-{platform}.{extension}")), platform).unwrap();
+        fs::write(
+            dir.path()
+                .join(format!("vlie-{version}-{platform}.{extension}")),
+            platform,
+        )
+        .unwrap();
     }
     dir
 }
@@ -84,6 +99,11 @@ fn a_record_counts_only_for_its_whole_name() {
     ] {
         fs::write(root.join(SUMS), &malformed).unwrap();
         let error = check(root).unwrap_err().to_string();
-        assert!(error.contains("malformed checksum record") || error.contains("two checksums") || error.contains("no checksum records"), "{malformed}: {error}");
+        assert!(
+            error.contains("malformed checksum record")
+                || error.contains("two checksums")
+                || error.contains("no checksum records"),
+            "{malformed}: {error}"
+        );
     }
 }

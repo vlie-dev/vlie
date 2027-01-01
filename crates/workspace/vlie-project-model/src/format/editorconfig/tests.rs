@@ -18,7 +18,6 @@ fn a_header_starts_and_ends_a_line_with_brackets() {
     assert_eq!(sections, [("a]b", 2), (" d ", 0)]);
 }
 
-
 #[test]
 fn names_keys_and_values_are_honored_up_to_their_limits() {
     let name = "a".repeat(1024);

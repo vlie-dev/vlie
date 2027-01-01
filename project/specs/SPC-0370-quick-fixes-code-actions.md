@@ -49,9 +49,9 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Owning crates | `vlie-ide-quick-fixes` (`crates/ide/vlie-ide-quick-fixes/src/fixes.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/import.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/quick.rs`, `crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
@@ -62,12 +62,12 @@ LSP 3.18 wire definitions:
 [workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit).
 
 This specification defines the code-action and quick-fix engine: the
-`FixProvider` registry in `vlie-ide-quick-fixes`, the shared `ImportBlock` model
-for Java and Kotlin import edits, the writing of semantic types as Java
-and Kotlin type nodes, built-in quick fixes and source actions, the
-options a refactoring declares, and LSP `textDocument/codeAction`,
-`codeAction/resolve`, fallback command delivery and
-`vlie.refactorWithOptions`.
+`FixProvider` registry in `vlie-ide-quick-fixes`, the shared
+`ImportBlock` model for Java and Kotlin import edits, the writing of
+semantic types as Java and Kotlin type nodes, built-in quick fixes and
+source actions, the options a refactoring declares, and LSP
+`textDocument/codeAction`, `codeAction/resolve`, fallback command
+delivery and `vlie.refactorWithOptions`.
 
 Transaction validation and `WorkspaceEdit` encoding are specified in
 `SPC-0350`. Symbol rename is specified in `SPC-0360`.
@@ -84,10 +84,10 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ### Service API (`vlie_ide_quick_fixes::fixes`)
 
-Analysis emits diagnostics. Providers in `vlie_ide_quick_fixes::fixes` own the
-edits. The LSP adapter reads the same `file_diagnostics` report as push
-and pull delivery, so configured severity, suppression and range agree
-across requests.
+Analysis emits diagnostics. Providers in `vlie_ide_quick_fixes::fixes`
+own the edits. The LSP adapter reads the same `file_diagnostics` report
+as push and pull delivery, so configured severity, suppression and range
+agree across requests.
 
 The static `PROVIDERS` registry separates applicability checks in
 `code_actions` (target under 1 ms per `REQ-1461`) from validated
@@ -347,9 +347,10 @@ provider gives through `FixProvider::id` and `CodeAction::id` holds. It
 is `<provider>` for a provider that offers one fix per diagnostic, and
 `<provider>:<variant>` otherwise. The identifier names the kind of fix,
 and the diagnostic's position says where it applies. A variant names its
-edit in full. `vlie-ide-quick-fixes` owns the identifiers. `vlie check` reports
-them (`SPC-0760`), `vlie fix` selects and previews or applies an action
-by its identifier (`SPC-0750`), and renaming one breaks its callers.
+edit in full. `vlie-ide-quick-fixes` owns the identifiers. `vlie check`
+reports them (`SPC-0760`), `vlie fix` selects and previews or applies an
+action by its identifier (`SPC-0750`), and renaming one breaks its
+callers.
 
 | Identifier                   | Action                                                                 |
 | ---------------------------- | ---------------------------------------------------------------------- |
@@ -406,17 +407,19 @@ no Java import names (JLS 7.5.1), and types available only through
 `.kotlin_builtins` (`REQ-1465`, `REQ-8770`, `REQ-9334`, `REQ-9336`).
 
 In Kotlin and Kotlin script files, `AddImport` also queries the Kotlin
-callable index (`vlie_ide_symbol_queries::callables::kotlin_callables`) by simple
-name, excluding the file's own package. A declaration of the unnamed
-package is imported by its simple name and never written qualified. The
-candidates are chosen by diagnostic code (`REQ-8411`, `REQ-9807`):
+callable index (`vlie_ide_symbol_queries::callables::kotlin_callables`)
+by simple name, excluding the file's own package. A declaration of the
+unnamed package is imported by its simple name and never written
+qualified. The candidates are chosen by diagnostic code (`REQ-8411`,
+`REQ-9807`):
 
 - `K06001` (type position) offers accessible types and top-level
   typealiases only, and never functions or properties.
 - `K06004` (use site) filters callable candidates by use-site shape
   (call, value/property access, or callable reference) and callable
-  applicability (`vlie_inference_bodies::callables_applicable_to_call` for calls,
-  `vlie_inference_bodies::extensions_accepting` for value/reference extensions):
+  applicability (`vlie_inference_bodies::callables_applicable_to_call`
+  for calls, `vlie_inference_bodies::extensions_accepting` for
+  value/reference extensions):
   - At a call site, functions must fit the call's arguments and
     properties must be invokable; at a value/property read site, plain
     functions are excluded; at a callable reference site (`::`), both
@@ -430,11 +433,12 @@ candidates are chosen by diagnostic code (`REQ-8411`, `REQ-9807`):
   - At a bare use site without an explicit receiver, it offers types,
     top-level typealiases, eligible top-level non-extension functions
     and properties, and eligible top-level extensions accepted by an
-    enclosing implicit receiver from `vlie_inference_bodies::implicit_receivers_at`
-    (enclosing lambda receivers, enclosing extension receiver, enclosing
-    `inner` classes with their identity type arguments and companions,
-    and receivers around local or anonymous classes; plain nested
-    classes do not receive outer class instances).
+    enclosing implicit receiver from
+    `vlie_inference_bodies::implicit_receivers_at` (enclosing lambda
+    receivers, enclosing extension receiver, enclosing `inner` classes
+    with their identity type arguments and companions, and receivers
+    around local or anonymous classes; plain nested classes do not
+    receive outer class instances).
 
 `Import '<fqn>'` inserts in sorted order through `ImportBlock`.
 `ImportBlock::conflicting` checks single type imports for a different
@@ -462,7 +466,8 @@ backticks. It offers no qualification:
   scope too, also in the declaration's modifiers and in a static member,
   which can't use it. In Kotlin a type parameter obscures no package.
 
-`NamePlace` (`crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`)
+`NamePlace`
+(`crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`)
 answers what a name means at a place for this fix, `ExpandStaticImport`
 and `ReplaceText`.
 
@@ -489,19 +494,19 @@ drives the shared multi-pass fixpoint loop over one or more
 `max_rounds = 8`) and a caller-supplied analysis callback returning
 `AnalyzedDiagnostics`. It skips generated-source files
 (`vlie_salsa::is_generated`), files with error-level syntax diagnostics
-(`vlie_parse_queries::queries::syntax_diagnostics`), and files with partial
-analysis. Each pass sorts eligible diagnostics in source order, collects
-sole safe quick fixes, coalesces import changes and drops overlapping
-site edits in source order, applies accepted edits to all compilation
-views via `set_overlay`, and re-analyzes. If a pass introduces any new
-error-level diagnostic or parse error (`correspond::introduced`,
-`REQ-9802`), that file's pass edits are rolled back and further passes
-on that file halt. A rollback changes what the other files see, so each
-file found sound before it is analyzed again, and one analyzed after it
-is not. After a pass that another one can follow, the files it left
-unchanged are analyzed again too. The loop stops when a pass changes
-nothing or `max_rounds` is reached, returning `FixpointResult`
-(`changed_files`, `fixed_count`, `rounds`).
+(`vlie_parse_queries::queries::syntax_diagnostics`), and files with
+partial analysis. Each pass sorts eligible diagnostics in source order,
+collects sole safe quick fixes, coalesces import changes and drops
+overlapping site edits in source order, applies accepted edits to all
+compilation views via `set_overlay`, and re-analyzes. If a pass
+introduces any new error-level diagnostic or parse error
+(`correspond::introduced`, `REQ-9802`), that file's pass edits are
+rolled back and further passes on that file halt. A rollback changes
+what the other files see, so each file found sound before it is analyzed
+again, and one analyzed after it is not. After a pass that another one
+can follow, the files it left unchanged are analyzed again too. The loop
+stops when a pass changes nothing or `max_rounds` is reached, returning
+`FixpointResult` (`changed_files`, `fixed_count`, `rounds`).
 
 #### Missing imports
 
@@ -605,9 +610,9 @@ record component accessor are ineligible.
 
 The provider matches the method name range in its named class,
 interface, enum or record to the member index in
-`vlie_inference_bodies::overridden_methods`. A nonempty match identifies a
-superclass override or interface implementation. An existing annotation
-ending in `Override` blocks the action if it resolves to
+`vlie_inference_bodies::overridden_methods`. A nonempty match identifies
+a superclass override or interface implementation. An existing
+annotation ending in `Override` blocks the action if it resolves to
 `java.lang.Override` or is unresolved.
 
 Resolve looks up the method's `SymbolId` in the current document and
@@ -1019,12 +1024,13 @@ malformed parameter lists):
   import that names a method comes before the package of a Kotlin file,
   and that one before an import of a whole class.
 - The calls of the changed method itself are resolved among the other
-  overloads with their new arguments (`vlie_inference_bodies::moved_calls`), and
-  refuse with `Refusal::OtherOverload` where another one takes them or
-  none is the most specific. Where another overload takes as many
-  arguments, a Kotlin call with named arguments, and one that gets a
-  default whose type only the called method decides, such as `null` or
-  an integer constant, refuse too.
+  overloads with their new arguments
+  (`vlie_inference_bodies::moved_calls`), and refuse with
+  `Refusal::OtherOverload` where another one takes them or none is the
+  most specific. Where another overload takes as many arguments, a
+  Kotlin call with named arguments, and one that gets a default whose
+  type only the called method decides, such as `null` or an integer
+  constant, refuse too.
 - A method reference that means one of several methods tells the choice
   of the method around it less (JLS 15.13.1, 15.12.2.2). A body with a
   reference that a new overload can compete for is inferred with that
@@ -1061,10 +1067,10 @@ malformed parameter lists):
   Java method returns is narrowed to `byte`, `short`, `char` or its box
   by its value (JLS 5.2), that of a constant variable included. Java
   narrows no constant that is an argument.
-- `vlie_inference_bodies::inference_with_changes` then infers each body that reads
-  a changed type, and the bodies of the classes it declares, with the
-  new types, a subtype of the old one included. A body refuses the
-  change when it gets a new error, when a call, field, constructor,
+- `vlie_inference_bodies::inference_with_changes` then infers each body
+  that reads a changed type, and the bodies of the classes it declares,
+  with the new types, a subtype of the old one included. A body refuses
+  the change when it gets a new error, when a call, field, constructor,
   reference or operator resolves to another declaration, when a type is
   no longer known, or when a number becomes another text in a string, a
   division becomes a floating-point one, or `==` compares identity in
@@ -1102,8 +1108,8 @@ malformed parameter lists):
   layout byte-for-byte (`REQ-1442`). Semantic types are resolved with
   both class and method type parameters in scope, adapted across generic
   subtypes and method type-parameter renamings via
-  `vlie_inference_bodies::adapt_member_type`, and printed strictly through
-  `vlie_ide_edit::types::TypeWriter` (refusing with
+  `vlie_inference_bodies::adapt_member_type`, and printed strictly
+  through `vlie_ide_edit::types::TypeWriter` (refusing with
   `Refusal::UnrepresentableType` if out of scope rather than pasting raw
   text), adding required imports per file via `import_edit`. The
   `@param` tags of Javadoc and KDoc comments are removed or renamed to
@@ -1117,14 +1123,14 @@ malformed parameter lists):
   class: literals, unary, binary, conditional and cast expressions,
   static fields, static calls, constructor calls, and, for Java callers
   only, lambdas and method references.
-  `vlie_inference_bodies::detached_java_argument` infers the whole expression there
-  against the parameter's type, lambda bodies included, and an error in
-  any part of it refuses the change. The expression has to fit the
-  parameter as an argument does, which narrows no constant: `byte x = 1`
-  needs a cast. An expression with a part whose type or declaration
-  isn't known, an instance member, arguments that no overload or several
-  take, `this`, a `switch` or a class body refuses, and so does one that
-  nests more than 128 levels.
+  `vlie_inference_bodies::detached_java_argument` infers the whole
+  expression there against the parameter's type, lambda bodies included,
+  and an error in any part of it refuses the change. The expression has
+  to fit the parameter as an argument does, which narrows no constant:
+  `byte x = 1` needs a cast. An expression with a part whose type or
+  declaration isn't known, an instance member, arguments that no
+  overload or several take, `this`, a `switch` or a class body refuses,
+  and so does one that nests more than 128 levels.
 - Each caller gets the text that means the same there. A static member
   is qualified with its class and types are written by `TypeWriter` with
   their imports. Kotlin callers get Kotlin literals of the parameter's
@@ -1223,8 +1229,8 @@ The conditions are exercised by
 `crates/ide/vlie-ide-change-signature/src/signature/tests/rewrites.rs`,
 `crates/ide/vlie-ide-change-signature/src/signature/tests/safety.rs`,
 `crates/ide/vlie-ide-change-signature/src/signature/tests/thrown.rs`,
-`crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs`, and the
-provider fixtures in
+`crates/ide/vlie-ide-change-signature/src/signature/tests/types.rs`, and
+the provider fixtures in
 `crates/ide/vlie-ide-quick-fixes/src/fixes/harness/fixtures.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                         |
@@ -1241,13 +1247,13 @@ provider fixtures in
 
 A refactoring starts from semantic types and writes source (`REQ-8359`).
 `type_node(db, file, Scope { at, slot }, ty)` gives the type node of the
-file's language, built with `vlie_parse_queries::ast::{java,kotlin}::make`, and
-the qualified names the edit has to import. `import_edit` turns those
-names into one `ImportBlock::edit` laid out by the file's format
-options. `TypeWriter` writes the several types of one edit at one place,
-so the imports of one type are known to the next. `Slot::Local` is the
-type of a local variable with an initializer; `Slot::Other` is any other
-type position.
+file's language, built with
+`vlie_parse_queries::ast::{java,kotlin}::make`, and the qualified names
+the edit has to import. `import_edit` turns those names into one
+`ImportBlock::edit` laid out by the file's format options. `TypeWriter`
+writes the several types of one edit at one place, so the imports of one
+type are known to the next. `Slot::Local` is the type of a local
+variable with an initializer; `Slot::Other` is any other type position.
 
 #### Names and scope
 
@@ -1318,12 +1324,12 @@ are checked.
 #### Kotlin
 
 Each node of the type is read as Kotlin reads it when the writer reaches
-it (`vlie_inference_bodies::type_node_for_kotlin_source`), so `int` is `Int`,
-`java.lang.String` is `String` and `java.util.List` is `MutableList`.
-Nullable and platform types take `?`; a platform type takes the
-classifier of its lower bound. Arguments are written plain, `out`, `in`
-or `*`, and a raw Java class takes `*` for each parameter. Function
-types keep their receiver, parameters and `suspend`.
+it (`vlie_inference_bodies::type_node_for_kotlin_source`), so `int` is
+`Int`, `java.lang.String` is `String` and `java.util.List` is
+`MutableList`. Nullable and platform types take `?`; a platform type
+takes the classifier of its lower bound. Arguments are written plain,
+`out`, `in` or `*`, and a raw Java class takes `*` for each parameter.
+Function types keep their receiver, parameters and `suspend`.
 
 ### Import block model (`vlie_ide_edit::imports::ImportBlock`)
 

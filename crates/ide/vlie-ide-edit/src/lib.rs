@@ -35,12 +35,12 @@ pub mod transaction;
 pub mod types;
 
 use fix_api as fixes;
-use {
-    vlie_ide_symbol_queries::{access, cursor_scope, document, implementation, references, symbol},
-    vlie_ide_symbol_queries::identifier as rename,
-};
 use vlie_ide_declaration_rendering::{library, render};
 use vlie_ide_symbol_search::workspace_symbols;
+use {
+    vlie_ide_symbol_queries::identifier as rename,
+    vlie_ide_symbol_queries::{access, cursor_scope, document, implementation, references, symbol},
+};
 
 /// Internal navigation bridge combining core and library-aware destinations.
 pub(crate) mod navigation {

@@ -238,5 +238,4 @@ mod tests {
                 .contains("LSP server exited with exit status: 7")
         );
     }
-
 }

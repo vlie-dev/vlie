@@ -366,5 +366,4 @@ mod tests {
             assert_eq!(passed_preparation(&runs(others), "a"), None);
         }
     }
-
 }

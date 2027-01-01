@@ -10,7 +10,9 @@ impl Ast {
     /// Writes the table's module source. It still has to go through `rustfmt`.
     pub(super) fn table(&self, grammar_path: &str, module: &str) -> String {
         let mut out = header(grammar_path);
-        out += &format!("use vlie_parse_queries::AstNode;\nuse vlie_parse_queries::ast::{module}::*;\n\n");
+        out += &format!(
+            "use vlie_parse_queries::AstNode;\nuse vlie_parse_queries::ast::{module}::*;\n\n"
+        );
         out += "use super::{Node, all, one};\n\n";
         out += "/// The accessors of every node, by the node's name in the grammar.\n";
         out += "pub(super) const NODES: &[Node] = &[\n";

@@ -12,11 +12,11 @@ use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
-use vlie_xtask_core::workspace::git;
 use super::graph::WorkspaceGraph;
 use super::jobs::TestTool;
 use super::scope::ChangeScope;
 use super::selection;
+use vlie_xtask_core::workspace::git;
 
 const LANGUAGES: [&str; 2] = ["java", "kotlin"];
 /// The most jobs of one kind and language of fixtures, and how many fixtures
@@ -293,7 +293,8 @@ fn make(
         .cloned()
         .collect();
     ensure!(
-        planned.len() == selected.len() && planned.into_iter().collect::<BTreeSet<_>>() == *selected,
+        planned.len() == selected.len()
+            && planned.into_iter().collect::<BTreeSet<_>>() == *selected,
         "unit coverage jobs must measure every selected package exactly once"
     );
     if changed.is_none() {

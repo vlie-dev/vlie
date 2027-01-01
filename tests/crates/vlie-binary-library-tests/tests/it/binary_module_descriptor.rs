@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_binary_archives::{JdkSource, archive_version_fingerprint, detect_jdk, module_descriptor_from_class_bytes};
 use vlie_binary_archives::module_descriptor::decode_jdk_descriptors;
+use vlie_binary_archives::{
+    JdkSource, archive_version_fingerprint, detect_jdk, module_descriptor_from_class_bytes,
+};
 
 /// Small class file whose Module attribute can repeat a long constant
 /// pool name many times without growing the encoded string table.
@@ -49,9 +51,7 @@ fn module_class(
 fn only_a_single_module_attribute_of_module_info_defines_a_descriptor() {
     let valid = module_class("module-info", 0x8000, 1, 0, "java.base");
     assert_eq!(
-        module_descriptor_from_class_bytes(&valid)
-            .unwrap()
-            .name,
+        module_descriptor_from_class_bytes(&valid).unwrap().name,
         "m"
     );
     let no_flag = module_class("module-info", 0, 1, 0, "java.base");
@@ -111,8 +111,7 @@ fn decodes_opens_uses_and_provides_from_jdk_descriptors() {
     let desktop = find("java.desktop");
     assert!(
         desktop.opens.iter().any(|o| {
-            o.package == "javax.swing.plaf.basic"
-                && o.targets.iter().any(|t| t == "jdk.jconsole")
+            o.package == "javax.swing.plaf.basic" && o.targets.iter().any(|t| t == "jdk.jconsole")
         }),
         "java.desktop must carry qualified opens to jdk.jconsole: {:?}",
         desktop.opens

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io;
-use vlied_output::streams::{emit, set_stdout};
 use std::io::Read as _;
+use vlied_output::streams::{emit, set_stdout};
 
 #[test]
 fn nested_stdout_scopes_restore_the_original_writer() {

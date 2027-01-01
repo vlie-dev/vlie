@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod tests {
-    use std::collections::BTreeMap;
     use serde_json::json;
+    use std::collections::BTreeMap;
     use vlie_fixtures::inferred_types::*;
 
     // A compact snapshot is the public boundary of the type token grammar.

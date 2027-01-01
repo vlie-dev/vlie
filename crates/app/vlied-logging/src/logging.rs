@@ -183,7 +183,8 @@ fn init(settings: LogSettings, records: Option<BoxMakeWriter>) -> Option<String>
         LogMode::Daemon => vlie_lsp_protocol::logging::Scope::is_command(),
     };
     let human = format == LogFormat::Human || mode == LogMode::Daemon;
-    let human_scope = move || format == LogFormat::Human || !vlie_lsp_protocol::logging::is_unscoped();
+    let human_scope =
+        move || format == LogFormat::Human || !vlie_lsp_protocol::logging::is_unscoped();
     let json_scope = move || mode != LogMode::Daemon || vlie_lsp_protocol::logging::is_unscoped();
     let protects_source = move |metadata: &Metadata<'_>| {
         mode == LogMode::Daemon && may_quote_source(metadata, phases)

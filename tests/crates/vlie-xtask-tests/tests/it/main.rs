@@ -7,13 +7,12 @@
 use vlie_test_support as _;
 
 mod check_python;
-mod policy_api;
-mod server_notices;
+mod checksums_api;
 mod contribution_api;
-mod coverage_plan_api;
-mod editor_protocol_api;
 #[cfg(unix)]
 mod coverage_commands;
+mod coverage_plan_api;
+mod editor_protocol_api;
 mod editor_workflows;
 mod fuzz_workflow;
 mod installers;
@@ -21,6 +20,7 @@ mod license_headers;
 mod linux_packages;
 mod network_scripts;
 mod nightly_workflow;
+mod policy_api;
 mod release;
 mod release_archives;
 #[cfg(target_os = "linux")]
@@ -29,15 +29,15 @@ mod release_pgo;
 mod release_prepare;
 mod release_smoke;
 mod release_workflow;
+mod report_api;
+mod server_notices;
+mod slots_api;
 mod stub_checks;
 mod support;
 mod test_jobs_workflow;
-mod workflow_rules;
-mod report_api;
-mod checksums_api;
-mod slots_api;
-mod workspace_api;
 mod verification_scope;
+mod workflow_rules;
+mod workspace_api;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner
 /// names it at run time, where the compile-time path doesn't exist.
@@ -50,5 +50,5 @@ fn test_stub() -> std::ffi::OsString {
     vlie_test_support::workspace_bin("vlie-xtask-tests", "xtask-test-stub").into_os_string()
 }
 
-mod verification_jobs;
 mod verification_graph;
+mod verification_jobs;

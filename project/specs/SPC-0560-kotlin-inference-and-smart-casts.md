@@ -45,9 +45,9 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Owning crate and modules | `vlie-inference-bodies`: `infer/kotlin.rs`, `refinements.rs`, `refinements/graph.rs`, `refinements/aliases.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `refinements/writes/scan.rs`, `flow_match.rs`, `inline_argument.rs`, `schema_properties.rs`, `walk/assign_plugin.rs`, `walk/dataframe.rs`, `walk/receivers.rs`, `walk/receivers/tower.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/nullable_inference.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-declaration-index`: `contracts.rs`; `vlie-hir-queries`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
@@ -71,9 +71,9 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
 ## Boundary
 
 - Declared class and extension implicit receivers, DSL markers, and
-  coroutine receivers are resolved in `vlie-name-resolution`; body inference
-  consumes those resolved receiver types. A lambda's implicit receiver
-  cannot be bound during HIR lowering (`Expr::Lambda` in
+  coroutine receivers are resolved in `vlie-name-resolution`; body
+  inference consumes those resolved receiver types. A lambda's implicit
+  receiver cannot be bound during HIR lowering (`Expr::Lambda` in
   `crates/frontend/vlie-hir-model/src/expr.rs` holds only the receiver
   type an anonymous or local function writes) because the expected
   function type is unknown until the enclosing call's signature is
@@ -81,8 +81,8 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   `InferenceContext::lambda_receiver_scopes: FxHashMap<ScopeIdx, LambdaReceiver>`,
   keyed by the lambda's own scope, and `InferenceContext::implicit_its`
   once per lambda inside `walk::func::bind_lambda_implicit_scope`
-  (`crates/infer/vlie-inference-functional/src/reference_targets.rs`), invoked by
-  `schedule_lambda` for inline lambdas (Cases A and B) and by
+  (`crates/infer/vlie-inference-functional/src/reference_targets.rs`),
+  invoked by `schedule_lambda` for inline lambdas (Cases A and B) and by
   `infer_lambda_deferred` for Phase 2 deferred lambdas (Case C) before
   walking the lambda body.
 - Call signature resolution must run before lambda argument scheduling
@@ -119,12 +119,13 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   and its supertypes; a marker annotation written on a function type or
   on a receiver type is not read.
 - Smart casts run on the graph of persistent value facts built during
-  the forward expression walk in `vlie-inference-bodies`. Inference has no
-  dependency on the diagnostic graph of `vlie-cfg-queries` (`REQ-7900`).
+  the forward expression walk in `vlie-inference-bodies`. Inference has
+  no dependency on the diagnostic graph of `vlie-cfg-queries`
+  (`REQ-7900`).
 - Kotlin generic call solving runs through `KotlinPolicy`
-  (`crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`) on the shared
-  constraint engine, keeping nullability significant and omitting Java
-  boxing/unboxing rewrites.
+  (`crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`) on the
+  shared constraint engine, keeping nullability significant and omitting
+  Java boxing/unboxing rewrites.
 
 ## Behaviour
 
@@ -290,8 +291,9 @@ return the property's type with receiver arguments substituted.
   `InferVarFlavour::BuilderReceiver`, `REQ-9311`). The inference context
   stores pending body constraints in `walk::pcla::Pcla`, whose base is
   an `InferenceSession` keyed by those identities. A lambda literal's
-  `vlie_hir_queries::Expr::Lambda` carries no receiver because the expected
-  function type is known only during inference after HIR lowering.
+  `vlie_hir_queries::Expr::Lambda` carries no receiver because the
+  expected function type is known only during inference after HIR
+  lowering.
 - `generic_param_types` runs `partial_instantiation` for the candidate's
   remaining postponed atoms. It joins open generic argument calls and
   uses the receiver, expected result, attributed arguments, and recorded
@@ -888,11 +890,11 @@ return the property's type with receiver arguments substituted.
   `vlie-hir-queries/src/contracts.rs`, `walk/contracts.rs`,
   `walk/contract_returns.rs`)**: Both decoded `@kotlin.Metadata`
   contracts (`TypeDecl::member_contract`, with non-zero
-  `ProtoBuf.Effect.condition_kind` filtered in `vlie-library-index`) and source
-  `contract { ... }` blocks in functions and property getters
-  (`vlie_hir_queries::function_contract`, a bounded Salsa query guarded by
-  `kotlin.contracts` import, package, or qualification so files without
-  contracts never trigger a full parse) normalize to
+  `ProtoBuf.Effect.condition_kind` filtered in `vlie-library-index`) and
+  source `contract { ... }` blocks in functions and property getters
+  (`vlie_hir_queries::function_contract`, a bounded Salsa query guarded
+  by `kotlin.contracts` import, package, or qualification so files
+  without contracts never trigger a full parse) normalize to
   `vlie_def::ContractEffect` (`CallsInPlace` and `ReturnsImplies`). At a
   resolved Kotlin call, `apply_return_contracts` aligns call arguments
   to value parameters through `vlie_def::map_kotlin_call_args`
@@ -1009,27 +1011,28 @@ Kotlin compiles `suspend` lambdas via CPS transform, turning
 in JVM bytecode while preserving the `suspend` flag and
 `kotlin.ExtensionFunctionType` annotation in `@kotlin.Metadata`.
 
-- **Metadata-backed suspend function types (`vlie-library-index`, `vlie-declaration-index`,
-  `vlie-inference-bodies`)**: `KotlinType::function_arguments`
-  (`vlie-library-index/src/kotlin_model.rs`) unwraps any CPS `Continuation<R>`
-  and `Any?` tail on a `suspend` function type, and
+- **Metadata-backed suspend function types (`vlie-library-index`,
+  `vlie-declaration-index`, `vlie-inference-bodies`)**:
+  `KotlinType::function_arguments`
+  (`vlie-library-index/src/kotlin_model.rs`) unwraps any CPS
+  `Continuation<R>` and `Any?` tail on a `suspend` function type, and
   `kotlin_types::declared`
-  (`vlie-declaration-index/src/decl_provider/kotlin_types.rs`) lowers it to
-  `TypeRef::Function` with `suspend: true` and any extension receiver
+  (`vlie-declaration-index/src/decl_provider/kotlin_types.rs`) lowers it
+  to `TypeRef::Function` with `suspend: true` and any extension receiver
   (marked by `kotlin.ExtensionFunctionType`) separated from positional
   parameters. For bytecode supertype type arguments, `state_nullness`
-  (`vlie-declaration-index/src/decl_provider/kotlin_types.rs`) lowers function types
-  from `KotlinClassInfo::supertypes` into `SupertypeTypeArg::Function`
-  with the same `suspend` and receiver separation, and
-  `supertypes::type_arg_from_supertype_arg` surfaces them as
-  `TypeKind::Function` in Kotlin mode while projecting back to JVM
-  `FunctionN` for Java callers. In Kotlin mode (`SourceView::Declared`),
-  `vlie-inference-bodies` reads bytecode parameter types through
-  `TypeDecl::kotlin_value_parameters` for functions, methods, generic
-  constructors (`diamond_constructor_candidates`), callable references,
-  and parameter nullability checks, surfacing classpath `suspend` lambda
-  parameters — including those substituted through supertype type
-  arguments — as
+  (`vlie-declaration-index/src/decl_provider/kotlin_types.rs`) lowers
+  function types from `KotlinClassInfo::supertypes` into
+  `SupertypeTypeArg::Function` with the same `suspend` and receiver
+  separation, and `supertypes::type_arg_from_supertype_arg` surfaces
+  them as `TypeKind::Function` in Kotlin mode while projecting back to
+  JVM `FunctionN` for Java callers. In Kotlin mode
+  (`SourceView::Declared`), `vlie-inference-bodies` reads bytecode
+  parameter types through `TypeDecl::kotlin_value_parameters` for
+  functions, methods, generic constructors
+  (`diamond_constructor_candidates`), callable references, and parameter
+  nullability checks, surfacing classpath `suspend` lambda parameters —
+  including those substituted through supertype type arguments — as
   `TypeKind::Function { receiver, params, ret, suspend: true }`
   (`REQ-2263`, `REQ-2264`). That keeps the extension receiver apart from
   positional parameters so lambda bodies resolve implicit `this` members
@@ -1072,11 +1075,11 @@ in JVM bytecode while preserving the `suspend` flag and
 
 ### Smart casts (`InferenceFlow`)
 
-The forward walk in `vlie-inference-bodies` keeps path facts separate from the
-declared types in `InferenceContext::binding_types` (`REQ-8383`). An
-append-only `RefinementGraph` (`refinements/graph.rs`) associates
-expression entry and exit points with persistent flow facts and reads
-structural predecessors from the cached HIR graph. Deferred
+The forward walk in `vlie-inference-bodies` keeps path facts separate
+from the declared types in `InferenceContext::binding_types`
+(`REQ-8383`). An append-only `RefinementGraph` (`refinements/graph.rs`)
+associates expression entry and exit points with persistent flow facts
+and reads structural predecessors from the cached HIR graph. Deferred
 continuations, lambda entries, and abrupt exits refer to graph nodes by
 `FlowNodeId`. Joins derive their facts from incoming graph nodes,
 ignoring dead paths when another path reaches the join. The type facts,
@@ -1179,14 +1182,14 @@ pub(crate) enum Narrowing<'db> {
   so a type test, a cast or a null check on `this` or `this@label`
   narrows it. Nothing writes it. `Expr::This` reads the narrowed type,
   and `lexical_receivers` gives every name without a receiver the same
-  one. `vlie-name-resolution` searches a receiver's declared type only, so a
-  narrowed receiver is also asked for its members. A property read asks
-  it in its place in the tower (`walk/extension_property.rs`). A call
-  asks before the scope lookup (`member_call_receivers`): while a smart
-  cast is in force, every receiver out to the outermost narrowed one is
-  asked there, innermost first, so a nearer receiver that has the name,
-  narrowed or not, still answers it (`SPC-0550`). Each receiver identity
-  carries its own facts.
+  one. `vlie-name-resolution` searches a receiver's declared type only,
+  so a narrowed receiver is also asked for its members. A property read
+  asks it in its place in the tower (`walk/extension_property.rs`). A
+  call asks before the scope lookup (`member_call_receivers`): while a
+  smart cast is in force, every receiver out to the outermost narrowed
+  one is asked there, innermost first, so a nearer receiver that has the
+  name, narrowed or not, still answers it (`SPC-0550`). Each receiver
+  identity carries its own facts.
 - A field access `a.b`, and a longer chain such as `this.a.b.c`, is
   keyed as a flat `Qualified` place (`NarrowRoot` plus a non-empty
   segment slice, `narrow_places::qualified_target`) without waiting for
@@ -1423,13 +1426,13 @@ pub(crate) enum Narrowing<'db> {
   (`refinements/writes/scan.rs`) records each write of a mutable local
   from a closure: the lambdas and local functions around it that the
   local's scope strictly encloses, or a deferred member body of a class
-  the body declares, which `vlie_hir_queries::inner_class_bodies` lists. A body
-  without a lambda or member placement skips the lookup of writes on
-  later closure continuations. Each candidate identifies the performing
-  body and write expression. The first inference stage records the
-  assigned value type (the write-back result for updates), and the
-  completing stage loads those grounded types from this body and its
-  member bodies and revalidates member values against the completed
+  the body declares, which `vlie_hir_queries::inner_class_bodies` lists.
+  A body without a lambda or member placement skips the lookup of writes
+  on later closure continuations. Each candidate identifies the
+  performing body and write expression. The first inference stage
+  records the assigned value type (the write-back result for updates),
+  and the completing stage loads those grounded types from this body and
+  its member bodies and revalidates member values against the completed
   lexical environment. A candidate invalidates a needed narrowing when
   its stored type fails the flexible Kotlin subtype check or is
   unresolved at the read. A resolved error type supplies no additional

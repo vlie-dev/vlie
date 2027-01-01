@@ -20,12 +20,10 @@ use starlark::{starlark_module, starlark_simple_value};
 use vlie_core::FileId;
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::MemberId;
-use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use {
-    vlie_ide_completion::CompletionKind,
-    vlie_hir_queries::DefKind,
-    vlie_ide_symbol_queries::Symbol,
+    vlie_hir_queries::DefKind, vlie_ide_completion::CompletionKind, vlie_ide_symbol_queries::Symbol,
 };
 
 use crate::declaration::{DeclarationValue, language_name};
@@ -169,7 +167,8 @@ impl FileValue {
 fn declarations(run: &Run, db: &VlieDatabase, file: SourceFile) -> Vec<Key> {
     let mut found = Vec::new();
     for symbol in vlie_ide_symbol_search::workspace_symbols::file_symbols(db, file).iter() {
-        let Some(declared) = vlie_ide_symbol_queries::symbol_at(db, file, symbol.selection_range.start())
+        let Some(declared) =
+            vlie_ide_symbol_queries::symbol_at(db, file, symbol.selection_range.start())
         else {
             continue;
         };
@@ -180,7 +179,10 @@ fn declarations(run: &Run, db: &VlieDatabase, file: SourceFile) -> Vec<Key> {
         let decl = vlie_declaration_index::type_decl_in(db, ClassViewKey::POOL, owner);
         for member in decl.members(db).iter() {
             if member.source_location.is_some()
-                && matches!(member.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. })
+                && matches!(
+                    member.kind,
+                    vlie_declaration_types::MemberDeclKind::Constructor { .. }
+                )
             {
                 let constructor = MemberId::new(owner, member.member_index);
                 found.extend(Key::of(db, &DefKind::Constructor(constructor)));
@@ -275,7 +277,8 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         this.run.enter("file.outline", eval)?;
         let heap = eval.heap();
         let (entries, count) = this.read(|db, file| {
-            let symbols = vlie_ide_symbol_queries::document_symbols(db, &SyntaxDocument::File(file));
+            let symbols =
+                vlie_ide_symbol_queries::document_symbols(db, &SyntaxDocument::File(file));
             this.outline_entries(heap, db, file, &symbols)
         })?;
         this.run.charge_items(count);
@@ -335,11 +338,12 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let keys: Vec<Key> = this.at("file.resolve", location, eval, |db, file, offset| {
-            let mut ordered: Vec<_> = vlie_ide_navigation_targets::navigation_ext::definition(db, file, offset)
-                .iter()
-                .filter_map(|destination| Key::to(db, destination))
-                .map(|key| (key.order(&this.run, db), key))
-                .collect();
+            let mut ordered: Vec<_> =
+                vlie_ide_navigation_targets::navigation_ext::definition(db, file, offset)
+                    .iter()
+                    .filter_map(|destination| Key::to(db, destination))
+                    .map(|key| (key.order(&this.run, db), key))
+                    .collect();
             ordered.sort_by(|a, b| a.0.cmp(&b.0));
             ordered.dedup_by(|a, b| a.0 == b.0);
             ordered.into_iter().map(|(_, key)| key).collect()

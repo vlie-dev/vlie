@@ -42,15 +42,12 @@ fn property_of_resolves_relocated_property_accessors_and_field() {
     use vlie_hir_queries::{DefKind, MemberId};
     use vlie_salsa::{ClasspathInput, JarEntry};
 
-    let jar_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
-        "../vlie-binary-library-tests/tests/fixtures/relocated-annotations.jar",
-    );
+    let jar_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-binary-library-tests/tests/fixtures/relocated-annotations.jar");
     let mut fixture = TestDb::new();
     fixture.seal_workspace();
-    let classpath = ClasspathInput::new(
-        fixture.db(),
-        Arc::from([JarEntry::new(jar_path, [0; 16])]),
-    );
+    let classpath =
+        ClasspathInput::new(fixture.db(), Arc::from([JarEntry::new(jar_path, [0; 16])]));
     fixture.db_mut().set_classpath(classpath);
     let db = fixture.db();
     let tid = classpath_type_id(db, "shaded.ann", "AnnotatedHolder").expect("relocated class");
@@ -63,7 +60,10 @@ fn property_of_resolves_relocated_property_accessors_and_field() {
             .enumerate()
             .find(|(_, member)| {
                 member.name == part_name
-                    && matches!(member.kotlin_info, Some(KotlinMemberInfo::PropertyPart { .. }))
+                    && matches!(
+                        member.kotlin_info,
+                        Some(KotlinMemberInfo::PropertyPart { .. })
+                    )
             })
             .unwrap_or_else(|| panic!("expected PropertyPart {part_name}"));
         let owner = property_of(&stub, part)
@@ -80,7 +80,10 @@ fn property_of_resolves_relocated_property_accessors_and_field() {
         };
         assert_eq!(property.owner, tid);
         let declaration = &stub.members[property.index as usize];
-        assert!(matches!(declaration.kotlin_info, Some(KotlinMemberInfo::Property(_))));
+        assert!(matches!(
+            declaration.kotlin_info,
+            Some(KotlinMemberInfo::Property(_))
+        ));
         assert!(std::ptr::eq(declaration, owner));
     }
 }

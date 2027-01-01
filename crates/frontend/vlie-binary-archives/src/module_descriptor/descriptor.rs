@@ -278,5 +278,3 @@ pub fn module_descriptor_from_class_bytes(bytes: &[u8]) -> Option<ModuleDescript
         ..d
     })
 }
-
-

@@ -473,5 +473,4 @@ mod tests {
                 .all(|d| d.kind != DiagnosticKind::SourceFileWithoutClass)
         );
     }
-
 }

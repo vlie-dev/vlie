@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod compiler_tests;
-mod kmp_exports;
 mod invocation_contract;
+mod kmp_exports;
 mod kotlin_model;
 mod kotlin_settings;
 
 use std::path::Path;
-use vlie_sync_core::{ProjectConfig, SyncError, SyncOptions};
 use vlie_sync_core::refinement::ExtractionScope;
+use vlie_sync_core::{ProjectConfig, SyncError, SyncOptions};
 
 /// Keep public sync tests isolated from the host's Gradle home, using the
 /// same prepared store and per-fixture worker and JVM bounds as the unit
@@ -20,17 +20,26 @@ fn isolated_options(root: &Path, options: &SyncOptions) -> SyncOptions {
     std::fs::create_dir_all(&home).unwrap();
     let properties = home.join("gradle.properties");
     let mut text = std::fs::read_to_string(&properties).unwrap_or_default();
-    let bounds = "\norg.gradle.workers.max=1\norg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1\n";
+    let bounds =
+        "\norg.gradle.workers.max=1\norg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1\n";
     if !text.ends_with(bounds) {
         text.push_str(bounds);
         std::fs::write(properties, text).unwrap();
     }
-    let environment = options.sync_environment().iter().filter(|(name, _)| {
-        !name.to_string_lossy().eq_ignore_ascii_case("GRADLE_USER_HOME")
-            && !name.to_string_lossy().eq_ignore_ascii_case("GRADLE_RO_DEP_CACHE")
-    }).map(|(name, value)| (name.clone(), value.clone())).chain([
-        ("GRADLE_USER_HOME".into(), home.into_os_string()),
-    ]).collect();
+    let environment = options
+        .sync_environment()
+        .iter()
+        .filter(|(name, _)| {
+            !name
+                .to_string_lossy()
+                .eq_ignore_ascii_case("GRADLE_USER_HOME")
+                && !name
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case("GRADLE_RO_DEP_CACHE")
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .chain([("GRADLE_USER_HOME".into(), home.into_os_string())])
+        .collect();
     options.clone().with_environment(environment)
 }
 
@@ -65,7 +74,9 @@ impl vlie_sync_core::SyncBackend for GradleOnlyBackend {
         _input_hashes: &std::collections::BTreeMap<String, String>,
     ) -> Result<vlie_sync_core::Extracted, SyncError> {
         match build_system {
-            vlie_project_model::BuildSystem::Gradle => vlie_sync_gradle::extract(root, options, scope),
+            vlie_project_model::BuildSystem::Gradle => {
+                vlie_sync_gradle::extract(root, options, scope)
+            }
             _ => Err(SyncError::NoBuild),
         }
     }

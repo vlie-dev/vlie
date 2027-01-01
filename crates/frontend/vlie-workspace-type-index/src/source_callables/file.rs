@@ -63,7 +63,10 @@ pub(super) fn file_kotlin_facade(db: &dyn Db, source: SourceFile) -> FileKotlinF
     if let Some(tree) = vlie_item_tree::queries::shared_item_tree(db, source) {
         return FileKotlinFacade {
             package: FileTypes::package(&tree),
-            facade_name: vlie_item_tree::jvm_names::file_facade_class_name(&tree.file_annotations, basename),
+            facade_name: vlie_item_tree::jvm_names::file_facade_class_name(
+                &tree.file_annotations,
+                basename,
+            ),
         };
     }
     with_archived::<ItemTreeIndex, _>(db, source, |tree| FileKotlinFacade {
@@ -77,7 +80,10 @@ pub(super) fn file_kotlin_facade(db: &dyn Db, source: SourceFile) -> FileKotlinF
         let tree = unversioned_item_tree(db, source);
         FileKotlinFacade {
             package: FileTypes::package(tree),
-            facade_name: vlie_item_tree::jvm_names::file_facade_class_name(&tree.file_annotations, basename),
+            facade_name: vlie_item_tree::jvm_names::file_facade_class_name(
+                &tree.file_annotations,
+                basename,
+            ),
         }
     })
 }

@@ -178,10 +178,10 @@ omit capped files.
 `Schedule` controls computation order without ever altering output order
 (`REQ-1075`, `REQ-1077`):
 
-| `Schedule` variant        | Computation order                                                                                                                                                                                            | Output order |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
-| `Schedule::Given`         | Caller order (`0..units.len`)                                                                                                                                                                                | Caller order |
-| `Schedule::PriorityFirst` | Listed units first (deduplicated, unknown units ignored), remaining units in caller order                                                                                                                    | Caller order |
+| `Schedule` variant        | Computation order                                                                                                                                                                                                       | Output order |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| `Schedule::Given`         | Caller order (`0..units.len`)                                                                                                                                                                                           | Caller order |
+| `Schedule::PriorityFirst` | Listed units first (deduplicated, unknown units ignored), remaining units in caller order                                                                                                                               | Caller order |
 | `Schedule::LongestFirst`  | Forces `vlie_inference_bodies::inference` for every body in descending cost (a recalled measured time when a ledger knows the body, else HIR expression count), collecting each file as soon as its last body is forced | Caller order |
 
 The returned vector always follows caller order. `diagnostics_for` calls
@@ -208,9 +208,9 @@ no barrier between forcing and collection:
   the top 10% of files hold 54–72% of analysis cost) make naive chunking
   poor for makespan, and a single pathological file (such as `pmd`'s
   78,148-line generated parser) serializes the whole run under
-  file-granular scheduling. Because `vlie_inference_bodies::inference` is keyed on
-  `FunctionLoc`, per-body longest-processing-time (LPT) forcing is the
-  granularity that parallelizes a single dominant file.
+  file-granular scheduling. Because `vlie_inference_bodies::inference`
+  is keyed on `FunctionLoc`, per-body longest-processing-time (LPT)
+  forcing is the granularity that parallelizes a single dominant file.
 - **Cost-estimate plan and determinism**: A serial estimate pass builds
   the plan before any work runs. It maps each distinct `SourceFile` of
   the batch to one slot holding every caller index that names it, so a
@@ -275,14 +275,14 @@ no barrier between forcing and collection:
   recalled nanoseconds over recalled expressions, at least one) the
   recalled bodies imply, so measured and unmeasured bodies sort on one
   scale; with nothing recalled the price is the expression count itself.
-  Each body's `vlie_inference_bodies::inference` wall time is measured around its
-  forcing on the worker that ran it, and each file's cost is its bodies'
-  forcing time plus its collection (`UnitReport::elapsed`). Costs are
-  recorded after the batch ends without cancellation. A file whose
-  costing, forcing or collection panicked records no file cost, because
-  what it took is the time to the panic; the bodies of it that were
-  forced still record theirs. `diagnostics_for_costed` first forces the
-  shared queries (`warm_shared_queries`: `module_graph`,
+  Each body's `vlie_inference_bodies::inference` wall time is measured
+  around its forcing on the worker that ran it, and each file's cost is
+  its bodies' forcing time plus its collection (`UnitReport::elapsed`).
+  Costs are recorded after the batch ends without cancellation. A file
+  whose costing, forcing or collection panicked records no file cost,
+  because what it took is the time to the panic; the bodies of it that
+  were forced still record theirs. `diagnostics_for_costed` first forces
+  the shared queries (`warm_shared_queries`: `module_graph`,
   `workspace_type_index`, `classpath_module_names`; a memo hit when
   already warm), so the three warmed queries are never charged to the
   body that happened to force one first. A write during that warm-up
@@ -522,10 +522,10 @@ The driver supports cancellation of in-flight batches in two modes
   on a real corpus project at `--jobs 1` twice (determinism control,
   `REQ-8540`), `--jobs 2`, and `--jobs 0` (all cores), alongside
   `cargo xtask check-corpus --verify-determinism`
-  (`crates/tools/vlie-real-project-corpus/src/check_corpus/check.rs`). It compares
-  both the exit status and the diagnostics on stdout, and fails when a
-  run exits with a status other than `0` or `1`, because such a run
-  analyzed nothing.
+  (`crates/tools/vlie-real-project-corpus/src/check_corpus/check.rs`).
+  It compares both the exit status and the diagnostics on stdout, and
+  fails when a run exits with a status other than `0` or `1`, because
+  such a run analyzed nothing.
 - On merge groups, manual verification, and eligible nightly runs,
   `.github/workflows/build-and-test.yml` runs `jobs-invariance` with the
   downloaded `xtask` and `vlie` binaries. It invokes
@@ -583,7 +583,7 @@ The driver supports cancellation of in-flight batches in two modes
   `Err(DriverError::Cancelled)`: the worker raises a shared stop flag so
   no worker claims further work, and the coordinator also raises it when
   it leaves for any reason.
-- **Flow isolation by construction**: Within `vlie-cfg-queries`, failures in one
-  function's, variable's, or pass's flow analysis return
+- **Flow isolation by construction**: Within `vlie-cfg-queries`,
+  failures in one function's, variable's, or pass's flow analysis return
   partial/poisoned results without stopping flow diagnostics for other
   functions or variables (`REQ-8591`, `SPC-0620`).

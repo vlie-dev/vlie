@@ -88,8 +88,10 @@ pub(super) fn resolve_name_via_import_map<'db>(
                 if let (Some(api), ImportTarget::TypeAlias(alias)) = (kotlin_api, target)
                     && ns != Namespace::Type
                 {
-                    return vlie_declarations_kotlin::type_alias_api_availability(db, from_file, *alias)
-                        .available_at(api, vlie_declaration_index::KotlinApiUseSite::Read);
+                    return vlie_declarations_kotlin::type_alias_api_availability(
+                        db, from_file, *alias,
+                    )
+                    .available_at(api, vlie_declaration_index::KotlinApiUseSite::Read);
                 }
                 true
             })
@@ -465,7 +467,8 @@ fn resolve_name_on_demand<'db>(
     let mut first_type: Option<(usize, TypeId<'db>)> = None;
     let mut importable_types: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
     let mut ambiguous_type = false;
-    let view = (!enforce_visibility).then(|| vlie_declaration_index::ClassViewKey::of_file(db, from_file));
+    let view =
+        (!enforce_visibility).then(|| vlie_declaration_index::ClassViewKey::of_file(db, from_file));
 
     for (idx, star) in map.on_demand.iter().enumerate() {
         let candidates = star_import_candidates(

@@ -14,7 +14,8 @@ fn shown(language: Language, raw: &str) -> String {
     let parse = vlie_parse_queries::queries::diet_cst(db.db(), file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let nodes = vlie_item_tree::declaration_nodes(&root, language);
-    vlie_ide_declaration_rendering::hover::node_documentation(&nodes[0], language).unwrap_or_default()
+    vlie_ide_declaration_rendering::hover::node_documentation(&nodes[0], language)
+        .unwrap_or_default()
 }
 
 fn java(raw: &str) -> String {
@@ -165,11 +166,14 @@ fn block_tag_references_are_whole_links() {
         let file = db.add_file_lang(text, language).0;
         db.seal_workspace();
         let uri = |found: &vlie_ide_symbol_queries::Destination| match found {
-            vlie_ide_symbol_queries::Destination::Workspace(t) => Some(format!("to:{}", &text[t.focus_range])),
+            vlie_ide_symbol_queries::Destination::Workspace(t) => {
+                Some(format!("to:{}", &text[t.focus_range]))
+            }
             vlie_ide_symbol_queries::Destination::Library(_) => None,
         };
         let at = rowan::TextSize::from(text.find("run();").unwrap() as u32);
-        let hover = vlie_ide_declaration_rendering::hover_linked(db.db(), file, at, Some(&uri)).unwrap();
+        let hover =
+            vlie_ide_declaration_rendering::hover_linked(db.db(), file, at, Some(&uri)).unwrap();
         assert!(hover.markdown.ends_with(expected), "{}", hover.markdown);
     }
 }

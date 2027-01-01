@@ -36,7 +36,9 @@ pub fn type_excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Typ
             TypeKind::Error | TypeKind::InferVar { .. } => {}
             TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
             TypeKind::Flexible { upper, .. } => pending.push(*upper),
-            TypeKind::Captured { .. } if ty.nullability(db) == vlie_type_model::Nullability::NotNull => {
+            TypeKind::Captured { .. }
+                if ty.nullability(db) == vlie_type_model::Nullability::NotNull =>
+            {
                 pending.extend(ty.captured_upper(db));
             }
             TypeKind::TypeParam { owner, index } => {

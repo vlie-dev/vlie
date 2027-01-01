@@ -28,11 +28,11 @@ use parking_lot::{Condvar, Mutex};
 use smol_str::SmolStr;
 use vlie_store::PublisherLease;
 
-use vlie_binary_declarations::class_stub::ClassStub;
 use crate::disk_cache::{self, ArchiveIndexEntry, StubEntry};
-use vlie_binary_archives::jar::JarClassIndex;
-use vlie_binary_archives::ModuleDescriptor;
 use crate::symbol_cache::{ArchiveEntry, ArchiveValue, write_archive_values_with_leases};
+use vlie_binary_archives::ModuleDescriptor;
+use vlie_binary_archives::jar::JarClassIndex;
+use vlie_binary_declarations::class_stub::ClassStub;
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.

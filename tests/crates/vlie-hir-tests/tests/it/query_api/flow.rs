@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir_queries::{Body, BodyWithSourceMap, Expr, ExprId, HirNode, InnerClass, Pat, each_pat_expr};
 use vlie_hir_queries::flow::*;
+use vlie_hir_queries::{
+    Body, BodyWithSourceMap, Expr, ExprId, HirNode, InnerClass, Pat, each_pat_expr,
+};
 
 fn enter<'db>(expr: ExprId<'db>) -> FlowPoint<'db> {
     FlowPoint::Enter(HirNode::Expr(expr))

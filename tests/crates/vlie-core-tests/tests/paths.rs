@@ -6,7 +6,10 @@ use vlie_test_support as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vlie_core::{Backslash, RootSpelling, below_logical_root, canonical_target, join_path, logical_path, path_from_logical, replace_root, repo_group_cache_dir, user_cache_dir};
+use vlie_core::{
+    Backslash, RootSpelling, below_logical_root, canonical_target, join_path, logical_path,
+    path_from_logical, replace_root, repo_group_cache_dir, user_cache_dir,
+};
 
 #[test]
 fn repo_group_cache_dir_is_under_repos() {

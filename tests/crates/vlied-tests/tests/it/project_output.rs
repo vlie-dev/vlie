@@ -9,7 +9,9 @@ fn sync_timing_note_reflects_each_model_sync_outcome() {
     use vlie_sync_dispatch::ModelSyncOutcome;
 
     assert_eq!(
-        sync_timing_note(&ModelSyncOutcome::Skipped(vlie_sync_dispatch::Freshness::Unknown)),
+        sync_timing_note(&ModelSyncOutcome::Skipped(
+            vlie_sync_dispatch::Freshness::Unknown
+        )),
         "No build-system invocation."
     );
     assert_eq!(

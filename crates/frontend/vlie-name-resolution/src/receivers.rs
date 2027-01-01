@@ -43,8 +43,10 @@ use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::{
+    BodyWithSourceMap, FunctionLoc, ImplicitReceiver, ImplicitReceiverKind, ScopeIdx,
+};
 use vlie_item_tree::{MemberItem, Modifiers, Name, TypeRef};
-use vlie_hir_queries::{BodyWithSourceMap, FunctionLoc, ImplicitReceiver, ImplicitReceiverKind, ScopeIdx};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -248,7 +250,11 @@ fn add_receiver_classes<'db>(
 fn extension_receiver_of<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-) -> Option<(TypeRef, Vec<vlie_item_tree::TypeParam>, SmallVec<[SmolStr; 4]>)> {
+) -> Option<(
+    TypeRef,
+    Vec<vlie_item_tree::TypeParam>,
+    SmallVec<[SmolStr; 4]>,
+)> {
     let loc = func.item_loc(db)?;
     let source_file = db.lookup_file(func.file(db))?;
     let is_kotlin = source_file.language(db).is_kotlin();
@@ -478,7 +484,8 @@ fn resolve_dollar_nested_annotation<'db>(
         if top.is_empty() || tail.is_empty() {
             continue;
         }
-        if let Some(outer) = vlie_declaration_index::resolve_type_id_in_view(db, view, &package, top)
+        if let Some(outer) =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, &package, top)
             && let Some(found) = resolve_nested_dollar_chain(db, view, outer, tail)
         {
             return Some(found);
@@ -495,7 +502,8 @@ fn resolve_annotation_segments<'db>(
     for split in (0..segments.len()).rev() {
         let package = segments[..split].join(".");
         let top = segments[split];
-        if let Some(outer) = vlie_declaration_index::resolve_type_id_in_view(db, view, &package, top)
+        if let Some(outer) =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, &package, top)
             && let Some(found) = segments[split + 1..].iter().try_fold(outer, |owner, &seg| {
                 vlie_declaration_index::declared_nested_type_id_in(db, view, owner, seg)
             })
@@ -515,7 +523,9 @@ fn resolve_nested_dollar_chain<'db>(
     if remainder.is_empty() {
         return Some(owner);
     }
-    if let Some(found) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, remainder) {
+    if let Some(found) =
+        vlie_declaration_index::declared_nested_type_id_in(db, view, owner, remainder)
+    {
         return Some(found);
     }
     for (idx, _) in remainder.rmatch_indices('$') {
@@ -524,7 +534,8 @@ fn resolve_nested_dollar_chain<'db>(
         if head.is_empty() || tail.is_empty() {
             continue;
         }
-        if let Some(child) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, head)
+        if let Some(child) =
+            vlie_declaration_index::declared_nested_type_id_in(db, view, owner, head)
             && let Some(found) = resolve_nested_dollar_chain(db, view, child, tail)
         {
             return Some(found);

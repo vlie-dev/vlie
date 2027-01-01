@@ -29,9 +29,9 @@ use vlie_inference_context::expression_walk::{
 use vlie_inference_context::state::Candidate;
 use vlie_inference_context::state::NestedCall;
 use vlie_inference_context::utils::type_contains_any_postponed;
-use vlie_inference_receiver_lookup::call_site::is_callback_argument;
 use vlie_inference_flow_attribution_kotlin::loop_control_facts::register_kotlin_lambda_args;
 use vlie_inference_flow_facts::{FlowNodeId, RefinementCheckpoint};
+use vlie_inference_receiver_lookup::call_site::is_callback_argument;
 
 use crate::kotlin_call_callee::{CallSite, callee};
 

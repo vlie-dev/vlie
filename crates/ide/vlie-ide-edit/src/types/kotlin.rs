@@ -127,9 +127,12 @@ impl<'db> Writer<'_, 'db> {
     }
 
     fn builtin(&mut self, name: &str) -> Result<KtType, Unrepresentable> {
-        let class =
-            vlie_declaration_index::kotlin_builtin_type_id_from(self.db, self.file.file_id(self.db), name)
-                .ok_or(Unrepresentable::NotDenotable)?;
+        let class = vlie_declaration_index::kotlin_builtin_type_id_from(
+            self.db,
+            self.file.file_id(self.db),
+            name,
+        )
+        .ok_or(Unrepresentable::NotDenotable)?;
         self.class(class, &[], None)
     }
 

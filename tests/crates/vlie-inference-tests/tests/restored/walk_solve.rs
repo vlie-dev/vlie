@@ -68,7 +68,8 @@ fn closing_a_capture_projects_each_position_that_leads_back_to_it() {
     let (db, file) = mutual_db();
     let db = db.db();
     let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
-    let owner = vlie_declaration_index::resolve_type_id_from(db, file.file_id(db), "", "Box").expect("Box");
+    let owner =
+        vlie_declaration_index::resolve_type_id_from(db, file.file_id(db), "", "Box").expect("Box");
     let ph = Type::capture_self_placeholder(db, owner, 0);
     let array = |elem| Type::new(db, TypeKind::Array(elem), Nullability::Unknown);
     let object = crate::infer_compat::walk::entry::object_type(db, captures.view);
@@ -186,7 +187,8 @@ fn close_preserves_nullability_on_nullable_capture() {
     let (db, file) = mutual_db();
     let db = db.db();
     let captures = MutualCaptures::at(db, file, CaptureSite::Receiver);
-    let box_id = vlie_declaration_index::resolve_type_id_from(db, file.file_id(db), "", "Box").expect("Box");
+    let box_id =
+        vlie_declaration_index::resolve_type_id_from(db, file.file_id(db), "", "Box").expect("Box");
     let box_ty = captures.applied("Box", []);
     let cap_nullable = Type::new(
         db,

@@ -11,8 +11,8 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
-use vlie_item_tree::{Name, TypeRef, Variance, WildcardBound};
 use vlie_hir_queries::MemberId;
+use vlie_item_tree::{Name, TypeRef, Variance, WildcardBound};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};
@@ -43,8 +43,9 @@ pub fn inherited_type<'db>(
             .copied()
             .find(|ty| matches!(ty.kind(db), TypeKind::Applied { base, .. } if is_owner(*base)))
     };
-    find(&|base| base == owner)
-        .or_else(|| find(&|base| vlie_declaration_types::same_mapped_type(db, platform, base, owner)))
+    find(&|base| base == owner).or_else(|| {
+        find(&|base| vlie_declaration_types::same_mapped_type(db, platform, base, owner))
+    })
 }
 
 /// The scopes and type arguments that decide how a type is written.
@@ -110,7 +111,8 @@ impl<'a, 'db> Types<'a, 'db> {
             variables,
             erased: false,
             from_java,
-            null_marked: from_java && vlie_inference_bodies::java_null_marked(db, access.view, member.owner),
+            null_marked: from_java
+                && vlie_inference_bodies::java_null_marked(db, access.view, member.owner),
             kotlin,
         };
         types.instantiate(class, member.owner, declared);
@@ -382,7 +384,9 @@ impl<'a, 'db> Types<'a, 'db> {
         let star = TypeRef::Wildcard { bound: None };
         let params = named
             .class
-            .map(|class| vlie_hir_queries::class_type_params(self.access.db, self.access.view, class))
+            .map(|class| {
+                vlie_hir_queries::class_type_params(self.access.db, self.access.view, class)
+            })
             .unwrap_or_default();
         // Kotlin has no raw types.
         if args.is_empty() {

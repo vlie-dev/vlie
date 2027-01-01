@@ -429,7 +429,9 @@ impl<'db> Pcla<'db> {
             };
             match occurrence.nullability(db) {
                 vlie_type_model::Nullability::Nullable => fixed.or_null(db),
-                vlie_type_model::Nullability::Unknown if !matches!(fixed.kind(db), TypeKind::Never) => {
+                vlie_type_model::Nullability::Unknown
+                    if !matches!(fixed.kind(db), TypeKind::Never) =>
+                {
                     fixed.with_top_nullability(db, vlie_type_model::Nullability::Unknown)
                 }
                 _ => fixed,

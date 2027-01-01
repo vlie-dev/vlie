@@ -33,8 +33,8 @@ states:
 - **Emitting crates**:
 - `vlie-cfg-queries` (`flow_diagnostics.rs`, `field_init.rs`):
   `J21001`–`J21007`, `J21010`.
-- `vlie-inference-diagnostics` (`final_fields.rs`, `guard_assign.rs`): `J21006`
-  (for `final` fields), `J21008` (`stage = Flow`), `J21009`.
+- `vlie-inference-diagnostics` (`final_fields.rs`, `guard_assign.rs`):
+  `J21006` (for `final` fields), `J21008` (`stage = Flow`), `J21009`.
 
 ## Scope
 
@@ -58,11 +58,11 @@ switch guards (`J21008`), and try-with-resources finality rules
   (`J21001`–`J21003`, `J21005`–`J21007`, `J21010`); `field_init` checks
   blank `final` instance and `static` fields over each class's
   field-initialization bodies (`J21001`–`J21004`).
-- Type inference (`vlie-inference-bodies`): `walk/final_fields.rs` reports `J21006`
-  for `final` field assignments that the assigning body may not
-  initialize and `J21009` for assignments to try-with-resources resource
-  declarations; `walk/guard_assign.rs` reports `J21008` for simple
-  assignments to outer variables or fields in switch guards
+- Type inference (`vlie-inference-bodies`): `walk/final_fields.rs`
+  reports `J21006` for `final` field assignments that the assigning body
+  may not initialize and `J21009` for assignments to try-with-resources
+  resource declarations; `walk/guard_assign.rs` reports `J21008` for
+  simple assignments to outer variables or fields in switch guards
   (`stage = Flow`).
 - **Severity**: All 10 codes (`J21001`–`J21010`) have `Error` severity.
 - **Dataflow lattice**: Flow analysis tracks per-variable definite
@@ -273,9 +273,9 @@ fires `J21006`, declared `final` or not.
 Fires for assignments to `final` variables and fields that cannot be
 assigned regardless of control flow (REQ-6027, REQ-6028).
 
-For locals and parameters (`vlie-cfg-queries`), a `CfgOp::Write` to a `final`
-local (`is_mutable == false`, including plugin-finalized locals such as
-Lombok `val`) whose declaration supplied an initializer, to an
+For locals and parameters (`vlie-cfg-queries`), a `CfgOp::Write` to a
+`final` local (`is_mutable == false`, including plugin-finalized locals
+such as Lombok `val`) whose declaration supplied an initializer, to an
 implicitly final multi-catch parameter (JLS 11.2.3, typed as the least
 upper bound of its alternatives), or to a `final` pattern variable fires
 `J21006`. Blank `final` locals are handled by flow analysis (`J21002`,
@@ -283,17 +283,17 @@ upper bound of its alternatives), or to a `final` pattern variable fires
 explicit `final` are mutable (JEP 394, Java 16) and are never flagged
 (REQ-5007).
 
-For `final` fields (`vlie-inference-bodies`, `walk/final_fields.rs`), assignments
-to a `final` field that the assigning body may not initialize—in a
-method, to another class's field, through a receiver other than simple
-name or `this.name`, to a `static` field from an instance body or vice
-versa, to a component's field in a record's compact constructor, or to
-any compile-time constant—fire `J21006`. Assignments to blank `final`
-fields in their own class's constructors or initializers are left to
-flow analysis.
+For `final` fields (`vlie-inference-bodies`, `walk/final_fields.rs`),
+assignments to a `final` field that the assigning body may not
+initialize—in a method, to another class's field, through a receiver
+other than simple name or `this.name`, to a `static` field from an
+instance body or vice versa, to a component's field in a record's
+compact constructor, or to any compile-time constant—fire `J21006`.
+Assignments to blank `final` fields in their own class's constructors or
+initializers are left to flow analysis.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`) and type inference
-  (`vlie-inference-bodies`)
+- Level: `Error` | Stage: flow analysis (`vlie-cfg-queries`) and type
+  inference (`vlie-inference-bodies`)
 - javac ref: `compiler.err.cant.assign.val.to.var`,
   `compiler.err.multicatch.parameter.may.not.be.assigned`
 - Message:
@@ -332,7 +332,8 @@ variable and are reported first by `J21007`, matching javac. Because
 javac checks this rule in flow analysis, `J21008` carries `stage = Flow`
 and is dropped when the body has an attribution `Error`.
 
-- Level: `Error` | Stage: type inference (`vlie-inference-bodies`, `stage = Flow`)
+- Level: `Error` | Stage: type inference (`vlie-inference-bodies`,
+  `stage = Flow`)
 - javac ref: `compiler.err.cannot.assign.not.declared.guard`
 - Message:
   `"This guard assigns '{0}', which it doesn't declare. A guard may assign only its own variables; move the assignment into the case body."`

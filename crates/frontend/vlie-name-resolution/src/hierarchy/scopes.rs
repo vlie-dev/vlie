@@ -7,8 +7,8 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declaration_index::{ClassViewKey, TypeParameterScope, TypeScope};
-use vlie_item_tree::{Name as WrittenName, TypeRef};
 use vlie_hir_queries::{FunctionLoc, declaring_body, function_body, local_class_type_id};
+use vlie_item_tree::{Name as WrittenName, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
@@ -275,7 +275,9 @@ fn class_scope_name<'db>(
             type_parameters: parameters,
             ..TypeScope::in_classes(db, imports.file(), &enclosing)
         };
-        if let Some(loc) = vlie_declarations_kotlin::enclosing_type_alias_in_scope(db, scope, &written) {
+        if let Some(loc) =
+            vlie_declarations_kotlin::enclosing_type_alias_in_scope(db, scope, &written)
+        {
             return resolved_alias_loc_class(db, imports, loc, head_args, depth + 1, resolve_arg)
                 .map_or(ScopeName::Shadowed, ScopeName::Class);
         }
@@ -292,7 +294,8 @@ fn class_scope_name<'db>(
         return ScopeName::Shadowed;
     }
     if imports.language().is_kotlin()
-        && let Some(companion) = vlie_declarations_kotlin::companion_classifier_scope(db, view, class, header)
+        && let Some(companion) =
+            vlie_declarations_kotlin::companion_classifier_scope(db, view, class, header)
         && let Some(member) = declared_member(db, view, companion, head)
     {
         return ScopeName::Class(member);

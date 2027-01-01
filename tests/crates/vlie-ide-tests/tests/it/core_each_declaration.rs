@@ -6,9 +6,11 @@
 use vlie_salsa::{Language, TestDb};
 
 use std::sync::Arc;
-use vlie_item_tree::Name;
-use vlie_ide_invalidation::declarations::{DeclarationHash, declaration_hashes, file_declaration_hash};
 use vlie_ide_invalidation::declarations::each::{FILE_SCOPE, hash_each_with_headers};
+use vlie_ide_invalidation::declarations::{
+    DeclarationHash, declaration_hashes, file_declaration_hash,
+};
+use vlie_item_tree::Name;
 
 const JAVA: &str = "p/A.java";
 const KOTLIN: &str = "p/A.kt";

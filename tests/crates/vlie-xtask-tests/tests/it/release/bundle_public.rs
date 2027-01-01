@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::public_call::{public_call, public_child};
+use super::vsix_public::TARGETS;
+use anyhow::{Result, ensure};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
-use anyhow::{Result, ensure};
-use serde_json::Value;
 use vlie_xtask_release::release::checksums;
-use super::public_call::{public_call, public_child};
-use super::vsix_public::TARGETS;
 
 const VERSION: &str = "1.2.3-alpha";
 
@@ -19,7 +19,12 @@ fn assets() -> tempfile::TempDir {
     for (platform, vsix, ext) in TARGETS {
         let archive = format!("vlie-{VERSION}-{platform}.{ext}");
         let package = format!("vlie-{VERSION}-{vsix}.vsix");
-        for name in [&archive, &package, &format!("vlie-{VERSION}-{platform}.cdx.json"), &format!("{package}.cdx.json")] {
+        for name in [
+            &archive,
+            &package,
+            &format!("vlie-{VERSION}-{platform}.cdx.json"),
+            &format!("{package}.cdx.json"),
+        ] {
             fs::write(directory.join(name), name).unwrap();
         }
         sums.push_str(&checksums::record(directory, &archive).unwrap());
@@ -36,14 +41,32 @@ fn assets() -> tempfile::TempDir {
 }
 
 fn bundle(dir: &Path) -> Result<()> {
-    let result = public_call(None, &["release", "bundle", dir.to_str().unwrap(), VERSION, "--build-id", "dev+1", "--commit", "abc"])?;
-    ensure!(result.status == ExitCode::SUCCESS, "{}", String::from_utf8_lossy(&result.stderr));
+    let result = public_call(
+        None,
+        &[
+            "release",
+            "bundle",
+            dir.to_str().unwrap(),
+            VERSION,
+            "--build-id",
+            "dev+1",
+            "--commit",
+            "abc",
+        ],
+    )?;
+    ensure!(
+        result.status == ExitCode::SUCCESS,
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     Ok(())
 }
 
 #[test]
 fn a_bundle_has_the_checksums_of_every_download_and_one_signing_record() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     let dir = assets();
     fs::write(
         dir.path().join("darwin-arm64.signing"),
@@ -59,16 +82,22 @@ fn a_bundle_has_the_checksums_of_every_download_and_one_signing_record() {
     assert_eq!(info["version"], VERSION);
     assert_eq!(info["signing"]["darwin-arm64"], "signed and notarized");
     assert_eq!(info["signing"].as_object().unwrap().len(), 8);
-    assert!(
-        fs::read_dir(dir.path()).unwrap().all(|entry| entry.unwrap().path().extension().is_none_or(|ext| ext != "signing"))
-    );
+    assert!(fs::read_dir(dir.path()).unwrap().all(|entry| {
+        entry
+            .unwrap()
+            .path()
+            .extension()
+            .is_none_or(|ext| ext != "signing")
+    }));
     assert!(dir.path().join("install.sh").is_file());
     assert!(dir.path().join("install.ps1").is_file());
 }
 
 #[test]
 fn a_missing_or_a_changed_file_stops_the_bundle() {
-    if public_child() { return; }
+    if public_child() {
+        return;
+    }
     for name in [
         "vlie-1.2.3-alpha-darwin-x64.tar.gz",
         "vlie-1.2.3-alpha-alpine-x64.vsix",

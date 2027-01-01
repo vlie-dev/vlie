@@ -17,7 +17,7 @@ states: [REQ-6701]
 | Reserved codes    | `0`                                               |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`  |
 | Gold fixtures     | One per condition under [Conditions](#conditions) |
-| Emitting crate    | `vlie-inference-bodies` (`expr.rs`)                          |
+| Emitting crate    | `vlie-inference-bodies` (`expr.rs`)               |
 
 ## Scope
 
@@ -84,8 +84,8 @@ no lint category, and `Counterpart::Kotlinc` in
   also rejects `Nothing?`, and `Nothing` from language version 2.1.
   (REQ-6701)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-bodies/src/lib.rs`); anchored on the `throw`
-  operand expression, or on the name of the `catch` parameter.
+  (`crates/infer/vlie-inference-bodies/src/lib.rs`); anchored on the
+  `throw` operand expression, or on the name of the `catch` parameter.
 - **Message template**:
   `"Only subtypes of 'Throwable' can be thrown; '{0}' is not. Throw an exception type instead."`
 - **Counterpart**: `kotlinc["THROWABLE_TYPE_MISMATCH", "TYPE_MISMATCH"]`

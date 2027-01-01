@@ -14,8 +14,8 @@ use vlie_extension_abi as api;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::api_model::class_decl;
-use vlie_declaration_types::ItemLoc;
 use vlie_declaration_index::decl_queries::{ClassViewKey, archives_in};
+use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{Annotation, ClassItem, ImportItem, Item, ItemTree, MemberItem};
 
 use super::config::{extension_config, file_context};

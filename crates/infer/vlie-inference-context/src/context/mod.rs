@@ -9,8 +9,6 @@ mod fixup;
 
 pub use detached::is_subtype_in_scope;
 pub use fixup::{branch_result_is_postponed, ground, switch_results};
-pub use vlie_type_views::owner_subst::{rename_owner_type_params, substitute_owner_type_params};
-pub use vlie_type_views::platform_reading::canonicalize_type_in_view;
 pub use vlie_type_hierarchy::type_resolve::{
     BodyTypeName, EnclosingTypeParams, LocalTypeLookup, class_type, enclosing_type_of,
     enclosing_type_of_ref, primitive_type, resolve_classfile_type_ref, resolve_signature_type_arg,
@@ -18,10 +16,13 @@ pub use vlie_type_hierarchy::type_resolve::{
     resolve_type_ref_with_owner, resolve_type_ref_with_type_params,
     resolve_type_ref_with_type_params_scoped, substitute_enclosing, type_args_as_types,
 };
+pub use vlie_type_views::owner_subst::{rename_owner_type_params, substitute_owner_type_params};
+pub use vlie_type_views::platform_reading::canonicalize_type_in_view;
 
 use std::cell::OnceCell;
 use std::sync::Arc;
 
+use crate::table::InferenceTable;
 use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -32,20 +33,20 @@ use vlie_hir_queries::{
 };
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
-use crate::table::InferenceTable;
 use vlie_type_model::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::pcla::Pcla;
-use vlie_inference_flow_facts::InferenceFlow;
 use crate::state::{
     ChangedSignatures, DiamondSelection, ImplicitIt, InferenceStage, JavaProperty, NestedCall,
     ReceiverSelection, ReferenceSite, ReferencedMethod,
 };
 use crate::utils::substitute_solved_infer_vars;
+use vlie_inference_flow_facts::InferenceFlow;
 
 /// The declaration of each owner a resolution names, read once per
 /// inference.
-pub type MemberKinds<'db> = FxHashMap<vlie_salsa::TypeId<'db>, Arc<vlie_declaration_index::TypeDecl>>;
+pub type MemberKinds<'db> =
+    FxHashMap<vlie_salsa::TypeId<'db>, Arc<vlie_declaration_index::TypeDecl>>;
 
 /// The `DefId` of member `member_index` of `tid`, kinded by what the member
 /// declares: a call to a constructor is a `Constructor`, and a Kotlin
@@ -69,9 +70,9 @@ pub fn member_def_id<'db>(
             Some(vlie_item_tree::MemberItem::Method(_)) => DefKind::Function(id),
             Some(vlie_item_tree::MemberItem::Constructor(_)) => DefKind::Constructor(id),
             Some(vlie_item_tree::MemberItem::Property(_)) => DefKind::Property(id),
-            Some(vlie_item_tree::MemberItem::Field(_) | vlie_item_tree::MemberItem::EnumConstant(_)) => {
-                DefKind::Field(id)
-            }
+            Some(
+                vlie_item_tree::MemberItem::Field(_) | vlie_item_tree::MemberItem::EnumConstant(_),
+            ) => DefKind::Field(id),
             _ => implied(id),
         };
         return vlie_hir_queries::DefId::new(kind);
@@ -112,13 +113,25 @@ pub struct CallableRefMeta {
 #[derive(Default)]
 pub struct CallContractNarrowings<'db> {
     /// Facts implied when the call returns `true` (`returns(true) implies ...`).
-    pub on_true: Vec<(vlie_hir_queries::NarrowTarget<'db>, vlie_hir_queries::Narrowing<'db>)>,
+    pub on_true: Vec<(
+        vlie_hir_queries::NarrowTarget<'db>,
+        vlie_hir_queries::Narrowing<'db>,
+    )>,
     /// Facts implied when the call returns `false` (`returns(false) implies ...`).
-    pub on_false: Vec<(vlie_hir_queries::NarrowTarget<'db>, vlie_hir_queries::Narrowing<'db>)>,
+    pub on_false: Vec<(
+        vlie_hir_queries::NarrowTarget<'db>,
+        vlie_hir_queries::Narrowing<'db>,
+    )>,
     /// Facts implied when the call returns `null` (`returns(null) implies ...`).
-    pub on_null: Vec<(vlie_hir_queries::NarrowTarget<'db>, vlie_hir_queries::Narrowing<'db>)>,
+    pub on_null: Vec<(
+        vlie_hir_queries::NarrowTarget<'db>,
+        vlie_hir_queries::Narrowing<'db>,
+    )>,
     /// Facts implied when the call returns non-null (`returnsNotNull() implies ...`).
-    pub on_not_null: Vec<(vlie_hir_queries::NarrowTarget<'db>, vlie_hir_queries::Narrowing<'db>)>,
+    pub on_not_null: Vec<(
+        vlie_hir_queries::NarrowTarget<'db>,
+        vlie_hir_queries::Narrowing<'db>,
+    )>,
 }
 
 impl<'db> CallContractNarrowings<'db> {
@@ -346,7 +359,8 @@ pub struct LexicalEnvironment<'db> {
 /// frame is never returned from an inference query.
 pub struct LivePclaFrame<'db> {
     pub bindings: FxHashMap<BindingId<'db>, Type<'db>>,
-    pub receivers: FxHashMap<vlie_hir_queries::ScopeIdx<'db>, vlie_hir_queries::LambdaReceiverEntry<'db>>,
+    pub receivers:
+        FxHashMap<vlie_hir_queries::ScopeIdx<'db>, vlie_hir_queries::LambdaReceiverEntry<'db>>,
     pub class: vlie_hir_queries::InnerClass,
     pub facts: vlie_hir_queries::Facts<'db>,
     pub aliases: vlie_hir_queries::ValueAliases<'db>,
@@ -458,7 +472,8 @@ pub struct InProgressResult<'db> {
     /// generic class that the call selects, for the DSL-marker restriction.
     pub dispatch_receivers: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Receiver candidates rejected before a later Kotlin scope is considered.
-    pub refused_call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_name_resolution::ResolvedName<'db>>>,
+    pub refused_call_candidates:
+        FxHashMap<ExprId<'db>, Vec<vlie_name_resolution::ResolvedName<'db>>>,
     /// Kotlin calls reported because no candidate takes their arguments, whose
     /// recovery candidate has nothing more to report.
     pub reported_calls: FxHashSet<ExprId<'db>>,
@@ -672,7 +687,8 @@ pub struct InferenceContext<'db> {
     pub captured_results: FxHashMap<ExprId<'db>, Type<'db>>,
     /// The places that the conditions of the entries typed so far wrote, by
     /// the `when` whose subject they test.
-    pub condition_writes: FxHashMap<ExprId<'db>, FxHashSet<vlie_inference_flow_facts::NarrowTarget<'db>>>,
+    pub condition_writes:
+        FxHashMap<ExprId<'db>, FxHashSet<vlie_inference_flow_facts::NarrowTarget<'db>>>,
     /// See [`vlie_hir_queries::InferenceExtras::ruled_out`].
     pub ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir_queries::Narrowing<'db>]>>,
     /// The `when`s of `ruled_out` whose subject is a local that a closure

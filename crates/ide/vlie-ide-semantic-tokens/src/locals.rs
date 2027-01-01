@@ -100,7 +100,8 @@ pub(super) fn class<'db>(
     // A Java local nothing reassigns is as read-only as a `final` one
     // (JLS 4.12.4). In Kotlin only the declaration says.
     let readonly = !body.body.bindings[binding].is_mutable
-        || java && !vlie_cfg_queries::not_effectively_final_locals(db, body_owner).contains(&binding);
+        || java
+            && !vlie_cfg_queries::not_effectively_final_locals(db, body_owner).contains(&binding);
     let bits = if readonly {
         modifier::READONLY
     } else {

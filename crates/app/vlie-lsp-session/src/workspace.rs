@@ -201,7 +201,10 @@ fn config_reaches(
         if Vfs::canonical_path(directory) == parent {
             return true;
         }
-        if directory.join(vlie_sync_dispatch::CONFIG_FILE_NAME).is_file() {
+        if directory
+            .join(vlie_sync_dispatch::CONFIG_FILE_NAME)
+            .is_file()
+        {
             return false;
         }
     }
@@ -340,7 +343,10 @@ mod tests {
         files_changed(&mut state, [(user.clone(), ChangeKind::Deleted)]);
         assert_eq!(
             widths(&state),
-            [vlie_sync_dispatch::FormatSettings::default().indent_width, 3]
+            [
+                vlie_sync_dispatch::FormatSettings::default().indent_width,
+                3
+            ]
         );
         // Without its directory, a watcher reports only the directory, which
         // can come with the file already in it.

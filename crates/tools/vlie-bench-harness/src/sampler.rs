@@ -356,5 +356,4 @@ mod tests {
         child.wait().unwrap();
         assert!(reader.read().unwrap().cpu_ms >= while_running);
     }
-
 }

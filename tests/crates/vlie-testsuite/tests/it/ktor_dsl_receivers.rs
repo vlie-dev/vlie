@@ -101,8 +101,10 @@ fn ktor_library_lambdas_bind_their_declared_receivers() {
 
 #[test]
 fn ktor_common_metadata_lambdas_bind_their_declared_receivers() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
-    let source = include_str!("../../../vlie-binary-library-tests/tests/fixtures/ktor-receivers/Use.kt");
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-binary-library-tests/tests/fixtures");
+    let source =
+        include_str!("../../../vlie-binary-library-tests/tests/fixtures/ktor-receivers/Use.kt");
     let stdlib = fixtures.join("stdlib-slice.jar");
     let stdlib_hash = vlie_runtime::hash_file(&stdlib).unwrap();
     for (archive, source_set) in [

@@ -130,10 +130,7 @@ fn ties_follow_the_printed_order() {
     let all = vec![labelled, diag("A.java", 12, kind, Severity::Error)];
     let (kept, _) = cut_to(all.clone(), 1);
     let printed = format_compact(&all);
-    assert_eq!(
-        format_compact(&kept).lines().next(),
-        printed.lines().next()
-    );
+    assert_eq!(format_compact(&kept).lines().next(), printed.lines().next());
 }
 
 /// REQ-0730: the omitted count names the diagnostics and the files holding
@@ -205,4 +202,3 @@ fn cut_handles_empty_none_boundaries_and_end_and_module_tie_breakers() {
     );
     assert_eq!(kept[0].module.as_deref(), Some(":a"));
 }
-

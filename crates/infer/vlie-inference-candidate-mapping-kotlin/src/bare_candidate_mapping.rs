@@ -3,8 +3,8 @@
 
 //! Bare candidate mapping.
 
-use vlie_hir_queries::ExprId;
 use crate::function_value_candidate::CandidateFunctionValueOps as _;
+use vlie_hir_queries::ExprId;
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -33,9 +33,7 @@ pub fn candidates_for_bare<'db>(
     name: &Reached<'db>,
 ) -> Vec<Candidate<'db>> {
     let Some(InferTy::Resolved(ty)) =
-        crate::candidate_preparation::value_callee_type(
-            ctx, expr, name,
-        )
+        crate::candidate_preparation::value_callee_type(ctx, expr, name)
     else {
         return candidate(ctx, expr, name).into_iter().collect();
     };
@@ -139,10 +137,7 @@ pub fn functions_first<'db>(
 ) -> Names<'db> {
     let is_function = |name: &Reached<'db>| {
         vlie_inference_receiver_lookup::call_site::is_local_function_declaration(ctx, name)
-            || crate::candidate_preparation::value_callee_type(
-                ctx, expr, name,
-            )
-            .is_none()
+            || crate::candidate_preparation::value_callee_type(ctx, expr, name).is_none()
     };
     if names.len() > 1 && names.iter().any(is_function) {
         names.retain(|name| is_function(name));

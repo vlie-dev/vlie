@@ -12,12 +12,12 @@ use std::sync::Arc;
 
 use vlie_store::{PublisherLease, Table, Writer};
 
-use vlie_class_file::class_references::ClassReferences;
 use crate::disk_cache::{
     CACHE_FORMAT_VERSION, CacheError, default_cache_dir, opened_library_store,
 };
 use crate::library_symbols::LibrarySymbolIndex;
 use crate::queries::INDEX_SCHEMA_VERSION;
+use vlie_class_file::class_references::ClassReferences;
 
 /// The layout of the archive symbol indexes in `decl_index`. It is part of
 /// each index's key, so it changes only with the declarations an index

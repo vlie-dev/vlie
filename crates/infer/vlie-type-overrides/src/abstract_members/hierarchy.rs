@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_item_tree::{ClassKind, Modifiers, Name, Visibility};
 use vlie_declaration_index::ClassViewKey;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_item_tree::{ClassKind, Modifiers, Name, Visibility};
 use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
 
 use super::source_class;
@@ -240,7 +240,8 @@ fn compute_inherited_methods<'db>(
         stack.extend(supers.ids.iter().copied().rev());
         edges.push(supers.ids);
     }
-    if let Some(object) = vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")
+    if let Some(object) =
+        vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", "Object")
         && !seen.contains(&object)
     {
         let idx = order.len();
@@ -377,48 +378,49 @@ fn declared_methods<'db>(
     let erasures = |index| {
         vlie_type_relations::member_parameters::erased_parameter_names(db, view, class, t, index)
     };
-    let from_members = |kind: ClassKind, modifiers: Modifiers, members: &[vlie_item_tree::MemberItem]| {
-        let shape = class_shape(kind, modifiers);
-        let methods = members
-            .iter()
-            .enumerate()
-            .rev()
-            .filter_map(|(i, m)| match m {
-                vlie_item_tree::MemberItem::Method(f) => Some((u32::try_from(i).ok()?, f)),
-                _ => None,
-            })
-            .map(|(index, f)| InheritedMethod {
-                modifiers: f.modifiers,
-                is_generic: !f.type_params.is_empty(),
-                varargs: f
-                    .params
-                    .last()
-                    .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG)),
-                owner: t,
-                index,
-                erasures: erasures(index),
-                is_abstract: match shape {
-                    Shape::Interface => {
-                        !f.modifiers.contains(Modifiers::DEFAULT)
-                            && !f.modifiers.contains(Modifiers::STATIC)
-                            && f.visibility != Visibility::Private
-                            && !f.has_body
-                    }
-                    _ => f.modifiers.contains(Modifiers::ABSTRACT),
-                },
-                is_static: f.modifiers.contains(Modifiers::STATIC),
-                visibility: if kind.members_are_implicitly_public()
-                    && f.visibility == Visibility::PackagePrivate
-                {
-                    Visibility::Public
-                } else {
-                    f.visibility
-                },
-                name: f.name.clone(),
-            })
-            .collect();
-        (shape, methods)
-    };
+    let from_members =
+        |kind: ClassKind, modifiers: Modifiers, members: &[vlie_item_tree::MemberItem]| {
+            let shape = class_shape(kind, modifiers);
+            let methods = members
+                .iter()
+                .enumerate()
+                .rev()
+                .filter_map(|(i, m)| match m {
+                    vlie_item_tree::MemberItem::Method(f) => Some((u32::try_from(i).ok()?, f)),
+                    _ => None,
+                })
+                .map(|(index, f)| InheritedMethod {
+                    modifiers: f.modifiers,
+                    is_generic: !f.type_params.is_empty(),
+                    varargs: f
+                        .params
+                        .last()
+                        .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG)),
+                    owner: t,
+                    index,
+                    erasures: erasures(index),
+                    is_abstract: match shape {
+                        Shape::Interface => {
+                            !f.modifiers.contains(Modifiers::DEFAULT)
+                                && !f.modifiers.contains(Modifiers::STATIC)
+                                && f.visibility != Visibility::Private
+                                && !f.has_body
+                        }
+                        _ => f.modifiers.contains(Modifiers::ABSTRACT),
+                    },
+                    is_static: f.modifiers.contains(Modifiers::STATIC),
+                    visibility: if kind.members_are_implicitly_public()
+                        && f.visibility == Visibility::PackagePrivate
+                    {
+                        Visibility::Public
+                    } else {
+                        f.visibility
+                    },
+                    name: f.name.clone(),
+                })
+                .collect();
+            (shape, methods)
+        };
     match t.origin_ref(db) {
         DeclOrigin::Source(file) => {
             let tree = vlie_declaration_index::declarations_in(db, view, db.lookup_file(*file)?);

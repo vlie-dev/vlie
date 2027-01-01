@@ -11,7 +11,9 @@ use std::sync::OnceLock;
 
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
-use vlie_binary_archives::{CompositeArchive, JarClassIndex, JarReader, PlatformResolution, ProjectStructure};
+use vlie_binary_archives::{
+    CompositeArchive, JarClassIndex, JarReader, PlatformResolution, ProjectStructure,
+};
 
 use crate::mutation::{apply, archive_entries, edits, fixture, stored};
 

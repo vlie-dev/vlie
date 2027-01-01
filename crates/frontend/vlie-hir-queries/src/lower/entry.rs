@@ -219,7 +219,11 @@ fn lower_default_constructor<'db>(
 ) -> Option<Arc<BodyWithSourceMap<'db>>> {
     let language = source_file.language(db);
     if language != Language::Java
-        || !vlie_extension_declarations::extensions::has_default_constructor(db, source_file, item_loc)
+        || !vlie_extension_declarations::extensions::has_default_constructor(
+            db,
+            source_file,
+            item_loc,
+        )
     {
         return None;
     }
@@ -419,7 +423,11 @@ pub fn is_default_constructor(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) ->
         return false;
     };
     func.owner(db) == crate::BodyOwner::DefaultConstructor
-        && vlie_extension_declarations::extensions::has_default_constructor(db, source_file, item_loc)
+        && vlie_extension_declarations::extensions::has_default_constructor(
+            db,
+            source_file,
+            item_loc,
+        )
 }
 
 /// Whether `func` is a Java initializer block, of a class the item tree

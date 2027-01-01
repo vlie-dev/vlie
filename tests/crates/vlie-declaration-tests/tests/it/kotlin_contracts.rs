@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_binary_declarations::InvocationKind;
-use vlie_binary_declarations::kotlin_model::{KotlinContract, KotlinContractConstant, KotlinContractExpr, KotlinEffect, KotlinEffectKind, KotlinInvocationKind, KotlinType};
-use vlie_declaration_types::{ContractCond, ContractEffect, ContractParam, ContractReturn};
+use vlie_binary_declarations::kotlin_model::{
+    KotlinContract, KotlinContractConstant, KotlinContractExpr, KotlinEffect, KotlinEffectKind,
+    KotlinInvocationKind, KotlinType,
+};
 use vlie_declaration_types::contracts::from_kotlin_contract;
+use vlie_declaration_types::{ContractCond, ContractEffect, ContractParam, ContractReturn};
 
 #[test]
 fn decodes_embedded_conjunction_and_receiver_null_checks() {
@@ -122,9 +125,9 @@ fn decodes_returns_not_null_and_negated_bool_param() {
         &*effects,
         &[ContractEffect::ReturnsImplies {
             outcome: ContractReturn::NotNull,
-            conclusion: ContractCond::Not(Box::new(ContractCond::BoolParam(
-                ContractParam::Value(0)
-            ))),
+            conclusion: ContractCond::Not(Box::new(ContractCond::BoolParam(ContractParam::Value(
+                0
+            )))),
         }]
     );
 }

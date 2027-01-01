@@ -28,8 +28,8 @@ states:
   (`J20001`–`J20007`) and 1 `Warning` diagnostic (`J20008`, lint
   `finally`, off by default).
 - **Emitting crates**:
-- `vlie-cfg-queries` (`flow_diagnostics.rs`): `J20001`, `J20003`, `J20006`,
-  `J20007`, `J20008`.
+- `vlie-cfg-queries` (`flow_diagnostics.rs`): `J20001`, `J20003`,
+  `J20006`, `J20007`, `J20008`.
 - `vlie-cfg-queries` (`initializers.rs`): `J20002`, and `J20001` for an
   initializer that follows one that can't complete.
 - `vlie-inference-bodies` (`expr.rs`): `J20004`, `J20005`.
@@ -48,21 +48,21 @@ complete normally (`J20008`).
 ## Boundary
 
 - **Stage split**:
-- Flow analysis (`vlie-cfg-queries`, `flow_diagnostics` and `initializers`):
-  `J20001`, `J20002`, `J20003`, `J20006`, `J20007`, and `J20008`. Vlie
-  judges Java statement normal completion in one place
+- Flow analysis (`vlie-cfg-queries`, `flow_diagnostics` and
+  `initializers`): `J20001`, `J20002`, `J20003`, `J20006`, `J20007`, and
+  `J20008`. Vlie judges Java statement normal completion in one place
   (`vlie_resolve::completion`, also used by name resolution for pattern
   variable scope) for every completion-dependent diagnostic (`J19007`,
   `J20001`, `J20002`, `J20003`, `J20006`, `J20008`, `J22009`), with no
-  syntactic completion estimator in `vlie-parse-queries` (`J22010` stays in
-  `vlie-parse-queries`'s `SwitchLabelStructure` because it inspects only
-  whether cases contain statements, never whether a block completes
+  syntactic completion estimator in `vlie-parse-queries` (`J22010` stays
+  in `vlie-parse-queries`'s `SwitchLabelStructure` because it inspects
+  only whether cases contain statements, never whether a block completes
   normally. `J20006` and `J20007` also read switch-arm and join-block
   facts from the CFG. `J20001`, `J20002`, `J20003`, `J20006`, and
   `J20007` are gated on `clean_parse` (no lowering `Expr::Missing` in
   the body), whereas `J20008` runs without a parse gate.
-- Type inference (`vlie-inference-bodies`, `walk/expr.rs`): `J20004` and `J20005`,
-  model by-products emitted while typing `return` statements.
+- Type inference (`vlie-inference-bodies`, `walk/expr.rs`): `J20004` and
+  `J20005`, model by-products emitted while typing `return` statements.
 - **Severities and tags**: `J20001`–`J20007` have `Error` severity
   (`J20001` also carries `tag = Unnecessary` and is an error in Java,
   unlike Kotlin's `K20003` warning). `J20008` has `Warning` severity in
@@ -75,16 +75,17 @@ complete normally (`J20008`).
   every method, constructor, initializer block, field initializer, enum
   constant argument, and lambda body—including member, local, and
   anonymous classes at any nesting depth (REQ-9781).
-  `file_flow_diagnostics` visits `vlie_hir_queries::file_functions` chained with
-  `vlie_hir_queries::file_field_initializers` plus
+  `file_flow_diagnostics` visits `vlie_hir_queries::file_functions`
+  chained with `vlie_hir_queries::file_field_initializers` plus
   `java_field_init_diagnostics`. An initializer block is an `ItemTree`
   member (`MemberItem::Initializer`) inferred and checked for exceptions
   as its own body, with reachability and definite assignment also
   checked in its class's field-initialization body. Local and anonymous
   class methods and local class constructors are addressed through their
   enclosing method (`FunctionLoc::inner_path` /
-  `FunctionLoc::inner_step` in `crates/frontend/vlie-hir-queries/src/lib.rs`)
-  and typed against their own parameters and `throws` clauses
+  `FunctionLoc::inner_step` in
+  `crates/frontend/vlie-hir-queries/src/lib.rs`) and typed against their
+  own parameters and `throws` clauses
   (`vlie_hir_queries::inner_member_item`).
 
 ## Behaviour
@@ -161,8 +162,8 @@ reports the statement once and analyzes on as if it were reachable. So
 `{ throw e; x++; throw e; }` reports both codes. A `break` in revived
 code leaves its loop. An empty statement `;` revives nothing.
 
-`vlie-cfg-queries` (`initializers.rs`) walks each class's initializers, those of
-local and anonymous classes included, as javac's
+`vlie-cfg-queries` (`initializers.rs`) walks each class's initializers,
+those of local and anonymous classes included, as javac's
 `Flow.AliveAnalyzer.visitClassDef` does: static field declarations and
 `static` blocks in source order, then instance ones, carrying liveness
 from each to the next. The initializer after a block that leaves it dead

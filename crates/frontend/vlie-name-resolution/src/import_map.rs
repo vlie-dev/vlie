@@ -19,9 +19,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_core::Language;
+use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_item_tree::queries::item_tree;
 use vlie_item_tree::{ImportItem, Name, PackageName};
-use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
 use crate::types::{ImportTarget, StarImport, StarImportSource};
@@ -502,7 +502,9 @@ fn build_import_map<'db>(
                     // that owner path is a package, the static import is illegal;
                     // if it is nothing at all, it is a plain unresolved import.
                     let owner = dotted(path);
-                    if !owner.is_empty() && vlie_declaration_index::package_exists(db, language, &owner) {
+                    if !owner.is_empty()
+                        && vlie_declaration_index::package_exists(db, language, &owner)
+                    {
                         diagnostics.push(Diagnostic::with_args(
                             DiagnosticKind::StaticImportNotFromClassOrInterface,
                             at.span(),
@@ -760,11 +762,9 @@ pub(crate) fn resolve_type_path<'db>(
     let (last, owner) = path.split_last()?;
     let name = last.as_str();
     let package = dotted(owner);
-    index
-        .lookup(&package, name)
-        .first()
-        .copied()
-        .or_else(|| vlie_declaration_index::classpath_type_id_from(db, index.from(), &package, name))
+    index.lookup(&package, name).first().copied().or_else(|| {
+        vlie_declaration_index::classpath_type_id_from(db, index.from(), &package, name)
+    })
 }
 
 /// Append language-specific implicit star imports to `on_demand`.

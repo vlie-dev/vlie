@@ -25,12 +25,12 @@ use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
 use vlie_inference_candidate_mapping_kotlin::extension_operator_cache_key::extension_cache_key;
+use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Callable;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::ExtensionCacheKey;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Inapplicable;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Missed;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::is_kotlin_function;
-use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator;
 use vlie_inference_type_attribution::operator_lookup_result::Miss;
 use vlie_inference_type_attribution::operator_lookup_result::SiteMembers;
 

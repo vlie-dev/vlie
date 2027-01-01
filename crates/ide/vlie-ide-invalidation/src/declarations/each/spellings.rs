@@ -36,7 +36,9 @@ impl Declared<'_> {
                 }
             }
             DeclaredItem::Function(function) => {
-                names.extend(vlie_analysis_symbols::spelling::kotlin_properties(function.name.as_str()));
+                names.extend(vlie_analysis_symbols::spelling::kotlin_properties(
+                    function.name.as_str(),
+                ));
                 if language.is_kotlin() {
                     let jvm = jvm_names::function(function, self.container());
                     self.add_jvm_spellings(&mut names, jvm, context.module);

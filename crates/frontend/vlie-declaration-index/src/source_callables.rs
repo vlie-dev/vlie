@@ -5,11 +5,11 @@
 
 use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_salsa::{Db, Name, SourceFile, TypeId};
-use vlie_library_index::ANY_RECEIVER;
 use vlie_item_tree::item_tree::{Item, TypeParam, TypeRef};
 use vlie_item_tree::module_units::{SymbolUnit, symbol_units};
 use vlie_item_tree::queries::item_tree;
+use vlie_library_index::ANY_RECEIVER;
+use vlie_salsa::{Db, Name, SourceFile, TypeId};
 use vlie_workspace_type_index::source_members_in_unit;
 
 use crate::declaration_resolver::class_named;

@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_core::Language;
-use vlie_parse_queries::{AstNode, SyntaxNode};
-use vlie_syntax_kind::SyntaxKind;
 use vlie_item_tree::decl_syntax::*;
 use vlie_item_tree::declaration_nodes;
 use vlie_parse_queries::ParseMode;
+use vlie_parse_queries::{AstNode, SyntaxNode};
+use vlie_syntax_kind::SyntaxKind;
 
 fn root(text: &str, language: Language, mode: ParseMode) -> SyntaxNode {
     match language {
-        Language::Java => vlie_parse_queries::parse_java(text, mode).tree().syntax().clone(),
+        Language::Java => vlie_parse_queries::parse_java(text, mode)
+            .tree()
+            .syntax()
+            .clone(),
         _ => vlie_parse_queries::parse_kotlin(text, mode)
             .tree()
             .syntax()

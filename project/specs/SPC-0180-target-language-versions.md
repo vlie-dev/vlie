@@ -26,9 +26,9 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Owning crates        | `vlie-core` (`version.rs`, `kotlin_features.rs`, `kotlinc_changes.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap/model.rs`, `bootstrap/synced.rs`, `config.rs`), `vlie-parse-queries` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis-hir-java` (`java/version_gates.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`) |
 
 ## Scope
@@ -75,11 +75,11 @@ on: class files, `@Metadata` annotations and `.kotlin_module` files
 
 `JavaVersion`, `KotlinVersion`, `KotlinCompilerVersion`,
 `KotlinFeatures`, and `TargetVersions` live in `vlie-core` so
-`vlie-sync-dispatch`, `vlie-salsa`, `vlie-workspace`, `vlie-parse-queries`, and
-`vlie-analysis` share them without a crate dependency cycle.
-`vlie_core::TargetVersions` carries eight per-file fields (defaulting to
-Java 27, Kotlin 2.5, preview off, compiler JDK 27, no Kotlin
-language-feature overrides, and an unknown Kotlin compiler):
+`vlie-sync-dispatch`, `vlie-salsa`, `vlie-workspace`,
+`vlie-parse-queries`, and `vlie-analysis` share them without a crate
+dependency cycle. `vlie_core::TargetVersions` carries eight per-file
+fields (defaulting to Java 27, Kotlin 2.5, preview off, compiler JDK 27,
+no Kotlin language-feature overrides, and an unknown Kotlin compiler):
 
 - `java: JavaVersion` — target Java language level (`--release` else
   `-source`).
@@ -209,12 +209,13 @@ flowchart TD
 ### Java feature table and version gates
 
 `run_parser`, `parse_java`, and `parse_kotlin`
-(`crates/syntax/vlie-parse-queries/src/queries.rs:62-86`) deliberately take no
-target version so every gated construct produces the identical lossless
-CST at every target, preserving the resilience invariant that a CST is
-always built; version gates only add diagnostics (REQ-1172). Revisit
-version-independent parsing only if two releases of a language give
-identical source text incompatible parses that one CST cannot represent.
+(`crates/syntax/vlie-parse-queries/src/queries.rs:62-86`) deliberately
+take no target version so every gated construct produces the identical
+lossless CST at every target, preserving the resilience invariant that a
+CST is always built; version gates only add diagnostics (REQ-1172).
+Revisit version-independent parsing only if two releases of a language
+give identical source text incompatible parses that one CST cannot
+represent.
 
 Every Java feature threshold lives once in `JAVA_FEATURES`
 (`crates/base/vlie-core/src/version.rs`), matching `javac`'s
@@ -262,10 +263,10 @@ release and preview windows.
 
 #### Java shared-code (`J27014 JFeatureBelowMinVersion`) gates
 
-`FeatureGateCheck` (`vlie-parse-queries/src/analysis/java/version_gates.rs`)
-and HIR-analysis file checks
-(`vlie-analysis/src/hir/java/version_gates.rs`) enforce the remaining
-`JAVA_FEATURES` rows:
+`FeatureGateCheck`
+(`vlie-parse-queries/src/analysis/java/version_gates.rs`) and
+HIR-analysis file checks (`vlie-analysis/src/hir/java/version_gates.rs`)
+enforce the remaining `JAVA_FEATURES` rows:
 
 - **Java 9**: `PrivateInterfaceMethods`, `PrivateSafeVarargs`,
   `DiamondWithAnonymousClass`, `TryResourceVariables`, `Modules` (plus
@@ -307,7 +308,7 @@ registered in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`:
 | `K27009` | `NestedTypeAliasBelowMinVersion`             | Kotlin < 2.3, no `-Xnested-type-aliases`        | `KT_TYPEALIAS_DECL` with parent `KT_CLASS_BODY`                                            |
 | `K27006` | `ContextReceiverBelowMinVersion`             | Kotlin < 2.4, no matching opt-in                | `KT_CONTEXT_RECEIVER_LIST` (REQ-6856)                                                      |
 | `K27011` | `MultiDollarInterpolationBelowMinVersion`    | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `INTERPOLATION_PREFIX` (`$$"..."`, REQ-6863)                                               |
-| `K27013` | `BreakContinueInInlineLambdaBelowMinVersion` | Kotlin < 2.2, no `-Xnon-local-break-continue`   | a jump that crosses only inline lambdas, reported by `vlie-cfg-queries` (REQ-6850)                 |
+| `K27013` | `BreakContinueInInlineLambdaBelowMinVersion` | Kotlin < 2.2, no `-Xnon-local-break-continue`   | a jump that crosses only inline lambdas, reported by `vlie-cfg-queries` (REQ-6850)         |
 | `K27014` | `ExplicitBackingFieldBelowMinVersion`        | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `KT_BACKING_FIELD` (REQ-6957)                                                              |
 | `K27015` | `LocalTypeAliasNotEnabled`                   | no `-Xlocal-type-aliases`                       | `KT_TYPEALIAS_DECL` in a body (REQ-6879)                                                   |
 | `K27016` | `CollectionLiteralNotEnabled`                | no `-Xcollection-literals`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation (REQ-6881)                              |
@@ -390,8 +391,8 @@ compiler.
 - `JRedundantStrictfp` (`modifier.rs:286`): Default-enabled from Java 17
   via `vlie_salsa::check_enabled`.
 - `JExtraneousSemicolon` vs `JExtraneousSemicolonBeforeImport`
-  (`vlie-parse-queries/src/queries.rs:242-255`): Error from Java 21, warning
-  below 21.
+  (`vlie-parse-queries/src/queries.rs:242-255`): Error from Java 21,
+  warning below 21.
 - `J25011 ImportModuleNotFound`, `J25012 ImportModuleDoesNotRead`,
   `J25045 ImportModuleDoesNotReadUnnamed`
   (`emit_module_import_diagnostics` in

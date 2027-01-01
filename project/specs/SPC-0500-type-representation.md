@@ -33,12 +33,12 @@ states:
 
 ## Status
 
-| Field                           | Value                                                                                                                                                                                                                                          |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                           | Implemented                                                                                                                                                                                                                                    |
-| Owning crates                   | `vlie-type-model` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                                                        |
+| Field                           | Value                                                                                                                                                                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                           | Implemented                                                                                                                                                                                                                                                                     |
+| Owning crates                   | `vlie-type-model` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                                                                                    |
 | Consuming cross-language layers | `vlie-declaration-index` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`, `decl_provider`), `vlie-inference-bodies` (`java_view`, `kotlin_view`, `java_nullability`, `subtype_checker`, `table`, `type_printer`), `vlie-library-index` (`nullability`) |
-| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                                                             |
+| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                                                                                              |
 
 Core interned types, three-state nullability, wildcards and projections,
 capture conversion, transient `InferTy`, Java constant folding, and
@@ -71,26 +71,27 @@ flowchart LR
 ```
 
 - **`vlie-salsa`**: Owns `TypeId<'db>`, an interned
-  `(DeclOrigin, FqName)` declaration identity sitting below `vlie-type-model`
-  so declaration providers can produce identities without depending on
-  the full type model. `DeclOrigin` distinguishes `Source(FileId)`,
-  `Bytecode`, `Anonymous`, `Local`, `MethodTypeParams`,
-  `BytecodeMethodTypeParams`, `InnerMethodTypeParams`, `Schema`, and
-  `Error`.
-- **`vlie-type-model`**: Owns `Type<'db>`, `TypeKind<'db>`, `CaptureSite`,
-  `InferVarId`, `InferVarFlavour`, `Nullability`, `TypeArg<'db>`,
-  `PrimitiveType`, `InferTy<'db>`, `InferenceVarId`, `mapping`
-  (nullability-annotation family classification), and `constant` (pure
-  database-free Java operator promotion and constant folding).
-- **`vlie-declaration-index`**: Depends on `vlie-type-model` and re-exports
-  `vlie_type_model::Nullability`. Owns `jvm_projection` (projecting Kotlin
-  source declarations to JVM signatures for Java callers), `jvm_names`
-  (`jvm_mapped_name` and builtin mappings), `collector::types`
-  (extracting written annotations and Kotlin nullability), and
-  `source_nullability` (normalizing Java source types in the declaration
-  view).
-- **`vlie-inference-bodies`**: Owns `java_view::kotlin_type_for_java` (mapping
-  Kotlin-inferred types for Java callers), `kotlin_view` (each
+  `(DeclOrigin, FqName)` declaration identity sitting below
+  `vlie-type-model` so declaration providers can produce identities
+  without depending on the full type model. `DeclOrigin` distinguishes
+  `Source(FileId)`, `Bytecode`, `Anonymous`, `Local`,
+  `MethodTypeParams`, `BytecodeMethodTypeParams`,
+  `InnerMethodTypeParams`, `Schema`, and `Error`.
+- **`vlie-type-model`**: Owns `Type<'db>`, `TypeKind<'db>`,
+  `CaptureSite`, `InferVarId`, `InferVarFlavour`, `Nullability`,
+  `TypeArg<'db>`, `PrimitiveType`, `InferTy<'db>`, `InferenceVarId`,
+  `mapping` (nullability-annotation family classification), and
+  `constant` (pure database-free Java operator promotion and constant
+  folding).
+- **`vlie-declaration-index`**: Depends on `vlie-type-model` and
+  re-exports `vlie_type_model::Nullability`. Owns `jvm_projection`
+  (projecting Kotlin source declarations to JVM signatures for Java
+  callers), `jvm_names` (`jvm_mapped_name` and builtin mappings),
+  `collector::types` (extracting written annotations and Kotlin
+  nullability), and `source_nullability` (normalizing Java source types
+  in the declaration view).
+- **`vlie-inference-bodies`**: Owns `java_view::kotlin_type_for_java`
+  (mapping Kotlin-inferred types for Java callers), `kotlin_view` (each
   language's value types, and a Java type as Kotlin reads it),
   `type_node_for_java_source` and `type_node_for_kotlin_source` (the
   outermost type as source of either language names it, for edits that
@@ -102,15 +103,15 @@ flowchart LR
 
 ### Core types
 
-| Type            | Crate        | Purpose                                                                                                                                                                                             |
-| --------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type            | Crate             | Purpose                                                                                                                                                                                             |
+| --------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Type<'db>`     | `vlie-type-model` | Salsa-interned `(TypeKind<'db>, Nullability, Option<WarningEnhancement<'db>>)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                              |
 | `TypeKind<'db>` | `vlie-type-model` | Structural type shape across 13 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, inference variable, captured variable, error, never, unit). |
 | `Nullability`   | `vlie-type-model` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                      |
 | `TypeArg<'db>`  | `vlie-type-model` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                        |
 | `PrimitiveType` | `vlie-type-model` | Eight JVM primitives (`Boolean`, `Byte`, `Short`, `Int`, `Long`, `Char`, `Float`, `Double`) with widening, boxing FQN, and Kotlin array class helpers.                                              |
 | `InferTy<'db>`  | `vlie-type-model` | Body-local inference-only type (`Resolved`, `Var`, and four numeric literal kinds), never stored in Salsa outputs (REQ-2007).                                                                       |
-| `TypeId<'db>`   | `vlie-salsa` | Interned declaration identity `(DeclOrigin, FqName)`.                                                                                                                                               |
+| `TypeId<'db>`   | `vlie-salsa`      | Interned declaration identity `(DeclOrigin, FqName)`.                                                                                                                                               |
 
 Every resolved `Type<'db>` is Salsa-interned
 (`#[salsa::interned(debug, constructor = new_raw)]`) over a flat
@@ -130,15 +131,16 @@ Every `TypeKind<'db>` variant holds only owned `'static` values or
 interned handles (enforced via `#[derive(salsa::SalsaValue)]`), never
 borrowed syntax nodes. This representation gives up lazy `WrappedType`
 evaluation, requires touching every exhaustive `match` across
-`vlie-type-model`, `vlie-inference-bodies`, and analyses when adding a variant, and pays
-a Salsa interner hash-table lookup per construction. Salsa reuses the
-slot of a type that only queries of low durability interned once no
-query of the current revision reads it. A type interned outside a query
-or by one of a higher durability stays for the database's lifetime.
-Revisit if profiling shows interner lookups or memory growth of retained
-types dominating inference beyond what hot-path `TypeKind` reads
-amortize, or if Salsa's `#[salsa::interned]` stops providing stable
-`Copy` handles with `O(1)` equality across revisions.
+`vlie-type-model`, `vlie-inference-bodies`, and analyses when adding a
+variant, and pays a Salsa interner hash-table lookup per construction.
+Salsa reuses the slot of a type that only queries of low durability
+interned once no query of the current revision reads it. A type interned
+outside a query or by one of a higher durability stays for the
+database's lifetime. Revisit if profiling shows interner lookups or
+memory growth of retained types dominating inference beyond what
+hot-path `TypeKind` reads amortize, or if Salsa's `#[salsa::interned]`
+stops providing stable `Copy` handles with `O(1)` equality across
+revisions.
 
 ```rust
 #[salsa::interned(debug, constructor = new_raw)]
@@ -195,10 +197,11 @@ pub enum TypeKind<'db> {
 }
 ```
 
-Key structural invariants in `crates/frontend/vlie-type-model/src/kind.rs`
-and its submodules `kind/capture.rs` (captures), `kind/nullability.rs`
-(nullability operations), `kind/structure.rs` (walks over a type's
-parts) and `kind/warning.rs` (warning enhancements):
+Key structural invariants in
+`crates/frontend/vlie-type-model/src/kind.rs` and its submodules
+`kind/capture.rs` (captures), `kind/nullability.rs` (nullability
+operations), `kind/structure.rs` (walks over a type's parts) and
+`kind/warning.rs` (warning enhancements):
 
 - **Canonical nullability**: `Type::new` debug-asserts
   `Nullability::NotNull` for `Error`, `Unit` and `Primitive(_)`. An
@@ -210,9 +213,9 @@ parts) and `kind/warning.rs` (warning enhancements):
   (`void`) are types only Java has. Kotlin's value types and `Unit` are
   class types, `Applied(kotlin.Int)` and `Applied(kotlin.Unit)`, which
   take any nullability and have members and supertypes.
-  `vlie_inference_bodies::kotlin_view::{value_type, unit_type}` build the form a
-  class view's language reads. The compilation's `ClassViewKey` says
-  which language that is.
+  `vlie_inference_bodies::kotlin_view::{value_type, unit_type}` build
+  the form a class view's language reads. The compilation's
+  `ClassViewKey` says which language that is.
 - **Integer constants**: `TypeKind::IntegerLiteral(constant)` is the
   type of a Kotlin integer constant that has no type yet.
   `IntegerConstant` holds its `value`, or `None` for the result of an
@@ -226,13 +229,13 @@ parts) and `kind/warning.rs` (warning enhancements):
   gives `String`. A nullable `T & Any` is `T?` whatever `T` is. A
   warning enhancement given with the shape goes to the type it becomes.
 - **Type aliases**: No type kind stands for an alias. Kotlin typealiases
-  expand in `vlie-declaration-index`, before a type is made, into an `Arc`-shared
-  `ExpandedAliasType` DAG (`SPC-0600`) retaining resolved `TypeId` class
-  and inner-class enclosing identities (`outer`), `ExpandedTypeArg`
-  slices, three-state `Nullability`, remaining lexical parameters
-  (`AliasParam`, `EnclosingTypeParam`), function types, and explicit
-  `AliasError` recovery nodes; `vlie_def::expand_type_alias` and its
-  sibling entry points project that resolved shape to `TypeRef`
+  expand in `vlie-declaration-index`, before a type is made, into an
+  `Arc`-shared `ExpandedAliasType` DAG (`SPC-0600`) retaining resolved
+  `TypeId` class and inner-class enclosing identities (`outer`),
+  `ExpandedTypeArg` slices, three-state `Nullability`, remaining lexical
+  parameters (`AliasParam`, `EnclosingTypeParam`), function types, and
+  explicit `AliasError` recovery nodes; `vlie_def::expand_type_alias`
+  and its sibling entry points project that resolved shape to `TypeRef`
   (preserving `qualifier_args` from `outer`) so two spellings of one
   type become one interned `Type`.
 - **Null literal types**: `Type::null_type` constructs
@@ -253,8 +256,8 @@ parts) and `kind/warning.rs` (warning enhancements):
   `has_raw_enclosing`, `member_of_raw_type`, reifiability,
   `TypePrinter`) reads `outer` as-is with no `None`-means-raw default;
   raw inner classes carry the erased enclosing chain produced by
-  `vlie_inference_bodies::supertypes::erased_enclosing` (so `Outer.Inner` for
-  `class Outer<T> { class Inner {} }` is
+  `vlie_inference_bodies::supertypes::erased_enclosing` (so
+  `Outer.Inner` for `class Outer<T> { class Inner {} }` is
   `Applied { base: Inner, args: [], outer: Some(Applied { base: Outer, args: [], outer: None }) }`).
 - **Arrays**: Lowering, inference, and `jvm_projection` construct
   `TypeKind::Array(Primitive(Int))` for Java primitive arrays. Kotlin's
@@ -340,9 +343,9 @@ parts) and `kind/warning.rs` (warning enhancements):
   one conversion from their bounds: it puts a capture outside the cycle
   in place of its placeholder and leaves those of the cycle to
   `siblings`. It makes them by the strongly connected components of the
-  bounds (`vlie_type_model::graph`), each component after the ones it names,
-  and rewrites each bound once. `Type::captured_upper` replaces the
-  placeholders with the capture itself and its siblings, so every
+  bounds (`vlie_type_model::graph`), each component after the ones it
+  names, and rewrites each bound once. `Type::captured_upper` replaces
+  the placeholders with the capture itself and its siblings, so every
   capture it returns is the one the conversion made, with its whole
   cycle. A bound that leads back to its capture unfolds without end. A
   walk through a type's structure (upward projection, closing a
@@ -435,11 +438,12 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   (`crates/frontend/vlie-type-model/src/nullability.rs`) and
   `SubtypeChecker::check_subtype` reject `Unknown(T) -> NotNull(T)`.
   `SubtypeChecker::check_assignable`
-  (`crates/infer/vlie-type-relations/src/subtype_checker/mod.rs`) permits
-  `Unknown(T) -> NotNull(T)` as platform coercion when the non-null
-  forms are subtypes, excluding `TypeKind::Never`. Because subtyping and
-  assignability intentionally disagree on `Unknown(T) -> NotNull(T)`,
-  every caller selects the appropriate layer.
+  (`crates/infer/vlie-type-relations/src/subtype_checker/mod.rs`)
+  permits `Unknown(T) -> NotNull(T)` as platform coercion when the
+  non-null forms are subtypes, excluding `TypeKind::Never`. Because
+  subtyping and assignability intentionally disagree on
+  `Unknown(T) -> NotNull(T)`, every caller selects the appropriate
+  layer.
 - **Platform coercion warnings**: The checker itself does not emit
   diagnostics. In Kotlin, inference emits configurable warning
   `K46001 KPlatformTypeCoercion` (`SPC-1946`) at five non-null positions
@@ -452,16 +456,16 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   return type (`walk/entry.rs`, also called from `walk/expr.rs`).
   Passing a platform argument to a non-null parameter does not emit
   `K46001`. Java never emits platform coercion warnings (REQ-9743).
-- **`TypeRef` nullability in `vlie-declaration-index`**: `TypeRef::Named`,
-  `TypeRef::Function`, `TypeRef::TypeVariable`, and `TypeRef::Array`
-  carry three-state `vlie_type_model::Nullability` directly. Each array
-  dimension carries its own state, with unannotated Java arrays
-  defaulting to `Nullability::Unknown`. Three-state `Nullability` on
-  `TypeRef` is required only while platform types
+- **`TypeRef` nullability in `vlie-declaration-index`**:
+  `TypeRef::Named`, `TypeRef::Function`, `TypeRef::TypeVariable`, and
+  `TypeRef::Array` carry three-state `vlie_type_model::Nullability`
+  directly. Each array dimension carries its own state, with unannotated
+  Java arrays defaulting to `Nullability::Unknown`. Three-state
+  `Nullability` on `TypeRef` is required only while platform types
   (`Nullability::Unknown`) exist in the type system.
 - **Nullability annotations**:
-  `vlie_type_model::mapping::classify_nullability_annotation` recognizes nine
-  annotation families by fully qualified name (REQ-2004, REQ-8368,
+  `vlie_type_model::mapping::classify_nullability_annotation` recognizes
+  nine annotation families by fully qualified name (REQ-2004, REQ-8368,
   REQ-8463): `org.jetbrains.annotations`, JSR-305 (`javax.annotation`),
   AndroidX (`androidx.annotation`, `android.support.annotation`),
   `org.eclipse.jdt.annotation`, Checker Framework
@@ -485,11 +489,12 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   and `org.jetbrains.annotations` annotations qualify the base element,
   including for varargs. Kotlin source nullability follows its type
   syntax. For class-file descriptors (`SPC-0730`),
-  `vlie-library-index/src/nullability.rs` extracts bytecode nullability and
-  mutability annotations with their originating annotation FQNs into
+  `vlie-library-index/src/nullability.rs` extracts bytecode nullability
+  and mutability annotations with their originating annotation FQNs into
   `ClassStub` and `MemberStub`, and
-  `vlie-declaration-index::DeclProvider::java_member_nullability_info` exposes that
-  provenance to `vlie-inference-bodies::java_nullability` (`SPC-0530`).
+  `vlie-declaration-index::DeclProvider::java_member_nullability_info`
+  exposes that provenance to `vlie-inference-bodies::java_nullability`
+  (`SPC-0530`).
 
 ### Type arguments
 
@@ -546,12 +551,12 @@ into dependent expressions (REQ-2012, REQ-2013, REQ-2014):
 - **Total operations and consumer guards**: `is_subtype` and
   `is_assignable` treat `Error <: T` and `T <: Error` as `true`;
   `unify`, `is_subtype`, and `is_assignable` return `bool` and never
-  panic. Every type operation in `vlie-type-model` and `vlie-inference-bodies` handles
-  `TypeKind::Error` explicitly, and every mismatch check inspects both
-  sides (including nested `Error` via `Type::has_error`) before
-  reporting a mismatch—omitting the guard causes diagnostic cascades,
-  while over-eager nested-`Error` checks can mask an unrelated real
-  mismatch.
+  panic. Every type operation in `vlie-type-model` and
+  `vlie-inference-bodies` handles `TypeKind::Error` explicitly, and
+  every mismatch check inspects both sides (including nested `Error` via
+  `Type::has_error`) before reporting a mismatch—omitting the guard
+  causes diagnostic cascades, while over-eager nested-`Error` checks can
+  mask an unrelated real mismatch.
 - **Revisit and tightening conditions**: If a corpus project shows
   `TypeKind::Error` masking real diagnostics because an unrelated
   failure turns a checkable expression into `Error`, narrow the
@@ -621,14 +626,15 @@ emits to bytecode (REQ-9914). Two layers cooperate:
    its constructors are private, a parameterless one where it declares
    none. An `actual` class's primary constructor has the parameter
    defaults its `expect` class writes. Java call resolution
-   (`vlie_inference_bodies::walk::candidate::Candidate`) reads every candidate
-   uniformly through `declarations_in` and `type_decl_in`.
-2. **`vlie_inference_bodies::java_view::kotlin_type_for_java`**: Converts
-   Kotlin-inferred types (such as expression-bodied function return
-   types from `inferred_member_return_type`) into JVM types when read
-   from a Java expression. A Java primitive array keeps its element, and
-   a Kotlin `TypeKind::Flexible` Java reference array unwraps through
-   its lower bound back to `TypeKind::Array` with its outer nullability.
+   (`vlie_inference_bodies::walk::candidate::Candidate`) reads every
+   candidate uniformly through `declarations_in` and `type_decl_in`.
+2. **`vlie_inference_bodies::java_view::kotlin_type_for_java`**:
+   Converts Kotlin-inferred types (such as expression-bodied function
+   return types from `inferred_member_return_type`) into JVM types when
+   read from a Java expression. A Java primitive array keeps its
+   element, and a Kotlin `TypeKind::Flexible` Java reference array
+   unwraps through its lower bound back to `TypeKind::Array` with its
+   outer nullability.
 
 | Kotlin declaration type                                         | Java sees                                                                        |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -647,9 +653,10 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 
 ### Java operator typing and constant folding
 
-`vlie_type_model::constant` (`crates/frontend/vlie-type-model/src/constant.rs`)
-provides database-free JLS §5.6 numeric promotion, JLS §15 operator
-typing (`unary_promotion`, `binary_promotion`, `unary_result`,
+`vlie_type_model::constant`
+(`crates/frontend/vlie-type-model/src/constant.rs`) provides
+database-free JLS §5.6 numeric promotion, JLS §15 operator typing
+(`unary_promotion`, `binary_promotion`, `unary_result`,
 `binary_result`), and JLS §15.29 compile-time constant representation
 and folding (`Constant`, `fold_unary`, `fold_binary`, `Constant::cast`,
 `Constant::fits`, `Constant::java_string`).
@@ -701,9 +708,9 @@ pub enum InferTy<'db> {
 ```
 
 - `InferTy` lives strictly inside body inference
-  (`vlie-inference-bodies/src/table.rs`) and never appears in a Salsa query output
-  (REQ-2007). It does not derive `salsa::SalsaValue`, so the compiler
-  rejects storing it in any Salsa query output.
+  (`vlie-inference-bodies/src/table.rs`) and never appears in a Salsa
+  query output (REQ-2007). It does not derive `salsa::SalsaValue`, so
+  the compiler rejects storing it in any Salsa query output.
 - `InferenceTable::resolve_completely` resolves every `InferTy` to a
   ground `Type<'db>` at fixup:
 - `LongLiteral` and `FloatLiteral` always resolve to `Primitive(Long)`

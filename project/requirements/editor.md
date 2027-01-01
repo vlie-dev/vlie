@@ -90,7 +90,8 @@ without replacing the IDE's own analysis.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-editor-checks/src/editor_test/neovim.rs,
+- tests:
+  [crates/tools/vlie-xtask-editor-checks/src/editor_test/neovim.rs,
   editors/neovim/test/spec/unit.lua,
   editors/neovim/test/spec/client.lua,
   editors/neovim/test/spec/trust.lua,
@@ -111,7 +112,8 @@ subcommands for sync, restart, trust, log and info, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-editor-checks/src/editor_test/emacs.rs,
+- tests:
+  [crates/tools/vlie-xtask-editor-checks/src/editor_test/emacs.rs,
   editors/emacs/test/vlie-input-test.el]
 
 Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
@@ -124,7 +126,8 @@ and restarting the server.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask-editor-checks/src/editor_test/helix.rs]
+- tests:
+  [crates/tools/vlie-xtask-editor-checks/src/editor_test/helix.rs]
 
 A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
 for Java files, with diagnostics, completion, definition, hover, and

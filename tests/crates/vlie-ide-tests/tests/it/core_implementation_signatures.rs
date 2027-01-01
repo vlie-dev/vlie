@@ -9,9 +9,9 @@ use rowan::TextSize;
 use rustc_hash::FxHashSet;
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
-use vlie_salsa::SourceFile;
 use vlie_ide_symbol_queries::implementation::{implementation, joined_through_subtypes};
 use vlie_ide_symbol_queries::navigation::{symbol_at, symbol_view};
+use vlie_salsa::SourceFile;
 
 /// The classes of `java.lang` that the tests name.
 const LANG: &[&str] = &[

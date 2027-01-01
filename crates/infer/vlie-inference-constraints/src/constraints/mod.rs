@@ -223,7 +223,12 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>
             },
         ) if lb != rb
             && la.len() == ra.len()
-            && vlie_declaration_types::same_mapped_type(db, sess.view.target_platform(db), *lb, *rb) =>
+            && vlie_declaration_types::same_mapped_type(
+                db,
+                sess.view.target_platform(db),
+                *lb,
+                *rb,
+            ) =>
         {
             // `MutableList<Dog> <: List<α>` reduces at `List<out E>`'s
             // parameter, the class the subtype checker's comparison reads.
@@ -251,8 +256,9 @@ fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>
             };
             // A Kotlin `MutableList` is a Java `Collection` under its other
             // name.
-            let projected = of_class(&|base| base == *rb)
-                .or_else(|| of_class(&|base| vlie_declaration_types::same_mapped_type(db, platform, base, *rb)));
+            let projected = of_class(&|base| base == *rb).or_else(|| {
+                of_class(&|base| vlie_declaration_types::same_mapped_type(db, platform, base, *rb))
+            });
             match projected {
                 Some(lhs) => ctx.reduce(Constraint { lhs, ..c }),
                 // No parameterization of `T`'s class among `S`'s supertypes:
@@ -549,9 +555,12 @@ fn reduce_type_argument<'db>(
         (Star, Covariant(t)) | (Covariant(t), Star)
             if options.strict_wildcard_containment && rel == Rel::Equal =>
         {
-            let Some(object) =
-                vlie_declaration_index::resolve_type_id_in_view(db, sess.view, "java.lang", "Object")
-            else {
+            let Some(object) = vlie_declaration_index::resolve_type_id_in_view(
+                db,
+                sess.view,
+                "java.lang",
+                "Object",
+            ) else {
                 return true;
             };
             (

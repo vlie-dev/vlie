@@ -15,17 +15,19 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use vlie::cli::OutputFormat;
 use vlie_core::FileId;
 use vlie_diagnostics::Severity;
-use vlie_sync_dispatch::FormatConfigs;
 use vlie_ide_diagnostic_reports::reported_severity;
-use vlie_ide_quick_fixes::fixes::{AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay};
+use vlie_ide_quick_fixes::fixes::{
+    AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay,
+};
+use vlie_sync_dispatch::FormatConfigs;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteError, WriteOptions};
 
 use crate::{
     CheckError, CheckOutcome, CheckReporting, CheckRequest, CheckScope, CheckTimings, Loaded,
     PrefetchPolicy, RebuildCeiling, Sources, Waves, WorkspaceSession, analyze_beside_prefetch,
-    check_snapshot, checks_since, collect_with_timings_sweeping,
-    installed_diagnostics_config, relativize, workspace_session,
+    check_snapshot, checks_since, collect_with_timings_sweeping, installed_diagnostics_config,
+    relativize, workspace_session,
 };
 
 /// Options controlling `vlie check --fix`.

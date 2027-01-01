@@ -106,7 +106,8 @@ impl<'db> ResolvedDefault<'db> {
         }
         let invalid = || refused(format_smolstr!("invalid default expression `{text}`"));
         let probe = format!("class Probe {{ void m() {{ f({text}); }} }}\n");
-        let parse = vlie_parse_queries::parse_text("Probe.java", &probe, Language::Java, ParseMode::Full);
+        let parse =
+            vlie_parse_queries::parse_text("Probe.java", &probe, Language::Java, ParseMode::Full);
         if !parse.errors.is_empty() {
             return Err(invalid());
         }

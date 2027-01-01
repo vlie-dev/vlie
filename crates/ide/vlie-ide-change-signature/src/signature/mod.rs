@@ -390,10 +390,9 @@ fn target_at<'db>(
     let token = vlie_parse_queries::positioning::token_at_offset(&root, range.start())
         .next()
         .or_else(|| {
-            range
-                .start()
-                .checked_sub(1.into())
-                .and_then(|prev| vlie_parse_queries::positioning::token_at_offset(&root, prev).next())
+            range.start().checked_sub(1.into()).and_then(|prev| {
+                vlie_parse_queries::positioning::token_at_offset(&root, prev).next()
+            })
         })?;
 
     if let Some(decl) = token

@@ -11,8 +11,9 @@ use std::sync::Arc;
 use vlie_core::Language;
 use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
-const LIBRARY: &str =
-    include_str!("../../../vlie-binary-library-tests/tests/fixtures/kotlin-member-signatures/Signatures.kt");
+const LIBRARY: &str = include_str!(
+    "../../../vlie-binary-library-tests/tests/fixtures/kotlin-member-signatures/Signatures.kt"
+);
 
 const USE: &str = r#"
 import lib.Base

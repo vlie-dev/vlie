@@ -263,7 +263,11 @@ impl Advice<'_, '_> {
             if next.is(db, WellKnownType::JavaUtilMap) {
                 return Some("map");
             }
-            work.extend(vlie_inference_bodies::direct_supertypes(db, self.cx.view(), next));
+            work.extend(vlie_inference_bodies::direct_supertypes(
+                db,
+                self.cx.view(),
+                next,
+            ));
         }
         None
     }

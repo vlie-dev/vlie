@@ -8,11 +8,7 @@ use vlie_salsa::TestDb;
 use super::*;
 
 /// The text of each of `files` once `transaction` is applied.
-fn applied(
-    db: &TestDb,
-    transaction: &RefactoringTransaction,
-    files: &[SourceFile],
-) -> Vec<String> {
+fn applied(db: &TestDb, transaction: &RefactoringTransaction, files: &[SourceFile]) -> Vec<String> {
     files
         .iter()
         .map(|file| {

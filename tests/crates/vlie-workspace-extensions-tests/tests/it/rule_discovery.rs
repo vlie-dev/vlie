@@ -86,11 +86,8 @@ fn untrusted_workspace_skips_user_rule_files_unread() {
     let tmp = tempfile::tempdir().unwrap();
     write_file(tmp.path(), ".vlie/rules/untrusted.star", "X = 1\n");
 
-    let collected = collect_rule_files_from_config(
-        tmp.path(),
-        &Config::default(),
-        ExtensionTrust::Untrusted,
-    );
+    let collected =
+        collect_rule_files_from_config(tmp.path(), &Config::default(), ExtensionTrust::Untrusted);
     assert!(collected.files.is_empty());
     assert!(collected.refused.is_empty());
     assert_eq!(
@@ -148,8 +145,7 @@ fn unsafe_and_non_directory_rule_dirs_are_refused() {
         ExtensionTrust::Trusted,
     );
     assert!(collected.files.is_empty());
-    let refused_paths: Vec<PathBuf> =
-        collected.refused.iter().map(|r| r.path.clone()).collect();
+    let refused_paths: Vec<PathBuf> = collected.refused.iter().map(|r| r.path.clone()).collect();
     assert_eq!(
         refused_paths,
         vec![
@@ -180,8 +176,7 @@ fn oversized_and_non_utf8_rule_files_are_refused() {
         collected.files[0].path,
         PathBuf::from(".vlie/rules/good.star")
     );
-    let refused_paths: Vec<PathBuf> =
-        collected.refused.iter().map(|r| r.path.clone()).collect();
+    let refused_paths: Vec<PathBuf> = collected.refused.iter().map(|r| r.path.clone()).collect();
     assert_eq!(
         refused_paths,
         vec![
@@ -229,8 +224,7 @@ fn symlinks_for_files_subdirectories_and_rule_dirs_are_refused() {
         ExtensionTrust::Trusted,
     );
     assert!(collected.files.is_empty());
-    let refused_paths: Vec<PathBuf> =
-        collected.refused.iter().map(|r| r.path.clone()).collect();
+    let refused_paths: Vec<PathBuf> = collected.refused.iter().map(|r| r.path.clone()).collect();
     assert_eq!(
         refused_paths,
         vec![

@@ -9,9 +9,9 @@
 //! CST (`cx.cst_root()`) since the diet item tree does not carry them.
 
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassItem, MemberItem, Modifiers, Name, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_inference_bodies::{SubtypeChecker, parameterized_supertypes};
+use vlie_item_tree::{ClassItem, MemberItem, Modifiers, Name, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
@@ -289,10 +289,12 @@ impl SemanticVisitor for CreationFormVisitor {
         // The name is read in the creating body's scope, where a member type
         // the enclosing anonymous or local class inherits shadows an import
         // (JLS 6.4.1): inference resolved it there as the class's supertype.
-        let Some(at) = vlie_analysis_semantic_context::semantic::anonymous_class_position(node) else {
+        let Some(at) = vlie_analysis_semantic_context::semantic::anonymous_class_position(node)
+        else {
             return;
         };
-        let Some(anonymous) = vlie_analysis_semantic_context::semantic::anonymous_class_at(cx, at) else {
+        let Some(anonymous) = vlie_analysis_semantic_context::semantic::anonymous_class_at(cx, at)
+        else {
             return;
         };
         let db = cx.db();
@@ -793,7 +795,12 @@ impl SemanticVisitor for TypeArgBoundsVisitor {
             let bounds: Vec<(TypeId<'_>, Type<'_>)> = bound_refs
                 .into_iter()
                 .filter_map(|bound_ref| {
-                    vlie_name_resolution::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, bound_ref)
+                    vlie_name_resolution::resolve_type_ref_in_class_in(
+                        cx.db(),
+                        cx.view(),
+                        tid,
+                        bound_ref,
+                    )
                 })
                 .map(|bound_tid| (bound_tid, applied(cx.db(), bound_tid)))
                 .collect();

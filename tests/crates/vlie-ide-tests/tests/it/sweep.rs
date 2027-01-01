@@ -17,8 +17,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use rowan::{TextRange, TextSize};
-use vlie_salsa::{FileId, Language, SourceFile, TestDb};
 use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_salsa::{FileId, Language, SourceFile, TestDb};
 
 const FILES: [(&str, &str, Language); 3] = [
     (
@@ -501,7 +501,8 @@ fn every_answer_agrees_with_the_others() {
                     vlie_ide_symbol_queries::find_references(db, &symbol, true)
                 })
                 .unwrap_or_default();
-            let here = |r: &vlie_ide_symbol_queries::Reference| r.file == file_id && r.range == name;
+            let here =
+                |r: &vlie_ide_symbol_queries::Reference| r.file == file_id && r.range == name;
             if !references.iter().any(here) {
                 findings.add(format!("{at}: the references of its symbol omit it"));
             }
@@ -558,7 +559,9 @@ fn every_answer_agrees_with_the_others() {
                     ));
                 }
             }
-            if !destinations.is_empty() && vlie_ide_declaration_rendering::hover(db, file, offset).is_none() {
+            if !destinations.is_empty()
+                && vlie_ide_declaration_rendering::hover(db, file, offset).is_none()
+            {
                 findings.add(format!("{at}: it has a definition and no hover"));
             }
             if let Some(Ok((range, _))) = findings.run(&format!("{at} prepare rename"), || {

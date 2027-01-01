@@ -96,7 +96,8 @@ fn invalid_or_non_unicode_directives_fall_back_with_a_notice() {
 
 #[test]
 fn token_precedence_prefers_flag_then_token_file_var_then_token_var() {
-    let test = "environment_public::token_precedence_prefers_flag_then_token_file_var_then_token_var";
+    let test =
+        "environment_public::token_precedence_prefers_flag_then_token_file_var_then_token_var";
     match std::env::var(CASE).as_deref() {
         Ok("flag") => {
             let missing = std::env::var_os(MISSING_TOKEN).unwrap();

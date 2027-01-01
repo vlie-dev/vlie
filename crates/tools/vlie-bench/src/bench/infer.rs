@@ -219,7 +219,11 @@ fn collect_bodies<'db>(
         let functions = vlie_hir_queries::file_functions(db, source);
         let initializers = vlie_hir_queries::file_field_initializers(db, source);
         for func in functions.into_iter().chain(initializers) {
-            if vlie_hir_queries::function_body(db, func).body.body_expr.is_some() {
+            if vlie_hir_queries::function_body(db, func)
+                .body
+                .body_expr
+                .is_some()
+            {
                 bodies.push((source, func));
             }
         }

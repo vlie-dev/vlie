@@ -3,8 +3,8 @@
 
 //! Kotlin DataFrame schema property tests.
 
-use std::sync::Arc;
 use smol_str::SmolStr;
+use std::sync::Arc;
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::MemberId;
 use vlie_inference_dataframe_kotlin::schema_properties;
@@ -155,10 +155,12 @@ fn nullable_row_yields_no_non_safe_call_schema_properties() {
     fixture.seal_workspace();
     let db = fixture.db();
     let view = ClassViewKey::of_file(db, file);
-    let data_row = vlie_declaration_index::resolve_type_id_from(db, file, DATAFRAME_PACKAGE, "DataRow")
-        .expect("DataRow");
+    let data_row =
+        vlie_declaration_index::resolve_type_id_from(db, file, DATAFRAME_PACKAGE, "DataRow")
+            .expect("DataRow");
     let value_id =
-        vlie_declaration_index::resolve_type_id_from(db, file, DATAFRAME_PACKAGE, "Value").expect("Value");
+        vlie_declaration_index::resolve_type_id_from(db, file, DATAFRAME_PACKAGE, "Value")
+            .expect("Value");
     let value = Type::new(
         db,
         TypeKind::Applied {

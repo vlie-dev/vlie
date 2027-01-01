@@ -27,10 +27,10 @@ type.
 
 ## Boundary
 
-- `K08001` is a model by-product of the `inference` walk (`vlie-inference-bodies`,
-  `walk/flow.rs`). Its range is relative to the declaring body, and
-  `type_diagnostics` adds the current declaration base before publishing
-  file diagnostics.
+- `K08001` is a model by-product of the `inference` walk
+  (`vlie-inference-bodies`, `walk/flow.rs`). Its range is relative to
+  the declaring body, and `type_diagnostics` adds the current
+  declaration base before publishing file diagnostics.
 - It relies on the classpath-independent Kotlin builtin type provider
   (`Int`, `String`, `Boolean`, `Any`, `Number`, `CharSequence`,
   `Comparable`, and their subtype chains), so it stays sound without a
@@ -67,9 +67,10 @@ Every descriptor in this theme has severity `Error` and carries
 ### K08001 TypeMismatch
 
 - Trigger: in `let_binding_type`
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`) at a Kotlin `val`/`var`
-  initializer, `ctx.table.unify(init_ty, declared_ty)` fails, both
-  `actual` and `expected` are `InferTy::Resolved`, and
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`)
+  at a Kotlin `val`/`var` initializer,
+  `ctx.table.unify(init_ty, declared_ty)` fails, both `actual` and
+  `expected` are `InferTy::Resolved`, and
   `SubtypeChecker::is_assignable(actual, expected)` returns `false`.
   (REQ-5951)
 - The assignability check takes Kotlin's SAM rule (`SamRule::Kotlin`,
@@ -128,8 +129,9 @@ Every descriptor in this theme has severity `Error` and carries
   signature as the actual type (SPC-0560).
 - Message:
   `"Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type."`
-- Emission: inference (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`); FIR
-  `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
+- Emission: inference
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`);
+  FIR `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
   `isMismatchDueToNullability = false`).
 
 Kotlin collection literals construct `kotlin.Array<T>` with the inferred

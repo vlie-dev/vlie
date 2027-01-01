@@ -27,7 +27,9 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at};
+use vlie_analysis_semantic_context::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at,
+};
 
 const KIND: DiagnosticKind = DiagnosticKind::ValueBasedWhereIdentityExpected;
 

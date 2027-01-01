@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::{ConstructorItem, FunctionItem, MemberItem, Modifiers, TypeRef};
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::MemberId;
+use vlie_item_tree::{ConstructorItem, FunctionItem, MemberItem, Modifiers, TypeRef};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_type_model::{Type, TypeKind};
@@ -25,7 +25,8 @@ pub(super) fn takes<'db>(
     arguments: usize,
     kotlin: bool,
 ) -> bool {
-    let (_, parameters) = vlie_ide_declaration_rendering::render::call_parameters(db, view, member, kotlin);
+    let (_, parameters) =
+        vlie_ide_declaration_rendering::render::call_parameters(db, view, member, kotlin);
     let declared = type_decl(db, view, member.owner).member(db, member.index);
     let (variadic, optional) = declared.map_or((true, true), |declared| {
         let params = match &declared.kind {
@@ -59,12 +60,7 @@ fn is_checked_exception<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<
 }
 
 /// Whether the class of `sub` is that of `sup` or extends it.
-fn extends<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    sub: Type<'db>,
-    sup: Type<'db>,
-) -> bool {
+fn extends<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, sub: Type<'db>, sup: Type<'db>) -> bool {
     class_of(db, sub)
         .zip(class_of(db, sup))
         .is_some_and(|(sub, sup)| sub == sup || all_supertypes(db, view, sub).contains(&sup))
@@ -141,7 +137,13 @@ fn declared_exceptions<'db>(
     written
         .iter()
         .filter_map(|ty| {
-            vlie_inference_bodies::resolve_member_type_ref(db, &imports, member.owner, member.index, ty)
+            vlie_inference_bodies::resolve_member_type_ref(
+                db,
+                &imports,
+                member.owner,
+                member.index,
+                ty,
+            )
         })
         .collect()
 }

@@ -8,7 +8,11 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
-use vlie_item_tree::{ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId, FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem, TypeAliasItem, TypeRef};
+use vlie_item_tree::{
+    ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId,
+    FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem,
+    TypeAliasItem, TypeRef,
+};
 use vlie_parse_queries::SyntaxNode;
 use vlie_source_index::word_filter::{called_words, filter_word, spelled_name};
 use vlie_source_index::{DeclarationPart, walk_declarations};

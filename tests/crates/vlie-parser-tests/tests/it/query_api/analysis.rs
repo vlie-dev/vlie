@@ -9,11 +9,11 @@ use proptest::test_runner::RngSeed;
 use vlie_core::{JavaVersion, KotlinVersion};
 
 use vlie_core::Language;
-use vlie_parse_queries::analysis::*;
-use vlie_parse_queries::SyntaxNode;
-use vlie_parse_queries::{AstNode, ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
 use vlie_core::{FileId, TargetVersions};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_parse_queries::SyntaxNode;
+use vlie_parse_queries::analysis::*;
+use vlie_parse_queries::{AstNode, ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
 use vlie_syntax_kind::SyntaxKind;
 
 const JAVA_SOURCE: &str = "class C { abstract native void f() {} void g() { break; continue; while (true) { Runnable r = () -> { break; }; } } }";
@@ -164,8 +164,7 @@ fn syntax_validator_checks_are_independent() {
                 let full = validate(&root, language, &recording_checks, versions);
                 assert_eq!(full, validate(&root, language, checks, versions));
                 for (check, recorded) in checks.iter().zip(recordings) {
-                    let alone =
-                        validate(&root, language, std::slice::from_ref(check), versions);
+                    let alone = validate(&root, language, std::slice::from_ref(check), versions);
                     let mut together = recorded.lock().clone();
                     together.sort_by(|a, b| {
                         a.range

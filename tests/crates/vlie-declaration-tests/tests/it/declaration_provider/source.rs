@@ -3,14 +3,18 @@
 
 //! Source, facade, and builtin declaration behavior.
 
+use smol_str::SmolStr;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use smol_str::SmolStr;
-use vlie_salsa::{Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TestDb, TypeId};
-use vlie_declaration_index::{ClassViewKey, TypeDecl, type_decl, type_decl_in, kotlin_builtin_type_id};
+use vlie_declaration_index::{
+    ClassViewKey, TypeDecl, kotlin_builtin_type_id, type_decl, type_decl_in,
+};
 use vlie_declaration_types::{InlineParamKind, ItemLoc, SupertypeTypeArg};
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef};
 use vlie_item_tree::queries::{file_header, item_tree};
+use vlie_salsa::{
+    Compilation, CompilationId, DeclOrigin, FileCompilations, FqName, TestDb, TypeId,
+};
 
 use super::{decl_for, decl_for_in};
 

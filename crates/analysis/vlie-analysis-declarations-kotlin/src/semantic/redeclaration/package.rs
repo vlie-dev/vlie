@@ -191,8 +191,8 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
                 let signature_key = if p.context_params.is_empty() && p.receiver_type.is_none() {
                     Some(SmolStr::default())
                 } else {
-                    let import_map =
-                        imports.get_or_insert_with(|| vlie_name_resolution::file_import_map(db, source));
+                    let import_map = imports
+                        .get_or_insert_with(|| vlie_name_resolution::file_import_map(db, source));
                     top_level_receiver_and_context_key(db, import_map, p).map(SmolStr::from)
                 };
                 if let Some(signature_key) = signature_key {

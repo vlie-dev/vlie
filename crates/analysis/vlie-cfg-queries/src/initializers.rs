@@ -68,12 +68,13 @@ fn block_completion<'db>(
     {
         return None;
     }
-    let range =
-        expr_range(&bwsm.source_map, bwsm.body.body_expr?)? + vlie_hir_queries::body_base_offset(db, func);
+    let range = expr_range(&bwsm.source_map, bwsm.body.body_expr?)?
+        + vlie_hir_queries::body_base_offset(db, func);
     let infer = inference(db, func);
     let fim = vlie_name_resolution::file_import_map(db, file);
     let exhaustive = infer.java_exhaustive_switches().iter().copied().collect();
-    let alive = vlie_name_resolution::completion::body_ends_alive(db, &fim, func, &bwsm, &exhaustive);
+    let alive =
+        vlie_name_resolution::completion::body_ends_alive(db, &fim, func, &bwsm, &exhaustive);
     Some((range, alive))
 }
 

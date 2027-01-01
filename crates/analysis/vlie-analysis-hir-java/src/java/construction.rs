@@ -6,16 +6,18 @@
 //! and member uses in a constructor's early construction context (J24002).
 
 use smol_str::SmolStr;
-use vlie_item_tree::{ClassKind, MemberItem, Modifiers};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{FunctionLoc, InnerClass, InnerMember};
+use vlie_item_tree::{ClassKind, MemberItem, Modifiers};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
+use vlie_analysis_declarations_java::construction::{
+    class_body, ctor_body, early_construction_context,
+};
 use vlie_analysis_hir_context::HirFileCheck;
 use vlie_analysis_semantic_context::semantic::SemanticContext;
-use vlie_analysis_declarations_java::construction::{class_body, ctor_body, early_construction_context};
 
 /// J24001 for a field read before its declaration or in its own initializer.
 pub struct IllegalFieldReferenceCheck;
@@ -118,7 +120,9 @@ impl HirFileCheck for EarlyInstanceMemberUseCheck {
             let Some(body) = class_body(&node) else {
                 continue;
             };
-            let Some(class) = vlie_analysis_semantic_context::semantic::common::declared_class(cx, &node) else {
+            let Some(class) =
+                vlie_analysis_semantic_context::semantic::common::declared_class(cx, &node)
+            else {
                 continue;
             };
             for ctor in body
@@ -266,8 +270,13 @@ fn initializer_forward_references<'db>(
         if !simple
             && (kind != ClassKind::Enum
                 || !is_static
-                || vlie_name_resolution::constant::field_constant(db, func.file(db), owner, member.index)
-                    .is_some())
+                || vlie_name_resolution::constant::field_constant(
+                    db,
+                    func.file(db),
+                    owner,
+                    member.index,
+                )
+                .is_some())
         {
             continue;
         }
@@ -317,7 +326,9 @@ fn early_instance_member_uses<'db>(
         bwsm.body
             .body_expr
             .and_then(|e| bwsm.source_map.expr_source(e).cloned().flatten())
-            .is_some_and(|p| p.file_range(vlie_hir_queries::body_base_offset(db, *f)) == block.text_range())
+            .is_some_and(|p| {
+                p.file_range(vlie_hir_queries::body_base_offset(db, *f)) == block.text_range()
+            })
     }) else {
         return;
     };
@@ -362,7 +373,10 @@ fn early_instance_member_uses<'db>(
         }
         cx.type_decl(owner).member(db, index).is_some_and(|m| {
             let kind_matches = if method {
-                matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
+                matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Method { .. }
+                )
             } else {
                 matches!(m.kind, vlie_declaration_types::MemberDeclKind::Field { .. })
             };
@@ -415,7 +429,9 @@ fn early_instance_member_uses<'db>(
             let inner_of_this = created.is_some_and(|tid| {
                 let decl = cx.type_decl(tid);
                 decl.kind(db).is_class_like()
-                    && !decl.modifiers(db).contains(vlie_item_tree::Modifiers::STATIC)
+                    && !decl
+                        .modifiers(db)
+                        .contains(vlie_item_tree::Modifiers::STATIC)
                     && matches!(
                         tid.origin(db),
                         vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode

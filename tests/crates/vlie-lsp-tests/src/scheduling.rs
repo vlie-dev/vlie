@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use salsa::Durability;
 use vlie_core::{FileId, Language};
-use vlie_salsa::{VlieDatabase, VfsChange, apply_vfs_changes};
+use vlie_salsa::{VfsChange, VlieDatabase, apply_vfs_changes};
 
 /// Occupy every analysis worker so a submitted claim stays queued.
 pub fn occupied() -> (vlie_runtime::scheduler::Scheduler, mpsc::Sender<()>) {

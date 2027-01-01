@@ -9,20 +9,20 @@ use std::sync::Arc;
 use rowan::{NodeOrToken, TextRange};
 use vlie_core::Language;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
-use vlie_item_tree::{LastArgument, TypeRef, map_kotlin_arguments};
 use vlie_hir_queries::{
     Body, BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId,
 };
+use vlie_item_tree::{LastArgument, TypeRef, map_kotlin_arguments};
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
+use vlie_ide_declaration_rendering::render::array_element;
 use vlie_ide_symbol_queries::access::Access;
 use vlie_ide_symbol_queries::callables::call_member;
 use vlie_ide_symbol_queries::implementation::{all_supertypes, class_of};
 use vlie_ide_symbol_queries::navigation::type_decl;
-use vlie_ide_declaration_rendering::render::array_element;
 
 use super::instantiate::{Instantiation, declared_type};
 use super::members::{member, members, members_named};
@@ -218,9 +218,12 @@ pub(super) fn annotation_class<'db>(
     let names = annotation_names(annotation);
     let enclosing = vlie_ide_symbol_queries::navigation::enclosing_class_path(names.first()?);
     let kind = SyntaxKind::KT_ANNOTATION_ENTRY;
-    match vlie_ide_symbol_queries::navigation::qualified_symbol(db, file, kind, &names, &enclosing)? {
+    match vlie_ide_symbol_queries::navigation::qualified_symbol(db, file, kind, &names, &enclosing)?
+    {
         DefKind::Type(class) => Some(class),
-        DefKind::TypeAlias(alias) => vlie_ide_symbol_queries::navigation::alias_class(db, file, alias),
+        DefKind::TypeAlias(alias) => {
+            vlie_ide_symbol_queries::navigation::alias_class(db, file, alias)
+        }
         _ => None,
     }
 }
@@ -541,7 +544,8 @@ impl<'db> CallSite<'_, 'db> {
                 .get(self.args[index])
                 .is_some_and(|actual| {
                     !actual.has_error(db)
-                        && vlie_inference_bodies::SubtypeChecker::new(db, access.view).is_subtype(actual, ty)
+                        && vlie_inference_bodies::SubtypeChecker::new(db, access.view)
+                            .is_subtype(actual, ty)
                 })
     }
 }
@@ -557,7 +561,8 @@ fn add_extensions<'db>(
     told: &mut Instantiation<'db>,
 ) {
     let top_level = extensions_in_scope(access, value, name);
-    for extension in vlie_inference_bodies::extension_overloads(access.db, func, expr, name, value, top_level)
+    for extension in
+        vlie_inference_bodies::extension_overloads(access.db, func, expr, name, value, top_level)
     {
         if !out.contains(&extension.member) {
             out.push(extension.member);

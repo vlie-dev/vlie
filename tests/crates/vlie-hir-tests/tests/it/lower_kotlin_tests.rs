@@ -45,7 +45,9 @@ fn kotlin_body_exprs(src: &str) -> Vec<String> {
             )),
             vlie_hir_queries::Expr::SafeCall { call, .. } => {
                 let kind = match &result.body.exprs[*call] {
-                    vlie_hir_queries::Expr::Call { method_name, .. } => format!("Call {method_name}"),
+                    vlie_hir_queries::Expr::Call { method_name, .. } => {
+                        format!("Call {method_name}")
+                    }
                     vlie_hir_queries::Expr::FieldAccess { name, .. } => format!("Field {name}"),
                     _ => "INVALID".to_string(),
                 };

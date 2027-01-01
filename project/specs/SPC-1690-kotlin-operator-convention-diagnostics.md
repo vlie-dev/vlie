@@ -10,12 +10,12 @@ states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 
 ## Status
 
-| Metric            | Value                                                                             |
-| ----------------- | --------------------------------------------------------------------------------- |
-| Theme             | `18` (`operators-and-conventions`, compiler rule)                                 |
-| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                       |
-| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                  |
-| Gold fixtures     | Source fixtures under the theme directory                                         |
+| Metric            | Value                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| Theme             | `18` (`operators-and-conventions`, compiler rule)                                            |
+| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                                  |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                             |
+| Gold fixtures     | Source fixtures under the theme directory                                                    |
 | Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-inference-bodies` (`K18001`, `K18003`, `K18005`) |
 
 ## Scope
@@ -141,8 +141,8 @@ lint category, and `Counterpart::Kotlinc` in
   `Nothing` included. A call by name and a result that doesn't resolve
   report nothing. (REQ-6453)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/operator_attribution.rs`); anchored on the
-  operator.
+  (`crates/infer/vlie-inference-expressions/src/operator_attribution.rs`);
+  anchored on the operator.
 - **Message template**:
   `"Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'."`
 - **Counterpart**: `kotlinc["COMPARE_TO_TYPE_MISMATCH"]` in `kind.rs`.
@@ -183,11 +183,11 @@ take more than one parameter.
   and the `invoke` of a called value, report it when only a function
   without the modifier answers.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/operator_overload_selection.rs` and
-  `convention.rs`); anchored on the operator between or after operands,
-  on the whole expression for a prefix operator and an index expression,
-  on the whole assignment for an assignment operator, on the iterable or
-  the destructured expression, and on the call of a value.
+  (`crates/infer/vlie-inference-expressions/src/operator_overload_selection.rs`
+  and `convention.rs`); anchored on the operator between or after
+  operands, on the whole expression for a prefix operator and an index
+  expression, on the whole assignment for an assignment operator, on the
+  iterable or the destructured expression, and on the call of a value.
 - **Message template**:
   `"'{0}' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name."`
 - **Counterpart**: `kotlinc["OPERATOR_MODIFIER_REQUIRED"]` in `kind.rs`.

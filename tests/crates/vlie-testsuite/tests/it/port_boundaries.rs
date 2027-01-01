@@ -86,11 +86,21 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
     let rules: &[(&str, &[&str])] = &[
         (
             "crates/syntax",
-            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
+            &[
+                "ureq",
+                "vlie-config",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
+            ],
         ),
         (
             "crates/frontend",
-            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
+            &[
+                "ureq",
+                "vlie-config",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
+            ],
         ),
         (
             "crates/infer",
@@ -114,11 +124,21 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
         ),
         (
             "crates/ide",
-            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
+            &[
+                "ureq",
+                "vlie-config",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
+            ],
         ),
         (
             "crates/workspace/vlie-workspace",
-            &["gix-index", "vlie-extension-wasm", "vlie-extension-starlark", "ureq"],
+            &[
+                "gix-index",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
+                "ureq",
+            ],
         ),
         (
             "crates/app/vlie-mcp",
@@ -133,7 +153,12 @@ fn core_crates_do_not_bypass_ports_in_manifests() {
         ),
         (
             "crates/base/vlie-salsa",
-            &["ureq", "vlie-config", "vlie-extension-wasm", "vlie-extension-starlark"],
+            &[
+                "ureq",
+                "vlie-config",
+                "vlie-extension-wasm",
+                "vlie-extension-starlark",
+            ],
         ),
     ];
 
@@ -243,7 +268,9 @@ fn core_crates_do_not_call_os_process_or_http_directly() {
 fn library_sources_and_sync_env_honor_their_ports() {
     let root = workspace_root();
 
-    let sources_rs = sources::read(&root.join("crates/ide/vlie-ide-declaration-rendering/src/library/sources.rs"));
+    let sources_rs = sources::read(
+        &root.join("crates/ide/vlie-ide-declaration-rendering/src/library/sources.rs"),
+    );
     let sources_prod = production_slice(
         Path::new("crates/ide/vlie-ide-declaration-rendering/src/library/sources.rs"),
         &sources_rs,

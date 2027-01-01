@@ -16,11 +16,15 @@ use vlie_inference_context::state::Candidate;
 use vlie_inference_context::utils::substitute_type_params;
 use vlie_inference_references_kotlin::patterns::infer_pat;
 
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::explicit_witnesses;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::receiver_member_candidates;
 use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::callback_at;
 use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::potentially_applicable;
 use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::projected_disagreements;
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_inference_context::state::CallCandidates;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::begin_lambda_body;
 use vlie_inference_functional::reference_targets::lambda_block_return_value_type;
 use vlie_inference_functional::reference_targets::refine_sam_return_type_arg;
 use vlie_inference_functional::reference_targets::type_is_unsolved;
@@ -46,10 +50,6 @@ use vlie_inference_references_kotlin::callback_candidate_filtering::narrow_by_kn
 use vlie_inference_references_kotlin::callback_candidate_filtering::partial_instantiation;
 use vlie_inference_references_kotlin::callback_candidate_filtering::receiver_call_candidates;
 use vlie_inference_references_kotlin::callback_candidate_filtering::shape_priority;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::begin_lambda_body;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::explicit_witnesses;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::receiver_member_candidates;
 use vlie_inference_type_attribution::functional_targets::PartialInstantiation;
 use vlie_inference_type_attribution::functional_targets::TargetInstantiation;
 use vlie_inference_type_attribution::functional_targets::expected_per_argument;

@@ -123,7 +123,12 @@ fn when_val_wildcard_destructuring_balances_scope_stack() {
 
     let mut db = TestDb::new();
     let (_, file_id) = db.add_kotlin("fun f() {}");
-    let func = FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db.db(),
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let mut ctx = crate::lower::LoweringCtx::new(db.db(), func);
     let root = run_block(&mut ctx, &node);
     let lowered = ctx.finish(Box::new([]), Some(root));

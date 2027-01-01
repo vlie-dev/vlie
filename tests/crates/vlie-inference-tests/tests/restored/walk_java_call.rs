@@ -47,7 +47,8 @@ fn self_cyclic_unary_operator_callback_is_attributed() {
         "unexpected diagnostics: {:?}",
         inference.diagnostics
     );
-    let object_id = vlie_declaration_index::workspace_type_index(db.db()).lookup("java.lang", "Object")[0];
+    let object_id =
+        vlie_declaration_index::workspace_type_index(db.db()).lookup("java.lang", "Object")[0];
     for name in ["r", "x"] {
         let binding = body
             .body

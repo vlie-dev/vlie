@@ -6,7 +6,6 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-
-pub mod annotations;
 pub mod annotation_values;
+pub mod annotations;
 pub mod deprecation;

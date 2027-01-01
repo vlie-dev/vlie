@@ -345,7 +345,8 @@ impl ServerState {
     pub fn new(client: Client) -> Self {
         let window = Window::default();
         let log = crate::logging::attach(client.clone(), window.shared_trace());
-        let format_configs = vlie_lsp_protocol::format_configs::WorkspaceFormats::new(client.clone());
+        let format_configs =
+            vlie_lsp_protocol::format_configs::WorkspaceFormats::new(client.clone());
         static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         ServerState {
             workspace: WorkspaceData::default(),

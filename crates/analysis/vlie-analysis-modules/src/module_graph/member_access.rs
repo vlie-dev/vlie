@@ -8,8 +8,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
-use vlie_item_tree::same_compilation;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::same_compilation;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TypeId;
 use vlie_syntax_kind::SyntaxKind;
@@ -82,7 +82,10 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
     /// type comes from its declaration, never from a later assignment, so
     /// the initializer is what gave the value its class. `None` for a local
     /// declared without an initializer, such as a parameter.
-    fn producer(&self, mut id: vlie_hir_queries::ExprId<'db>) -> Option<vlie_hir_queries::ExprId<'db>> {
+    fn producer(
+        &self,
+        mut id: vlie_hir_queries::ExprId<'db>,
+    ) -> Option<vlie_hir_queries::ExprId<'db>> {
         let mut seen: FxHashSet<vlie_hir_queries::BindingId<'db>> = FxHashSet::default();
         while let Some(binding) = self.local(id) {
             if !seen.insert(binding) {
@@ -95,7 +98,10 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
 
     /// The call or field access that selects a member of the value of
     /// expression `id`.
-    fn selection_on(&self, id: vlie_hir_queries::ExprId<'db>) -> Option<vlie_hir_queries::ExprId<'db>> {
+    fn selection_on(
+        &self,
+        id: vlie_hir_queries::ExprId<'db>,
+    ) -> Option<vlie_hir_queries::ExprId<'db>> {
         self.bwsm
             .body
             .exprs
@@ -119,13 +125,15 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
     fn local(&self, id: vlie_hir_queries::ExprId<'db>) -> Option<vlie_hir_queries::BindingId<'db>> {
         match &self.bwsm.body.exprs[id] {
             vlie_hir_queries::Expr::LocalRef(binding) => Some(*binding),
-            vlie_hir_queries::Expr::Path(_) => match self.inference.path_resolutions.get(id)?.kind {
-                vlie_hir_queries::DefKind::Local {
-                    body_owner,
-                    binding,
-                } if body_owner == self.owner => Some(binding),
-                _ => None,
-            },
+            vlie_hir_queries::Expr::Path(_) => {
+                match self.inference.path_resolutions.get(id)?.kind {
+                    vlie_hir_queries::DefKind::Local {
+                        body_owner,
+                        binding,
+                    } if body_owner == self.owner => Some(binding),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -161,7 +169,10 @@ impl<'a, 'db> BodyTypes<'a, 'db> {
     /// value. A receiver that names a type (simple or package-qualified),
     /// `this`, or `super` is the type-reference checks', not an indirect
     /// expression type.
-    fn value_receiver(&self, id: vlie_hir_queries::ExprId<'db>) -> Option<vlie_hir_queries::ExprId<'db>> {
+    fn value_receiver(
+        &self,
+        id: vlie_hir_queries::ExprId<'db>,
+    ) -> Option<vlie_hir_queries::ExprId<'db>> {
         let (receiver, resolved) = match &self.bwsm.body.exprs[id] {
             vlie_hir_queries::Expr::Call {
                 receiver: Some(receiver),
@@ -438,8 +449,10 @@ impl<'db> Checks<'_, 'db> {
         let at = match &bwsm.body.exprs[id] {
             vlie_hir_queries::Expr::Call { .. } => {
                 let ptr = bwsm.source_map.expr_source(id)?.as_ref()?;
-                let call =
-                    ptr.node_in_file(root, vlie_hir_queries::body_base_offset(self.db, body.owner))?;
+                let call = ptr.node_in_file(
+                    root,
+                    vlie_hir_queries::body_base_offset(self.db, body.owner),
+                )?;
                 call.children()
                     .find(|c| c.kind() == SyntaxKind::ARG_LIST)?
                     .first_token()?
@@ -451,9 +464,10 @@ impl<'db> Checks<'_, 'db> {
             // the field read's own.
             _ => {
                 let selected = body.selection_on(id).unwrap_or(id);
-                let name = bwsm
-                    .source_map
-                    .member_name_at(&selected, vlie_hir_queries::body_base_offset(self.db, body.owner))?;
+                let name = bwsm.source_map.member_name_at(
+                    &selected,
+                    vlie_hir_queries::body_base_offset(self.db, body.owner),
+                )?;
                 let selection = vlie_parse_queries::positioning::member_selection(root, name);
                 rowan::TextRange::at(selection.start(), 1.into())
             }
@@ -494,11 +508,13 @@ fn receiver_from_reported_type<'db>(
         vlie_hir_queries::Expr::FieldAccess {
             receiver: inner, ..
         } => {
-            matches!(body.bwsm.body.exprs[*inner], vlie_hir_queries::Expr::This { .. })
-                || body
-                    .inference
-                    .named_type(*inner)
-                    .is_some_and(|t| reported.types.contains(&t))
+            matches!(
+                body.bwsm.body.exprs[*inner],
+                vlie_hir_queries::Expr::This { .. }
+            ) || body
+                .inference
+                .named_type(*inner)
+                .is_some_and(|t| reported.types.contains(&t))
         }
         vlie_hir_queries::Expr::Call {
             receiver: Some(inner),

@@ -29,10 +29,7 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         vlie_hir_queries::Expr::LocalRef(binding) => ctx.binding_types.get(binding).cloned(),
         vlie_hir_queries::Expr::Path(path) if path.segments.len() == 1 => {
             let name = &path.segments[0];
-            let found =
-                crate::value_member_lookup::resolve_value_path(
-                    ctx, target, name,
-                );
+            let found = crate::value_member_lookup::resolve_value_path(ctx, target, name);
             let nearer = match &found {
                 candidate
                     if vlie_inference_functional::body_scope_type_lookup::is_local_read(
@@ -42,16 +39,14 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     None
                 }
                 ResolvedName::Error => {
-                    crate::extension_property_lookup::before::<Walk>(
-                        ctx,
-                        target,
-                        name,
-                        &[],
-                    )
+                    crate::extension_property_lookup::before::<Walk>(ctx, target, name, &[])
                 }
-                _ => crate::extension_property_lookup::before::<
-                    Walk,
-                >(ctx, target, name, std::slice::from_ref(&found)),
+                _ => crate::extension_property_lookup::before::<Walk>(
+                    ctx,
+                    target,
+                    name,
+                    std::slice::from_ref(&found),
+                ),
             };
             if let Some(nearer) = nearer {
                 Some(InferTy::Resolved(match nearer {

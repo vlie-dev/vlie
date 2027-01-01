@@ -7,13 +7,13 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_declaration_index::{ClassViewKey, type_decl_in};
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{Modifiers, Name, TypeRef, Visibility};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{
     BindingId, Body, BodyScopes, BodyWithSourceMap, DefId, DefKind, Expr, ExprId, FunctionLoc,
     InferenceResult, InnerClass, MemberId, ResourceClose, function_body, inner_class_bodies,
 };
 use vlie_inference_bodies::{SubtypeChecker, inference};
+use vlie_item_tree::{Modifiers, Name, TypeRef, Visibility};
 use vlie_name_resolution::FileImportMap;
 use vlie_salsa::Db;
 use vlie_type_model::{Nullability, Type, TypeKind};

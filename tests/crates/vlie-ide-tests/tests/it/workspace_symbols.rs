@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 
 use smol_str::SmolStr;
-use vlie_item_tree::{symbol_units, unit_files};
 use vlie_ide_symbol_queries::scope::SearchScope;
 use vlie_ide_symbol_queries::structure::SymbolKind;
 use vlie_ide_symbol_search::workspace_symbols::{
     FileSymbol, FoundSymbol, all_symbol_matches, declaring_files, symbol_matches, workspace_symbols,
 };
+use vlie_item_tree::{symbol_units, unit_files};
 use vlie_salsa::{TestDb, VlieDatabase};
 
 fn names(found: &[FoundSymbol]) -> Vec<&str> {
@@ -254,8 +254,9 @@ fn the_dependency_scope_finds_library_types_and_members() {
     assert_eq!(
         builders
             .iter()
-            .filter(|(name, kind)| name == "com.example.Gauge.builder"
-                && *kind == SymbolKind::Method)
+            .filter(
+                |(name, kind)| name == "com.example.Gauge.builder" && *kind == SymbolKind::Method
+            )
             .count(),
         1
     );

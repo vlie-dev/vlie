@@ -82,7 +82,8 @@ under 2 s.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+- tests:
+  [tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
   crates/frontend/vlie-library-index/src/disk_cache.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs,
   crates/frontend/vlie-library-index/src/library_symbols.rs,
@@ -110,7 +111,8 @@ not by name.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-analysis-tests/tests/it/navigation_qualified.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/it/navigation_qualified.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
@@ -125,7 +127,8 @@ exists, even when the file is edited.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/analysis/vlie-analysis-references/src/references/tests.rs,
+- tests:
+  [crates/analysis/vlie-analysis-references/src/references/tests.rs,
   tests/crates/vlie-analysis-tests/tests/it/reference_index.rs,
   tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs]
 
@@ -165,8 +168,7 @@ compiles.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
 
 Find references MUST limit its candidate files by the symbol's
 visibility: the declaring file for a private or local symbol, or a
@@ -503,7 +505,8 @@ qualified expression.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature_calls.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
 
@@ -517,7 +520,8 @@ inherited methods and applicable Kotlin extensions, with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
 
 Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
@@ -580,7 +584,8 @@ A cached semantic-token delta request MUST complete within 5 ms at p95.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
 
 When a semantic token and a lexical token start at the same offset, the
 semantic token MUST win.
@@ -603,7 +608,8 @@ When availability advances, the server MUST send
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+- tests:
+  [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The server MUST serve lexical semantic tokens for an open file before
@@ -615,8 +621,7 @@ name resolution for the open file is available.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   crates/frontend/vlie-source-index/src/word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose
@@ -646,8 +651,7 @@ restart, so that a warm start does not rebuild them.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   tests/crates/vlie-ide-text-search-tests/tests/search.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/view_library_documents.rs,
@@ -689,7 +693,8 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/item_tree_api/module_units.rs,
   crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_callables.rs]
 
@@ -724,8 +729,7 @@ Java accessor methods that share the property override relation.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/overload_navigation.rs]
 
 Go-to-definition MUST navigate from local variables, parameters, fields,

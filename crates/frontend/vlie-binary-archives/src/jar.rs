@@ -13,8 +13,8 @@ use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileStamp};
 use zip::ZipArchive;
 
-use vlie_class_file::class_parser::parse_class_from_bytes;
 use vlie_binary_declarations::class_stub::ClassStub;
+use vlie_class_file::class_parser::parse_class_from_bytes;
 
 /// The character `ct.sym` spells Java release `release` with, or `None` for a
 /// release it can't hold.
@@ -503,7 +503,8 @@ impl<R: Read + Seek> JarReader<R> {
     /// when it has none or any mapping fails to decode.
     pub fn kotlin_module(
         &mut self,
-    ) -> Result<Option<vlie_metadata_kotlin::kotlin_module::KotlinModuleMapping>, JarReadError> {
+    ) -> Result<Option<vlie_metadata_kotlin::kotlin_module::KotlinModuleMapping>, JarReadError>
+    {
         let mut merged = vlie_metadata_kotlin::kotlin_module::ModuleMappings::default();
         let mut remaining = vlie_metadata_kotlin::kotlin_module::MAX_MODULE_MAPPING_BYTES;
         let names = metadata_names(&self.archive, |name| {
@@ -511,9 +512,10 @@ impl<R: Read + Seek> JarReader<R> {
         })?;
         for name in names {
             let bytes = self.metadata.read(self.archive.by_name(&name)?)?;
-            let Ok(mapping) =
-                vlie_metadata_kotlin::kotlin_module::parse_kotlin_module_with_budget(&bytes, &mut remaining)
-            else {
+            let Ok(mapping) = vlie_metadata_kotlin::kotlin_module::parse_kotlin_module_with_budget(
+                &bytes,
+                &mut remaining,
+            ) else {
                 return Ok(None);
             };
             merged.add(mapping);
@@ -548,11 +550,7 @@ pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
 
 /// Read at most `limit` bytes, including when a compressed entry misstates
 /// its size. The extra byte distinguishes an exact fit from truncation.
-pub fn read_bounded(
-    reader: impl Read,
-    limit: u64,
-    what: &str,
-) -> Result<Vec<u8>, JarReadError> {
+pub fn read_bounded(reader: impl Read, limit: u64, what: &str) -> Result<Vec<u8>, JarReadError> {
     let mut bytes = Vec::new();
     reader
         .take(limit.saturating_add(1))
@@ -592,9 +590,7 @@ impl JarReader<JarBytes> {
 
     /// Open an archive for a content-keyed decode and return the identity
     /// of its central directory if the read established one.
-    pub fn from_path_identified(
-        path: &Path,
-    ) -> Result<(Self, Option<ContentHash>), JarReadError> {
+    pub fn from_path_identified(path: &Path) -> Result<(Self, Option<ContentHash>), JarReadError> {
         let (archive, identity) = open_archive_identified(path)?;
         Ok((
             Self {
@@ -970,7 +966,9 @@ impl JarClassIndex {
 
     /// The archive's `.kotlin_module` package parts, or `None` when it has
     /// no complete module mapping.
-    pub fn kotlin_module(&self) -> Option<&vlie_metadata_kotlin::kotlin_module::KotlinModuleMapping> {
+    pub fn kotlin_module(
+        &self,
+    ) -> Option<&vlie_metadata_kotlin::kotlin_module::KotlinModuleMapping> {
         self.kotlin_module.as_ref()
     }
 
@@ -1303,5 +1301,4 @@ mod tests {
         // `é` is 0xC3 0xA9, split across the break.
         assert_eq!(unwrap(b"Name: caf\xC3\r\n \xA9\r\n"), "Name: café\r\n");
     }
-
 }

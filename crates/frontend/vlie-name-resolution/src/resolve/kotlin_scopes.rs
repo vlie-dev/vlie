@@ -50,11 +50,7 @@ struct Level<'db> {
 impl<'db> KotlinScopes<'_, 'db> {
     /// The declarations of `name` in the nearest scope that has one `keep`
     /// leaves.
-    pub fn resolve(
-        &self,
-        name: &str,
-        keep: &dyn Fn(Names<'db>) -> Names<'db>,
-    ) -> Names<'db> {
+    pub fn resolve(&self, name: &str, keep: &dyn Fn(Names<'db>) -> Names<'db>) -> Names<'db> {
         let split = self.map.first_implicit.min(self.map.on_demand.len());
         let (written, implicit) = self.map.on_demand.split_at(split);
         let implicit = if self.default_imports { implicit } else { &[] };
@@ -117,9 +113,13 @@ impl<'db> KotlinScopes<'_, 'db> {
         {
             self.add_package(package, name, &mut level);
             if self.ns != Namespace::Value && level.class.is_none() {
-                level.class = vlie_declaration_index::kotlin_builtin_type_id_from(self.db, self.from_file, name)
-                    .map(ResolvedName::Type)
-                    .filter(|class| self.is_visible(class));
+                level.class = vlie_declaration_index::kotlin_builtin_type_id_from(
+                    self.db,
+                    self.from_file,
+                    name,
+                )
+                .map(ResolvedName::Type)
+                .filter(|class| self.is_visible(class));
             }
         }
         level
@@ -140,14 +140,18 @@ impl<'db> KotlinScopes<'_, 'db> {
         if level.class.is_none() {
             return level;
         }
-        level.class = match vlie_declarations_kotlin::star_imported_classifier(self.db, self.from_file, name) {
-            vlie_declarations_kotlin::ClassifierLookup::Class { type_id, .. } => {
-                Some(ResolvedName::Type(type_id)).filter(|class| self.is_visible(class))
-            }
-            vlie_declarations_kotlin::ClassifierLookup::Alias(alias) => self.class_of_alias(alias),
-            vlie_declarations_kotlin::ClassifierLookup::Ambiguous => None,
-            _ => level.class,
-        };
+        level.class =
+            match vlie_declarations_kotlin::star_imported_classifier(self.db, self.from_file, name)
+            {
+                vlie_declarations_kotlin::ClassifierLookup::Class { type_id, .. } => {
+                    Some(ResolvedName::Type(type_id)).filter(|class| self.is_visible(class))
+                }
+                vlie_declarations_kotlin::ClassifierLookup::Alias(alias) => {
+                    self.class_of_alias(alias)
+                }
+                vlie_declarations_kotlin::ClassifierLookup::Ambiguous => None,
+                _ => level.class,
+            };
         level
     }
 
@@ -155,7 +159,12 @@ impl<'db> KotlinScopes<'_, 'db> {
     /// Kotlin API version doesn't have the alias for a call.
     fn class_of_alias(&self, alias: TypeAliasLoc<'db>) -> Option<ResolvedName<'db>> {
         let available = self.ns == Namespace::Type
-            || vlie_declarations_kotlin::type_alias_api_availability(self.db, self.from_file, alias).available_at(
+            || vlie_declarations_kotlin::type_alias_api_availability(
+                self.db,
+                self.from_file,
+                alias,
+            )
+            .available_at(
                 vlie_salsa::kotlin_api_version(self.db, self.from_file),
                 vlie_declaration_index::KotlinApiUseSite::Read,
             );
@@ -199,25 +208,32 @@ impl<'db> KotlinScopes<'_, 'db> {
                         }
                     }
                     if self.ns != Namespace::Value && level.class.is_none() {
-                        let view = vlie_declaration_index::ClassViewKey::of_file(self.db, self.from_file);
-                        level.class =
-                            vlie_declaration_index::declared_nested_type_id_in(self.db, view, *class, name)
-                                .map(ResolvedName::Type)
-                                .filter(|nested| self.is_visible(nested));
+                        let view =
+                            vlie_declaration_index::ClassViewKey::of_file(self.db, self.from_file);
+                        level.class = vlie_declaration_index::declared_nested_type_id_in(
+                            self.db, view, *class, name,
+                        )
+                        .map(ResolvedName::Type)
+                        .filter(|nested| self.is_visible(nested));
                         if level.class.is_none()
-                            && let Some(alias) =
-                                vlie_declarations_kotlin::declared_type_alias(self.db, view, *class, name)
+                            && let Some(alias) = vlie_declarations_kotlin::declared_type_alias(
+                                self.db, view, *class, name,
+                            )
                             && (!self.enforce_visibility
-                                || vlie_declarations_kotlin::type_alias_decl(self.db, self.from_file, alias)
-                                    .is_none_or(|decl| {
-                                        visible_by_origin(
-                                            self.db,
-                                            *class,
-                                            decl.visibility,
-                                            self.from_file,
-                                            self.from_package,
-                                        )
-                                    }))
+                                || vlie_declarations_kotlin::type_alias_decl(
+                                    self.db,
+                                    self.from_file,
+                                    alias,
+                                )
+                                .is_none_or(|decl| {
+                                    visible_by_origin(
+                                        self.db,
+                                        *class,
+                                        decl.visibility,
+                                        self.from_file,
+                                        self.from_package,
+                                    )
+                                }))
                         {
                             level.class = self.class_of_alias(alias);
                         }
@@ -240,9 +256,14 @@ impl<'db> KotlinScopes<'_, 'db> {
                 .map(ResolvedName::Type)
                 .find(|class| self.is_visible(class))
                 .or_else(|| {
-                    vlie_declaration_index::classpath_type_id_from(db, self.from_file, package, name)
-                        .map(ResolvedName::Type)
-                        .filter(|class| self.is_visible(class))
+                    vlie_declaration_index::classpath_type_id_from(
+                        db,
+                        self.from_file,
+                        package,
+                        name,
+                    )
+                    .map(ResolvedName::Type)
+                    .filter(|class| self.is_visible(class))
                 })
                 .or_else(|| {
                     vlie_declarations_kotlin::package_type_alias(db, self.from_file, package, name)
@@ -252,29 +273,30 @@ impl<'db> KotlinScopes<'_, 'db> {
         if self.ns == Namespace::Type {
             return;
         }
-        let source = vlie_declaration_index::source_package_members(db, self.from_file, package, name)
-            .into_iter()
-            .filter(|m| {
-                package != self.from_package
-                    || !vlie_salsa::same_declaring_file(db, m.file, self.from_file)
-            })
-            .map(|m| {
-                if m.is_function {
-                    ResolvedName::TopLevelFn {
-                        file: m.file,
-                        item_index: m.item_index,
+        let source =
+            vlie_declaration_index::source_package_members(db, self.from_file, package, name)
+                .into_iter()
+                .filter(|m| {
+                    package != self.from_package
+                        || !vlie_salsa::same_declaring_file(db, m.file, self.from_file)
+                })
+                .map(|m| {
+                    if m.is_function {
+                        ResolvedName::TopLevelFn {
+                            file: m.file,
+                            item_index: m.item_index,
+                        }
+                    } else {
+                        ResolvedName::Member {
+                            owner: m.facade,
+                            member_index: m.item_index,
+                        }
                     }
-                } else {
-                    ResolvedName::Member {
-                        owner: m.facade,
-                        member_index: m.item_index,
-                    }
-                }
-            })
-            .filter(|found| {
-                is_kotlin_callable_available_at(db, found, self.from_file, self.use_site)
-                    && self.is_visible(found)
-            });
+                })
+                .filter(|found| {
+                    is_kotlin_callable_available_at(db, found, self.from_file, self.use_site)
+                        && self.is_visible(found)
+                });
         level.values.extend(source);
         // The members of the library's file facades. An ordinary Java class's
         // static method isn't in its package's scope.

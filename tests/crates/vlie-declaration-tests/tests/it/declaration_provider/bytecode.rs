@@ -7,17 +7,27 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_salsa::{DeclOrigin, TestDb};
-use vlie_binary_declarations::kotlin_model::{JvmPropertySignature, KotlinAnnotation, KotlinClassifier, KotlinFunction, KotlinMemberInfo, KotlinMemberKind, KotlinModality, KotlinModifiers, KotlinProperty, KotlinType, KotlinTypeParameter, KotlinVariance, KotlinVisibility};
-use vlie_binary_declarations::{ClassKind as StubClassKind, ClassStub, KotlinClassInfo, MemberKind, MemberSignature, MemberStub, TypeParam, TypeRef as StubTypeRef};
+use vlie_binary_declarations::kotlin_model::{
+    JvmPropertySignature, KotlinAnnotation, KotlinClassifier, KotlinFunction, KotlinMemberInfo,
+    KotlinMemberKind, KotlinModality, KotlinModifiers, KotlinProperty, KotlinType,
+    KotlinTypeParameter, KotlinVariance, KotlinVisibility,
+};
+use vlie_binary_declarations::{
+    ClassKind as StubClassKind, ClassStub, KotlinClassInfo, MemberKind, MemberSignature,
+    MemberStub, TypeParam, TypeRef as StubTypeRef,
+};
 use vlie_library_index::ClassLocation;
+use vlie_salsa::{DeclOrigin, TestDb};
 
 use vlie_item_tree::item_tree::{Name, Nullability, TypeRef, Visibility};
 
-use vlie_declaration_types::bytecode_mapping::named_type_ref;
-use vlie_declaration_index::TypeDecl;
-use vlie_declaration_types::{CompanionFact, DeclKind, SYNTHETIC_ENUM_ENTRIES_INDEX, kotlin_metadata_type_ref, stub_type_ref_to_def_type_ref};
 use super::{bytecode_decl_for, setup_fixture_jar};
+use vlie_declaration_index::TypeDecl;
+use vlie_declaration_types::bytecode_mapping::named_type_ref;
+use vlie_declaration_types::{
+    CompanionFact, DeclKind, SYNTHETIC_ENUM_ENTRIES_INDEX, kotlin_metadata_type_ref,
+    stub_type_ref_to_def_type_ref,
+};
 
 #[test]
 fn null_marked_bytecode_preserves_flexible_fields_and_results() {

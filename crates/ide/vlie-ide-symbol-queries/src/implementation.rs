@@ -9,10 +9,10 @@ use std::collections::VecDeque;
 use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
-use vlie_item_tree::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Modifiers, Visibility};
 use vlie_hir_queries::{DefKind, MemberId};
+use vlie_item_tree::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
+use vlie_item_tree::{MemberItem, Modifiers, Visibility};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, VlieDatabase};
 use vlie_type_model::{Type, TypeKind};
@@ -95,7 +95,9 @@ pub fn declared_type<'db>(
     let ty = match member.owner.origin(db) {
         DeclOrigin::Source(file) => {
             let tree = vlie_item_tree::queries::item_tree(db, db.lookup_file(file)?);
-            if let Some(class) = vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+            if let Some(class) =
+                vlie_declaration_index::class_item_for_fqn(tree, &member.owner.fqn(db))
+            {
                 match class.members.get(member.index as usize)? {
                     MemberItem::Field(f) => f.type_ref.clone(),
                     MemberItem::Property(p) => p.type_ref.clone()?,

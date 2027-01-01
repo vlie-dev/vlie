@@ -81,7 +81,8 @@ pub(super) fn rename_uses<'db>(
                 positions.push((file, range));
                 continue;
             }
-            let root = root.get_or_insert_with(|| vlie_parse_queries::queries::full_cst(db, source).cst());
+            let root =
+                root.get_or_insert_with(|| vlie_parse_queries::queries::full_cst(db, source).cst());
             if crate::navigation::identifier_at(root, range.start())
                 .is_some_and(|token| use_site(db, source, &token) == UseSite::KotlinProperty)
             {
@@ -125,7 +126,9 @@ pub(super) fn rename_uses<'db>(
             .lookup_file(file)
             .ok_or(RenameError::Edit(TransactionError::MissingFile(file)))?;
         let root = vlie_parse_queries::SyntaxNode::new_root(
-            vlie_parse_queries::queries::full_cst(db, source).green().clone(),
+            vlie_parse_queries::queries::full_cst(db, source)
+                .green()
+                .clone(),
         );
         for (i, &(_, range, resolved)) in group.iter().enumerate() {
             if i.is_multiple_of(1024) {

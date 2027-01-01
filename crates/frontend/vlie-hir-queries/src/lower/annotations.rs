@@ -3,9 +3,9 @@
 
 //! Annotation element-value lowering across both Java and Kotlin.
 
-pub use vlie_hir_model::lower::annotations::*;
 pub use vlie_hir_lower_java::lower_on_java;
 pub use vlie_hir_lower_kotlin::lower_on_kotlin;
+pub use vlie_hir_model::lower::annotations::*;
 
 use vlie_parse_queries::SyntaxNode;
 

@@ -46,8 +46,7 @@ fn formats_workspace_documents_and_skips_clean_files() {
 /// container and leaves read-only library documents untouched.
 #[test]
 fn format_range_scopes_edits_and_skips_library_documents() {
-    let source =
-        "class A {\n    void f() {\n        int   a=1;\n        int   b=2+3;\n    }\n}\n";
+    let source = "class A {\n    void f() {\n        int   a=1;\n        int   b=2+3;\n    }\n}\n";
     let mut db = TestDb::new();
     let (file, _) = db.add_java(source);
     let at = source.find("b=2").unwrap();

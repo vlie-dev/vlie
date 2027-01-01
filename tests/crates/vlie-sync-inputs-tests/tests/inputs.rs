@@ -8,7 +8,6 @@ use vlie_test_support as _;
 
 use std::time::Duration;
 
-
 fn write(root: &Path, rel: &str, content: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

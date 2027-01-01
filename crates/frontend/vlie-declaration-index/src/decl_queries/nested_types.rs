@@ -20,7 +20,10 @@ use vlie_item_tree::item_tree::Item;
 /// matches a `MemberItem::Nested` by name, and its **raw member index** is
 /// recorded in the returned `ItemLoc::nesting`. Returns `None` if any segment
 /// fails to match.
-pub fn locate_class_path(tree: &vlie_item_tree::ItemTree, class_path: &[SmolStr]) -> Option<ItemLoc> {
+pub fn locate_class_path(
+    tree: &vlie_item_tree::ItemTree,
+    class_path: &[SmolStr],
+) -> Option<ItemLoc> {
     let (first, rest) = class_path.split_first()?;
 
     let (top_idx, mut class) = tree.items.iter().enumerate().find_map(|(i, item)| {

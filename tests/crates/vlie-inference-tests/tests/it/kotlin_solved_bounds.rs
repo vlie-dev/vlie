@@ -5,9 +5,9 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::TestDb;
 use vlie_type_model::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, TypeKind};
 
-use vlie_inference_constraints_kotlin::KotlinPolicy;
 use vlie_inference_constraints::bounds::{Bound, BoundSource};
 use vlie_inference_constraints::{CompletionMode, InferenceSession, KotlinCompletionMode};
+use vlie_inference_constraints_kotlin::KotlinPolicy;
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -253,5 +253,7 @@ fn contains_unresolved_type_handles_depth_28_diamond_dag() {
             vec![TypeArg::Invariant(err_dag), TypeArg::Invariant(err_dag)],
         );
     }
-    assert!(vlie_inference_constraints::contains_unresolved_type(db, err_dag));
+    assert!(vlie_inference_constraints::contains_unresolved_type(
+        db, err_dag
+    ));
 }

@@ -11,7 +11,6 @@ use vlie_salsa::{FqName, TypeId};
 
 use vlie_item_tree::item_tree::{ClassKind, Modifiers, Name, TypeRef, Visibility};
 
-
 /// The declaration of one Kotlin typealias.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub enum TypeAliasLoc<'db> {
@@ -489,7 +488,10 @@ pub enum InlineParamKind {
 /// Whether a declared Kotlin parameter `TypeRef` is known syntactically not to
 /// be a non-nullable functional type (and therefore cannot be inlined even on
 /// an `inline` function without `noinline`).
-fn type_ref_is_non_inlinable(ty: &TypeRef, type_params: &[vlie_item_tree::item_tree::TypeParam]) -> bool {
+fn type_ref_is_non_inlinable(
+    ty: &TypeRef,
+    type_params: &[vlie_item_tree::item_tree::TypeParam],
+) -> bool {
     match ty.unannotated() {
         TypeRef::Primitive(_)
         | TypeRef::Array { .. }
@@ -536,7 +538,9 @@ pub fn inline_param_kind(
 /// function `function` (an extension receiver excluded) is inlined: the
 /// function is `inline` and the parameter neither `noinline` nor
 /// `crossinline`. `None` for an index the function doesn't declare.
-pub fn inline_param(function: &vlie_item_tree::item_tree::FunctionItem, param_index: usize) -> Option<bool> {
+pub fn inline_param(
+    function: &vlie_item_tree::item_tree::FunctionItem,
+    param_index: usize,
+) -> Option<bool> {
     inline_param_kind(function, param_index).map(|kind| kind == InlineParamKind::Inline)
 }
-

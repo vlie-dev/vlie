@@ -7,8 +7,8 @@ use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_ide_completion::completion::*;
 use vlie_ide_symbol_queries::symbol::SymbolId;
-use vlie_salsa::{SourceFile, TestDb};
 use vlie_ide_tests::test_jar::classpath_of;
+use vlie_salsa::{SourceFile, TestDb};
 
 pub(super) fn end_of(text: &str, needle: &str) -> TextSize {
     TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)
@@ -430,10 +430,9 @@ fn qualified_members_require_package_or_protected_receiver_access() {
 #[test]
 fn kotlin_members_respect_modules_and_static_receivers() {
     let mut db = TestDb::new();
-    let (_, lib) =
-        db.add_kotlin("package p\nclass A { internal fun hidden() {} fun shown() {} }");
-    let (_, java) = db
-        .add_java("package p; public class J { public static int global; public int local; }");
+    let (_, lib) = db.add_kotlin("package p\nclass A { internal fun hidden() {} fun shown() {} }");
+    let (_, java) =
+        db.add_java("package p; public class J { public static int global; public int local; }");
     let text =
         "package q\nimport p.A\nimport p.J\nfun f(a: A, j: J) { a.shown(); j.local; J.global }";
     let (file, user) = db.add_kotlin(text);
@@ -549,7 +548,9 @@ fn assignability_handles_method_results_subtypes_and_unrelated_names() {
 #[test]
 fn a_kotlin_int_receiver_offers_its_members() {
     let (Some(image), Some(stdlib)) = (
-        vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf()),
+        vlie_binary_archives::detect_jdk()
+            .path()
+            .map(|p| p.to_path_buf()),
         vlie_binary_archives::detect_kotlin_stdlib(),
     ) else {
         return;
@@ -774,8 +775,12 @@ fn a_strong_remote_type_stays_behind_the_near_names() {
     let file = db.add_java(text).0;
     let _jar = classpath_of(&mut db, &REMOTE_TYPES);
     db.seal_workspace();
-    let this = SymbolId::of_classpath_name_in(db.db(), vlie_declaration_index::ClassViewKey::POOL, "x.This")
-        .unwrap();
+    let this = SymbolId::of_classpath_name_in(
+        db.db(),
+        vlie_declaration_index::ClassViewKey::POOL,
+        "x.This",
+    )
+    .unwrap();
     let mut counts = vlie_salsa::UsageCounts::default();
     counts.overall.insert(this.index_key(), 100_000);
     let stats = vlie_salsa::CompletionStats::new(db.db(), Arc::new(counts));
@@ -1069,8 +1074,7 @@ fn kotlin_imports_go_in_alphabetical_order() {
 
 #[test]
 fn after_new_the_expected_class_comes_first() {
-    let text =
-        "class Alpha {}\nclass Box {}\nclass Crate {}\nclass A { void f() { Box b = new } }";
+    let text = "class Alpha {}\nclass Box {}\nclass Crate {}\nclass A { void f() { Box b = new } }";
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();
@@ -1218,7 +1222,9 @@ fn a_doc_comment_line_starting_with_at_offers_the_block_tags() {
 /// classpath, or `None` on a machine without a JDK, which fails the
 /// test under `CI` instead.
 fn with_jdk(text: &str) -> Option<(TestDb, SourceFile)> {
-    let image = vlie_binary_archives::detect_jdk().path().map(|p| p.to_path_buf());
+    let image = vlie_binary_archives::detect_jdk()
+        .path()
+        .map(|p| p.to_path_buf());
     if vlie_test_support::lacks("a JDK", image.is_some()) {
         return None;
     }
@@ -1681,8 +1687,7 @@ fn when_completion_keeps_the_subject_visible_in_each_entry() {
 /// scope after the loop even without an initializer (JLS 6.3.2.5).
 #[test]
 fn completion_after_a_for_without_a_header_local_offers_the_pattern() {
-    let text =
-        "class A { void f(Object x) { for (; !(x instanceof String s); ) { return; }  } }";
+    let text = "class A { void f(Object x) { for (; !(x instanceof String s); ) { return; }  } }";
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();
@@ -2006,8 +2011,7 @@ class A {
 /// machine without a JDK, and fails under `CI`.
 #[test]
 fn an_array_method_reference_offers_the_methods_of_object_only_when_object_exists() {
-    let text =
-        "class Nullable {}\nclass A {\n    void f(int[] arr) {\n        arr::\n    }\n}\n";
+    let text = "class Nullable {}\nclass A {\n    void f(int[] arr) {\n        arr::\n    }\n}\n";
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();

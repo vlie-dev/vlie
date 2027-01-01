@@ -312,7 +312,8 @@ pub(crate) fn member_classes<'db>(
         if depth > MAX_TYPE_DEPTH {
             continue;
         }
-        let builtin = |name: &str| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name);
+        let builtin =
+            |name: &str| vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, name);
         let found = match ty.capture_upper_bound(db).kind(db) {
             TypeKind::Applied { base, .. } => Some(*base),
             TypeKind::Primitive(primitive) => builtin(primitive.kotlin_name()),
@@ -458,8 +459,9 @@ pub(super) fn package<'db>(
     receiver: &SyntaxNode,
 ) -> Option<Receiver<'db>> {
     let segments = crate::navigation::name_segments(receiver);
-    (!segments.is_empty() && vlie_declaration_index::package_exists(db, language, &dotted_name(&segments)))
-        .then_some(Receiver::Package)
+    (!segments.is_empty()
+        && vlie_declaration_index::package_exists(db, language, &dotted_name(&segments)))
+    .then_some(Receiver::Package)
 }
 
 pub(super) fn declared_class<'db>(

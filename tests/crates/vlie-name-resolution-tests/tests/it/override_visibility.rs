@@ -191,8 +191,9 @@ fn assert_all_protected(visibility: &[(String, Visibility)], count: usize) {
 
 #[test]
 fn a_source_overload_is_told_apart_by_its_jvm_shape() {
-    let base =
-        include_str!("../../../vlie-binary-library-tests/tests/fixtures/kotlin-overrides/Overrides.kt");
+    let base = include_str!(
+        "../../../vlie-binary-library-tests/tests/fixtures/kotlin-overrides/Overrides.kt"
+    );
     let visibility = projected_over(&[], &[base], OVERRIDES, &[]);
     assert_all_protected(&visibility, 8);
     let numbers = OVERRIDES.replace("class Impl", "class Other");

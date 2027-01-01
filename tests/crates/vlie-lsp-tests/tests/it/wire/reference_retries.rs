@@ -20,8 +20,8 @@ use vlie_vfs::{FileLanguage, Vfs};
 
 use super::Wire;
 use vlie_lsp_protocol::router::Router;
-use vlie_lsp_session::server::{OpenDocument, ServerState};
 use vlie_lsp_session::guard::Update;
+use vlie_lsp_session::server::{OpenDocument, ServerState};
 
 /// The first Salsa cancellation checkpoint of an armed request waits until
 /// the main loop sets the old revision's cancellation flag. The checkpoint

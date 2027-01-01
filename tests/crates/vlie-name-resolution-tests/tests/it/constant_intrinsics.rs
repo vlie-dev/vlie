@@ -68,4 +68,3 @@ fn trim_and_case_intrinsics_preserve_lone_utf16_surrogates() {
         ))
     );
 }
-

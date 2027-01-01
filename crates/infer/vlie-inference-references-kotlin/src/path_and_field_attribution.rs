@@ -20,6 +20,9 @@ use vlie_inference_candidate_mapping_kotlin::value_member_lookup::member_type_fr
 use vlie_inference_candidate_mapping_kotlin::value_member_lookup::member_type_on_extension_receiver;
 use vlie_inference_candidate_mapping_kotlin::value_member_lookup::select_field;
 use vlie_inference_candidate_mapping_kotlin::value_member_lookup::unresolved_read;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::apply_local_smartcast;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::member_smartcast;
 use vlie_inference_functional::body_scope_type_lookup::classify_classifier_value;
 use vlie_inference_functional::body_scope_type_lookup::denotes_several_classifiers;
 use vlie_inference_functional::body_scope_type_lookup::is_local_read;
@@ -43,9 +46,6 @@ use vlie_inference_invocation_java::member_access_and_type_resolution::record_co
 use vlie_inference_invocation_java::member_access_and_type_resolution::report_bare_name_inaccessible;
 use vlie_inference_invocation_java::member_access_and_type_resolution::report_inaccessible_type;
 use vlie_inference_invocation_java::member_access_and_type_resolution::resolve_read_name_as_type_id;
-use vlie_inference_flow_attribution_kotlin::smart_cast_application::apply_local_smartcast;
-use vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast;
-use vlie_inference_flow_attribution_kotlin::smart_cast_application::member_smartcast;
 use vlie_inference_type_attribution::member_type_projection::ClassifierValue;
 use vlie_inference_type_attribution::member_type_projection::KtQualifier;
 use vlie_inference_type_attribution::member_type_projection::PackageProperty;

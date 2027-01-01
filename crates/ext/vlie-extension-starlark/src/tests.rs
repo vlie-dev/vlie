@@ -4,9 +4,7 @@
 use smol_str::SmolStr;
 
 use crate::api::*;
-use crate::{
-    Extension, LoadError,
-};
+use crate::{Extension, LoadError};
 
 const MANIFEST: &str = r#"
 [extension]
@@ -83,7 +81,6 @@ fn class(name: &str, annotations: Vec<AnnotationDecl>, mut fields: Vec<FieldDecl
         config: Vec::new(),
     }
 }
-
 
 /// REQ-0756, REQ-0758: granting or revoking workspace trust is CLI-only and
 /// never exposed through the Starlark host API or prelude.

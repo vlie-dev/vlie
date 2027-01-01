@@ -200,7 +200,10 @@ fn assert_incomplete_add_operand_is_missing(tc: &LoweringTestCase) {
             _ => None,
         })
         .expect("the written `+` stays a binary operation");
-    assert!(matches!(result.body.exprs[rhs], vlie_hir_queries::Expr::Missing));
+    assert!(matches!(
+        result.body.exprs[rhs],
+        vlie_hir_queries::Expr::Missing
+    ));
     let ptr = result
         .source_map
         .expr_source(rhs)
@@ -290,7 +293,12 @@ fn find_method_function_loc<'a>(
             }
         }
     }
-    vlie_hir_queries::FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0)
+    vlie_hir_queries::FunctionLoc::of_member(
+        db.db(),
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    )
 }
 
 fn find_kotlin_function_function_loc<'a>(
@@ -330,7 +338,12 @@ fn find_kotlin_function_function_loc<'a>(
             _ => {}
         }
     }
-    vlie_hir_queries::FunctionLoc::of_member(db.db(), file_id, vlie_declaration_types::ItemLoc::top_level(0), 0)
+    vlie_hir_queries::FunctionLoc::of_member(
+        db.db(),
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    )
 }
 
 // =============================================================================
@@ -540,7 +553,8 @@ fn body_source_accessors_round_trip_both_languages() {
     for tc in cases {
         let db = tc.db.db();
         let func = tc.func();
-        let declaration = vlie_hir_queries::function_declaration_node(db, func).expect("body declaration");
+        let declaration =
+            vlie_hir_queries::function_declaration_node(db, func).expect("body declaration");
         let base = vlie_hir_queries::body_base_offset(db, func);
         assert_eq!(base, declaration.text_range().start());
         assert!(base > rowan::TextSize::default());
@@ -615,7 +629,8 @@ fn body_base_and_source_lookup_follow_edits() {
                         .is_some_and(|item| item.name.as_str() == "bar")
                 })
                 .expect("later body");
-            let node = vlie_hir_queries::function_declaration_node(db, func).expect("body declaration");
+            let node =
+                vlie_hir_queries::function_declaration_node(db, func).expect("body declaration");
             let base = vlie_hir_queries::body_base_offset(db, func);
             assert_eq!(base, node.text_range().start());
             let root = node.ancestors().last().expect("file tree");
@@ -624,7 +639,9 @@ fn body_base_and_source_lookup_follow_edits() {
                 .body
                 .exprs
                 .iter()
-                .find_map(|(id, expr)| matches!(expr, vlie_hir_queries::Expr::Literal(_)).then_some(id))
+                .find_map(|(id, expr)| {
+                    matches!(expr, vlie_hir_queries::Expr::Literal(_)).then_some(id)
+                })
                 .expect("literal");
             let node = body
                 .source_map
@@ -703,7 +720,10 @@ fn body_source_accessors_cover_recovery_and_synthetic_entries() {
                 }
                 Some(ptr) if ptr.kind() == vlie_syntax_kind::SyntaxKind::ERROR => {
                     recovered = true;
-                    assert!(matches!(body.body.exprs[expr], vlie_hir_queries::Expr::Missing));
+                    assert!(matches!(
+                        body.body.exprs[expr],
+                        vlie_hir_queries::Expr::Missing
+                    ));
                     let node = map.expr_node(expr, &root, base).expect("recovered syntax");
                     assert_eq!(node.text_range(), ptr.file_range(base));
                     assert_eq!(map.expr_range_in_body(expr), node.text_range() - base);
@@ -781,9 +801,12 @@ fn body_base_covers_declaration_kinds() {
             }
             if let Some(step) = func.inner_step(db) {
                 let parent = func.parent(db);
-                let offset =
-                    vlie_hir_queries::body_offset_in_ancestor(db, func, parent).expect("parent anchor");
-                assert_eq!(base, vlie_hir_queries::body_base_offset(db, parent) + offset);
+                let offset = vlie_hir_queries::body_offset_in_ancestor(db, func, parent)
+                    .expect("parent anchor");
+                assert_eq!(
+                    base,
+                    vlie_hir_queries::body_base_offset(db, parent) + offset
+                );
                 local |= matches!(step.class, InnerClass::Local(_));
                 anonymous |= matches!(step.class, InnerClass::Anonymous(_));
                 inner_members.insert(std::mem::discriminant(&step.member));

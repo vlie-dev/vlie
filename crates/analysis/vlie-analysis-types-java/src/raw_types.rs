@@ -17,7 +17,9 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_parse_queries::SyntaxNode;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path};
+use vlie_analysis_semantic_context::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path,
+};
 
 pub struct RawTypeUseCheck;
 
@@ -164,9 +166,10 @@ fn is_raw<'db>(
         return true;
     }
     let view = cx.view();
-    if !std::iter::successors(vlie_declaration_index::enclosing_instance_class_in(db, view, tid), |c| {
-        vlie_declaration_index::enclosing_instance_class_in(db, view, *c)
-    })
+    if !std::iter::successors(
+        vlie_declaration_index::enclosing_instance_class_in(db, view, tid),
+        |c| vlie_declaration_index::enclosing_instance_class_in(db, view, *c),
+    )
     .any(|c| !cx.type_decl(c).type_params(db).is_empty())
     {
         return false;

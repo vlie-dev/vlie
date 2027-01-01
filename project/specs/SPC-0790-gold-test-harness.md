@@ -229,8 +229,8 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   Gradle store (`xtask gradle-test-store`, exported as
   `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
   compiled init-script caches that each test copies into its isolated
-  home. The Maven compile capture tests in `vlie-sync-dispatch` sync offline,
-  once. `cargo xtask maven-test-repository`
+  home. The Maven compile capture tests in `vlie-sync-dispatch` sync
+  offline, once. `cargo xtask maven-test-repository`
   (`mise run maven-test-repository`) downloads the plugins their fixture
   POM pins, falling back to Central's Google-hosted mirror, and proves
   that they serve an offline run; the job of each crate that names
@@ -263,17 +263,17 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   its process: the `harness = false` runners (`diagnostics`, `layers`);
   readers of process-wide counters (`body_scaling.rs`, `counts.rs`,
   `disabled_checks.rs` and `folder_diagnostics.rs` in `vlie-testsuite`,
-  `scope_lookup.rs` in `vlie-name-resolution-tests`); tests that confine their
-  process to a few directories (`confined_reader.rs` in
+  `scope_lookup.rs` in `vlie-name-resolution-tests`); tests that confine
+  their process to a few directories (`confined_reader.rs` in
   `vlie-vfs-tests`, `confined_configuration.rs` and
   `confined_discovery.rs` in `vlie-project-tests`, `confined_store.rs`
   in `vlie-store-tests`, `confined_writer.rs` in `vlie-workspace-tests`,
   `confined_commands.rs` in `vlied-tests`); the test that sets the
   memory purge hook (`scheduler.rs` in `vlie-runtime-tests`); and the
   test with the server's global allocator (`scale.rs` in
-  `vlie-ide-tests`). The local verifier runs every test binary of
-  the suite besides the two runners together in its meta step, which
-  applies whenever a changed crate or file affects the suite.
+  `vlie-ide-tests`). The local verifier runs every test binary of the
+  suite besides the two runners together in its meta step, which applies
+  whenever a changed crate or file affects the suite.
 - **Configuration root of a test process:** Every test executable links
   `vlie-test-support`, which the C runtime calls before `main`. It makes
   an empty directory that only the user can open, points
@@ -312,8 +312,8 @@ crates or fixtures is kept by hand.
   The jobs read the same archive and install only the tools of their own
   tests. `vlie-project-tests` is split into three jobs for its Gradle
   and Maven builds and one for Bazel, which prepares the Android tools.
-  `vlie-tests` splits the client integration tests over two jobs.
-  The remaining `vlie-sync-dispatch` dispatcher tests run together, and
+  `vlie-tests` splits the client integration tests over two jobs. The
+  remaining `vlie-sync-dispatch` dispatcher tests run together, and
   `vlie-sync-gradle` splits its tests over two jobs.
 - **Gold fixtures** — the fixtures of `tests/diagnostics/` and
   `tests/pipeline/` share jobs of their own, one for each 150 fixtures
@@ -329,10 +329,10 @@ crates or fixtures is kept by hand.
   platform and executable dependencies, with `vlie` and `vlied`
   together. Crates that read changed inputs and dependents of rebuilt
   inputs join the selection. A change to `Cargo.lock` or to the root
-  manifest selects every crate and gold fixture, because any of them
-  can use what it moved. Other pull requests get the gold fixtures
-  that `cargo xtask verify --fast` selects, with `VLIE_GOLD_EDITS=stated`. A crate or fixture that isn't
-  selected is in no job.
+  manifest selects every crate and gold fixture, because any of them can
+  use what it moved. Other pull requests get the gold fixtures that
+  `cargo xtask verify --fast` selects, with `VLIE_GOLD_EDITS=stated`. A
+  crate or fixture that isn't selected is in no job.
 - **Exact build** — `cargo xtask ci exact-build`
   (`crates/tools/vlie-xtask/src/ci/exact_build.rs`) gives each commit
   one debug build. The name of a build is a hash of the commit, the
@@ -438,8 +438,8 @@ stable compiler can't measure them.
 - **Jobs** — `plan` derives them from the workspace and the gold trees:
   one job for each crate whose tests run builds, the other crates dealt
   out to a job for every four of them and at most twelve, with the
-  largest test dependency closures assigned first, and a job for
-  each kind and language of fixtures, split at 150 fixtures into at most
+  largest test dependency closures assigned first, and a job for each
+  kind and language of fixtures, split at 150 fixtures into at most
   eight (`layers` isn't split). Each `measure` job writes parts that
   hold every instrumented line, region and function and which of them
   ran, and `combine` merges them as the union.
@@ -488,8 +488,8 @@ stable compiler can't measure them.
 
 A diagnostics gold does not apply a code action. The applied result of a
 quick fix is verified on fixtures with the same `//!` headers and
-`// ===== file: =====` markers, which the the IDE owner crates tests load
-through `vlie_gold::GoldWriter`
+`// ===== file: =====` markers, which the the IDE owner crates tests
+load through `vlie_gold::GoldWriter`
 (`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`). The harness
 applies each offered `WorkspaceEdit` and fails when the diagnostic code
 that offered it is still reported at the edited position (`REQ-9410`).
@@ -558,16 +558,16 @@ crate-local loader or database setup (`REQ-9407`, `REQ-9418`,
 `REQ-9421`). Sidecars are named `<Name>.<lang>.<dump>.gold` and hold
 `## Source` followed by that layer's dump alone:
 
-| Layer      | Exercised crate | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                        |
-| ---------- | --------------- | ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lexer`    | `vlie-parse-queries`   | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                     |
-| `cst`      | `vlie-parse-queries`   | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                   |
-| `items`    | `vlie-item-tree` | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                 |
-| `items`    | `vlie-hir-queries`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                    |
-| `resolve`  | `vlie-name-resolution`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                    |
-| `types`    | `vlie-inference-bodies`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                  |
+| Layer      | Exercised crate         | Trial prefix (`<dump>::`) | Dump suffix (`<dump>`) | Rendered content                                                                                                                                                                                                |
+| ---------- | ----------------------- | ------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexer`    | `vlie-parse-queries`    | `lexer::`                 | `lexer`                | Token stream per embedded file and lexical diagnostics when present                                                                                                                                             |
+| `cst`      | `vlie-parse-queries`    | `cst::`                   | `cst`                  | Full-parse green/red CST per embedded file by default                                                                                                                                                           |
+| `items`    | `vlie-item-tree`        | `items::`                 | `items`                | `ItemTree` debug dump per embedded file                                                                                                                                                                         |
+| `items`    | `vlie-hir-queries`      | `hir::`                   | `hir`                  | Lowered `## HIR` and `## Scopes` of the primary file                                                                                                                                                            |
+| `resolve`  | `vlie-name-resolution`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, `VisibleNames`, and (for Kotlin files declaring typealiases) `TypeAliases` with bounded DAG rendering                                                                            |
+| `types`    | `vlie-inference-bodies` | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                          |
 | `flow`     | `vlie-cfg-queries`      | `flow::`                  | `flow`                 | Per function: edges before types are known (`## Skeleton`), edges the types leave or add (`## Typed flow`), and `vlie_cfg_queries::body_flow_graph` as `Cfg::display` prints it, dead edges included (`## CFG`) |
-| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                    |
+| `semantic` | `vlie-analysis`         | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                            |
 
 Lexer dumps check losslessness and nonempty tokens before rendering. The
 diagnostic section records each lexical diagnostic's code, kind, and
@@ -887,48 +887,48 @@ conditions and guards, and integer array indices and dimensions. It also
 includes javac's compatibility check of a throw operand against
 `Throwable`.
 
-`vlie_inference_bodies::type_records` visits the file's declared and nested bodies,
-including Java field initializers, using opt-in inference facts. Each
-observation has a logical source file name, one-based UTF-16 start and
-exclusive end, and a role (expression, inferred declaration, inferred
-invocation arguments, substituted signature, or expected type). Source
-maps translate local expression and binding sites into file positions.
-Leading and trailing trivia are removed from Vlie's syntax ranges using
-its lexed token boundaries. The Kotlin compiler recorder trims trailing
-trivia from real block source ranges using its light-tree tokens. HIR
-nodes with no source pointer, synthetic class initialization bodies, and
-statement nodes that do not produce expressions are excluded, as are
-type and package qualifiers. Kotlin singleton object names remain value
-expressions. Raw FIR flattens a plus tree whose leaves are all string
-templates into one concatenation. Its top-level expression, template
-leaves, interpolation expressions and contextual expected type remain
-observations. The intermediate plus expressions, selected plus
-signatures, and intrinsic operand targets have no corresponding compiler
-observations. FIR folds signs on an unsuffixed integer literal into the
-outer literal, and types delegated constructor calls on an object under
-construction as `Unit`. These observations preserve the remaining
-written operand values and actual constructor metadata where available.
-Kotlin named local classes use the `<local>.` qualification of their
-local declaration path. The record includes the converted `Unit` result
-of a lambda body and the natural reflective type of an unadapted
-callable reference, using the corresponding inference facts. Invocation
-signatures include the retained declaration formals before call-argument
-projection, the selected arithmetic member's numeric promotion
-signature, the selected Kotlin function value's `invoke` signature, and
-`String.plus(Any?): String` when inference uses that intrinsic. Java
-reference nullability is unknown because javac's attributed trees do not
-encode the Kotlin distinction, and Java's null expression is nullable
-bottom. In a Kotlin view, a nominal Java platform type with unknown
-nullability is written as the flexible pair of its non-null and nullable
-bounds. A flexible type with different constructors or projections
-retains those differences. Error types, flexible bounds, use-site
-projections, capture bounds, and intersections are represented
-structurally, rather than read from the type printer. Intersections and
-union alternatives are sorted and deduplicated. Nominal names retain
-their qualification and Kotlin names are used in Kotlin source. The same
-range and role may have several observations. Duplicate observations are
-deduplicated; differing sets or an observation on only one side are
-disagreements.
+`vlie_inference_bodies::type_records` visits the file's declared and
+nested bodies, including Java field initializers, using opt-in inference
+facts. Each observation has a logical source file name, one-based UTF-16
+start and exclusive end, and a role (expression, inferred declaration,
+inferred invocation arguments, substituted signature, or expected type).
+Source maps translate local expression and binding sites into file
+positions. Leading and trailing trivia are removed from Vlie's syntax
+ranges using its lexed token boundaries. The Kotlin compiler recorder
+trims trailing trivia from real block source ranges using its light-tree
+tokens. HIR nodes with no source pointer, synthetic class initialization
+bodies, and statement nodes that do not produce expressions are
+excluded, as are type and package qualifiers. Kotlin singleton object
+names remain value expressions. Raw FIR flattens a plus tree whose
+leaves are all string templates into one concatenation. Its top-level
+expression, template leaves, interpolation expressions and contextual
+expected type remain observations. The intermediate plus expressions,
+selected plus signatures, and intrinsic operand targets have no
+corresponding compiler observations. FIR folds signs on an unsuffixed
+integer literal into the outer literal, and types delegated constructor
+calls on an object under construction as `Unit`. These observations
+preserve the remaining written operand values and actual constructor
+metadata where available. Kotlin named local classes use the `<local>.`
+qualification of their local declaration path. The record includes the
+converted `Unit` result of a lambda body and the natural reflective type
+of an unadapted callable reference, using the corresponding inference
+facts. Invocation signatures include the retained declaration formals
+before call-argument projection, the selected arithmetic member's
+numeric promotion signature, the selected Kotlin function value's
+`invoke` signature, and `String.plus(Any?): String` when inference uses
+that intrinsic. Java reference nullability is unknown because javac's
+attributed trees do not encode the Kotlin distinction, and Java's null
+expression is nullable bottom. In a Kotlin view, a nominal Java platform
+type with unknown nullability is written as the flexible pair of its
+non-null and nullable bounds. A flexible type with different
+constructors or projections retains those differences. Error types,
+flexible bounds, use-site projections, capture bounds, and intersections
+are represented structurally, rather than read from the type printer.
+Intersections and union alternatives are sorted and deduplicated.
+Nominal names retain their qualification and Kotlin names are used in
+Kotlin source. The same range and role may have several observations.
+Duplicate observations are deduplicated; differing sets or an
+observation on only one side are disagreements.
 
 `vlie_core::inferred_types` compares the union of the observed source
 sites. Each disagreement reports the position and both type sets. A
@@ -1011,8 +1011,8 @@ that captures the verdict again.
 A file's marker name is its logical workspace path
 (`GoldWriter::logical_path`), which is `src/<fixture>` when it has no
 marker; the lexer, CST and parse stages read it through
-`vlie_parse_queries::parse_java_at`, so a file named `module-info.java`, by
-marker alone, is parsed as a module descriptor even in a single-file
+`vlie_parse_queries::parse_java_at`, so a file named `module-info.java`,
+by marker alone, is parsed as a module descriptor even in a single-file
 fixture, where the section label is left out.
 `vlie_fixtures::split_multi_file_fixture` splits a fixture on
 `// ===== file: <name> =====` markers (`TestDb::load_fixture` delegates
@@ -1176,12 +1176,13 @@ The edit sequence covers:
 - Seeded property tests that damaged input is read or refused without a
   panic: Kotlin library metadata and archives
   (`tests/crates/vlie-binary-library-tests/tests/it/kotlin_reader_properties.rs`),
-  runtime images (`tests/crates/vlie-binary-library-tests/tests/it/jimage.rs`),
-  the configuration, EditorConfig files and the project model
+  runtime images
+  (`tests/crates/vlie-binary-library-tests/tests/it/jimage.rs`), the
+  configuration, EditorConfig files and the project model
   (`tests/crates/vlie-project-tests/tests/it/readers.rs`), baselines
   (`crates/workspace/vlie-workspace/src/baseline.rs`), WebAssembly
-  components (`crates/ext/vlie-extension-wasm/src/tests.rs`), daemon messages
-  (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
+  components (`crates/ext/vlie-extension-wasm/src/tests.rs`), daemon
+  messages (`crates/base/vlie-ipc/src/wire.rs`), MCP lines
   (`tests/crates/vlie-mcp-tests/tests/it/conformance.rs`), and source
   encodings (`crates/workspace/vlie-vfs/src/encoding.rs`).
 - Exhaustive single-character edit incremental-reparse equivalence tests

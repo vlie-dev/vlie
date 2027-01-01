@@ -463,7 +463,12 @@ fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edi
         db: &'db dyn vlie_salsa::Db,
         b_file: vlie_salsa::FileId,
     ) -> vlie_hir_queries::FunctionLoc<'db> {
-        vlie_hir_queries::FunctionLoc::of_member(db, b_file, vlie_declaration_types::ItemLoc::top_level(0), 0)
+        vlie_hir_queries::FunctionLoc::of_member(
+            db,
+            b_file,
+            vlie_declaration_types::ItemLoc::top_level(0),
+            0,
+        )
     }
     fn id_owner<'db>(
         db: &'db dyn vlie_salsa::Db,

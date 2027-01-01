@@ -50,7 +50,9 @@
 use std::cmp::Reverse;
 
 use vlie_salsa::{Db, TypeId, WellKnownType};
-use vlie_type_model::{CaptureBounds, CaptureSite, InferVarId, Nullability, Type, TypeArg, TypeKind};
+use vlie_type_model::{
+    CaptureBounds, CaptureSite, InferVarId, Nullability, Type, TypeArg, TypeKind,
+};
 
 use vlie_type_hierarchy::kotlin_nullability;
 use vlie_type_relations::SubtypeChecker;
@@ -1136,8 +1138,9 @@ fn reduce_multi_bound_type_param<'db>(
     let declared = vlie_hir_queries::class_type_params(db, sess.view, owner)
         .get(usize::from(index))
         .map(|tp| tp.bounds.len())?;
-    let initial_vars =
-        vlie_type_hierarchy::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
+    let initial_vars = vlie_type_hierarchy::declared_bounds::type_param_bound_siblings(
+        db, sess.view, owner, index,
+    );
     if declared < 2 && initial_vars.is_empty() {
         return None;
     }

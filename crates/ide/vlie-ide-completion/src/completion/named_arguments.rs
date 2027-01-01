@@ -50,7 +50,8 @@ pub(super) fn items(
     let members = found.overloads;
     let candidates: Vec<_> = members.iter().map(|m| (m.owner, m.index)).collect();
     let (func, expr) = found.site;
-    let Some(open) = vlie_inference_bodies::kotlin_nameable_parameters(db, func, expr, &candidates, typed)
+    let Some(open) =
+        vlie_inference_bodies::kotlin_nameable_parameters(db, func, expr, &candidates, typed)
     else {
         return Vec::new();
     };
@@ -59,8 +60,13 @@ pub(super) fn items(
     let mut seen = FxHashSet::default();
     let mut out = Vec::new();
     for ((member, open), named) in members.into_iter().zip(open).zip(named) {
-        let mut params = vlie_ide_declaration_rendering::render::call_parameters(db, access.view, member, true).1;
-        vlie_ide_declaration_rendering::render::take_kotlin_names(&mut params, &named.unwrap_or_default());
+        let mut params =
+            vlie_ide_declaration_rendering::render::call_parameters(db, access.view, member, true)
+                .1;
+        vlie_ide_declaration_rendering::render::take_kotlin_names(
+            &mut params,
+            &named.unwrap_or_default(),
+        );
         let texts = parameter_texts(db, access.view, member, &params, true);
         for index in open {
             let (Some((Some(name), _)), Some(declared)) = (params.get(index), texts.get(index))

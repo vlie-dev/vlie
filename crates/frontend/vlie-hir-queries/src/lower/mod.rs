@@ -8,10 +8,6 @@ pub(crate) mod annotations;
 mod entry;
 mod inner;
 
-pub(crate) use vlie_hir_model::lower::ctx;
-#[cfg(test)]
-pub(crate) use vlie_hir_model::lower::test_support;
-pub(crate) use vlie_hir_model::lower::{LoweringCtx, node_ident_text};
 pub use vlie_hir_lower_java::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, lower_detached_java_expression, lower_java,
 };
@@ -19,6 +15,10 @@ pub use vlie_hir_lower_kotlin::{
     class_init, lower_detached_kotlin_function, lower_kotlin, lower_kotlin_default,
     lower_kotlin_member,
 };
+pub(crate) use vlie_hir_model::lower::ctx;
+#[cfg(test)]
+pub(crate) use vlie_hir_model::lower::test_support;
+pub(crate) use vlie_hir_model::lower::{LoweringCtx, node_ident_text};
 
 pub use entry::{is_default_constructor, is_enum_constant, is_initializer, lower_function_body};
 pub(crate) use entry::{member_ast_id, record_sites};

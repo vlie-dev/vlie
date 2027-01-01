@@ -9,16 +9,15 @@ use semver::Version;
 use sha2::{Digest, Sha256};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::{Layer, layer::SubscriberExt};
-use vlie_extension_abi::{Access, CallError, ClassDecl, ClassKind, ExtensionHost, ExtensionInfo, Modality};
+use vlie_extension_abi::{
+    Access, CallError, ClassDecl, ClassKind, ExtensionHost, ExtensionInfo, Modality,
+};
 use vlie_extension_wasm::{LoadError, PackSource, WasmHost};
 use vlie_test_support as _;
 
-const LOOP: &str =
-    include_str!("fixtures/loop.wat");
-const GROW: &str =
-    include_str!("fixtures/grow.wat");
-const CANCEL: &str =
-    include_str!("fixtures/cancel.wat");
+const LOOP: &str = include_str!("fixtures/loop.wat");
+const GROW: &str = include_str!("fixtures/grow.wat");
+const CANCEL: &str = include_str!("fixtures/cancel.wat");
 const TRAP: &str = "(component (core module $m (func $start unreachable) (start $start))
                     (core instance (instantiate $m)))";
 
@@ -106,7 +105,10 @@ fn observed_call(host: &WasmHost, id: &str) -> ObservedCall {
     });
     let recorded = fuel.0.lock().unwrap();
     assert_eq!(recorded.len(), 1, "one trace event for {id}");
-    ObservedCall { result, fuel: recorded[0] }
+    ObservedCall {
+        result,
+        fuel: recorded[0],
+    }
 }
 
 #[test]
@@ -140,10 +142,7 @@ fn capability_imports_and_runtime_loading_are_refused_at_admission() {
     load(&mut host, "allowed", CANCEL).unwrap();
     let patch = CANCEL.replace("@2.0.0", "@2.0.9");
     load(&mut host, "compatible-patch", &patch).unwrap();
-    assert!(
-        host.evaluate("allowed", &empty_class(), &|| false)
-            .is_ok()
-    );
+    assert!(host.evaluate("allowed", &empty_class(), &|| false).is_ok());
 }
 
 #[test]
@@ -196,10 +195,7 @@ fn cancellation_from_an_import_unwinds_after_guest_execution() {
         probes.set(probes.get() + 1);
         false
     };
-    assert!(
-        host.evaluate("cancelling", &empty_class(), &normal)
-            .is_ok()
-    );
+    assert!(host.evaluate("cancelling", &empty_class(), &normal).is_ok());
     // Initial and final probes plus both guest imports.
     assert_eq!(probes.get(), 4);
 }
@@ -252,7 +248,8 @@ fn memory_is_charged_across_all_core_instances() {
         (core instance (instantiate $m))
         (core instance (instantiate $m)))";
     load(&mut host, "multiple-memories", wat).unwrap();
-    let error = host.evaluate("multiple-memories", &empty_class(), &|| false)
+    let error = host
+        .evaluate("multiple-memories", &empty_class(), &|| false)
         .unwrap_err()
         .to_string();
     assert!(error.contains("linear memory exceeded"), "{error}");
@@ -306,7 +303,8 @@ fn recursive_calls_and_table_allocations_are_bounded() {
         ("recursion", "call stack exhausted"),
         ("table", "table elements exceeded"),
     ] {
-        let error = host.evaluate(id, &empty_class(), &|| false)
+        let error = host
+            .evaluate(id, &empty_class(), &|| false)
             .unwrap_err()
             .to_string();
         assert!(error.contains(reason), "{error}");
@@ -319,9 +317,7 @@ fn host_import_lifting_is_bounded() {
     load(
         &mut host,
         "large-import",
-        include_str!(
-            "fixtures/large-import.wat"
-        ),
+        include_str!("fixtures/large-import.wat"),
     )
     .unwrap();
     let run = || observed_call(&host, "large-import");
@@ -336,12 +332,7 @@ fn host_import_lifting_is_bounded() {
 #[test]
 fn data_initialization_has_a_portable_exact_fuel_count() {
     let mut host = WasmHost::default();
-    load(
-        &mut host,
-        "data",
-        include_str!("fixtures/data-init.wat"),
-    )
-    .unwrap();
+    load(&mut host, "data", include_str!("fixtures/data-init.wat")).unwrap();
     for _ in 0..2 {
         let run = observed_call(&host, "data");
         assert_eq!(run.result, Ok(()));
@@ -383,9 +374,7 @@ fn table_count_is_bounded() {
 #[test]
 fn total_host_import_input_is_bounded() {
     let mut host = WasmHost::default();
-    let fixture = include_str!(
-        "fixtures/large-import.wat"
-    );
+    let fixture = include_str!("fixtures/large-import.wat");
     // Each crossing is below its individual lift limit. The bounded sequence
     // exceeds the aggregate allowance without a long-running guest loop.
     let calls = "i32.const 0 i32.const 524288 i32.const 1100000 call $resolve ".repeat(17);
@@ -394,7 +383,8 @@ fn total_host_import_input_is_bounded() {
         &calls,
     );
     load(&mut host, "aggregate", &wat).unwrap();
-    let result = host.evaluate("aggregate", &empty_class(), &|| false)
+    let result = host
+        .evaluate("aggregate", &empty_class(), &|| false)
         .unwrap_err()
         .to_string();
     assert!(
@@ -426,12 +416,10 @@ fn assert_entity_limit(name: &str, fixture: impl Fn(usize) -> String) {
     let mut host = WasmHost::default();
     let limit = 32;
     load(&mut host, "within", &fixture(limit)).unwrap();
-    assert!(
-        host.evaluate("within", &empty_class(), &|| false)
-            .is_ok()
-    );
+    assert!(host.evaluate("within", &empty_class(), &|| false).is_ok());
     load(&mut host, name, &fixture(limit + 1)).unwrap();
-    let result = host.evaluate(name, &empty_class(), &|| false)
+    let result = host
+        .evaluate(name, &empty_class(), &|| false)
         .unwrap_err()
         .to_string();
     assert!(

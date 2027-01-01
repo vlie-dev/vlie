@@ -69,12 +69,12 @@ are implemented.
 
 ## Override table
 
-`vlie_inference_bodies::override_table` is a Salsa query over one class and a
-Kotlin class view. `KotlinOverrideRulesCheck`, the data class facets
-(`SPC-1650`), the `fun interface` count, the cycle check and the `super`
-call check read it, and none of them walks supertypes itself. Java
-signature enhancement also reads matching overridden members from the
-table, with Kotlin qualifiers already substituted through the owner
+`vlie_inference_bodies::override_table` is a Salsa query over one class
+and a Kotlin class view. `KotlinOverrideRulesCheck`, the data class
+facets (`SPC-1650`), the `fun interface` count, the cycle check and the
+`super` call check read it, and none of them walks supertypes itself.
+Java signature enhancement also reads matching overridden members from
+the table, with Kotlin qualifiers already substituted through the owner
 (SPC-0530).
 
 - **Sources.** Every supertype is read from its `TypeDecl`, from source
@@ -146,8 +146,8 @@ table, with Kotlin qualifiers already substituted through the owner
 
 Every descriptor in theme `13` has severity `Error`.
 
-| Code     | Name                                        | Severity | Counterpart                                                                                                                                                                          | Stage                                                             |
-| -------- | ------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Code     | Name                                        | Severity | Counterpart                                                                                                                                                                          | Stage                                                                         |
+| -------- | ------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | `K13001` | `KCyclicInheritance`                        | Error    | `kotlinc["CYCLIC_INHERITANCE_HIERARCHY"]`                                                                                                                                            | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
 | `K13002` | `KSupertypeInitializedInInterface`          | Error    | `kotlinc["SUPERTYPE_INITIALIZED_IN_INTERFACE"]`                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |
 | `K13013` | `KNullableSupertype`                        | Error    | `kotlinc["NULLABLE_SUPERTYPE"]`                                                                                                                                                      | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`)                |

@@ -4,10 +4,10 @@
 //! Public Kotlin builtin identities and variance.
 
 use std::sync::Arc;
-use vlie_salsa::{DeclOrigin, FqName, TestDb};
 use vlie_declaration_index::{is_kotlin_builtin, kotlin_builtin_type_id};
 use vlie_declaration_types::SupertypeTypeArg;
 use vlie_item_tree::item_tree::Variance;
+use vlie_salsa::{DeclOrigin, FqName, TestDb};
 
 #[test]
 fn a_mutable_collection_is_invariant_and_a_read_only_one_covariant() {
@@ -93,7 +93,9 @@ fn sequence_resolves_to_stdlib_declaration() {
         FqName::from_segments("kotlin.sequences", &["Sequence"])
     );
     assert!(
-        !vlie_declaration_index::type_decl(db, id).members(db).is_empty(),
+        !vlie_declaration_index::type_decl(db, id)
+            .members(db)
+            .is_empty(),
         "stdlib Sequence should expose its members"
     );
 }

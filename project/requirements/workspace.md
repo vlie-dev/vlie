@@ -55,7 +55,8 @@ module, the check MUST NOT report a diagnostic.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/completeness.rs,
+- tests:
+  [tests/crates/vlie-project-tests/tests/it/model_api/completeness.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply_placement.rs,
   crates/workspace/vlie-workspace/src/bootstrap/layout/tests.rs,
@@ -84,7 +85,8 @@ continue to report them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
+- tests:
+  [tests/crates/vlie-declaration-tests/tests/it/declaration_queries.rs,
   tests/crates/vlie-declaration-tests/tests/it/declaration_queries/classpath.rs,
   crates/workspace/vlie-workspace/src/lib.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]

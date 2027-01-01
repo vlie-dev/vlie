@@ -4,7 +4,6 @@
 //! Unit and compiled-bytecode tests for `@kotlin.Metadata` reconciliation
 //! under package-prepend and package-replacement relocations.
 
-
 use smol_str::SmolStr;
 
 use super::reconcile::{DiscardedJvmMethod, enrich_constructors, enrich_members};
@@ -12,10 +11,9 @@ use vlie_binary_declarations::class_stub::{
     ClassStub, MemberKind, MemberSignature, MemberStub, Modality, TypeRef, Visibility,
 };
 use vlie_binary_declarations::kotlin_model::{
-    JvmMemberSignature, JvmPropertySignature, KotlinAccessor,
-    KotlinConstructor, KotlinFunction, KotlinMemberInfo, KotlinMemberKind, KotlinModality,
-    KotlinModifiers, KotlinProperty, KotlinPropertyRole, KotlinType, KotlinValueParameter,
-    KotlinVisibility,
+    JvmMemberSignature, JvmPropertySignature, KotlinAccessor, KotlinConstructor, KotlinFunction,
+    KotlinMemberInfo, KotlinMemberKind, KotlinModality, KotlinModifiers, KotlinProperty,
+    KotlinPropertyRole, KotlinType, KotlinValueParameter, KotlinVisibility,
 };
 
 fn method_stub(name: &str, desc: &str, params: Vec<TypeRef>) -> MemberStub {
@@ -134,8 +132,6 @@ fn kt_prop(name: &str, var: bool, getter_desc: &str) -> KotlinProperty {
         hidden_api_since: None,
     }
 }
-
-
 
 /// Both relocated descriptors are viable, but neither establishes which
 /// package the metadata's parameter came from. A same-name JVM sibling

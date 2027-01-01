@@ -1728,9 +1728,12 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     };
     let root = folder.canonicalize().unwrap();
     let indexes = vlie_ide_workspace_indexes::workspace_indexes();
-    let store =
-        vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
-            .unwrap();
+    let store = vlie_item_tree::persist::open_workspace_store_in(
+        &root,
+        &crate::workspace_cache_dir(),
+        &indexes,
+    )
+    .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
     let text = "class Disk {}";
@@ -1900,9 +1903,12 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         std::fs::write(&b, "class B {}").unwrap();
     }
     let indexes = vlie_ide_workspace_indexes::workspace_indexes();
-    let store =
-        vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
-            .unwrap();
+    let store = vlie_item_tree::persist::open_workspace_store_in(
+        &root,
+        &crate::workspace_cache_dir(),
+        &indexes,
+    )
+    .unwrap();
     let key = |path: &std::path::Path, text: &str| store_entry(&root, path, text);
     let keys = [key(&a, original), key(&b, "class B {}")];
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
@@ -2090,9 +2096,12 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
     std::fs::write(&output, "class Out {}").unwrap();
     std::fs::write(&script, "plugins { java }").unwrap();
     let indexes = vlie_ide_workspace_indexes::workspace_indexes();
-    let store =
-        vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
-            .unwrap();
+    let store = vlie_item_tree::persist::open_workspace_store_in(
+        &root,
+        &crate::workspace_cache_dir(),
+        &indexes,
+    )
+    .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let key = |path: &std::path::Path, text: &str| store_entry(&root, path, text);
 
@@ -2775,8 +2784,8 @@ async fn a_deeply_nested_file_leaves_the_server_running() {
 /// machine's speed or load.
 #[tokio::test]
 async fn static_requests_degrade_before_the_workspace_is_indexed() {
-    use vlie_lsp::resolve::{ResolveData, ResolveItem};
     use vlie_ide_edit::fix_api::FixData;
+    use vlie_lsp::resolve::{ResolveData, ResolveItem};
 
     for (name, text, language) in [
         (
@@ -7463,8 +7472,11 @@ async fn completion_ranks_by_usage_after_the_background_collection() {
     }
     assert_eq!(ranked, ["beta", "alpha"]);
     assert!(
-        vlie_item_tree::persist::workspace_store_dir_in(workspace.path(), &crate::workspace_cache_dir())
-            .exists(),
+        vlie_item_tree::persist::workspace_store_dir_in(
+            workspace.path(),
+            &crate::workspace_cache_dir()
+        )
+        .exists(),
         "the collection writes the usage lists to the workspace store"
     );
 }
@@ -10040,7 +10052,10 @@ fn publish_model(root: &std::path::Path) -> Value {
     }))
     .unwrap();
     model.model_features = vlie_sync_dispatch::MODEL_FEATURES;
-    model.build_files = Some(vlie_sync_dispatch::collect_build_file_hashes(root, Some(&model)));
+    model.build_files = Some(vlie_sync_dispatch::collect_build_file_hashes(
+        root,
+        Some(&model),
+    ));
     vlie_sync_dispatch::write_project_config(root, &model).unwrap();
     json!({"changes": [{
         "uri": vlie_lsp::uri::from_path(&root.join(".vlie/project.json")).0, "type": 2
@@ -10385,7 +10400,8 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
     }
 
     // At most one checkpoint interval (128) before the edit plus MAX_RESYNC_TOKENS (256) after.
-    const RELEX_WINDOW_BUDGET: u64 = (vlie_parse_queries::token_cache::CHECKPOINT_INTERVAL + 256) as u64;
+    const RELEX_WINDOW_BUDGET: u64 =
+        (vlie_parse_queries::token_cache::CHECKPOINT_INTERVAL + 256) as u64;
 
     let java_source = {
         let mut text = String::from("class Big {\n");

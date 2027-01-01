@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -10,7 +13,7 @@ use tokio::sync::oneshot;
 use vlie_core::FileId;
 use vlie_lsp_protocol::cancellation::revision_cancelled;
 use vlie_lsp_scheduling::execution::{Run, Started, analysis_scheduler};
-use vlie_lsp_scheduling::snapshots::{SnapshotGuard, MAX_OUTSTANDING_SNAPSHOTS};
+use vlie_lsp_scheduling::snapshots::{MAX_OUTSTANDING_SNAPSHOTS, SnapshotGuard};
 use vlie_lsp_session::executor::{Lease, Work, on_snapshot, start_on};
 use vlie_lsp_session::guard::Update;
 use vlie_lsp_tests::scheduling::{holding, occupied, write_within};
@@ -30,7 +33,8 @@ fn start<T: Send + 'static, W: Work<Output = T>>(
 #[test]
 fn the_analysis_thread_cap_follows_the_jobs() {
     for (jobs, threads) in [(1, 4), (2, 4), (6, 12)] {
-        let scheduler = vlie_lsp_scheduling::priority::scheduler(vlie_analysis::Jobs::pool(jobs)).unwrap();
+        let scheduler =
+            vlie_lsp_scheduling::priority::scheduler(vlie_analysis::Jobs::pool(jobs)).unwrap();
         assert_eq!(scheduler.threads(), threads);
     }
 }
@@ -195,7 +199,10 @@ fn cancelling_an_ordinary_request_releases_its_queued_snapshot() {
     let (runtime, release) = occupied();
     let _entered = runtime.enter(Lane::Interactive);
     let mut state = vlie_lsp_tests::state::closed_state();
-    state.workspace.db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    state
+        .workspace
+        .db
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
     let run = on_snapshot::<HoverRequest, _, _>(&mut state, 0, |_| 42);
     assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
     drop(run);

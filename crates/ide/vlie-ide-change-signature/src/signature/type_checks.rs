@@ -9,12 +9,12 @@
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{DefKind, MemberId};
 use vlie_inference_bodies::SubtypeChecker;
+use vlie_item_tree::TypeRef;
+use vlie_name_resolution::constant::body_constants;
 use vlie_parse_queries::SyntaxNode;
 use vlie_parse_queries::positioning::significant_range;
-use vlie_name_resolution::constant::body_constants;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind::{self, *};
 use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
@@ -480,7 +480,8 @@ impl<'a, 'db> TypeChecks<'a, 'db> {
             .first()
             .copied();
         let fim = vlie_name_resolution::file_import_map(self.db, self.file);
-        let ty = vlie_inference_bodies::resolve_type_ref_with_owner(self.db, &fim, &reference, owner);
+        let ty =
+            vlie_inference_bodies::resolve_type_ref_with_owner(self.db, &fim, &reference, owner);
         (!ty.has_error(self.db)).then_some(ty)
     }
 

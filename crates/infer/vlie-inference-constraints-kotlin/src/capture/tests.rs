@@ -8,9 +8,7 @@ use vlie_type_model::{CaptureSite, InferVarFlavour, Nullability, Type, TypeArg, 
 use super::{ApproxDirection, approximate_type};
 use crate::KotlinPolicy;
 use vlie_inference_constraints::bounds::{Bound, BoundSource};
-use vlie_inference_constraints::{
-    CompletionMode, InferenceSession, KotlinCompletionMode,
-};
+use vlie_inference_constraints::{CompletionMode, InferenceSession, KotlinCompletionMode};
 
 fn applied<'db>(
     db: &'db dyn vlie_salsa::Db,

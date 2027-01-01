@@ -14,11 +14,11 @@ use serde::{Deserialize, Serialize};
 
 use super::measure::{crate_of, read_plan};
 use super::model::{Figures, Files, Measured, Part, merge_into};
-use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
 use super::render;
 use super::source::Counted;
 use vlie_xtask_core::actions;
 use vlie_xtask_core::workspace::{git, workspace_root};
+use vlie_xtask_verify::verify::coverage_plan::{Mode, Plan, Work};
 
 const SCHEMA: u32 = 1;
 
@@ -504,8 +504,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::super::model::FileCoverage;
-    use vlie_xtask_verify::verify::coverage_plan::{CrateInfo, Job, Suite};
     use super::*;
+    use vlie_xtask_verify::verify::coverage_plan::{CrateInfo, Job, Suite};
 
     fn job(name: &str, work: Work) -> Job {
         Job {

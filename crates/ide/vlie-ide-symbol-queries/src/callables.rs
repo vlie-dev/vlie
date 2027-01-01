@@ -21,4 +21,3 @@ pub fn call_member<'db>(
         _ => None,
     }
 }
-

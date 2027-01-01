@@ -29,10 +29,12 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
+use vlie_binary_declarations::{
+    ClassKind, ClassStub, MemberKind, Modality, ProcessorSupport, TypeRef, Visibility,
+};
 use vlie_declaration_index::ClassViewKey;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{Db, JavacOptions};
-use vlie_binary_declarations::{ClassKind, ClassStub, MemberKind, Modality, ProcessorSupport, TypeRef, Visibility};
 
 /// The processor interface, which names the service a processor provides.
 const PROCESSOR: &str = "javax.annotation.processing.Processor";
@@ -106,7 +108,11 @@ pub(crate) fn operand_findings(
                 // `attribIdent` gives a package for a name that is no class.
                 if !javac.hidden.process_packages {
                     out.push((DiagnosticKind::ProcCantFindClass, vec![name.clone()]));
-                } else if !vlie_declaration_index::package_exists(db, vlie_core::Language::Java, name) {
+                } else if !vlie_declaration_index::package_exists(
+                    db,
+                    vlie_core::Language::Java,
+                    name,
+                ) {
                     out.push((DiagnosticKind::ProcPackageDoesNotExist, vec![name.clone()]));
                 }
             }
@@ -601,8 +607,9 @@ impl<'db> Loader<'db> {
         }
         archives.iter().find_map(|entry| {
             let jar = entry.jar_id(db);
-            let path =
-                SmolStr::new(vlie_library_index::jar_class_index(db, jar).class_path_for(binary_name)?);
+            let path = SmolStr::new(
+                vlie_library_index::jar_class_index(db, jar).class_path_for(binary_name)?,
+            );
             vlie_library_index::lookup_class_stub(db, jar, vlie_salsa::InternedPath::new(db, path))
                 .filter(|stub| !stub.parse_failed())
         })
@@ -676,7 +683,8 @@ fn class_file(
         .get(location.jar_index as usize)
         .filter(|entry| serves(entry))?;
     let path = vlie_salsa::InternedPath::new(db, location.class_path);
-    vlie_library_index::lookup_class_stub(db, entry.jar_id(db), path).filter(|stub| !stub.parse_failed())
+    vlie_library_index::lookup_class_stub(db, entry.jar_id(db), path)
+        .filter(|stub| !stub.parse_failed())
 }
 
 /// Whether `stub` implements `javax.annotation.processing.Processor`, or

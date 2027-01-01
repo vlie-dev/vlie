@@ -40,10 +40,10 @@ states:
 
 ## Status
 
-| Field                         | Value                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                         |
-| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                               |
+| Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                                                                          |
+| Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                                                                                |
 | Emitting crates               | `vlie-inference-invocation-java` (`call.rs`, `overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-diagnostics` (`deprecation.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-annotations-java` (`class_file_access.rs`, `auxiliary.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
@@ -120,8 +120,9 @@ unreadable class files, non-public service implementations, and javac's
   unnamed module's own regardless of any named module holding it beside
   them, so it reports nothing.
 - **Emitting stages**:
-- `vlie-inference-bodies` emits `J04001`, `J04004`, `J04006`, and `J04007` (static
-  qualifiers in bodies), surfaced through `type_diagnostics`.
+- `vlie-inference-bodies` emits `J04001`, `J04004`, `J04006`, and
+  `J04007` (static qualifiers in bodies), surfaced through
+  `type_diagnostics`.
 - `vlie-analysis` emits `J04002`, `J04003`, `J04008`, `J04009`,
   `J04010`, `J04011`, and `J04012` through `module_diagnostics`
   (`module_graph/diagnostics.rs`, with `module_graph/visibility.rs` for
@@ -135,9 +136,9 @@ unreadable class files, non-public service implementations, and javac's
   Because `module_graph` lives above name resolution in `vlie-analysis`,
   `module_diagnostics` owns all cross-module visibility codes (`J04002`,
   `J04003`, `J04009`–`J04012`).
-- `vlie-name-resolution` emits `J04005` and `J04006` during `file_import_map`
-  (`import_map.rs`); `file_import_map` deliberately emits neither
-  `J04002` nor `J04003`.
+- `vlie-name-resolution` emits `J04005` and `J04006` during
+  `file_import_map` (`import_map.rs`); `file_import_map` deliberately
+  emits neither `J04002` nor `J04003`.
 - **Related themes**: An unresolved field or name belongs to theme `06`
   (`SPC-1140`), an unresolved import to theme `03` (`SPC-1080`), an
   unreadable class file with a `bad.class.file.header` verdict to
@@ -222,18 +223,19 @@ qualifier (`LOG.debug`) reaching the hiding field fires here
 overload selection considers only accessible methods declared or
 inherited by the receiver type (JLS §15.12.2.1), so an inaccessible
 method never shadows an accessible one (`REQ-2326`). `CallMembers`
-(`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`) gates
-`lookup_method_in_type` per declaring class (`contributes`) rather than
-by membership in `members_over_type_closure`'s deduplicated set, because
-the deduplicated set keeps one method per signature and a shallower
-interface redeclaration would otherwise hide a deeper interface's method
-with a more specific return type. When the call can access no method of
-the name (`owners.is_empty`), the walk falls back to asking every class
-declaring a method the receiver owns or inherits so `J04001` still
-reports the inaccessible method while non-inherited interface static
-methods remain excluded (`J06005`). Per-class gating applies only to
-Java calls (Kotlin calls ask every class in the chain). javac ref:
-`compiler.err.report.access`, `compiler.err.not.def.public.cant.access`,
+(`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`)
+gates `lookup_method_in_type` per declaring class (`contributes`) rather
+than by membership in `members_over_type_closure`'s deduplicated set,
+because the deduplicated set keeps one method per signature and a
+shallower interface redeclaration would otherwise hide a deeper
+interface's method with a more specific return type. When the call can
+access no method of the name (`owners.is_empty`), the walk falls back to
+asking every class declaring a method the receiver owns or inherits so
+`J04001` still reports the inaccessible method while non-inherited
+interface static methods remain excluded (`J06005`). Per-class gating
+applies only to Java calls (Kotlin calls ask every class in the chain).
+javac ref: `compiler.err.report.access`,
+`compiler.err.not.def.public.cant.access`,
 `compiler.err.cant.apply.symbol(report.access)`. Message:
 `"'{0}' has {1} access in '{2}' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type."`,
 where `{0}` is the member name, `{1}` the access word, and `{2}` the
@@ -250,8 +252,8 @@ applies, the report is `J11002`, or `J10001` for a diamond.
 ### J04002 TypeNotVisibleAcrossModule
 
 `module_diagnostics`
-(`crates/analysis/vlie-analysis-modules/src/module_graph/visibility.rs` and
-`member_access.rs`) checks Java 9+ single-type, static, and star
+(`crates/analysis/vlie-analysis-modules/src/module_graph/visibility.rs`
+and `member_access.rs`) checks Java 9+ single-type, static, and star
 imports, package-qualified type names, annotations, class literals,
 constructor references, qualified `uses` and `provides ... with`
 service/implementation names in `module-info.java`, the type qualifiers
@@ -356,9 +358,10 @@ it can't complete, and nothing else about the name.
 qualified name gives it its own way to resolve a prefix. The report is
 at the `.` that selects the class's name:
 
-- `file_import_map` (`crates/frontend/vlie-name-resolution/src/import_map.rs`)
-  checks every Java import form: single-type, single-static, on-demand
-  and static on-demand. A static import from such a class also reports
+- `file_import_map`
+  (`crates/frontend/vlie-name-resolution/src/import_map.rs`) checks
+  every Java import form: single-type, single-static, on-demand and
+  static on-demand. A static import from such a class also reports
   `J03006`.
 - `ClassFileAccessCheck`
   (`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`)
@@ -379,13 +382,13 @@ ref: `compiler.err.cant.access`). Message:
 ### J04006 InaccessibleType
 
 Four sites report `J04006`: `inaccessible_import`
-(`crates/frontend/vlie-name-resolution/src/import_map.rs`, at each kind of
-import), `resolve_name_as_type_id` (bare single-segment name via
+(`crates/frontend/vlie-name-resolution/src/import_map.rs`, at each kind
+of import), `resolve_name_as_type_id` (bare single-segment name via
 `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each
 non-leading segment of a dotted qualifier chain, spanning `.` and the
 segment), and `InaccessibleTypeUseCheck`
-(`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`, for
-a type written `p.C` that names a non-public top-level source or
+(`crates/analysis/vlie-analysis-types-java/src/class_file_access.rs`,
+for a type written `p.C` that names a non-public top-level source or
 bytecode class of another package, and for a type written as the simple
 name of a class a single-type import binds, which the place of the
 reference can't use). Each checks the type's own `Visibility` without

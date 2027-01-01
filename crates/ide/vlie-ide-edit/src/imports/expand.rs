@@ -10,8 +10,8 @@ use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_core::Language;
 use vlie_hir_queries::DefKind;
-use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId, VlieDatabase};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -298,7 +298,12 @@ fn is_enum_label<'db>(
     let constant = decl
         .members_by_name(db, &vlie_item_tree::Name::new(name))
         .iter()
-        .any(|member| matches!(member.kind, vlie_declaration_types::MemberDeclKind::EnumConstant));
+        .any(|member| {
+            matches!(
+                member.kind,
+                vlie_declaration_types::MemberDeclKind::EnumConstant
+            )
+        });
     let in_label = token
         .parent_ancestors()
         .find(|node| {
@@ -386,7 +391,8 @@ impl<'db> Naming<'_, 'db> {
             .any(|(_, used, symbol)| used == name && *symbol != Some(DefKind::Type(id)));
         let simple = if hidden {
             SimpleName::Hidden
-        } else if vlie_name_resolution::java_file_scope(db, &self.map, name, Namespace::Type).is_empty()
+        } else if vlie_name_resolution::java_file_scope(db, &self.map, name, Namespace::Type)
+            .is_empty()
             && block.conflicting(name, &path).is_none()
             && !declares_top_level(db, file, name)
         {

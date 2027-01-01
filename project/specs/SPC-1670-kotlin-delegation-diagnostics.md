@@ -11,12 +11,12 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `16` (`delegation`, compiler rule)                                                                                                 |
-| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                      |
-| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                  |
-| Gold fixtures     | 86                                                                                                                                 |
+| Metric            | Value                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `16` (`delegation`, compiler rule)                                                                                                                                                              |
+| Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                                                   |
+| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                               |
+| Gold fixtures     | 86                                                                                                                                                                                              |
 | Emitting crates   | `vlie-analysis-inheritance-kotlin` (`semantic/inheritance.rs`), `vlie-analysis-declarations-kotlin` (`semantic/delegation.rs`), `vlie-inference-bodies` (`walk/flow.rs` via `walk/delegate.rs`) |
 
 ## Scope
@@ -52,7 +52,8 @@ contract. It defines seventeen implemented error codes (`K16001` through
   of the body walk in `vlie-inference-bodies`. A delegated property is a
   `Stmt::Let` with a delegate, of a function body or of a class's
   initialization, and `post_let`
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`) checks each with
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`)
+  checks each with
   `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs::check_delegate_contract`:
   `K16007` for a property of a class at any depth and `K16006` for any
   other.
@@ -278,9 +279,10 @@ lint category, and `Counterpart::Kotlinc` in
   from source and bytecode declarations. Candidates that tie report
   `K06015` instead.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
-  the delegate expression.
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`,
+  via
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`);
+  anchored on the delegate expression.
 - **Message template**:
   `"The delegate of this property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in
@@ -297,9 +299,10 @@ lint category, and `Counterpart::Kotlinc` in
   the name takes only its non-null value, by the receiver type it
   declares or by the bound of its type parameter (`REQ-6356`).
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
-  the delegate expression.
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`,
+  via
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`);
+  anchored on the delegate expression.
 - **Message template**:
   `"No '{0}' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property."`
 - **Counterpart**:
@@ -314,9 +317,10 @@ lint category, and `Counterpart::Kotlinc` in
   the expected getter type to the PCLA system; the open getter type must
   satisfy the written type through its declared bounds.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
-  the delegate expression.
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`,
+  via
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`);
+  anchored on the delegate expression.
 - **Message template**:
   `"The 'getValue' function of the delegate of this property returns '{0}', but the property's type is '{1}'. Change one of the two types."`
 - **Counterpart**:
@@ -337,9 +341,10 @@ lint category, and `Counterpart::Kotlinc` in
   `by lazy { columns to source }`, gives the delegate its inferred type
   arguments.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
-  the delegate expression.
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`,
+  via
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`);
+  anchored on the delegate expression.
 - **Message template**:
   `"The delegate of this class-level property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
 - **Counterpart**: `kotlinc["DELEGATE_SPECIAL_FUNCTION_MISSING"]` in
@@ -354,9 +359,10 @@ lint category, and `Counterpart::Kotlinc` in
   extension `getValue` or `setValue`, are compared with the type
   arguments that the delegate expression infers.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
-  the delegate expression.
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`,
+  via
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`);
+  anchored on the delegate expression.
 - **Message template**:
   `"No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property."`
 - **Counterpart**:
@@ -368,9 +374,10 @@ lint category, and `Counterpart::Kotlinc` in
   type that isn't a subtype of the property's written type
   (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6357`).
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
-  the delegate expression.
+  (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`,
+  via
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`);
+  anchored on the delegate expression.
 - **Message template**:
   `"The 'getValue' function of the delegate of this class-level property returns '{0}', but the property's type is '{1}'. Change one of the two types."`
 - **Counterpart**:

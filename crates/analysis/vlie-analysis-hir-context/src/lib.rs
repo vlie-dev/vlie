@@ -41,8 +41,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{
-    BindingId, Body, BodyScopes, BodySourceMap, BodyWithSourceMap, DefId, Expr, ExprId, FunctionLoc,
-    HirNode, InferenceResult, Stmt, StmtId, WalkStep, file_field_initializers,
+    BindingId, Body, BodyScopes, BodySourceMap, BodyWithSourceMap, DefId, Expr, ExprId,
+    FunctionLoc, HirNode, InferenceResult, Stmt, StmtId, WalkStep, file_field_initializers,
     file_functions, function_body, walk_body,
 };
 use vlie_inference_bodies::{ImplicitReceivers, inference};

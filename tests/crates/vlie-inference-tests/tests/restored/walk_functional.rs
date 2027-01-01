@@ -58,14 +58,22 @@ fn raw_functional_interface_erases_method_signature() {
     db.seal_workspace();
     let db = db.db();
     let file_id = sf.file_id(db);
-    let func = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db, func);
     let fim = file_import_map(db, sf);
     let ctx = crate::infer_compat::walk::functional::InferenceContext::new(db, func, bwsm, fim);
 
-    let iterable_id = vlie_declaration_index::resolve_type_id(db, "", "Iterable").expect("Iterable");
-    let iterator_id = vlie_declaration_index::resolve_type_id(db, "", "Iterator").expect("Iterator");
-    let string_id = vlie_declaration_index::resolve_type_id(db, "java.lang", "String").expect("String");
+    let iterable_id =
+        vlie_declaration_index::resolve_type_id(db, "", "Iterable").expect("Iterable");
+    let iterator_id =
+        vlie_declaration_index::resolve_type_id(db, "", "Iterator").expect("Iterator");
+    let string_id =
+        vlie_declaration_index::resolve_type_id(db, "java.lang", "String").expect("String");
 
     let raw_iterable = Type::new(
         db,

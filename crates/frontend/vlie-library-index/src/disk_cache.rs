@@ -29,9 +29,9 @@ pub(crate) use crate::cache_lifecycle::{
     begin_library_publisher, open_library_store, opened_library_session_lease, opened_library_store,
 };
 
-use vlie_binary_declarations::class_stub::ClassStub;
-use vlie_binary_archives::jar::JarClassIndex;
 use vlie_binary_archives::ModuleDescriptor;
+use vlie_binary_archives::jar::JarClassIndex;
+use vlie_binary_declarations::class_stub::ClassStub;
 
 // The value format of the `stubs` table. Bump it when the archived
 // `ClassStub` layout changes so entries from older layouts are skipped.
@@ -472,7 +472,9 @@ mod tests {
     /// cache format and a matching fingerprint.
     #[test]
     fn wire_snapshot() {
-        use vlie_binary_declarations::class_stub::{KotlinClassInfo, MemberKind, MemberStub, TypeRef};
+        use vlie_binary_declarations::class_stub::{
+            KotlinClassInfo, MemberKind, MemberStub, TypeRef,
+        };
         let mut stub = ClassStub::new("pkg.LongClassName".into());
         stub.superclass = Some(TypeRef::Single("java.lang.Object".into()));
         stub.interfaces
@@ -705,15 +707,17 @@ mod tests {
         let jar_hash = [1u8; 16];
 
         let mut stub = ClassStub::new(SmolStr::from("java.lang.String"));
-        stub.members.push(vlie_binary_declarations::class_stub::MemberStub {
-            name: "jvmMember".into(),
-            ..Default::default()
-        });
-        stub.members.push(vlie_binary_declarations::class_stub::MemberStub {
-            name: "kotlinMember".into(),
-            kotlin_only: true,
-            ..Default::default()
-        });
+        stub.members
+            .push(vlie_binary_declarations::class_stub::MemberStub {
+                name: "jvmMember".into(),
+                ..Default::default()
+            });
+        stub.members
+            .push(vlie_binary_declarations::class_stub::MemberStub {
+                name: "kotlinMember".into(),
+                kotlin_only: true,
+                ..Default::default()
+            });
         write_class_stub_to_cache(jar_hash, "java.lang.String", &stub, cache_dir).unwrap();
 
         let found = read_class_stub_from_cache(jar_hash, "java.lang.String", cache_dir)

@@ -21,9 +21,9 @@
 //! knows.
 
 use vlie_core::Language;
-use vlie_item_tree::{ClassKind, MemberItem, Modifiers};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId, Pat};
+use vlie_item_tree::{ClassKind, MemberItem, Modifiers};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 
@@ -152,7 +152,8 @@ pub fn check_final_field_assignments(ctx: &mut InferenceContext<'_>) {
         ctx.in_progress.diagnostics.extend(found);
         return;
     };
-    let own_class = vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx);
+    let own_class =
+        vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx);
     for target in targets {
         let Some((owner, index, simple)) = target_field(ctx, target) else {
             continue;

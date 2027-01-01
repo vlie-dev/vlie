@@ -42,7 +42,9 @@ impl AnnotationSyntax for Kotlin {
                 rowan::WalkEvent::Enter(rowan::NodeOrToken::Token(token))
                     if token.kind() == SyntaxKind::IDENT =>
                 {
-                    out.push(SmolStr::new(vlie_parse_queries::identifier_name(token.text())));
+                    out.push(SmolStr::new(vlie_parse_queries::identifier_name(
+                        token.text(),
+                    )));
                 }
                 _ => {}
             }

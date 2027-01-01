@@ -57,7 +57,6 @@ fn the_report_file_names_the_projects_without_a_result() {
     assert_eq!(written["projects"].as_array().unwrap().len(), 1);
 }
 
-
 /// An unknown project name fails before anything is read.
 #[test]
 fn an_unknown_project_name_is_refused() {
@@ -72,7 +71,10 @@ fn an_unknown_project_name_is_refused() {
     args.projects.clear();
     assert_eq!(run_report(&args).unwrap(), ExitCode::from(2));
     assert_eq!(
-        written_report(&args)["without_result"].as_array().unwrap().len(),
+        written_report(&args)["without_result"]
+            .as_array()
+            .unwrap()
+            .len(),
         projects::all().count()
     );
 }

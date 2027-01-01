@@ -4,8 +4,8 @@
 //! Inlay hints on Kotlin declarations that leave their type to inference.
 
 use rowan::{TextRange, TextSize};
-use vlie_salsa::{ClasspathInput, JarEntry, SourceFile, TestDb};
 use vlie_ide_decorations::inlay_hints::{HintKinds, inlay_hints};
+use vlie_salsa::{ClasspathInput, JarEntry, SourceFile, TestDb};
 
 const TYPES: HintKinds = HintKinds {
     types: true,

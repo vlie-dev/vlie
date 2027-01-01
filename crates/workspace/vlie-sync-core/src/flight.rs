@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::config::ProjectConfig;
-use vlie_sync_inputs::inputs::BuildFiles;
 use super::options::SyncError;
 use super::run::{self, RunRecord, RunState, SyncLockGuard};
+use vlie_sync_inputs::inputs::BuildFiles;
 
 /// One build root a sync's model is read from, the outermost or a nested
 /// one, from the snapshot of its build files until the model is published.

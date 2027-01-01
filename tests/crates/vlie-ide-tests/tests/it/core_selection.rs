@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextSize;
+use vlie_core::Language;
+use vlie_salsa::TestDb;
 use {
     vlie_ide_symbol_queries::document::SyntaxDocument,
     vlie_ide_symbol_queries::structure::selection_ranges,
 };
-use vlie_core::Language;
-use vlie_salsa::TestDb;
 
 fn java(text: &str) -> (TestDb, SyntaxDocument) {
     let mut db = TestDb::new();

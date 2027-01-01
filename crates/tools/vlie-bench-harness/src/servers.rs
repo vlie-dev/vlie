@@ -698,7 +698,9 @@ pub fn load_all(dir: &Path) -> Result<Vec<Description>> {
 }
 
 #[cfg(any(test, feature = "test-utils"))]
-const MINIMAL: &str = include_str!("../../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/minimal_server.toml");
+const MINIMAL: &str = include_str!(
+    "../../../../tests/crates/vlie-bench-harness-tests/tests/fixtures/minimal_server.toml"
+);
 
 /// Minimal valid server [`Description`] fixture for unit tests.
 #[cfg(any(test, feature = "test-utils"))]

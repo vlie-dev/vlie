@@ -81,7 +81,9 @@ mod abstract_members {
 }
 
 mod override_table {
-    use vlie_declaration_index::{ClassViewKey, declared_nested_type_id_in, resolve_type_id_in_view};
+    use vlie_declaration_index::{
+        ClassViewKey, declared_nested_type_id_in, resolve_type_id_in_view,
+    };
     use vlie_salsa::TestDb;
     use vlie_type_model::{Nullability, Type, TypeKind};
     use vlie_type_overrides::override_table::override_table;
@@ -194,7 +196,8 @@ mod override_table {
         );
 
         let int_array_id =
-            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "IntArray").expect("IntArray");
+            vlie_declaration_index::kotlin_builtin_type_id_in_view(db, view, "IntArray")
+                .expect("IntArray");
         let int_array = Type::new(
             db,
             TypeKind::Applied {

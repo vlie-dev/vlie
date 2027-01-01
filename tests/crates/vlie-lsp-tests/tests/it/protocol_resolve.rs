@@ -3,8 +3,8 @@
 
 use gen_lsp_types::Uri;
 use vlie_core::ContentHash;
-use vlie_lsp_protocol::resolve::{ResolveData, ResolveItem};
 use vlie_ide_edit::fix_api::{ActionAnchor, FixData};
+use vlie_lsp_protocol::resolve::{ResolveData, ResolveItem};
 
 fn payload() -> ResolveData {
     ResolveData::new(
@@ -37,7 +37,8 @@ fn a_payload_of_another_version_or_shape_names_nothing() {
     let mut value = payload().to_value().unwrap();
     value["v"] = 1.into();
     assert!(ResolveData::from_value(Some(&value)).is_none());
-    let old = serde_json::json!({"uri": "file:///w/A.java", "fix": {"fix": "addImport", "fqn": "p.H"}});
+    let old =
+        serde_json::json!({"uri": "file:///w/A.java", "fix": {"fix": "addImport", "fqn": "p.H"}});
     assert!(ResolveData::from_value(Some(&old)).is_none());
     assert!(ResolveData::from_value(None).is_none());
 }

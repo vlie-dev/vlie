@@ -9,7 +9,7 @@ use vlie_test_support as _;
 
 /// Raw class files and synthetic library archives.
 pub mod library_jar;
-/// Synthetic libraries for parameter names and visibility checks.
-pub mod test_jar;
 /// Shared fixture archives and source snippets.
 pub mod test_fixtures;
+/// Synthetic libraries for parameter names and visibility checks.
+pub mod test_jar;

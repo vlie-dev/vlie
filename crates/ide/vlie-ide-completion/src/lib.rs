@@ -21,14 +21,16 @@ pub use completion::{
     inline_suggestion, override_insertion,
 };
 
-use {
-    vlie_ide_symbol_queries::{access, callables, cursor_scope, expression_types, implementation, structure, symbol},
-    vlie_ide_symbol_queries::identifier as rename,
-};
-use vlie_ide_edit::{formatting, importable, member_stub};
 use vlie_ide_declaration_rendering::render;
+use vlie_ide_edit::{formatting, importable, member_stub};
 use vlie_ide_signature as signature;
 use vlie_ide_symbol_search::workspace_symbols;
+use {
+    vlie_ide_symbol_queries::identifier as rename,
+    vlie_ide_symbol_queries::{
+        access, callables, cursor_scope, expression_types, implementation, structure, symbol,
+    },
+};
 
 /// Internal navigation bridge combining core and library-aware destinations.
 pub(crate) mod navigation {

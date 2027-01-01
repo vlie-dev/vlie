@@ -352,7 +352,8 @@ pub fn ended_while_waiting(
         RunState::Running => None,
         RunState::Published => published
             .filter(|model| {
-                vlie_sync_inputs::freshness::compare(root, model, &current) == vlie_sync_inputs::Freshness::Current
+                vlie_sync_inputs::freshness::compare(root, model, &current)
+                    == vlie_sync_inputs::Freshness::Current
             })
             .cloned()
             .map(Ok),

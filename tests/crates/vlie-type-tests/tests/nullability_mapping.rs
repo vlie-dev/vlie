@@ -3,7 +3,10 @@
 
 use vlie_test_support as _;
 use vlie_type_model::Nullability;
-use vlie_type_model::mapping::{NullabilityAnnotationFamily::Lombok, classify_nullability_annotation, nullability_annotation_family};
+use vlie_type_model::mapping::{
+    NullabilityAnnotationFamily::Lombok, classify_nullability_annotation,
+    nullability_annotation_family,
+};
 
 #[test]
 fn org_annotations_notnull_maps_to_not_null() {

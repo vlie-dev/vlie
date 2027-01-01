@@ -21,7 +21,6 @@ use vlie_runtime::archive_memo::ArchiveMemo;
 
 use vlie_binary_archives::module_descriptor::{ModuleDescriptor, decode_jdk_descriptors};
 
-
 /// Keep cached descriptors separate across changes to the decoding rules
 /// or the layout of `ModuleDescriptor` and its child types.
 const JDK_MODULES_SCHEMA_VERSION: u32 = 7;
@@ -80,7 +79,9 @@ fn release_view_key<'db>(
     let dir = image.path.parent()?;
     let ct_sym = jars
         .iter()
-        .filter(|e| vlie_binary_archives::jar::is_ct_sym_path(&e.path) && e.path.parent() == Some(dir))
+        .filter(|e| {
+            vlie_binary_archives::jar::is_ct_sym_path(&e.path) && e.path.parent() == Some(dir)
+        })
         .min_by_key(|e| e.release != Some(release))?;
     let key = archive_key(db, ct_sym, Some(release));
     (ct_sym.release == Some(release) || !jdk_module_descriptors_for_archive(db, key).is_empty())
@@ -382,7 +383,8 @@ mod tests {
     /// than decoding the archive again.
     #[test]
     fn a_cold_load_is_written_off_thread_and_reloaded_from_the_store() {
-        let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk() else {
+        let vlie_binary_archives::JdkSource::JImage { path } = vlie_binary_archives::detect_jdk()
+        else {
             vlie_test_support::lacks("a JDK (JAVA_HOME)", false);
             return;
         };
@@ -414,5 +416,4 @@ mod tests {
         let reloaded = load_jdk_module_descriptors(&source, &DescriptorMemo::new(64), tmp.path());
         assert_eq!(&*reloaded, sentinel("from.the.store").as_slice());
     }
-
 }

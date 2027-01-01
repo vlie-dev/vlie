@@ -14,15 +14,17 @@
 
 use smol_str::SmolStr;
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
-use vlie_item_tree::{MemberItem, Name, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+use vlie_item_tree::{MemberItem, Name, TypeRef};
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::constant::Constant;
 
 use super::annotations::{annotation_type_ref, nameref_ident};
-use vlie_analysis_semantic_context::semantic::common::{class_item_of, declared_class, resolve_in_owner};
+use vlie_analysis_semantic_context::semantic::common::{
+    class_item_of, declared_class, resolve_in_owner,
+};
 use vlie_analysis_semantic_context::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The type of an annotation interface element, as far as its value rules
@@ -234,8 +236,8 @@ impl SemanticVisitor for AnnotationElementValueVisitor {
 /// How the HIR tier reads the value category of the local variable or
 /// parameter `binding` of the body `func`: the category of the type
 /// inference gave it.
-pub type LocalKind<'a, 'db> =
-    dyn Fn(vlie_hir_queries::FunctionLoc<'db>, vlie_hir_queries::BindingId<'db>) -> Option<ValueKind> + 'a;
+pub type LocalKind<'a, 'db> = dyn Fn(vlie_hir_queries::FunctionLoc<'db>, vlie_hir_queries::BindingId<'db>) -> Option<ValueKind>
+    + 'a;
 
 /// The checks on the element values of the annotation `node`. A value that
 /// reads a local variable or parameter has the category of that local's
@@ -281,9 +283,12 @@ pub fn check_annotation<'db>(
                     .chain(fqn.class_path.iter().map(|s| s.as_str()))
                     .collect::<Vec<_>>()
                     .join(".");
-                vlie_extension_declarations::extensions::extension_stripped_elements(cx.db(), cx.file())
-                    .iter()
-                    .any(|(a, e)| *a == qualified && *e == pair.name)
+                vlie_extension_declarations::extensions::extension_stripped_elements(
+                    cx.db(),
+                    cx.file(),
+                )
+                .iter()
+                .any(|(a, e)| *a == qualified && *e == pair.name)
             };
             if let (Some(at), Some(interface)) = (&pair.name_node, &interface_name)
                 && !stripped()
@@ -857,7 +862,8 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                 // in that body. Imports come only after body lookup.
                 let file = self.cx.file().file_id(db);
                 for &owner in &self.enclosing {
-                    let members = vlie_name_resolution::members_over_type_closure(db, owner, name, file);
+                    let members =
+                        vlie_name_resolution::members_over_type_closure(db, owner, name, file);
                     if let Some(field) = vlie_name_resolution::without_functions(db, file, members)
                         .into_iter()
                         .next()
@@ -1043,7 +1049,10 @@ impl<'a, 'db> ValueScope<'a, 'db> {
 fn statement_scope<'db>(
     cx: &SemanticContext<'db>,
     annotation: &SyntaxNode,
-) -> Option<(rowan::TextRange, vlie_analysis_semantic_context::semantic::StatementScope<'db>)> {
+) -> Option<(
+    rowan::TextRange,
+    vlie_analysis_semantic_context::semantic::StatementScope<'db>,
+)> {
     let sites = cx.body_sites();
     annotation.ancestors().find_map(|node| {
         // A local variable's declaration maps each of its declarators, which

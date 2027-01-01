@@ -1097,7 +1097,6 @@ fn builtin_param_schemas_have_unique_non_reserved_names() {
     }
 }
 
-
 #[test]
 fn rule_param_value_accessors() {
     let b = RuleParamValue::Bool(true);
@@ -1372,7 +1371,6 @@ fn kotlin_counterparts_name_no_retired_k1_diagnostic() {
         }
     }
 }
-
 
 /// Criterion 4, REQ-3418: `K01066` mirrors kotlinc's
 /// `WRAPPED_LHS_IN_ASSIGNMENT`, a warning until the file enables
@@ -1864,7 +1862,6 @@ fn non_configurable_diagnostics_ignore_all_suppression_names() {
     }
 }
 
-
 /// REQ-6227: the deciding group is the one whose setting gave the level, over
 /// groups of different and of the same specificity.
 #[test]
@@ -1991,7 +1988,6 @@ fn the_deciding_tier_names_the_settings_by_path() {
     }
 }
 
-
 #[test]
 fn marker_suppression_aliases_share_annotation_vocabulary() {
     let kind = DiagnosticKind::UnusedLocalVariable;
@@ -2024,7 +2020,10 @@ fn expected_detekt_rule_name(name: &str) -> Option<&str> {
     let mut parts = name.split(':');
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some("detekt"), Some(ruleset), Some(rule), None)
-            if !ruleset.is_empty() && !rule.is_empty() => Some(rule),
+            if !ruleset.is_empty() && !rule.is_empty() =>
+        {
+            Some(rule)
+        }
         _ => None,
     }
 }

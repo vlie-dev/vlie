@@ -64,8 +64,10 @@ pub fn contains_unresolved_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
                 let fqn = base.fqn(db);
                 let is_kotlin_builtin = fqn.package.as_str() == "kotlin"
                     && fqn.class_path.len() == 1
-                    && vlie_declaration_index::kotlin_builtin_type_id(db, fqn.class_path[0].as_str())
-                        == Some(*base);
+                    && vlie_declaration_index::kotlin_builtin_type_id(
+                        db,
+                        fqn.class_path[0].as_str(),
+                    ) == Some(*base);
                 if matches!(base.origin(db), vlie_salsa::DeclOrigin::Error)
                     && !base.is(db, vlie_salsa::WellKnownType::KotlinAny)
                     && !base.is(db, vlie_salsa::WellKnownType::KotlinNothing)

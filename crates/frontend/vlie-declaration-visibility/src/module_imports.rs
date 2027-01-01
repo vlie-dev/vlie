@@ -16,9 +16,9 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
+use vlie_binary_archives::{ModuleExports, ModuleRequires};
 use vlie_core::{FileId, Language};
 use vlie_salsa::{Db, JarId, SourceFile};
-use vlie_binary_archives::{ModuleExports, ModuleRequires};
 
 use vlie_item_tree::item_tree::{Item, Modifiers, PackageName};
 use vlie_item_tree::queries::item_tree;
@@ -494,9 +494,4 @@ mod tests {
             Some(&[SmolStr::new("com.lib.a"), SmolStr::new("com.lib.b")][..])
         );
     }
-
-
-
-
-
 }

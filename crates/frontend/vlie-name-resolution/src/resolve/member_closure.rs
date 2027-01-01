@@ -65,9 +65,13 @@ pub fn is_inherited<'db>(
     owner: TypeId<'db>,
     member: &vlie_declaration_types::MemberDecl,
 ) -> bool {
-    !(matches!(member.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
-        && member.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
-        && vlie_declaration_index::type_decl(db, owner).kind(db).is_interface_like())
+    !(matches!(
+        member.kind,
+        vlie_declaration_types::MemberDeclKind::Method { .. }
+    ) && member.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+        && vlie_declaration_index::type_decl(db, owner)
+            .kind(db)
+            .is_interface_like())
 }
 
 /// Whether `subtype` inherits `member` declared on its supertype `owner`
@@ -577,7 +581,12 @@ fn is_kotlin_property_member<'db>(
     }
     vlie_declaration_index::type_decl_from(db, from_file, owner)
         .member(db, member_index)
-        .is_some_and(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Property { .. }))
+        .is_some_and(|m| {
+            matches!(
+                m.kind,
+                vlie_declaration_types::MemberDeclKind::Property { .. }
+            )
+        })
 }
 
 /// The member namespaces a bare name can occupy (JLS 6.5.6.1 plus Kotlin
@@ -637,9 +646,8 @@ fn visible_members_of<'db>(
                 }
                 let in_scope = match m {
                     vlie_item_tree::MemberItem::Field(f) => field_scope.allows_field(f.modifiers),
-                    vlie_item_tree::MemberItem::Property(p) => {
-                        field_scope.allows_property(vlie_declaration_types::DeclKind::Class, p.modifiers)
-                    }
+                    vlie_item_tree::MemberItem::Property(p) => field_scope
+                        .allows_property(vlie_declaration_types::DeclKind::Class, p.modifiers),
                     vlie_item_tree::MemberItem::EnumConstant(_) => {
                         field_scope != ClosureFieldScope::InstanceOnly
                     }

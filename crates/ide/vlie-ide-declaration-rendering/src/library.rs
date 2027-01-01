@@ -11,20 +11,24 @@
 //! position is its declaration's node in that tree, so a rendered stub's
 //! positions are those of the text a client shows.
 
-pub use vlie_ide_symbol_queries::archive::{LibraryDocument, LibraryLocation, archive_hex, archive_index, class_stub, document_archive, document_path, document_view, extracted_document_path, extracted_root, parse_document_path, type_in_archive, valid_archive_name};
+pub use vlie_ide_symbol_queries::archive::{
+    LibraryDocument, LibraryLocation, archive_hex, archive_index, class_stub, document_archive,
+    document_path, document_view, extracted_document_path, extracted_root, parse_document_path,
+    type_in_archive, valid_archive_name,
+};
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
+use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 use vlie_core::Language;
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::MemberItem;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::MemberItem;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, FqName, TypeId};
-use vlie_binary_declarations::{ClassStub, MemberKind, MemberStub};
 
 mod docs;
 mod facade;
@@ -59,7 +63,9 @@ pub fn library_location_in<'db>(
     view: vlie_declaration_index::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> Option<LibraryLocation> {
-    location_in(db, symbol, |owner| vlie_declaration_index::class_copy_in(db, view, owner))
+    location_in(db, symbol, |owner| {
+        vlie_declaration_index::class_copy_in(db, view, owner)
+    })
 }
 
 fn document_destination(
@@ -85,7 +91,9 @@ fn location_in<'db>(
     symbol: &DefKind<'db>,
     select: impl FnOnce(TypeId<'db>) -> Option<vlie_declaration_index::ClassCopy>,
 ) -> Option<LibraryLocation> {
-    if let DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { facade, index }) = symbol {
+    if let DefKind::TypeAlias(vlie_declaration_index::TypeAliasLoc::Library { facade, index }) =
+        symbol
+    {
         let copy = select(*facade)?;
         let (document, parsed, stub) = document_of(db, *facade, &copy)?;
         let (full_range, focus_range) = if facade::is_facade(&stub) {
@@ -499,4 +507,3 @@ pub fn destination_in<'db>(
         (found, _) => found,
     }
 }
-

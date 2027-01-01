@@ -391,7 +391,8 @@ every declared bound, not only the first.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
+- tests:
+  [tests/crates/vlie-inference-tests/tests/restored/supertypes.rs]
 
 The parameterized supertype closure of an intersection type MUST be the
 union of its components' closures.
@@ -602,8 +603,7 @@ is relied on.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [crates/frontend/vlie-declaration-types/src/mapped_types.rs]
+- tests: [crates/frontend/vlie-declaration-types/src/mapped_types.rs]
 
 Each row of the Kotlin-to-JVM mapped-type table SHOULD have its own
 test, because a wrong entry silently equates two unrelated types.

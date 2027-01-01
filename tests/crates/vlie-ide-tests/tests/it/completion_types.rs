@@ -9,8 +9,8 @@ use vlie_core::Language;
 use vlie_salsa::{SourceFile, TestDb};
 
 use super::completion_public::{end_of, labels};
-use vlie_ide_tests::test_jar::classpath_of;
 use vlie_ide_completion::completion::*;
+use vlie_ide_tests::test_jar::classpath_of;
 
 /// The completions after `needle` in the last of `files`, with a classpath
 /// of `entries`.

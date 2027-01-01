@@ -172,7 +172,8 @@ async fn a_rebuild_answers_as_before_with_an_unsaved_document() {
     // The `A` of `new A()` in `B.java`.
     let hover = |db: &VlieDatabase| {
         let source = db.lookup_file(file).unwrap();
-        vlie_ide_declaration_rendering::hover(db, source, rowan::TextSize::from(31)).map(|h| format!("{h:?}"))
+        vlie_ide_declaration_rendering::hover(db, source, rowan::TextSize::from(31))
+            .map(|h| format!("{h:?}"))
     };
     let hover_before = hover(&state.workspace.db);
     rebuild(&mut state);

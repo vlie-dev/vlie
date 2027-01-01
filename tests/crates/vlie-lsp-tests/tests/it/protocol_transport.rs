@@ -78,7 +78,8 @@ async fn an_invalid_answer_ends_the_request_of_the_server() {
     ] {
         peer.send_request(1, "test/ask", Value::Null).await;
         let asked = peer.next().await;
-        peer.send(json!({"jsonrpc": "2.0", "id": 77, "result": null})).await;
+        peer.send(json!({"jsonrpc": "2.0", "id": 77, "result": null}))
+            .await;
         let mut answer = answer;
         answer["id"] = asked["id"].clone();
         peer.send(answer).await;

@@ -6,14 +6,16 @@
 
 use smol_str::SmolStr;
 use vlie_declaration_types::ItemLoc;
-use vlie_item_tree::{Name, TypeRef};
 use vlie_hir_queries::{FunctionLoc, ImplicitReceiverKind};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_salsa::TestDb;
 
 use vlie_declaration_index::ClassViewKey;
 use vlie_name_resolution::receivers::*;
-use vlie_name_resolution::{file_import_map, resolve_name_in_body, resolve_type_ref_to_id,
-    Namespace, ResolvedName, WrittenFacts};
+use vlie_name_resolution::{
+    Namespace, ResolvedName, WrittenFacts, file_import_map, resolve_name_in_body,
+    resolve_type_ref_to_id,
+};
 
 fn make_func(
     db: &TestDb,
@@ -204,8 +206,11 @@ fn on_demand_imports_resolve_a_name_as_the_supertype_resolver_does() {
             [only] => Some(*only),
             _ => None,
         };
-        let probe = vlie_declaration_index::workspace_type_index(db).lookup("app", &format!("{form}{name}"))[0];
-        let from_supertype = vlie_name_resolution::resolved_interfaces(db, probe).first().copied();
+        let probe = vlie_declaration_index::workspace_type_index(db)
+            .lookup("app", &format!("{form}{name}"))[0];
+        let from_supertype = vlie_name_resolution::resolved_interfaces(db, probe)
+            .first()
+            .copied();
         assert_eq!(from_supertype, from_imports, "{form} {name}");
         let expected = match form {
             "Static" => matches!(name, "Own" | "Inherited" | "Top" | "Terminator"),

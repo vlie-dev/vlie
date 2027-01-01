@@ -376,8 +376,9 @@ declared type of each catch clause.
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/it/crate_layering.rs]
 
-Type inference MUST NOT depend on the diagnostic graph of `vlie-cfg-queries`.
-Inference MAY construct and read its own control-flow graph.
+Type inference MUST NOT depend on the diagnostic graph of
+`vlie-cfg-queries`. Inference MAY construct and read its own
+control-flow graph.
 
 ## REQ-8580
 

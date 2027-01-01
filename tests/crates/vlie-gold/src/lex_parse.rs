@@ -82,7 +82,13 @@ fn cst_section(path: &str, content: &str, language: Language, label: Option<&str
     if language != Language::Java && !language.is_kotlin() {
         return format_header("CST", label);
     }
-    let root = vlie_parse_queries::parse_text(path, content, language, vlie_parse_queries::ParseMode::Full).cst();
+    let root = vlie_parse_queries::parse_text(
+        path,
+        content,
+        language,
+        vlie_parse_queries::ParseMode::Full,
+    )
+    .cst();
     format_cst_section(&root, label)
 }
 
@@ -165,7 +171,8 @@ fn write_parser_diagnostic(output: &mut String, diagnostic: &Diagnostic) {
 
 fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>, String, String) {
     let lex = vlie_parse_queries::token_stream(content);
-    let parse = vlie_parse_queries::parse_java_at(path, content, vlie_parse_queries::ParseMode::Full);
+    let parse =
+        vlie_parse_queries::parse_java_at(path, content, vlie_parse_queries::ParseMode::Full);
     let root = parse.tree().syntax().clone();
     let parent_map = vlie_parse_queries::analysis::ParentMap::build(&root);
     let checks = vlie_parse_queries::analysis::builtin_syntax_checks(Language::Java);
@@ -196,7 +203,12 @@ fn run_kotlin(
     label: Option<&str>,
 ) -> (Vec<Diagnostic>, String, String) {
     let lex = vlie_parse_queries::lexer::kotlin::token_stream(content);
-    let parse = vlie_parse_queries::parse_text(path, content, language, vlie_parse_queries::ParseMode::Full);
+    let parse = vlie_parse_queries::parse_text(
+        path,
+        content,
+        language,
+        vlie_parse_queries::ParseMode::Full,
+    );
     let root = parse.cst();
     let parent_map = vlie_parse_queries::analysis::ParentMap::build(&root);
     let checks = vlie_parse_queries::analysis::builtin_syntax_checks(language);

@@ -656,12 +656,13 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   such as `SPC-0888` and `Cargo.toml` for Zed. Every editor is checked
   after a change to `crates/app/vlie-lsp/`, to a file under `editors/`
   that no editor owns, to the tests in
-  `crates/tools/vlie-xtask-editor-checks/src/editor_test/`, to `mise.toml` or
-  its lock file, to a shared action, to `ci.yml`, `binaries.yml` or
-  `editors.yml`, and to this specification. Markdown selects an editor
-  only under `editors/vscode/`, whose package ships it. The same rules
-  hold for a pull request and for the merge queue. The grammar workflow
-  runs for changes to `grammars/` and to what its jobs read.
+  `crates/tools/vlie-xtask-editor-checks/src/editor_test/`, to
+  `mise.toml` or its lock file, to a shared action, to `ci.yml`,
+  `binaries.yml` or `editors.yml`, and to this specification. Markdown
+  selects an editor only under `editors/vscode/`, whose package ships
+  it. The same rules hold for a pull request and for the merge queue.
+  The grammar workflow runs for changes to `grammars/` and to what its
+  jobs read.
 
 ### Installed-client end-to-end checks
 

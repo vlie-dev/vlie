@@ -177,5 +177,4 @@ mod tests {
         fs::remove_file(&archive).unwrap();
         assert!(check(dir.path()).is_err());
     }
-
 }

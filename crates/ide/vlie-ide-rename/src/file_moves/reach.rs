@@ -10,8 +10,8 @@ use rustc_hash::FxHashSet;
 use salsa::Database as _;
 use smol_str::SmolStr;
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::Visibility;
 use vlie_hir_queries::{DefKind, FunctionLoc, MemberId};
+use vlie_item_tree::Visibility;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -172,8 +172,10 @@ impl<'p, 'db> User<'p, 'db> {
         let receiver = receiver(&name)
             .filter(|_| instance)
             .and_then(|receiver| {
-                let range =
-                    vlie_parse_queries::positioning::significant_range(&root, receiver.text_range());
+                let range = vlie_parse_queries::positioning::significant_range(
+                    &root,
+                    receiver.text_range(),
+                );
                 crate::expression_types::expression_type(db, self.file, range)
             })
             .and_then(|ty| class_of(db, ty));
@@ -282,7 +284,9 @@ fn body_classes<'db>(db: &'db dyn Db, body: FunctionLoc<'db>) -> Vec<TypeId<'db>
         .map(|(index, _)| vlie_hir_queries::anonymous_class_type_id(db, body, index));
     let local = (0_u32..)
         .zip(&lowered.body.local_classes)
-        .filter_map(|(index, _)| vlie_hir_queries::local_class_type_id(db, &lowered.body, body, index));
+        .filter_map(|(index, _)| {
+            vlie_hir_queries::local_class_type_id(db, &lowered.body, body, index)
+        });
     anonymous.chain(local).collect()
 }
 

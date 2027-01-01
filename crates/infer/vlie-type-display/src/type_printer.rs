@@ -505,10 +505,14 @@ impl<'db> TypePrinter<'db> {
     /// printed type has no compilation, and copies of one class name their
     /// parameters alike.
     fn display_type_param(&self, owner: vlie_salsa::TypeId<'db>, index: u16) -> String {
-        vlie_hir_queries::class_type_params(self.db, vlie_declaration_index::ClassViewKey::POOL, owner)
-            .get(index as usize)
-            .map(|p| p.name.as_str().to_string())
-            .unwrap_or_else(|| format!("T{}", index))
+        vlie_hir_queries::class_type_params(
+            self.db,
+            vlie_declaration_index::ClassViewKey::POOL,
+            owner,
+        )
+        .get(index as usize)
+        .map(|p| p.name.as_str().to_string())
+        .unwrap_or_else(|| format!("T{}", index))
     }
 }
 

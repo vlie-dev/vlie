@@ -180,8 +180,12 @@ fn projected_setter_type(
     let DeclOrigin::Source(file) = property.owner.origin(db) else {
         return None;
     };
-    let projection = vlie_declarations_kotlin::jvm_projection::jvm_projection(db, db.lookup_file(file)?);
-    let loc = vlie_declaration_index::locate_class_path(&projection.tree, &property.owner.fqn(db).class_path)?;
+    let projection =
+        vlie_declarations_kotlin::jvm_projection::jvm_projection(db, db.lookup_file(file)?);
+    let loc = vlie_declaration_index::locate_class_path(
+        &projection.tree,
+        &property.owner.fqn(db).class_path,
+    )?;
     let class = vlie_declaration_index::navigate_class_item(&projection.tree, &loc)?;
     let setter = vlie_item_tree::jvm_names::setter_name(name);
     class.members.iter().enumerate().find_map(|(i, item)| {

@@ -6,7 +6,10 @@
 use crate::common::ty;
 use vlie_declaration_index::{ClassViewKey, NestedLookup};
 use vlie_item_tree::Visibility;
-use vlie_name_resolution::{direct_supertypes_in, resolve_nested_type_in, resolved_interfaces, resolved_nested_type, resolved_superclass};
+use vlie_name_resolution::{
+    direct_supertypes_in, resolve_nested_type_in, resolved_interfaces, resolved_nested_type,
+    resolved_superclass,
+};
 use vlie_salsa::{Db, Language, TestDb, TypeId};
 
 fn nested<'db>(db: &'db dyn Db, owner: TypeId<'db>, name: &str) -> Option<TypeId<'db>> {
@@ -206,12 +209,20 @@ fn nested_body_classes_resolve_captured_local_types() {
                 .any(|info| info.name == "Inner")
         })
         .unwrap();
-    let base =
-        vlie_hir_queries::local_class_type_id(db, &vlie_hir_queries::function_body(db, outer).body, outer, 0)
-            .unwrap();
-    let child =
-        vlie_hir_queries::local_class_type_id(db, &vlie_hir_queries::function_body(db, inner).body, inner, 0)
-            .unwrap();
+    let base = vlie_hir_queries::local_class_type_id(
+        db,
+        &vlie_hir_queries::function_body(db, outer).body,
+        outer,
+        0,
+    )
+    .unwrap();
+    let child = vlie_hir_queries::local_class_type_id(
+        db,
+        &vlie_hir_queries::function_body(db, inner).body,
+        inner,
+        0,
+    )
+    .unwrap();
     assert_eq!(resolved_superclass(db, child), Some(base));
 }
 

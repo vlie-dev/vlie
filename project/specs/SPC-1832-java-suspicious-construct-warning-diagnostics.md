@@ -31,10 +31,13 @@ states:
 - **Emitting crates:**
 - `vlie-parse-queries` (`DanglingDocComment` in
   `crates/syntax/vlie-syntax-check-java/src/dangling.rs` for `J32005`).
-- `vlie-inference-bodies` (`crates/infer/vlie-inference-bodies/src/lib.rs` for `J32001`;
-  `crates/infer/vlie-inference-diagnostics/src/identity.rs` for `J32006`).
-- `vlie-cfg-queries` (`crates/analysis/vlie-cfg-queries/src/try_resources.rs` for
-  `J32003` and `J32004`).
+- `vlie-inference-bodies`
+  (`crates/infer/vlie-inference-bodies/src/lib.rs` for `J32001`;
+  `crates/infer/vlie-inference-diagnostics/src/identity.rs` for
+  `J32006`).
+- `vlie-cfg-queries`
+  (`crates/analysis/vlie-cfg-queries/src/try_resources.rs` for `J32003`
+  and `J32004`).
 - `vlie-analysis`
   (`crates/analysis/vlie-analysis-hir-java/src/divzero.rs` for `J32002`;
   `RequiresIdentityTypeCheck` in
@@ -69,8 +72,8 @@ bug-pattern checks that javac does not report belong to themes
   declarations express both through the same annotations once
   `jdk.internal` is exported; because `ct.sym` omits both annotation
   types, an unresolved annotation name written `jdk.internal.X` or
-  imported from `jdk.internal` counts. `vlie_inference_bodies::identity` answers
-  both queries across source and bytecode declarations.
+  imported from `jdk.internal` counts. `vlie_inference_bodies::identity`
+  answers both queries across source and bytecode declarations.
 
 ## Behaviour
 
@@ -111,8 +114,8 @@ integral), with a divisor that the constant evaluator evaluates to zero
 fires at the divisor (REQ-5301, JLS 15.17.2, 15.17.3). Floating-point
 divisions and non-constant divisors are not reported. The post-pass
 records a check only when the code is enabled. Level: Warning. Stage:
-type inference post-pass (`vlie-inference-bodies`). Lint: `divzero` (off by
-default). javac ref: `compiler.warn.div.zero`. Message:
+type inference post-pass (`vlie-inference-bodies`). Lint: `divzero` (off
+by default). javac ref: `compiler.warn.div.zero`. Message:
 `"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
 
 ### J32003 ExplicitCloseOfTryResource
@@ -147,8 +150,8 @@ qualified field selections such as `System.in`, methods, labels, and
 plain assignment targets do not count as references. Existing-variable
 resources (`try (outer)`) are not checked. Flow analysis evaluates this
 over resolved body names; synthetic closes added by lowering carry no
-source reference. Level: Warning. Stage: flow analysis (`vlie-cfg-queries`).
-Lint: `try` (off by default). javac ref:
+source reference. Level: Warning. Stage: flow analysis
+(`vlie-cfg-queries`). Lint: `try` (off by default). javac ref:
 `compiler.warn.try.resource.not.referenced`. Message:
 `"Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'."`
 
@@ -225,28 +228,29 @@ type variables would allow unifying both checks into one visitor:
   position (last `<` or `.` of a class type, first `[` of an array
   type). A record component fires once, and again when the record
   declares a compact constructor.
-- **Type inference post-pass (`vlie-inference-bodies`, REQ-5307, REQ-5308):**
-  Inspects inferred types and call arguments — `var` locals, `var` `for`
-  variables, and untyped lambda parameters (at the declaration's first
-  token); diamond creations (at the class type), including diamond
-  anonymous classes (`is_diamond_anonymous` in
-  `crates/infer/vlie-inference-diagnostics/src/identity.rs`), which check their
-  inferred superclass type twice at the class type (`visitNewClass` and
-  `attribClass`) and check their implicit `super(...)` constructor call
-  at the class body (`anonymous_super_call`); method reference target
-  types (at the qualifier); arguments to calls, creations,
-  `this(...)`/`super(...)`, and anonymous-class implicit `super(...)`
-  calls (at the body, with excess varargs arguments checked against the
-  last parameter); and explicit type arguments passed to a method's or
-  constructor's own `@RequiresIdentity` type parameter.
+- **Type inference post-pass (`vlie-inference-bodies`, REQ-5307,
+  REQ-5308):** Inspects inferred types and call arguments — `var`
+  locals, `var` `for` variables, and untyped lambda parameters (at the
+  declaration's first token); diamond creations (at the class type),
+  including diamond anonymous classes (`is_diamond_anonymous` in
+  `crates/infer/vlie-inference-diagnostics/src/identity.rs`), which
+  check their inferred superclass type twice at the class type
+  (`visitNewClass` and `attribClass`) and check their implicit
+  `super(...)` constructor call at the class body
+  (`anonymous_super_call`); method reference target types (at the
+  qualifier); arguments to calls, creations, `this(...)`/`super(...)`,
+  and anonymous-class implicit `super(...)` calls (at the body, with
+  excess varargs arguments checked against the last parameter); and
+  explicit type arguments passed to a method's or constructor's own
+  `@RequiresIdentity` type parameter.
 
 javac checks a variable's declared type and a method's return type and
 type parameters under the enclosing environment's lint state, so
 `@SuppressWarnings` on the declaration itself does not suppress `J32006`
 there while `@SuppressWarnings` on an enclosing method or class does.
 Level: Warning. Stage: semantic validator (`vlie-analysis`) and type
-inference post-pass (`vlie-inference-bodies`). Lint: `identity` (on by default).
-javac ref:
+inference post-pass (`vlie-inference-bodies`). Lint: `identity` (on by
+default). javac ref:
 `compiler.warn.attempt.to.use.value.based.where.identity.expected`.
 Message:
 `"Value-based class '{0}' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here."`

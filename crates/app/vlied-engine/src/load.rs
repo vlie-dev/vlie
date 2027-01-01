@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_core::FileId;
-use vlie_item_tree::persist::CheckoutStore;
 use vlie_diagnostics::Severity;
+use vlie_item_tree::persist::CheckoutStore;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 

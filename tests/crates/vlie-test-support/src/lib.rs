@@ -382,7 +382,11 @@ fn verified_workspace_binary(
         .status()
         .expect("build workspace binary for test");
     assert!(status.success(), "building {pkg}/{bin} failed: {status}");
-    assert!(path.is_file(), "Cargo made no executable at {}", path.display());
+    assert!(
+        path.is_file(),
+        "Cargo made no executable at {}",
+        path.display()
+    );
     verified.insert(key);
     path
 }
@@ -400,7 +404,9 @@ mod tests {
         let bin = target.join("example");
         fs::write(&bin, b"\x7fELF stale").unwrap();
         let cargo = dir.path().join("cargo");
-        write_executable(&cargo, r#"#!/bin/sh
+        write_executable(
+            &cargo,
+            r#"#!/bin/sh
 [ "$1" = build ] && [ "$2" = --locked ] && [ "$3" = --offline ] || exit 1
 while [ "$#" -gt 0 ]; do
     if [ "$1" = --target-dir ]; then
@@ -411,10 +417,18 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 exit 1
-"#).unwrap();
+"#,
+        )
+        .unwrap();
         for _ in 0..2 {
             assert_eq!(
-                verified_workspace_binary(cargo.as_os_str(), dir.path(), &target, "fixture", "example"),
+                verified_workspace_binary(
+                    cargo.as_os_str(),
+                    dir.path(),
+                    &target,
+                    "fixture",
+                    "example"
+                ),
                 bin
             );
         }

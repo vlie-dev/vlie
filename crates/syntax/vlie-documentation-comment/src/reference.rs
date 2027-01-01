@@ -9,8 +9,8 @@
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax_kind::SyntaxKind;
 
-use vlie_parser_java::parse_java_type_raw;
 use vlie_lexing::lexer::java::token_stream;
+use vlie_parser_java::parse_java_type_raw;
 
 /// What a tag lets its reference name.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

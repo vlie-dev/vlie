@@ -449,7 +449,9 @@ fn simple_class<'db>(
     if let Some(class) = imports.single_import(db, name) {
         return Some(class);
     }
-    if let Some(class) = vlie_declaration_index::resolve_type_id_from(db, file, &imports.package(), name) {
+    if let Some(class) =
+        vlie_declaration_index::resolve_type_id_from(db, file, &imports.package(), name)
+    {
         return Some(class);
     }
     // JLS 6.4.1: no on-demand import shadows another, so the tier answers only
@@ -513,9 +515,12 @@ fn search_tier<'db>(
     let package = imports.package();
     for star in stars.iter() {
         let class = match &star.source {
-            StarImportSource::Package(package) => {
-                vlie_declaration_index::resolve_type_id_from(db, file, &dotted_package(package), name)
-            }
+            StarImportSource::Package(package) => vlie_declaration_index::resolve_type_id_from(
+                db,
+                file,
+                &dotted_package(package),
+                name,
+            ),
             // `import Owner.*` brings in the member types `Owner` declares
             // (JLS 7.5.2), and `import static Owner.*` every static member
             // `Owner` declares or inherits, member types among them (JLS
@@ -569,6 +574,7 @@ pub fn is_java_importable_type<'db>(
     }
     let view = view.declared();
     let internal_source = matches!(class.origin(db), vlie_salsa::DeclOrigin::Source(_))
-        && vlie_declaration_index::type_decl_in(db, view, class).visibility(db) == vlie_item_tree::Visibility::Internal;
+        && vlie_declaration_index::type_decl_in(db, view, class).visibility(db)
+            == vlie_item_tree::Visibility::Internal;
     internal_source || vlie_declaration_index::is_importable_from_in(db, view, class, package)
 }

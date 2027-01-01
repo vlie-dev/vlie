@@ -145,11 +145,10 @@ fn admit_judges_a_create_as_it_judges_an_existing_file() {
         Language::Java,
     );
     db.seal_workspace();
-    let modules =
-        vlie_salsa::ModuleAssignments::builder(Default::default(), Default::default())
-            .generated_roots(["src/generated".into()].into())
-            .workspace_roots(["/x/build/generated/proj".into()].into())
-            .new(db.db());
+    let modules = vlie_salsa::ModuleAssignments::builder(Default::default(), Default::default())
+        .generated_roots(["src/generated".into()].into())
+        .workspace_roots(["/x/build/generated/proj".into()].into())
+        .new(db.db());
     db.db_mut().set_module_assignments(modules);
     let create = |path: &str| {
         let mut tx = RefactoringTransaction::new("create");

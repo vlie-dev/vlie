@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
 use gen_lsp_types::Uri;
+use std::path::Path;
 use vlie_lsp_protocol::uri::*;
 
 #[test]

@@ -12,12 +12,12 @@ use parking_lot::Mutex;
 use salsa::Setter;
 use smol_str::SmolStr;
 use vlie_core::{ContentHash, FileId};
+use vlie_ide_symbol_queries::usages::{UsageIndex, file_usages};
 use vlie_item_tree::persist::PerFileIndex;
 use vlie_salsa::{
     AvailabilityLevel, Db, JarEntry, Language, ModuleAssignments, SourceFile, VlieDatabase,
     Workspace,
 };
-use vlie_ide_symbol_queries::usages::{UsageIndex, file_usages};
 
 use vlie_ide_tests::library_jar::library_jar;
 

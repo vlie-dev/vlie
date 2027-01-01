@@ -14,10 +14,10 @@ use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_salsa::{Db, VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
-use vlie_lsp_session::document::extracted_document_path;
 use vlie_lsp_protocol::position::Encoding;
-use vlie_lsp_session::server::ServerState;
 use vlie_lsp_protocol::uri;
+use vlie_lsp_session::document::extracted_document_path;
+use vlie_lsp_session::server::ServerState;
 
 fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {
     state.did_close(DidCloseTextDocumentParams {
@@ -969,7 +969,8 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
             },
             content_changes: vec![ranged],
         });
-        let lexer_diags = vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source);
+        let lexer_diags =
+            vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source);
         let diet = vlie_parse_queries::queries::diet_cst(&state.workspace.db, source);
         let full = vlie_parse_queries::queries::full_cst(&state.workspace.db, source);
         let delta = tokens_lexed() - before;
@@ -1041,7 +1042,8 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
             content_changes: vec![whole],
         });
         assert!(source.reparse_base(&state.workspace.db).is_none());
-        let lexer_diags = vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source);
+        let lexer_diags =
+            vlie_parse_queries::queries::lexer_diagnostics(&state.workspace.db, source);
         let delta = tokens_lexed() - before;
         assert!(
             delta >= full_tokens,
@@ -1060,8 +1062,8 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
 /// checking declarations for refresh requests that the client cannot receive.
 #[tokio::test]
 async fn keystroke_without_refresh_support_skips_declaration_hash() {
-    use vlie_lsp_session::idle::test_utils::log_queries;
     use vlie_ide_symbol_queries::document::SyntaxDocument;
+    use vlie_lsp_session::idle::test_utils::log_queries;
 
     let cases = [
         (
@@ -1359,10 +1361,12 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
             text.push_str("    }\n");
         }
         text.push_str("}\n");
-        let total_tokens =
-            vlie_parse_queries::token_cache::TokenSnapshot::lex(lang_enum, Arc::from(text.as_str()))
-                .tokens()
-                .len() as u64;
+        let total_tokens = vlie_parse_queries::token_cache::TokenSnapshot::lex(
+            lang_enum,
+            Arc::from(text.as_str()),
+        )
+        .tokens()
+        .len() as u64;
         // Pick a statement line strictly inside a method/function body near the middle.
         let line = text
             .lines()
