@@ -478,7 +478,7 @@ the same project from another source root SHOULD be analyzed once.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/report/tests.rs,
+- tests: [tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs]
 
@@ -508,7 +508,7 @@ A machine with no environment identity MUST NOT reuse a cached result.
 - tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/cache.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs]
 
@@ -550,7 +550,7 @@ most diagnostics.
 - verification: behavioural
 - tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/artifact.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/mod.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs]
 
 The harness MUST report the implemented diagnostic codes, the codes
@@ -1022,7 +1022,7 @@ run and queue independently.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/check/tests.rs,
-  crates/tools/vlie-real-project-corpus/src/check_corpus/report/tests.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_report_output.rs,
   tests/crates/vlie-corpus-tests/tests/it/project_report_contract.rs,
   crates/tools/vlie-real-project-corpus/src/check_corpus/sync.rs]
 

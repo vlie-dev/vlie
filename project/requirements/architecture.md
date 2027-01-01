@@ -438,8 +438,8 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - verification: behavioural
 - tests: [crates/tools/vlie-bench/src/bench/edit/tests.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
-  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/generation_failure_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,

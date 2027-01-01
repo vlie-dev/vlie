@@ -2600,7 +2600,7 @@ although the build compiles it.
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
-  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
