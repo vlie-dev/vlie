@@ -83,11 +83,13 @@ jobs:
       - run: |
           cargo test --locked -p vlie-analysis-compilation --lib configuration::
       - run: cargo test --locked -p vlied-output --lib path_translation
-      - run: cargo test --locked -p vlied-tests --test it -- path_translation::
+      - run: |
+          cargo test --locked -p vlied-tests --test it -- path_translation::
       - run: |
           cargo test --locked -p vlie-ide-edit --lib transaction::
       - run: cargo test --locked -p vlie-script-tests --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin
-      - run: cargo test --locked -p vlie-lsp-tests --test it -- protocol_uri:: session_edits_tests::
+      - run: |
+          cargo test --locked -p vlie-lsp-tests --test it -- protocol_uri:: session_edits_tests::
       - run: |
           cargo test --locked -p vlie-lsp --lib file_ops::
       - run: |
