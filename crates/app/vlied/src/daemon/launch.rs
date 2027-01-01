@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use vlie::handoff::Handoff;
 use vlie_ipc::{Endpoint, EndpointState};
 
-use super::listen::Listen;
+use vlied_transport::listen::Listen;
 use crate::streams::report;
 
 /// The argument that makes an engine process the daemon.

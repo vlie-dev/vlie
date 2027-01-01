@@ -19,28 +19,17 @@ use vlie_lsp::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::path_map::SessionPaths;
 
 use super::host::DaemonHost;
-use super::listen::Origin;
-use super::path_stream::{Direction, DisplayStream, LspStream};
-use super::pipes::{Input, Output};
+use vlied_transport::listen::Origin;
+use vlied_transport::path_stream::{Direction, DisplayStream, LspStream};
+use vlied_transport::pipes::{Input, Output};
 use super::session::Session;
 use vlied_logging::trace::RequestTrace;
 use super::worker::Worker;
 
-mod streams;
-
-use streams::{ANSWERS, ClientStream, OutputTranslation, feed, pump};
-
-/// Messages that wait for a slow client. A full queue stops the call's
-/// output, as a full pipe would.
-const OUTBOX: usize = 4;
+use vlied_transport::streams::{ANSWERS, OUTBOX, ClientStream, OutputTranslation, feed, pump};
 
 /// How long what a lost client left running may take to end by itself.
 pub(super) const END_PATIENCE: Duration = Duration::from_secs(5);
-
-/// How long a call that ended may leave its output silent before the client
-/// hears of its end. A process it left behind, such as a build tool's daemon,
-/// can hold the stream open for hours.
-pub(super) const SILENCE: Duration = Duration::from_secs(1);
 
 /// A call under way.
 pub(super) struct Running {
@@ -438,7 +427,7 @@ fn start(
 ) -> Result<Started, StartError> {
     let mut call = call;
     let paths =
-        super::paths::attach(&call, method, origin, &host.roots).map_err(StartError::Policy)?;
+        vlied_transport::paths::attach(&call, method, origin, &host.roots).map_err(StartError::Policy)?;
     if let Some(paths) = &paths {
         call.directory = paths.root().as_os_str().to_owned();
     }
@@ -465,7 +454,7 @@ fn start(
         });
     let open_ended = method.is_lsp() || open_ended_command;
     if let Some(paths) = paths {
-        super::paths::prepare_worker(&mut call, &paths)?;
+        vlied_transport::paths::prepare_worker(&mut call, &paths)?;
         let raw_stdout = parsed_cli.as_ref().is_some_and(|cli| {
             matches!(
                 cli.command,

@@ -159,7 +159,7 @@ pub(super) struct DaemonHost {
     /// The `--listen` address, as it prints.
     pub(super) listens_at: Option<String>,
     pub(super) scheduler: vlie_runtime::scheduler::Scheduler,
-    pub(super) roots: super::listen::RootPolicy,
+    pub(super) roots: vlied_transport::listen::RootPolicy,
     pub(super) stopping: tokio::sync::watch::Sender<bool>,
     /// Set once the system has warned of memory pressure.
     pub(super) pressed: tokio::sync::watch::Sender<bool>,

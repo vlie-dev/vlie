@@ -70,6 +70,7 @@ vlied-engine = { path = "../vlied-engine" }
 vlied-format = { path = "../vlied-format" }
 vlied-output = { path = "../vlied-output" }
 vlied-logging = { path = "../vlied-logging" }
+vlied-transport = { path = "../vlied-transport" }
 xxhash-rust = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

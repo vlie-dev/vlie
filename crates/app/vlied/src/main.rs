@@ -42,7 +42,7 @@ fn be_daemon(
     foreground: bool,
     verbose: bool,
     log_format: vlie::cli::LogFormat,
-    listen: Option<&daemon::Listen>,
+    listen: Option<&vlied_transport::listen::Listen>,
 ) -> i32 {
     vlie_runtime::memory::set_purge(allocator::purge);
     let config = vlie_sync_dispatch::config::DaemonConfig::effective(|warning| {
@@ -139,7 +139,7 @@ fn main() {
         Ok(Some(paths)) => {
             if let Err(error) = paths
                 .install()
-                .and_then(|()| daemon::translate_cli(&mut invocation.cli, paths))
+                .and_then(|()| vlied_transport::paths::translate_cli(&mut invocation.cli, paths))
             {
                 project_cli::report_failure(error);
                 std::process::exit(startup_failure);

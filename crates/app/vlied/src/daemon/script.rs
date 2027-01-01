@@ -18,7 +18,7 @@ use vlie_runtime::scheduler::Lane;
 
 use super::call::{Body, Running, outcome_status};
 use super::host::{CanonicalRoot, DaemonHost};
-use super::pipes;
+use vlied_transport::pipes;
 use super::session::{Session, Stop, interrupted};
 use vlied_logging::trace::RequestTrace;
 use crate::script_cli;

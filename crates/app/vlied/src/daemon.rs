@@ -10,11 +10,7 @@ mod check;
 mod editors;
 mod host;
 mod launch;
-mod listen;
 mod mcp;
-mod path_stream;
-mod paths;
-mod pipes;
 mod pressure;
 mod reclaim;
 mod root_watch;
@@ -37,9 +33,7 @@ use vlied_logging::log::RotatingLog;
 use vlied_logging::record_stop;
 use vlied_logging::trace::RequestTraceGuard;
 
-pub(crate) use self::listen::{Listen, RootPolicy};
-use self::listen::{Listeners, Origin, PendingHandshake};
-pub(crate) use self::paths::translate_cli;
+use vlied_transport::listen::{Listen, Listeners, Origin, PendingHandshake};
 
 /// How long an idle daemon waits to see a connection that has already been
 /// made. The runtime reports one within a turn or two of its loop.
@@ -107,7 +101,7 @@ fn serve_until_idle(
     host.log = log_path;
     host.listens_at = listen.and_then(Listen::address).map(ToString::to_string);
     if let Some(listen) = listen {
-        host.roots = listen.roots.clone();
+        host.roots = listen.roots().clone();
     }
     let host = Arc::new(host);
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -446,7 +440,12 @@ mod tests {
         let occupied = endpoint.bind().unwrap();
         let path = directory.path().join("addressed.sock");
         let address = format!("unix://{}", path.display());
-        let listen = Listen::new(Some(OsStr::new(&address)), None, RootPolicy::default()).unwrap();
+        let listen = Listen::new(
+            Some(OsStr::new(&address)),
+            None,
+            vlied_transport::listen::RootPolicy::default(),
+        )
+        .unwrap();
         assert!(bind(&endpoint, Some(&listen)).await.is_err());
         assert!(!path.exists());
         assert_eq!(

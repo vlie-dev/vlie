@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Authorize one attachment before starting its command, and translate its CLI path arguments.
+//! Authorize one attachment before starting its command, and translate its
+//! CLI path arguments.
 
 use std::ffi::OsString;
 use std::io;
@@ -14,8 +15,12 @@ use vlie_sync_dispatch::path_map::{PathMap, SESSION_PATHS_VAR, SessionPaths, req
 
 use super::listen::{Origin, RootPolicy};
 
-/// The validated attachment, if the client or administrator supplied a path policy.
-pub(super) fn attach(
+/// The validated attachment, if the client or administrator supplied a path
+/// policy.
+///
+/// # Errors
+/// Rejects unavailable commands, invalid maps, or paths outside the grants.
+pub fn attach(
     call: &Call,
     method: Method,
     origin: Origin,
@@ -81,7 +86,7 @@ pub(super) fn attach(
 
 /// Translate the file a declaration target names, and keep it in the workspace.
 fn translate_target(session: &SessionPaths, root: &Path, target: &mut String) -> io::Result<()> {
-    if let Some((path, suffix)) = vlie_service::target::target_path(target) {
+    if let Some((path, suffix)) = vlie_ide_view::target::target_path(target) {
         let resolved = session.model_target(root, Path::new(path))?;
         session.check_workspace(&resolved)?;
         *target = format!("{}{suffix}", vlie_core::logical_path(&resolved));
@@ -89,8 +94,12 @@ fn translate_target(session: &SessionPaths, root: &Path, target: &mut String) ->
     Ok(())
 }
 
-/// Put the validated policy into the worker's own environment and working directory.
-pub(super) fn prepare_worker(call: &mut Call, session: &SessionPaths) -> io::Result<()> {
+/// Put the validated policy into the worker's own environment and working
+/// directory.
+///
+/// # Errors
+/// Returns an error if the policy cannot be serialized.
+pub fn prepare_worker(call: &mut Call, session: &SessionPaths) -> io::Result<()> {
     call.directory = session.root().as_os_str().to_owned();
     call.environment
         .retain(|(name, _)| name != SESSION_PATHS_VAR);
@@ -103,9 +112,13 @@ pub(super) fn prepare_worker(call: &mut Call, session: &SessionPaths) -> io::Res
     Ok(())
 }
 
-/// Translate the typed CLI arguments in the worker. The original client cwd is part of the
-/// validated attachment, so relative arguments mean the same thing on both sides.
-pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result<()> {
+/// Translate the typed CLI arguments in the worker. The original client cwd
+/// is part of the validated attachment, so relative arguments mean the same
+/// thing on both sides.
+///
+/// # Errors
+/// Rejects paths that cannot be translated or are outside the grants.
+pub fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result<()> {
     let read = |path: &mut PathBuf| -> io::Result<()> {
         *path = session.client_target(path)?;
         Ok(())
@@ -292,7 +305,7 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
                 ));
             }
             if let Some(raw_target) = target {
-                let (path_part, suffix) = vlied::fix::split_target_path(raw_target);
+                let (path_part, suffix) = vlie::cli::split_target_path(raw_target);
                 let mut path = PathBuf::from(path_part);
                 workspace(&mut path)?;
                 *raw_target = format!("{}{suffix}", path.display());

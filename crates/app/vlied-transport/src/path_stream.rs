@@ -8,8 +8,8 @@ use std::io;
 use std::sync::Arc;
 
 use serde_json::Value;
-use vlie_lsp::logging::DAEMON_TARGET;
-use vlie_lsp::transport::{
+use vlie_lsp_protocol::logging::DAEMON_TARGET;
+use vlie_ipc::jsonrpc::{
     Envelope, Frame, FrameDecoder, FrameError, INTERNAL_ERROR, MAX_BODY, Rejection, encode,
 };
 use vlie_sync_dispatch::path_map::SessionPaths;
@@ -21,15 +21,18 @@ use self::translate::translate_message;
 /// The longest record of a CLI's output, as long as the longest LSP message.
 const MAX_RECORD: usize = MAX_BODY;
 
+/// Which side of the session supplies a message.
 #[derive(Copy, Clone)]
-pub(super) enum Direction {
+pub enum Direction {
+    /// From the client to the daemon.
     Incoming,
+    /// From the daemon to the client.
     Outgoing,
 }
 
 /// What becomes of one message.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Translated {
+pub(crate) enum Translated {
     /// The framed message for the other side.
     Forward(Vec<u8>),
     /// The framed error response for the side that sent an invalid message.
@@ -38,14 +41,15 @@ pub(super) enum Translated {
 
 /// An LSP stream whose messages pass the session boundary one by one. It may be split anywhere,
 /// including in the middle of a URI's UTF-8 bytes.
-pub(super) struct LspStream {
+pub struct LspStream {
     paths: Arc<SessionPaths>,
     direction: Direction,
     frames: FrameDecoder,
 }
 
 impl LspStream {
-    pub(super) fn new(paths: Arc<SessionPaths>, direction: Direction) -> Self {
+    /// Frames messages in the given direction under the authorized paths.
+    pub fn new(paths: Arc<SessionPaths>, direction: Direction) -> Self {
         Self {
             paths,
             direction,
@@ -53,7 +57,7 @@ impl LspStream {
         }
     }
 
-    pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Translated>> {
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Translated>> {
         self.frames.push(bytes);
         let mut messages = Vec::new();
         while let Some(frame) = self.frames.next_frame().map_err(broken)? {
@@ -62,7 +66,7 @@ impl LspStream {
         Ok(messages)
     }
 
-    pub(super) fn finish(&self) -> io::Result<()> {
+    pub(crate) fn finish(&self) -> io::Result<()> {
         self.frames.finish().map_err(broken)
     }
 
@@ -118,7 +122,7 @@ fn broken(error: FrameError) -> io::Error {
 /// A CLI stream containing path-bearing text and structured JSON records.
 /// The framing cursor advances over new bytes only, including across chunks
 /// that end inside a pretty-printed document or a UTF-8 character.
-pub(super) struct DisplayStream {
+pub struct DisplayStream {
     paths: Arc<SessionPaths>,
     pending: Vec<u8>,
     scanned: usize,
@@ -211,7 +215,8 @@ impl DisplayFrame {
 }
 
 impl DisplayStream {
-    pub(super) fn new(paths: Arc<SessionPaths>) -> Self {
+    /// Frames CLI output records under the authorized paths.
+    pub fn new(paths: Arc<SessionPaths>) -> Self {
         Self {
             paths,
             pending: Vec::new(),
@@ -220,7 +225,7 @@ impl DisplayStream {
         }
     }
 
-    pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
         self.pending.extend_from_slice(bytes);
         let mut consumed = 0;
         for index in self.scanned..self.pending.len() {
@@ -238,14 +243,14 @@ impl DisplayStream {
             return Ok(Vec::new());
         }
         let text = std::str::from_utf8(&self.pending[..consumed]).map_err(io::Error::other)?;
-        let translated = vlied::output::path_translation::translate(text, self.paths.map());
+        let translated = vlied_output::output::path_translation::translate(text, self.paths.map());
         self.pending.drain(..consumed);
         Ok(vec![translated.into_bytes()])
     }
 
-    pub(super) fn finish(self) -> io::Result<Vec<u8>> {
+    pub(crate) fn finish(self) -> io::Result<Vec<u8>> {
         let text = std::str::from_utf8(&self.pending).map_err(io::Error::other)?;
-        Ok(vlied::output::path_translation::translate(text, self.paths.map()).into_bytes())
+        Ok(vlied_output::output::path_translation::translate(text, self.paths.map()).into_bytes())
     }
 }
 
@@ -258,7 +263,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use vlie_lsp::transport::MAX_HEADER;
+    use vlie_ipc::jsonrpc::MAX_HEADER;
     use vlie_sync_dispatch::path_map::PathMap;
 
     /// The framed messages for the other side, where none is refused.
@@ -470,7 +475,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
         let uri =
-            vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+            vlie_lsp_protocol::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
         let alternate = uri.replace("A.java", "%41.java");
         assert_ne!(uri, alternate);
         let mut message = serde_json::json!({"changes": {(uri): [], (alternate): []}});
@@ -598,8 +603,8 @@ mod tests {
         let paths = Arc::new(
             SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap(),
         );
-        let client_uri = vlie_lsp::uri::from_path(&client.join("A b.java")).0;
-        let daemon_uri = vlie_lsp::uri::from_path(&daemon.join("A b.java")).0;
+        let client_uri = vlie_lsp_protocol::uri::from_path(&client.join("A b.java")).0;
+        let daemon_uri = vlie_lsp_protocol::uri::from_path(&daemon.join("A b.java")).0;
         let value = serde_json::json!({
             "jsonrpc": "2.0", "id": 1,
             "result": {"changes": {(client_uri.clone()): []}, "uri": client_uri}
@@ -630,12 +635,12 @@ mod tests {
     fn file_uri_scheme_case_cannot_bypass_path_translation() {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
-        let ordinary = vlie_lsp::uri::from_path(&directory.path().join("A.java")).0;
+        let ordinary = vlie_lsp_protocol::uri::from_path(&directory.path().join("A.java")).0;
         let alternate = ordinary.replacen("file:", "FILE:", 1);
         let mut message = serde_json::json!({"uri": alternate, "changes": {(alternate): []}});
         translate_message(&mut message, &paths, Direction::Incoming).unwrap();
         let canonical =
-            vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+            vlie_lsp_protocol::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
         assert_eq!(message["uri"], canonical);
         assert!(message["changes"].get(&canonical).is_some());
     }
@@ -653,8 +658,8 @@ mod tests {
         let paths = Arc::new(
             SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap(),
         );
-        let client_uri = vlie_lsp::uri::from_path(&client.join("A b.java")).0;
-        let daemon_uri = vlie_lsp::uri::from_path(&daemon.join("A b.java")).0;
+        let client_uri = vlie_lsp_protocol::uri::from_path(&client.join("A b.java")).0;
+        let daemon_uri = vlie_lsp_protocol::uri::from_path(&daemon.join("A b.java")).0;
         for (direction, source, target) in [
             (Direction::Incoming, &client_uri, &daemon_uri),
             (Direction::Outgoing, &daemon_uri, &client_uri),

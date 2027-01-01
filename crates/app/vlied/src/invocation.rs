@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
-use crate::daemon::{Listen, RootPolicy, SERVE_ARG};
+use crate::daemon::SERVE_ARG;
+use vlied_transport::listen::{Listen, RootPolicy};
 use vlied_logging::log::RELAY_ARG;
 use crate::streams::{emit, report};
 

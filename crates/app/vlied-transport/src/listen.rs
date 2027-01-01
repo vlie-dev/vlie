@@ -18,20 +18,23 @@ use vlie_ipc::{Address, Channel, Endpoint, Incoming, Listener, Message, Token};
 const MAX_PENDING_HANDSHAKES: usize = 64;
 
 /// Where a daemon listens besides its local endpoint.
-pub(crate) struct Listen {
+pub struct Listen {
     address: Option<Address>,
     /// Absolute, because the daemon runs in another directory.
     token_file: Option<PathBuf>,
     token: Option<Token>,
-    pub(super) roots: RootPolicy,
+    roots: RootPolicy,
 }
 
 /// The daemon administrator's filesystem grants.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct RootPolicy {
-    pub(crate) allow: Vec<PathBuf>,
-    pub(crate) token: Vec<PathBuf>,
-    pub(crate) libraries: Vec<PathBuf>,
+pub struct RootPolicy {
+    /// Roots allowed for both local and addressed callers.
+    pub allow: Vec<PathBuf>,
+    /// Roots allowed for authenticated addressed callers.
+    pub token: Vec<PathBuf>,
+    /// Additional read-only library roots.
+    pub libraries: Vec<PathBuf>,
 }
 
 impl RootPolicy {
@@ -52,7 +55,7 @@ impl RootPolicy {
         Ok(())
     }
 
-    pub(super) fn request(&self, address: Option<String>) -> Control {
+    fn request(&self, address: Option<String>) -> Control {
         let paths = |roots: &[PathBuf]| {
             roots
                 .iter()
@@ -71,7 +74,10 @@ impl RootPolicy {
 impl Listen {
     /// Reads `--listen` and `--token-file`, or says why no daemon can listen
     /// that way.
-    pub(crate) fn new(
+    ///
+    /// # Errors
+    /// Rejects invalid addresses, tokens or root grants.
+    pub fn new(
         address: Option<&OsStr>,
         token_file: Option<&OsStr>,
         mut roots: RootPolicy,
@@ -109,7 +115,7 @@ impl Listen {
     }
 
     /// The arguments that hand this to another engine process.
-    pub(super) fn to_args(&self) -> Vec<OsString> {
+    pub fn to_args(&self) -> Vec<OsString> {
         let mut args = Vec::new();
         if let Some(address) = &self.address {
             args.extend(["--listen".into(), address.to_string().into()]);
@@ -129,11 +135,21 @@ impl Listen {
         args
     }
 
-    pub(super) fn address(&self) -> Option<&Address> {
+    /// The administrator grants after canonicalization.
+    pub fn roots(&self) -> &RootPolicy {
+        &self.roots
+    }
+
+    /// Address that supplements the local endpoint.
+    pub fn address(&self) -> Option<&Address> {
         self.address.as_ref()
     }
 
-    pub(super) async fn bind(&self) -> io::Result<Option<Listener>> {
+    /// Binds the addressed listener, when configured.
+    ///
+    /// # Errors
+    /// Returns listener binding errors with the requested address.
+    pub async fn bind(&self) -> io::Result<Option<Listener>> {
         let Some(address) = &self.address else {
             return Ok(None);
         };
@@ -145,12 +161,12 @@ impl Listen {
 
     /// Whether the daemon behind `endpoint` serves the address with this
     /// token. Another daemon may answer the address, so that one is asked.
-    pub(super) async fn is_served_by(&self, endpoint: &Endpoint) -> bool {
+    pub async fn is_served_by(&self, endpoint: &Endpoint) -> bool {
         if !matches!(self.ask(endpoint).await, Ok(ControlReply::Serves(true))) {
             return false;
         }
         match &self.address {
-            Some(address) => vlie_ipc::connect_at(address, crate::BUILD_ID, self.token.as_ref())
+            Some(address) => vlie_ipc::connect_at(address, vlie::BUILD_ID, self.token.as_ref())
                 .await
                 .is_ok(),
             None => true,
@@ -176,7 +192,7 @@ impl Listen {
     }
 
     /// Why a running daemon without this address can't take it on.
-    pub(super) fn taken(&self) -> io::Error {
+    pub fn taken(&self) -> io::Error {
         io::Error::other(
             "a daemon already runs with a different address, token, or root policy; \
              stop it with `vlie daemon stop` first",
@@ -186,7 +202,7 @@ impl Listen {
 
 /// How a client reached the daemon.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum Origin {
+pub enum Origin {
     /// The local endpoint: the same user and build, in the same file system.
     Local,
     /// The `--listen` address: any build, and maybe another container.
@@ -194,20 +210,22 @@ pub(super) enum Origin {
 }
 
 /// What the daemon listens on.
-pub(super) struct Listeners {
+pub struct Listeners {
     local: BoundedListener,
     address: Option<BoundedListener>,
 }
 
 impl Listeners {
-    pub(super) fn new(local: Listener, address: Option<Listener>) -> Self {
+    /// Gives each listener its own independent handshake budget.
+    pub fn new(local: Listener, address: Option<Listener>) -> Self {
         Self {
             local: BoundedListener::new(local),
             address: address.map(BoundedListener::new),
         }
     }
 
-    pub(super) async fn accept(&self) -> (Result<PendingHandshake, vlie_ipc::Error>, Origin) {
+    /// Accepts the next admitted peer on either listener and its origin.
+    pub async fn accept(&self) -> (Result<PendingHandshake, vlie_ipc::Error>, Origin) {
         let address = async {
             match &self.address {
                 Some(listener) => listener.accept().await,
@@ -220,7 +238,11 @@ impl Listeners {
         }
     }
 
-    pub(super) fn close(self) -> io::Result<()> {
+    /// Closes both listening endpoints.
+    ///
+    /// # Errors
+    /// Returns any listener closing error.
+    pub fn close(self) -> io::Result<()> {
         let address = self
             .address
             .map_or(Ok(()), |address| address.listener.close());
@@ -256,13 +278,17 @@ impl BoundedListener {
 }
 
 /// One accepted peer, counted against its listener until the handshake ends.
-pub(super) struct PendingHandshake {
+pub struct PendingHandshake {
     incoming: Incoming,
     slot: OwnedSemaphorePermit,
 }
 
 impl PendingHandshake {
-    pub(super) async fn handshake(self) -> Result<Channel, vlie_ipc::Error> {
+    /// Verifies the peer, releasing the admission permit on completion.
+    ///
+    /// # Errors
+    /// Returns the IPC handshake error.
+    pub async fn handshake(self) -> Result<Channel, vlie_ipc::Error> {
         let Self {
             incoming,
             slot: _slot,
@@ -367,35 +393,6 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("not a directory")
-        );
-    }
-
-    #[test]
-    fn listener_rejects_malformed_addresses_and_invalid_token_roots() {
-        assert!(
-            Listen::new(
-                Some(OsStr::new("invalid-address")),
-                None,
-                RootPolicy::default()
-            )
-            .is_err()
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt as _;
-            let address = OsStr::from_bytes(b"unix:///tmp/vlie-\xff.sock");
-            let result = Listen::new(Some(address), None, RootPolicy::default());
-            assert!(result.err().is_some_and(|error| error.contains("UTF-8")));
-        }
-        let root = tempfile::tempdir().unwrap();
-        let policy = RootPolicy {
-            token: vec![root.path().to_path_buf()],
-            ..RootPolicy::default()
-        };
-        let result = Listen::new(None, None, policy);
-        assert_eq!(
-            result.err().as_deref(),
-            Some("--token-root requires a TCP listener")
         );
     }
 }

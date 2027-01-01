@@ -14,6 +14,24 @@ use vlie_agent_setup::cli::AgentCommand;
 use crate::terminal::{ColorChoice, TerminalState};
 use crate::usage::UsageError;
 
+/// Split `<target>` into its path portion and any trailing `:<line>:<column>` suffix.
+///
+/// Only recognizes a trailing `:<digits>:<digits>` when preceded by a non-empty path,
+/// so Windows drive letters (`C:\Foo.java`) stay intact as file paths.
+pub fn split_target_path(raw: &str) -> (&str, &str) {
+    if let Some((before_col, col_str)) = raw.rsplit_once(':')
+        && !col_str.is_empty()
+        && col_str.bytes().all(|b| b.is_ascii_digit())
+        && let Some((path_part, line_str)) = before_col.rsplit_once(':')
+        && !path_part.is_empty()
+        && !line_str.is_empty()
+        && line_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return (path_part, &raw[path_part.len()..]);
+    }
+    (raw, "")
+}
+
 /// The parsed `vlie` command line.
 #[derive(Parser)]
 #[command(

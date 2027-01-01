@@ -19,7 +19,7 @@ use vlie::handoff::console::WorkerLink;
 use vlie_ipc::StreamKind;
 
 use super::call::{Body, Running};
-use super::pipes;
+use vlied_transport::pipes;
 
 /// A running engine process.
 pub(super) struct Worker {

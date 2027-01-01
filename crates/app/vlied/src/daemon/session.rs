@@ -15,7 +15,7 @@ use vlie_ipc::StreamKind;
 use vlie_lsp::logging::Scope;
 
 use super::call::{Body, Running, outcome_status};
-use super::pipes;
+use vlied_transport::pipes;
 use vlied_logging::trace::RequestTrace;
 
 /// A running in-process call.

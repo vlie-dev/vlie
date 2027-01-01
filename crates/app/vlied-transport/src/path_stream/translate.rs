@@ -39,7 +39,7 @@ pub(super) fn translate_message(
 /// string is a path candidate; ordinary text such as `File: example.java`
 /// must not be mistaken for a path.
 fn file_reference(text: &str, required_uri: bool) -> bool {
-    vlie_lsp::uri::is_file_uri(text)
+    vlie_lsp_protocol::uri::is_file_uri(text)
         && (required_uri
             || text
                 .split_once(':')
@@ -161,8 +161,8 @@ fn translate_uri(
 ) -> io::Result<String> {
     let uri = uri.into();
     let path = match direction {
-        Direction::Incoming => vlie_lsp::uri::to_client_path(&uri),
-        Direction::Outgoing => vlie_lsp::uri::to_path(&uri),
+        Direction::Incoming => vlie_lsp_protocol::uri::to_client_path(&uri),
+        Direction::Outgoing => vlie_lsp_protocol::uri::to_path(&uri),
     }
     .ok_or_else(|| invalid("invalid file URI"))?;
     let translated = match direction {
@@ -178,5 +178,5 @@ fn translate_uri(
             paths.map().to_client(&path)?
         }
     };
-    Ok(vlie_lsp::uri::from_path(&translated).0)
+    Ok(vlie_lsp_protocol::uri::from_path(&translated).0)
 }
