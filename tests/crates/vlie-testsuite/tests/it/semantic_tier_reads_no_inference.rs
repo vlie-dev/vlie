@@ -5,7 +5,7 @@
 //!
 //! A semantic check reads the CST and declarations. A rule that needs an
 //! inferred type or a body's call and name resolutions belongs to the HIR
-//! tier (`crates/vlie-analysis/src/hir`), so a body's inference result
+//! tier (`crates/analysis/vlie-analysis-hir-java/src/hir`), so a body's inference result
 //! doesn't reach `semantic_diagnostics`. This test reads the sources of the
 //! semantic tier and fails on a line that names `inference`, `infer_body`,
 //! `expr_type` or `implicit_receivers_at`, the entry points to an inference

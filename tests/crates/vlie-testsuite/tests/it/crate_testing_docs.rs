@@ -65,6 +65,8 @@ const REQUIRED: &[&str] = &[
     "vlie-workspace",
     "vlie-workspace-writes",
     "vlie-agent-setup",
+    "vlie-ide-symbol-search",
+    "vlie-ide-text-search",
     "vlied",
 ];
 

@@ -8,9 +8,6 @@ repository.workspace = true
 publish.workspace = true
 description = "Source text indexes and source path diagnostics for the Vlie platform"
 
-[package.metadata.vlie]
-test-tools = ["jdk", "kotlinc"]
-
 [lints]
 workspace = true
 

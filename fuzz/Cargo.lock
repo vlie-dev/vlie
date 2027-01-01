@@ -3725,7 +3725,7 @@ dependencies = [
  "vlie-hir-model",
  "vlie-hir-queries",
  "vlie-inference-context",
- "vlie-inference-functional",
+ "vlie-inference-receiver-lookup",
  "vlie-item-tree",
  "vlie-name-resolution",
  "vlie-salsa",

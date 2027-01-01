@@ -312,6 +312,7 @@ crates or fixtures is kept by hand.
   The jobs read the same archive and install only the tools of their own
   tests. `vlie-project-tests` is split into three jobs for its Gradle
   and Maven builds and one for Bazel, which prepares the Android tools.
+  `vlie-tests` splits the client integration tests over two jobs.
   The remaining `vlie-sync-dispatch` dispatcher tests run together, and
   `vlie-sync-gradle` splits its tests over two jobs.
 - **Gold fixtures** — the fixtures of `tests/diagnostics/` and
