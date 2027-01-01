@@ -12,7 +12,7 @@
 //! never a semantic or database value (REQ-0783).
 //!
 //! The crate opens no workspace and reads no file: its caller passes the
-//! script's text, a [`Snapshot`](vlie_script_execution::snapshot::Snapshot) and an [`Analysis`](vlie_script_execution::snapshot::Analysis). `vlie-script-api` owns
+//! script's text, a [`Snapshot`] and an [`Analysis`]. `vlie-script-api` owns
 //! the binding declarations and resources. `vlie-script-execution` owns each
 //! run's snapshot, limits, staged transactions and semantic gate.
 //!

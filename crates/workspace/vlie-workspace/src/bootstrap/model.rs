@@ -11,7 +11,7 @@ use super::*;
 /// different `sourceCompatibility`/`jvmTarget` values — see
 /// `project/specs/SPC-0180-target-language-versions.md` for how per-module
 /// detection results turn into per-file
-/// [`LanguageVersions`](vlie_salsa::LanguageVersions) overrides.
+/// [`LanguageVersions`] overrides.
 #[derive(Clone)]
 pub struct ModuleRoots {
     /// Build-tool identity of the module (`:byte-buddy-dep`, a Maven module

@@ -21,7 +21,6 @@ workspace = true
 [[bin]]
 name = "xtask-test-stub"
 path = "src/bin/xtask_test_stub.rs"
-doc = false
 test = false
 
 [dependencies]

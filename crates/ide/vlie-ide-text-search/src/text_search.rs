@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Text search (SPC-0270): every match of a regular expression
-//! across the files a [`SearchScope`](vlie_ide_symbol_queries::scope::SearchScope) names, answered from a trigram index.
+//! across the files a [`SearchScope`] names, answered from a trigram index.
 //!
 //! Each file's trigram set is a per-file index the workspace store persists.
 //! Each module joins its files' sets into postings from a trigram to a

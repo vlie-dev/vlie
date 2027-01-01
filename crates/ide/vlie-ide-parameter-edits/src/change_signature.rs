@@ -7,7 +7,7 @@
 //!
 //! An offer reads the declaration only. The calls are searched for when the
 //! editor applies the action, so one that can't be rewritten refuses there,
-//! with a [`Refusal`](vlie_ide_edit::code_action_api::Refusal) and no edit (REQ-1440).
+//! with a [`Refusal`] and no edit (REQ-1440).
 
 pub mod call;
 pub mod conflicts;

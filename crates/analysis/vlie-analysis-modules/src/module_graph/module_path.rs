@@ -6,9 +6,9 @@
 //!
 //! `module_path_modules` reads the module-path archives once per distinct
 //! module path, so every file of a compilation shares one map, and
-//! [`unnamed_module_resolved`] computes the unnamed module's root set and
-//! its closure over `requires` from the JDK's, the module path's and the
-//! workspace's descriptors.
+//! [`crate::module_graph::module_path::unnamed_module_resolved`] computes
+//! the unnamed module's root set and its closure over `requires` from the
+//! JDK's, the module path's and the workspace's descriptors.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

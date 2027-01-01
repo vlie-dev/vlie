@@ -3,7 +3,7 @@
 
 //! Kotlin integer-literal-type reduction and in-solver approximation.
 //!
-//! Keeps [`TypeKind::IntegerLiteral`](vlie_type_model::TypeKind::IntegerLiteral) unapproximated through reduction and
+//! Keeps [`TypeKind::IntegerLiteral`] unapproximated through reduction and
 //! incorporation (modeling its `Comparable<in ILT>` supertype without early
 //! default-type settling), and approximates it inside `KotlinPolicy::approximate`
 //! once a variable resolves: to a fitting proper upper bound (`Long`, `Byte`,

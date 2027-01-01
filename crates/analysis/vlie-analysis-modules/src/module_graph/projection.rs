@@ -14,10 +14,10 @@
 //! the unnamed module's those of the modules it resolves, and a descriptor's
 //! checks those of the modules it requires. A module no edge reaches is read
 //! only for its name and its packages, which say where a type belongs.
-//! [`file_graph`] keeps the directives of the modules the edges reach and
-//! clears every other module's, so the projection a file reads compares
-//! equal across a directive edit of a module it never reaches, and its
-//! checks keep their memo.
+//! [`crate::module_graph::projection::file_graph`] keeps the directives
+//! of the modules the edges reach and clears every other module's, so the
+//! projection a file reads compares equal across a directive edit of a
+//! module it never reaches, and its checks keep their memo.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

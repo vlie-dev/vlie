@@ -4,7 +4,7 @@
 //! Tracked flow queries and flow diagnostic checks.
 //!
 //! This crate materializes the structural and attributed flow stages of a HIR
-//! [`Body`](vlie_hir_queries::Body) as a basic-block [`Cfg`](vlie_cfg_model::cfg::Cfg) with read/write operations,
+//! [`Body`](vlie_hir_queries::Body) as a basic-block [`Cfg`] with read/write operations,
 //! then runs definite assignment, possible assignment, liveness and reachability.
 //! It also hosts the diagnostics query ([`flow_diagnostics`]). Smart casts are
 //! computed in `vlie-inference-bodies` during attribution; this crate consumes those flow
@@ -14,12 +14,12 @@
 //! ## Layout
 //!
 //! - [`cfg()`](vlie_cfg_model::builder::cfg) — synthetic Java body graph materialization.
-//! - [`solve`](vlie_cfg_model::dataflow::solve) / [`Analysis`](vlie_cfg_model::dataflow::Analysis) — the one forward/backward worklist solver
+//! - [`solve`] / [`Analysis`] — the one forward/backward worklist solver
 //!   every dataflow analysis runs on, over every block, dead code included.
-//! - [`definite_assignment`](vlie_cfg_model::definite_assignment::definite_assignment), [`final_write_violations`](vlie_cfg_model::definite_assignment::final_write_violations), [`liveness`](vlie_cfg_model::liveness::liveness) —
-//!   analyses over [`solve`](vlie_cfg_model::dataflow::solve); [`unreachable_code`](vlie_cfg_model::reachability::unreachable_code), [`never_run_exprs`](vlie_cfg_model::reachability::never_run_exprs) —
+//! - [`definite_assignment`], [`final_write_violations`], [`liveness`] —
+//!   analyses over [`solve`]; [`unreachable_code`], [`never_run_exprs`] —
 //!   graph walks.
-//! - [`Dominators`](vlie_cfg_model::dominators::Dominators) / [`SsaForm`](vlie_cfg_model::ssa::SsaForm) — dominator tree, dominance frontiers, and
+//! - [`Dominators`] / [`SsaForm`] — dominator tree, dominance frontiers, and
 //!   SSA construction (φ placement + renaming) for sparse def-use analyses.
 //! - [`flow_diagnostics`] / [`file_flow_diagnostics`] — the Salsa queries
 //!   that report every flow diagnostic of a body and of a file.

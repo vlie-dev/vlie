@@ -5,7 +5,7 @@
 //! (SPC-0240).
 //!
 //! A source file that two compilations compile, such as a module's `main`
-//! and its `test`, has one [`FileId`](vlie_core::FileId) view per compilation, and each view
+//! and its `test`, has one [`FileId`] view per compilation, and each view
 //! reports its own diagnostics. `vlie check` and the language server show
 //! the file once, so both merge the views here: a diagnostic every view
 //! reports appears once with no label, and one only some views report

@@ -6,7 +6,7 @@
 //!
 //! `textDocument/inlayHint` lists the hints in the requested range of the
 //! kinds the settings choose, each with its label parts and a
-//! [`ResolveData`](crate::resolve::ResolveData) naming the declaration each part shows.
+//! [`ResolveData`] naming the declaration each part shows.
 //! `inlayHint/resolve` fills each named part's location and the tooltip. A
 //! client that can't resolve the tooltip or a part's location gets both in
 //! the list (REQ-9938).

@@ -50,7 +50,7 @@ const RECLAIM: Duration = Duration::from_secs(5);
 const TRANSPORT_THREADS: usize = 2;
 
 /// Serves this user's clients until none has been connected for the idle
-/// time, and returns the process's exit code. [`launch`] starts the process
+/// time, and returns the process's exit code. [`launch()`] starts the process
 /// this runs in. `log_notice` is what its log had to say about the
 /// environment's filter.
 pub fn serve(

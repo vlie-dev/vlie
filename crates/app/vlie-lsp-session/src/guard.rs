@@ -9,7 +9,7 @@
 //! a thread takes it, so a saturated pool would hold the write up. Every
 //! snapshot handed to an analysis thread therefore waits in a [`vlie_lsp_scheduling::snapshots::Claim`]
 //! the thread takes it from when the run starts. Before a main-loop write
-//! that finds more than [`MAX_OUTSTANDING_SNAPSHOTS`](vlie_lsp_scheduling::snapshots::MAX_OUTSTANDING_SNAPSHOTS) live, the guard drops
+//! that finds more than [`MAX_OUTSTANDING_SNAPSHOTS`] live, the guard drops
 //! every snapshot no thread has claimed yet, and the write cancels the
 //! runs that did.
 //!

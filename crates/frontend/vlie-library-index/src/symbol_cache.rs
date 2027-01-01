@@ -4,8 +4,9 @@
 //! What the shared library cache keeps of an archive's classes beside its
 //! class index, each as one value of the `decl_index` table: the archive's
 //! [`LibrarySymbolIndex`] (SPC-0270, REQ-1322, REQ-7432) and its
-//! [`ClassReferences`](vlie_class_file::class_references::ClassReferences). The key holds the archive's content, target release
-//! and source set. The content hash leads it, so retiring an archive deletes
+//! [`vlie_class_file::class_references::ClassReferences`]. The key holds the
+//! archive's content, target release and source set. The content hash leads
+//! it, so retiring an archive deletes
 //! these values with its stubs and class indexes.
 
 use std::sync::Arc;

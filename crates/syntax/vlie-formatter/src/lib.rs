@@ -9,7 +9,7 @@
 //!
 //! `vlie-formatter` operates strictly outside Salsa (`SPC-0110`): callers pass
 //! either raw source text (via [`format_source`]) or an already-parsed
-//! [`SyntaxNode`](vlie_syntax::SyntaxNode) (via [`format_node_with_source`], [`format_range`], and
+//! [`SyntaxNode`] (via [`format_node_with_source`], [`format_range`], and
 //! [`line_indentation`]). Language-specific frontends lower the Java or Kotlin
 //! CST into a [`ir::FormatElement`] intermediate representation with lossless
 //! comment attachment (`REQ-1421`, `REQ-8203`) and verbatim `ERROR`/literal

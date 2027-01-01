@@ -14,7 +14,7 @@
 //! klib extensions, which is how a `commonMain` compilation reads its
 //! libraries.
 //!
-//! Each fragment class becomes a [`ClassStub`](vlie_binary_declarations::class_stub::ClassStub) with its kind, visibility,
+//! Each fragment class becomes a [`ClassStub`] with its kind, visibility,
 //! modality, type parameters, supertypes and members typed from Kotlin
 //! metadata alone, and the fragment's package declarations a file facade
 //! stub. Kotlin's function classes, which no fragment declares, are

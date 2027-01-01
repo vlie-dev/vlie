@@ -67,7 +67,7 @@ pub(super) fn has_toolchain_paths(root: &Path, options: &SyncOptions) -> bool {
 /// already installed rather than a download, which fails without a configured
 /// repository. The paths only add candidates to Gradle's own detection.
 ///
-/// A release from [`GradleRelease::TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY`] takes
+/// A release from `GradleRelease::TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY` takes
 /// them as a system property: it deprecates the project property, which fails
 /// a build running with `org.gradle.warning.mode=fail`. Older releases, and
 /// one of unknown version, read the project property only.

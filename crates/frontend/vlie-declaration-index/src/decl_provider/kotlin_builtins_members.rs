@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Member construction for modeled stdlib-less [`super::kotlin_builtins::KotlinBuiltinDecl`]
+//! Member construction for modeled stdlib-less [`crate::KotlinBuiltinDecl`]
 //! stand-ins (`kotlin.Any` and `kotlin.Unit`).
 
 use std::sync::Arc;

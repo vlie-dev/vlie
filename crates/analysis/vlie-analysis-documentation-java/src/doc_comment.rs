@@ -6,7 +6,7 @@
 //! class whose default constructor has none, a comment whose tags have no
 //! main description before them, and a parameter no `@param` documents.
 //!
-//! javac reads the declarations [`documented_declarations`](vlie_parse_queries::doc_comment::documented_declarations) lists. A method
+//! javac reads the declarations [`documented_declarations`] lists. A method
 //! that overrides another inherits its documentation, so none of the four is
 //! reported for it. A `///` Markdown comment counts as a comment, and its
 //! content isn't read yet. The `reference` group, J28023 to J28033, is

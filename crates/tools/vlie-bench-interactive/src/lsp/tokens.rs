@@ -10,7 +10,8 @@
 //! same text. Every request is timed to its last byte.
 //!
 //! A cold full request is also given the time of its computation alone,
-//! which the server logs under the answer's result id ([`LOG_FILTER`]).
+//! which the server logs under the answer's result id
+//! ([`crate::lsp::tokens::LOG_FILTER`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

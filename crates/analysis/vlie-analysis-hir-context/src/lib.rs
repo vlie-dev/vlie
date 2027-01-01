@@ -12,7 +12,7 @@
 //!
 //! This is **Layer 2** of the two-layer framework
 //! (`project/specs/SPC-0640-analysis-framework.md`): the
-//! model builders ([`function_body`](vlie_hir_queries::function_body), [`inference`](vlie_inference_bodies::inference)) run first and record facts;
+//! model builders ([`function_body`], [`inference`]) run first and record facts;
 //! this pass reads the finished, immutable model through the [`HirContext`]
 //! façade and produces diagnostics. One non-recursive, multiplexed walk
 //! ([`vlie_hir_queries::walk_body`]) drives every registered [`HirCheck`]. The
@@ -22,7 +22,7 @@
 //! not separate queries — multiplexing keeps the walk single while the query
 //! around it is the cache boundary.
 //!
-//! A check here reads only the finished [`InferenceResult`](vlie_hir_queries::InferenceResult), never the
+//! A check here reads only the finished [`InferenceResult`], never the
 //! inference walk's own tables, and runs only on a file where the
 //! configuration enables a diagnostic it reports, so a check left off costs
 //! no walk (ADR-0862).

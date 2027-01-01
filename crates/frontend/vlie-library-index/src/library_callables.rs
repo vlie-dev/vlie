@@ -6,7 +6,7 @@
 //! hold, and the erased receiver class of each extension.
 //!
 //! The table is part of the archive's
-//! [`LibrarySymbolIndex`](crate::LibrarySymbolIndex) and is stored with it.
+//! [`crate::LibrarySymbolIndex`] and is stored with it.
 //! Each facade and each receiver class is written once and named by its
 //! position, because one facade holds hundreds of declarations and a few
 //! receivers carry most extensions.

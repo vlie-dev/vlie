@@ -204,7 +204,7 @@ impl Wire {
         &self.seen
     }
 
-    /// The next message, failing the test after [`PATIENCE`].
+    /// The next message, failing the test after `PATIENCE`.
     pub async fn next(&mut self) -> Value {
         match tokio::time::timeout(PATIENCE, self.incoming.recv()).await {
             Ok(Some(message)) => message,
