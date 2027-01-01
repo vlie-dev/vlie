@@ -4,7 +4,7 @@
 #
 # `ci.yml` and `nightly.yml` call it once for the tests and the coverage of a
 # run. `build-and-test.yml` and `coverage.yml` call it when they run on their
-# own. A layer is a cache of its own: the program that runs the archived tests,
+# own. A layer is a cache of its own: the program that runs the unit tests,
 # the default JDK with the Kotlin libraries, and the JDKs of the gold tests.
 name: "Test: Environment"
 

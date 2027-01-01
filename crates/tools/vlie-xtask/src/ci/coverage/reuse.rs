@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Takes the reports of an earlier run, as the debug build is taken: the queue
-//! measures the commit that lands on `main`, and `main` uses its reports.
+//! measures the commit of each entry, and `main` takes its exact entry's reports.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -164,6 +164,10 @@ pub fn ensure_restorable(
     gold_inventory: &BTreeMap<String, BTreeSet<String>>,
 ) -> Result<()> {
     let report = read_report(directory)?.context("there is no report")?;
+    ensure!(
+        report.commit == plan.commit,
+        "the report is of another commit"
+    );
     ensure!(report.tree == plan.tree, "the report is of other content");
     ensure!(
         report.mode == Mode::Full && report.gold.is_some(),

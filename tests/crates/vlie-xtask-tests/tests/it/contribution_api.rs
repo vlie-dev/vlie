@@ -358,7 +358,7 @@ fn prepares_text_for_a_verified_workflow_update() {
     for path in [
         ".github/workflows/ci.yml",
         ".github/workflows/release.yaml",
-        ".github/actions/upload-files/action.yml",
+        ".github/actions/save-compiler-cache/action.yml",
     ] {
         let mut update = Update::new();
         update.file["filename"] = json!(path);

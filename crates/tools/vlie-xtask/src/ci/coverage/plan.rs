@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use clap::Args;
 use vlie_xtask_core::{actions, workspace::workspace_root};
 use vlie_xtask_verify::verify::coverage_plan::{self, Mode};
-use vlie_xtask_verify::verify::jobs::TestList;
 
 #[derive(Args)]
 pub(super) struct PlanArgs {
@@ -17,9 +16,6 @@ pub(super) struct PlanArgs {
     /// changes, and `full` everything.
     #[arg(long, env = "MODE")]
     mode: Mode,
-    /// Exact JSON from nextest list.
-    #[arg(long)]
-    tests: PathBuf,
     /// The file for the plan.
     #[arg(long)]
     out: PathBuf,
@@ -27,10 +23,16 @@ pub(super) struct PlanArgs {
 
 pub(super) fn run(args: &PlanArgs) -> Result<()> {
     let root = workspace_root()?;
-    let list: TestList = serde_json::from_slice(&std::fs::read(&args.tests)?)?;
-    let plan = coverage_plan::from_test_list(&root, args.mode, &list)?;
+    let plan = coverage_plan::from_workspace(&root, args.mode)?;
     std::fs::write(&args.out, serde_json::to_string_pretty(&plan)?)
         .with_context(|| format!("writing {}", args.out.display()))?;
     actions::output("tree", &plan.tree)?;
-    actions::output("jobs", &serde_json::to_string(&plan.jobs)?)
+    let matrix: Vec<_> = plan.jobs.iter().enumerate().map(|(index, job)| {
+        serde_json::json!({
+            "name": job.name, "part": format!("coverage-part-{index}"),
+            "mise": job.mise, "sync": job.sync, "tools": job.tools,
+            "kind": if matches!(job.work, coverage_plan::Work::Unit { .. }) { "unit" } else { "gold" },
+        })
+    }).collect();
+    actions::output("jobs", &serde_json::to_string(&matrix)?)
 }

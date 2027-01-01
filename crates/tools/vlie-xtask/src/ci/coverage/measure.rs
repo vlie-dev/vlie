@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Builds instrumented test executables once and runs the plan from them.
+//! Builds each job's instrumented tests and measures their single run.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -14,11 +14,11 @@ use super::export;
 use super::model::{Files, Measured, Part};
 use super::source::Counted;
 use crate::ci::exact_build::Built;
-use vlie_xtask_core::{actions, workspace::workspace_root};
+use vlie_xtask_core::workspace::workspace_root;
 use vlie_xtask_verify::verify::TESTSUITE;
-use vlie_xtask_verify::verify::coverage_plan::{self, Job, Mode, Plan, Suite, Work, fixtures};
+use vlie_xtask_verify::verify::coverage_plan::{Job, Plan, Suite, Work, fixtures};
 use vlie_xtask_verify::verify::graph::WorkspaceGraph;
-use vlie_xtask_verify::verify::jobs::TestList;
+use vlie_xtask_verify::verify::jobs::{TestList, subjects};
 
 /// The nextest profile of the unit tests.
 const PROFILE: &str = "coverage";
@@ -31,9 +31,6 @@ pub struct MeasureArgs {
     /// The name of the job of the plan.
     #[arg(long, env = "COVERAGE_JOB")]
     job: String,
-    /// The directory containing the shared instrumented build.
-    #[arg(long)]
-    archive: PathBuf,
     /// Written as soon as the required tests pass, before coverage export.
     #[arg(long)]
     verdict: Option<PathBuf>,
@@ -61,7 +58,6 @@ pub fn run(args: &MeasureArgs) -> Result<()> {
             &plan,
             job,
             &counted,
-            &args.archive,
             &args.out,
             args.verdict.as_deref(),
         ),
@@ -70,198 +66,39 @@ pub fn run(args: &MeasureArgs) -> Result<()> {
             &plan,
             job,
             &counted,
-            &args.archive,
             &args.out,
             args.verdict.as_deref(),
         ),
     }
 }
 
-#[derive(Args)]
-pub struct BuildArgs {
-    /// The exact plan for the jobs that will consume this build (written when mode is supplied).
-    #[arg(long)]
-    plan: PathBuf,
-    /// Plan the required test run from the actual archived tests.
-    #[arg(long)]
-    mode: Option<Mode>,
-    /// Precompile the workspace without archiving or running tests.
-    #[arg(long)]
-    warm_only: bool,
-    /// Directory for the instrumented archive and its supporting programs.
-    #[arg(long)]
-    out: PathBuf,
-}
-
-/// Build the instrumented workspace once, then archive only the executables
-/// each planned job reads. The archive commands use the same Cargo inputs,
-/// so Cargo reuses the already compiled workspace rather than rebuilding it.
-pub fn build(args: &BuildArgs) -> Result<()> {
-    let root = workspace_root()?;
-    std::fs::create_dir_all(&args.out)?;
-    let graph = WorkspaceGraph::load(&root)?;
-    let environment = coverage_environment(&root)?;
-    let cargo = || {
-        let mut command = Command::new("cargo");
-        command.current_dir(&root).envs(&environment);
-        command
-    };
-    let mut command = cargo();
-    command.args([
-        "test",
-        "--locked",
-        "--workspace",
-        "--no-run",
-        "--message-format=json-render-diagnostics",
-    ]);
-    let output = captured(command, "building the instrumented workspace")?;
-    if args.warm_only {
-        return Ok(());
-    }
-    let mut built = Built::parse(&output)?;
-    let mut list_command = cargo();
-    list_command.args([
-        "nextest",
-        "list",
-        "--locked",
-        "--workspace",
-        "--message-format",
-        "json",
-    ]);
-    let list: TestList =
-        serde_json::from_slice(&captured(list_command, "listing the exact tests")?)?;
-    let mut plan = match args.mode {
-        Some(mode) => coverage_plan::from_test_list(&root, mode, &list)?,
-        None => read_plan(&args.plan)?,
-    };
-    super::ensure_checked_out(&plan)?;
-    let mut programs = BTreeMap::new();
-    for job in &plan.jobs {
-        if let Work::Unit { crates } = &job.work {
-            for krate in crates {
-                programs.extend(graph.test_programs(krate)?);
-            }
-        }
-    }
-    let packages: BTreeSet<_> = programs
-        .iter()
-        .filter(|(name, _)| !built.programs.contains_key(**name))
-        .map(|(_, package)| *package)
-        .collect();
-    if !packages.is_empty() {
-        let mut command = cargo();
-        command.args([
-            "build",
-            "--locked",
-            "--bins",
-            "--message-format=json-render-diagnostics",
-        ]);
-        for package in packages {
-            command.args(["-p", package]);
-        }
-        built.extend(Built::parse(&captured(
-            command,
-            "building the instrumented fixture programs",
-        )?)?);
-    }
-    let mut archived = BTreeSet::new();
-    for (index, job) in plan.jobs.iter_mut().enumerate() {
-        if job.archive.is_empty() {
-            job.archive = if matches!(job.work, Work::Unit { .. }) {
-                format!("coverage-unit-{index}")
-            } else {
-                "coverage-gold-build".to_owned()
-            };
-        }
-        if let Work::Unit { crates } = &job.work {
-            if !archived.insert(job.archive.clone()) {
-                continue;
-            }
-            let scratch = tempfile::tempdir()?;
-            let archive = scratch.path().join("tests.tar.zst");
-            let filter = package_filter(crates);
-            let mut command = cargo();
-            command
-                .args([
-                    "nextest",
-                    "archive",
-                    "--locked",
-                    "--workspace",
-                    "--filterset",
-                    &filter,
-                    "--archive-file",
-                ])
-                .arg(&archive);
-            succeed(command, "archiving the already-built job tests")?;
-            let directory = scratch.path().join("programs");
-            std::fs::create_dir_all(&directory)?;
-            let mut names = BTreeSet::new();
-            for krate in crates {
-                names.extend(graph.test_programs(krate)?.into_keys());
-            }
-            for name in names {
-                let path = built
-                    .programs
-                    .get(name)
-                    .with_context(|| format!("missing instrumented program {name}"))?;
-                std::fs::copy(path, directory.join(name))?;
-            }
-            pack(
-                scratch.path(),
-                &args.out.join(format!("{}.tar.zst", job.archive)),
-            )?;
-        }
-    }
-    if plan
-        .jobs
-        .iter()
-        .any(|job| matches!(job.work, Work::Gold { .. }))
-    {
-        let scratch = tempfile::tempdir()?;
-        for name in ["diagnostics", "layers"] {
-            let path = built
-                .runners
-                .get(name)
-                .with_context(|| format!("missing gold runner {name}"))?;
-            std::fs::copy(path, scratch.path().join(name))?;
-        }
-        pack(
-            scratch.path(),
-            &args.out.join("coverage-gold-build.tar.zst"),
-        )?;
-    }
-    std::fs::write(&args.plan, serde_json::to_string_pretty(&plan)?)?;
-    let matrix: Vec<_> = plan
-        .jobs
-        .iter()
-        .enumerate()
-        .map(|(index, job)| {
-            serde_json::json!({
-                "name": job.name, "archive": job.archive, "part": format!("coverage-part-{index}"),
-                "mise": job.mise, "sync": job.sync, "tools": job.tools,
-            })
-        })
-        .collect();
-    actions::output("jobs", &serde_json::to_string(&matrix)?)?;
-    actions::output("tree", &plan.tree)?;
-    Ok(())
-}
-
 /// The flags and target directory cargo-llvm-cov uses, also for fixture
 /// programs built with ordinary Cargo commands.
 fn coverage_environment(root: &Path) -> Result<BTreeMap<String, String>> {
+    // No earlier job has created the coverage target in this checkout.
+    std::fs::create_dir_all(root.join("target/llvm-cov-target"))?;
     let mut command = Command::new("bash");
     command.args(["-c", "set -euo pipefail; coverage_env=$(cargo llvm-cov show-env --sh --remap-path-prefix); eval \"$coverage_env\"; env -0"]).current_dir(root);
     let bytes = captured(command, "reading the instrumented build environment")?;
     let text = String::from_utf8(bytes)?;
-    Ok(text
+    let environment: BTreeMap<String, String> = text
         .split('\0')
         .filter_map(|entry| {
             entry
                 .split_once('=')
                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
         })
-        .collect())
+        .collect();
+    // Honor an explicitly configured target or profile directory as well.
+    if let Some(target) = environment.get("CARGO_TARGET_DIR") {
+        std::fs::create_dir_all(root.join(target))?;
+    }
+    if let Some(profile) = environment.get("LLVM_PROFILE_FILE")
+        && let Some(parent) = Path::new(profile).parent()
+    {
+        std::fs::create_dir_all(root.join(parent))?;
+    }
+    Ok(environment)
 }
 
 fn captured(mut command: Command, what: &str) -> Result<Vec<u8>> {
@@ -271,17 +108,6 @@ fn captured(mut command: Command, what: &str) -> Result<Vec<u8>> {
         .with_context(|| format!("running {what}"))?;
     ensure!(output.status.success(), "{what} failed");
     Ok(output.stdout)
-}
-
-fn pack(directory: &Path, output: &Path) -> Result<()> {
-    let mut command = Command::new("tar");
-    command
-        .args(["--zstd", "-cf"])
-        .arg(output)
-        .arg("-C")
-        .arg(directory)
-        .arg(".");
-    succeed(command, "packing the job executables")
 }
 
 fn package_filter(crates: &[String]) -> String {
@@ -315,24 +141,143 @@ fn succeed(mut command: Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// Run the selected tests using the instrumented archive and the same source
-/// checkout. The archive fixes the features and binaries of the shared build.
-pub fn nextest(root: &Path, archive: &Path, filter: &str) -> Command {
-    let mut command = llvm_cov(root);
-    command.args([
+/// Add the exact Cargo package roots to a test compilation or run.
+fn packages(command: &mut Command, crates: &[String]) {
+    for krate in crates {
+        command.args(["-p", krate]);
+    }
+}
+
+/// The testsuite has two separate gold harnesses. Select all ordinary targets
+/// explicitly in its unit job so Cargo never compiles either gold runner there.
+fn unit_targets(command: &mut Command, graph: &WorkspaceGraph, crates: &[String]) {
+    if !crates.iter().any(|krate| krate == TESTSUITE) {
+        return;
+    }
+    command.args(["--lib", "--bins"]);
+    let targets: BTreeSet<_> = crates
+        .iter()
+        .flat_map(|krate| graph.integration_targets.get(krate).into_iter().flatten())
+        .collect();
+    for target in targets {
+        command.args(["--test", target]);
+    }
+}
+
+/// The job's unfiltered nextest inventory, excluding the default-filtered
+/// gold runners and ignored tests. This compiles just its own test packages.
+pub fn nextest_list(root: &Path, crates: &[String]) -> Command {
+    let mut command = Command::new("cargo");
+    command.current_dir(root).args([
         "nextest",
-        "--no-report",
+        "list",
+        "--locked",
+        "--profile",
+        PROFILE,
+        "--message-format",
+        "json",
+    ]);
+    packages(&mut command, crates);
+    command
+}
+
+/// Run only this job's packages and filter, using the same instrumented
+/// environment as its listing, so Cargo reuses the already built tests.
+pub fn nextest(root: &Path, crates: &[String], filter: &str) -> Command {
+    let mut command = Command::new("cargo");
+    command.current_dir(root).args([
+        "nextest",
+        "run",
+        "--locked",
         "--profile",
         PROFILE,
         "--no-tests=fail",
-        "--remap-path-prefix",
-        "--workspace-remap",
     ]);
-    command.arg(root).arg("--archive-file").arg(archive);
+    packages(&mut command, crates);
     command.args(["--filterset", filter]);
-    command.env("LLVM_PROFILE_FILE_NAME", "unit-%p-%m.profraw");
-    command.env("VLIE_TEST_EXACT_ARCHIVE", "1");
+    command.env("VLIE_TEST_EXACT_BUILD", "1");
     command
+}
+
+/// The test identities owed by this job. Each locally built test must have
+/// exactly one configured subject, even when its package has several jobs.
+pub fn expected_unit_tests(
+    root: &Path,
+    graph: &WorkspaceGraph,
+    job: &Job,
+    list: &TestList,
+) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let Work::Unit { crates } = &job.work else {
+        anyhow::bail!("{} is no unit job", job.name);
+    };
+    let selected: BTreeSet<_> = crates.iter().cloned().collect();
+    let listed: BTreeSet<_> = list.crates().into_keys().map(str::to_owned).collect();
+    ensure!(
+        listed == selected,
+        "the local inventory has packages {listed:?}, expected {selected:?}"
+    );
+    let jobs = subjects::jobs(root, list, graph, &selected)?;
+    let actual = jobs
+        .into_iter()
+        .find(|candidate| candidate.name == job.name)
+        .with_context(|| format!("{} has no runnable test", job.name))?;
+    ensure!(
+        actual.filter == job.filter && actual.partition == job.partition,
+        "{} has a different filter from the configured subject",
+        job.name
+    );
+    ensure!(
+        actual.test_ids.keys().cloned().collect::<BTreeSet<_>>() == selected,
+        "{} has a package without a runnable test",
+        job.name
+    );
+    Ok(actual.test_ids)
+}
+
+/// Build precisely the external executable targets declared by these tests.
+/// They use the same coverage flags so executions in subprocesses contribute
+/// to the unit report.
+fn fixture_programs(
+    root: &Path,
+    graph: &WorkspaceGraph,
+    crates: &[String],
+    environment: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, PathBuf>> {
+    let mut required = BTreeMap::<String, BTreeSet<String>>::new();
+    for krate in crates {
+        for (name, owner) in graph.test_programs(krate)? {
+            required
+                .entry(owner.to_owned())
+                .or_default()
+                .insert(name.to_owned());
+        }
+    }
+    let mut programs = BTreeMap::new();
+    for (owner, names) in required {
+        let mut command = Command::new("cargo");
+        command.current_dir(root).envs(environment).args([
+            "build",
+            "--locked",
+            "-p",
+            &owner,
+            "--message-format=json-render-diagnostics",
+        ]);
+        for name in &names {
+            command.args(["--bin", name]);
+        }
+        let built = Built::parse(&captured(
+            command,
+            "building the instrumented fixture programs",
+        )?)?;
+        for name in names {
+            let path = built
+                .programs
+                .get(&name)
+                .with_context(|| format!("missing instrumented program {name}"))?;
+            programs.insert(name, path.clone());
+        }
+    }
+    Ok(programs)
 }
 
 /// The external programs of a test crate are outside its instrumented
@@ -352,13 +297,7 @@ fn clean(root: &Path) -> Result<()> {
 }
 
 /// The counted files of the packages, as the last runs covered them.
-fn report(
-    root: &Path,
-    counted: &Counted,
-    scratch: &Path,
-    archive: Option<&Path>,
-    objects: &[PathBuf],
-) -> Result<Files> {
+fn report(root: &Path, counted: &Counted, scratch: &Path, objects: &[PathBuf]) -> Result<Files> {
     for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
         let mut command = llvm_cov(root);
         command.args([
@@ -371,9 +310,6 @@ fn report(
             "--output-path",
         ]);
         command.arg(scratch.join(file));
-        if let Some(archive) = archive {
-            command.arg("--nextest-archive-file").arg(archive);
-        }
         for object in objects {
             command.arg("--object").arg(object);
         }
@@ -435,7 +371,7 @@ pub fn junit_path(root: &Path) -> Result<PathBuf> {
     Ok(root.join(store).join(PROFILE).join(file))
 }
 
-/// Reads a shared archive's results and requires at least one test from
+/// Reads the local test results and requires at least one test from
 /// each unpartitioned package known to provide tests.
 pub fn read_unit_times(
     junit: &Path,
@@ -535,7 +471,6 @@ fn unit(
     plan: &Plan,
     job: &Job,
     counted: &Counted,
-    archive: &Path,
     out: &Path,
     verdict: Option<&Path>,
 ) -> Result<()> {
@@ -544,30 +479,35 @@ fn unit(
     };
     let scratch = tempfile::tempdir().context("creating a folder")?;
     let junit = junit_path(root)?;
+    std::fs::create_dir_all(
+        junit
+            .parent()
+            .context("JUnit report has no parent directory")?,
+    )?;
     let graph = WorkspaceGraph::load(root)?;
     let mut filter = package_filter(crates);
     if !job.filter.is_empty() {
         filter = format!("({filter}) and ({})", job.filter);
     }
-    let archive_file = archive.join("tests.tar.zst");
-    let mut command = nextest(root, &archive_file, &filter);
+    let environment = coverage_environment(root)?;
+    clean(root)?;
+    let mut listing = nextest_list(root, crates);
+    unit_targets(&mut listing, &graph, crates);
+    listing.envs(&environment);
+    let list: TestList = serde_json::from_slice(&captured(listing, "listing this job's tests")?)?;
+    let expected = expected_unit_tests(root, &graph, job, &list)?;
+    let programs = fixture_programs(root, &graph, crates, &environment)?;
+    let mut command = nextest(root, crates, &filter);
+    unit_targets(&mut command, &graph, crates);
+    command.envs(&environment);
     if !job.partition.is_empty() {
         command.args(["--partition", &job.partition]);
     }
-    let mut programs = BTreeMap::new();
-    for krate in crates {
-        for (name, _) in graph.test_programs(krate)? {
-            let path = archive.join("programs").join(name);
-            ensure!(path.is_file(), "the shared build has no {name}");
-            programs.insert(name.to_owned(), path);
-        }
-    }
     test_program_environment(&mut command, &programs);
-    clean(root)?;
     if junit.is_file() {
         std::fs::remove_file(&junit)?;
     }
-    succeed(command, "running the archived unit tests")?;
+    succeed(command, "running this job's instrumented unit tests")?;
     let required = if job.partition.is_empty() && job.filter.is_empty() {
         crates
             .iter()
@@ -587,7 +527,7 @@ fn unit(
         Err(error) => return Err(error.into()),
     };
     ensure!(
-        test_ids == job.test_ids,
+        test_ids == expected,
         "executed test IDs differ from the planned job {}",
         job.name
     );
@@ -600,7 +540,6 @@ fn unit(
             root,
             counted,
             scratch.path(),
-            Some(&archive_file),
             &programs.values().cloned().collect::<Vec<_>>(),
         )?
     } else {
@@ -663,7 +602,6 @@ fn gold(
     plan: &Plan,
     job: &Job,
     counted: &Counted,
-    archive: &Path,
     out: &Path,
     verdict: Option<&Path>,
 ) -> Result<()> {
@@ -689,18 +627,35 @@ fn gold(
     };
     ensure!(!share.is_empty(), "{} has no fixture", job.name);
     let scratch = tempfile::tempdir().context("creating a folder")?;
+    let environment = coverage_environment(root)?;
     clean(root)?;
-    let runner = archive.join(if suite == Suite::Layers {
+    let name = if suite == Suite::Layers {
         "layers"
     } else {
         "diagnostics"
-    });
-    let target = root.join("target/llvm-cov-target");
-    std::fs::create_dir_all(&target)?;
+    };
+    let mut build = Command::new("cargo");
+    build.current_dir(root).envs(&environment).args([
+        "test",
+        "--locked",
+        "-p",
+        TESTSUITE,
+        "--test",
+        name,
+        "--no-run",
+        "--message-format=json-render-diagnostics",
+    ]);
+    let built = Built::parse(&captured(
+        build,
+        "building this job's instrumented gold harness",
+    )?)?;
+    let runner = built
+        .runners
+        .get(name)
+        .with_context(|| format!("missing gold runner {name}"))?
+        .clone();
     let mut command = Command::new(&runner);
-    command
-        .current_dir(root)
-        .env("LLVM_PROFILE_FILE", target.join("gold-%p-%m.profraw"));
+    command.current_dir(root).envs(&environment);
     if suite == Suite::Layers {
         for other in ["java", "kotlin"].iter().filter(|other| *other != language) {
             command.args(["--skip", &format!("/{other}/")]);
@@ -713,11 +668,11 @@ fn gold(
     if !job.edits.is_empty() {
         command.env("VLIE_GOLD_EDITS", &job.edits);
     }
-    succeed(command, "running the archived gold harness")?;
+    succeed(command, "running this job’s instrumented gold harness")?;
     if let Some(path) = verdict {
         std::fs::write(path, "passed\n")?;
     }
-    let mut files = report(root, counted, scratch.path(), None, &[runner])?;
+    let mut files = report(root, counted, scratch.path(), &[runner])?;
     files.retain(|path, _| {
         crate_of(plan, path)
             .and_then(|krate| plan.crates.get(krate))

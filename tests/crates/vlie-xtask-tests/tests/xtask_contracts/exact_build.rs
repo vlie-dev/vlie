@@ -33,11 +33,37 @@ mod cases {
         let main = current("push", "refs/heads/main", "main");
         assert!(main.trusts(&earlier("merge_group", "gh-readonly-queue/main/pr-1")));
         for event in ["push", "schedule", "workflow_dispatch"] {
-            assert!(main.trusts(&earlier(event, "main")), "{event}");
+            assert!(!main.trusts(&earlier(event, "main")), "{event}");
             assert!(!main.trusts(&earlier(event, "topic")), "{event}");
         }
         // A fork can name its branch `main`.
         assert!(!main.trusts(&earlier("pull_request", "main")));
+        let mut adjacent = earlier("merge_group", "gh-readonly-queue/main/pr-2");
+        adjacent["head_sha"] = json!("next");
+        assert!(!main.trusts(&adjacent));
+        adjacent["head_sha"] = json!("sha");
+        adjacent["head_repository"]["id"] = json!(7);
+        assert!(!main.trusts(&adjacent));
+        assert!(
+            !main
+                .accepts(main.run, || panic!("the push is not a merge group"))
+                .unwrap()
+        );
+
+        for event in ["schedule", "workflow_dispatch"] {
+            let main = current(event, "refs/heads/main", "main");
+            assert!(main.trusts(&earlier("merge_group", "gh-readonly-queue/main/pr-1")));
+            for previous in ["push", "schedule", "workflow_dispatch"] {
+                assert!(
+                    main.trusts(&earlier(previous, "main")),
+                    "{event}: {previous}"
+                );
+            }
+            assert!(
+                main.accepts(main.run, || panic!("this is the current run"))
+                    .unwrap()
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,63 @@
+name: Share compiler cache delta
+description: Publish only new objects after the build and report compiler-cache use
+inputs:
+  family:
+    description: Compiler cache family (debug or coverage)
+    required: true
+  subject:
+    description: Unique compiling job subject within the run
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Compiler cache statistics
+      id: stats
+      if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' && env.SCCACHE_DIR != '' }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        {
+          echo '### Compiler cache (rustc calls)'
+          echo '```'
+          "$RUSTC_WRAPPER" --show-stats || true
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        "$RUSTC_WRAPPER" --show-stats --stats-format json > "$RUNNER_TEMP/cache-use.json"
+        echo "ready=true" >> "$GITHUB_OUTPUT"
+    - name: Upload compiler cache statistics
+      if: steps.stats.outputs.ready == 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: cache-use-${{ inputs.subject }}
+        path: ${{ runner.temp }}/cache-use.json
+        overwrite: true
+        if-no-files-found: warn
+        retention-days: 1
+    - name: Collect new compiler-cache entries
+      id: delta
+      if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' && env.SCCACHE_DIR != '' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        SUBJECT: ${{ inputs.subject }}
+      run: |
+        "$RUSTC_WRAPPER" --stop-server || true
+        directory=$(mktemp -d "$RUNNER_TEMP/compiler-cache-delta.XXXXXX")
+        "$VLIE_XTASK" ci compiler-cache delta --family "$FAMILY" \
+          --subject "$SUBJECT" --cache "$SCCACHE_DIR" \
+          --baseline "$RUNNER_TEMP/sccache-baseline.json" \
+          --limit "$VLIE_COMPILER_CACHE_BYTES" --out "$directory"
+        echo "directory=$directory" >> "$GITHUB_OUTPUT"
+    - name: Publish new compiler-cache entries
+      if: steps.delta.outputs.name != '' && steps.delta.outputs.directory != ''
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.delta.outputs.name }}
+        path: ${{ steps.delta.outputs.directory }}
+        overwrite: true
+        retention-days: 1
+        if-no-files-found: warn
+        compression-level: 0

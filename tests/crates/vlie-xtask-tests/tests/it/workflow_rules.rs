@@ -220,6 +220,8 @@ fn retention(name: &str) -> Option<&'static [u64]> {
                 "${{ steps.exact.outputs.name }}",
                 "cache-use-",
                 "compiler-subjects",
+                "compiler-cache-delta-v1-",
+                "${{ steps.delta.outputs.name }}",
                 "release-binaries-",
             ],
         ),
@@ -305,11 +307,24 @@ fn an_upload_replaces_its_artifact_and_says_how_long_it_is_kept() -> Result<()> 
         }
         problems
     })?;
-    // The action that uploads the instrumented archives of the test subjects.
-    let upload = ".github/actions/upload-files/upload.mjs";
-    let upload = fs::read_to_string(repo_root()?.join(upload))?;
-    assert!(upload.contains("retentionDays: 1 "), "{upload}");
-    assert!(upload.contains("deleteArtifact(name)"), "{upload}");
+    // The compiler objects use the same artifact policy as other uploads.
+    let upload = ".github/actions/save-compiler-cache/action.yml";
+    let action: Value = oneyaml::from_str(&fs::read_to_string(repo_root()?.join(upload))?)?;
+    let uploads = action["runs"]["steps"]
+        .as_array()
+        .context("cache delta steps")?;
+    let delta = uploads
+        .iter()
+        .find(|step| step["with"]["name"] == "${{ steps.delta.outputs.name }}")
+        .context("compiler cache delta upload")?;
+    assert!(
+        delta["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("actions/upload-artifact@"))
+    );
+    assert_eq!(delta["with"]["name"], "${{ steps.delta.outputs.name }}");
+    assert_eq!(delta["with"]["retention-days"], 1);
+    assert_eq!(delta["with"]["overwrite"], true);
     Ok(())
 }
 
@@ -563,7 +578,7 @@ fn a_job_has_a_name_that_reads_well_behind_its_caller() -> Result<()> {
             let pipeline = ["ci.yml", "nightly.yml"]
                 .iter()
                 .any(|file| definition.path.ends_with(&format!("/{file}")));
-            if pipeline && id != "warm-compiler-cache" {
+            if pipeline {
                 let known = *pipelines.entry(called).or_insert(name);
                 assert_eq!(known, name, "{place}");
             }
@@ -782,7 +797,7 @@ fn only_main_saves_caches() -> Result<()> {
         }
         if step.uses("Swatinem/rust-cache") {
             let save = &step.value["with"]["save-if"];
-            if !save.to_string().contains("refs/heads/main") {
+            if save != false && save != "false" && !save.to_string().contains("refs/heads/main") {
                 problems.push("rust-cache saves everywhere".to_owned());
             }
         }
@@ -855,10 +870,10 @@ fn the_run_reports_download_the_coverage_reports_by_name() -> Result<()> {
     Ok(())
 }
 
-/// The report is advisory; the required verdict runs the shared instrumented
-/// archives. Both consume exactly the same test results.
+/// The report is advisory. The required verdict and coverage figures come
+/// from the same subject test runs.
 #[test]
-fn coverage_report_is_advisory_and_the_verdict_uses_shared_archives() -> Result<()> {
+fn coverage_report_is_advisory_and_the_verdict_uses_subject_parts() -> Result<()> {
     let definitions = definitions()?;
     let find = |path: &str| {
         definitions
@@ -898,9 +913,32 @@ fn coverage_report_is_advisory_and_the_verdict_uses_shared_archives() -> Result<
             .context("coverage result condition")?
             .contains("!inputs.measure-only")
     );
-    assert!(coverage.steps().iter().any(|step| {
-        step.text("uses") == "./.github/actions/upload-files"
-            && step.value["with"]["directory"] == "${{ runner.temp }}/coverage-build"
+    let measure = &coverage.value["jobs"]["measure"];
+    let measure_steps = measure["steps"].as_array().context("measure steps")?;
+    let verdict = measure_steps
+        .iter()
+        .find(|step| step["name"] == "Verify the test verdict")
+        .context("required verdict")?;
+    assert_eq!(
+        verdict["run"],
+        "test \"$(cat \"$RUNNER_TEMP/test-verdict\")\" = passed"
+    );
+    assert_eq!(verdict["if"], "${{ always() && !cancelled() }}");
+    let report_steps = report["steps"].as_array().context("report steps")?;
+    assert!(
+        report_steps
+            .iter()
+            .any(|step| step["with"]["name"] == "coverage-plan")
+    );
+    assert!(
+        report_steps
+            .iter()
+            .any(|step| step["with"]["pattern"] == "coverage-part-*")
+    );
+    assert!(report_steps.iter().all(|step| {
+        step["run"]
+            .as_str()
+            .is_none_or(|run| !run.contains("ci:coverage measure") && !run.contains("cargo "))
     }));
     let uploads: BTreeSet<_> = coverage
         .steps()

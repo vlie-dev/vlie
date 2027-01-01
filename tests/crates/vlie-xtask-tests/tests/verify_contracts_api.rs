@@ -7,8 +7,6 @@ use vlie_test_support as _;
 
 #[path = "verify_contracts/accessors.rs"]
 mod accessors;
-#[path = "verify_contracts/archives.rs"]
-mod archives;
 #[path = "verify_contracts/changes.rs"]
 mod changes;
 #[path = "verify_contracts/check_jobs.rs"]
@@ -19,6 +17,8 @@ mod codegen;
 mod editor_protocol;
 #[path = "verify_contracts/emit.rs"]
 mod emit;
+#[path = "verify_contracts/fixture_programs.rs"]
+mod fixture_programs;
 #[path = "verify_contracts/graph.rs"]
 mod graph;
 #[path = "verify_contracts/jobs.rs"]

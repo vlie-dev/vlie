@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! CI selection, archived tests and coverage, and nightly workflow contracts.
+//! CI selection, test jobs and coverage, and nightly workflow contracts.
 
 use vlie_test_support as _;
 
@@ -9,6 +9,8 @@ use vlie_test_support as _;
 mod caches;
 #[path = "xtask_contracts/ci_select.rs"]
 mod ci_select;
+#[path = "xtask_contracts/compiler_cache.rs"]
+mod compiler_cache;
 #[path = "xtask_contracts/coverage_combine.rs"]
 mod coverage_combine;
 #[path = "xtask_contracts/coverage_comparison.rs"]
@@ -54,5 +56,3 @@ mod nightly_track;
 mod oracle;
 #[path = "xtask_contracts/prepare_env.rs"]
 mod prepare_env;
-#[path = "xtask_contracts/test_crates.rs"]
-mod test_crates;

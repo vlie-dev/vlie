@@ -7,6 +7,7 @@
 //! is a subcommand here, which the workflow runs as the `mise` task `ci:<name>`.
 
 pub mod caches;
+pub mod compiler_cache;
 pub mod coverage;
 pub mod exact_build;
 pub mod fuzz;
@@ -16,7 +17,6 @@ pub mod job_durations;
 pub mod oracle;
 pub mod prepare_env;
 pub mod select;
-pub mod test_crates;
 
 use std::process::ExitCode;
 
@@ -39,13 +39,13 @@ enum CiCommand {
     ExactBuild(exact_build::ExactBuildArgs),
     /// Delete the caches of `main` that newer ones replace.
     RetireCaches(caches::RetireCachesArgs),
+    /// Share compiled objects between trusted and current-run builds.
+    CompilerCache(compiler_cache::CompilerCacheArgs),
     /// Fail unless every selected job of the run succeeded.
     VerifyGate(gate::VerifyGateArgs),
     /// Collect what the test jobs share: nextest, the JDKs, and the Kotlin
     /// libraries.
     PrepareEnv(prepare_env::PrepareEnvArgs),
-    /// Run the archived tests of the crates of one job.
-    TestCrates(test_crates::TestCratesArgs),
     /// Prepare the project that the determinism check reads.
     PrepareHikaricp(hikaricp::PrepareHikaricpArgs),
     /// Collect the seeds of a fuzz target, or minimize its corpus.
@@ -65,9 +65,9 @@ pub fn run(args: CiArgs) -> Result<ExitCode> {
         CiCommand::Select(args) => select::run(&args)?,
         CiCommand::ExactBuild(args) => exact_build::run(&args)?,
         CiCommand::RetireCaches(args) => caches::run(&args)?,
+        CiCommand::CompilerCache(args) => compiler_cache::run(&args)?,
         CiCommand::VerifyGate(args) => return gate::run(&args),
         CiCommand::PrepareEnv(args) => prepare_env::run(&args)?,
-        CiCommand::TestCrates(args) => return test_crates::run(&args),
         CiCommand::PrepareHikaricp(args) => hikaricp::run(&args)?,
         CiCommand::Fuzz(args) => fuzz::run(&args)?,
         CiCommand::OracleMatrix(args) => oracle::run(&args)?,

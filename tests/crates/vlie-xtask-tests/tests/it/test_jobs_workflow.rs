@@ -17,7 +17,6 @@ const TESTS: &str = ".github/workflows/build-and-test.yml";
 const COVERAGE: &str = ".github/workflows/coverage.yml";
 const ENVIRONMENT: &str = ".github/workflows/test-environment.yml";
 const BINARIES: &str = ".github/workflows/binaries.yml";
-const UPLOAD: &str = ".github/actions/upload-files";
 
 fn read(path: &str) -> Result<String> {
     fs::read_to_string(repo_root()?.join(path)).with_context(|| path.to_owned())
@@ -80,16 +79,16 @@ fn using<'a>(job: &'a Value, action: &str) -> Result<&'a Value> {
 #[test]
 fn the_jobs_are_those_of_the_plan() -> Result<()> {
     let coverage = jobs(COVERAGE)?;
-    let build = &coverage["build"];
-    assert!(text(running(build, "ci:coverage build --mode")?, "run").contains("--mode"));
+    let plan = &coverage["plan"];
+    assert!(text(running(plan, "ci:coverage plan --mode")?, "run").contains("--mode"));
     let measure = &coverage["measure"];
     assert_eq!(measure["name"], "${{ matrix.name }}");
     assert_eq!(
         measure["strategy"]["matrix"]["include"],
-        "${{ fromJSON(needs.build.outputs.jobs) }}"
+        "${{ fromJSON(needs.plan.outputs.jobs) }}"
     );
     assert_eq!(measure["strategy"]["fail-fast"], false);
-    assert!(text(measure, "if").contains("needs.build.outputs.jobs != '[]'"));
+    assert!(text(measure, "if").contains("needs.plan.outputs.jobs != '[]'"));
     let run = running(measure, "ci:coverage measure")?;
     assert!(text(run, "run").contains("--verdict"));
     assert_eq!(run["env"]["COVERAGE_JOB"], "${{ matrix.name }}");
@@ -98,44 +97,35 @@ fn the_jobs_are_those_of_the_plan() -> Result<()> {
     let tests = jobs(TESTS)?;
     assert_eq!(tests["instrumented"]["with"]["measure-only"], true);
     let ci = jobs(".github/workflows/ci.yml")?;
-    assert!(text(&ci["coverage"]["with"], "collect-only").contains("github.event_name"));
+    assert_eq!(
+        ci["coverage"]["with"]["collect-only"],
+        "${{ needs.changes.outputs.tests == 'true' }}"
+    );
     Ok(())
 }
 
-/// The archives stay with the run that built them, which can be an earlier one.
+/// Each subject builds its own tests using the plan and the compiler cache.
 #[test]
-fn a_test_job_downloads_the_archives_of_its_crates() -> Result<()> {
+fn a_test_job_builds_its_own_crates() -> Result<()> {
     let coverage = jobs(COVERAGE)?;
-    let build = &coverage["build"];
-    let upload = using(build, &format!("./{UPLOAD}"))?;
-    assert_eq!(
-        upload["with"]["directory"],
-        "${{ runner.temp }}/coverage-build"
-    );
+    assert!(coverage.get("build").is_none());
     let measure = &coverage["measure"];
+    assert!(
+        measure["needs"]
+            .as_array()
+            .context("coverage dependencies")?
+            .iter()
+            .all(|job| job == "plan" || job == "test-environment")
+    );
+    let run = text(running(measure, "ci:coverage measure")?, "run");
+    assert!(run.contains("--plan") && !run.contains("--archive"));
     assert!(
         steps(measure)?
             .iter()
-            .any(|step| step["with"]["name"] == "${{ matrix.archive }}")
+            .all(|step| step["with"]["name"] != "${{ matrix.archive }}")
     );
-    assert!(text(running(measure, "ci:coverage measure")?, "run").contains("--archive"));
-    assert!(running(measure, "cargo build").is_err());
     let normal = jobs(BINARIES)?;
     assert!(!text(running(&normal["debug"], "ci:exact-build make")?, "run").contains("--archives"));
-    Ok(())
-}
-
-/// The action installs exactly what its lock file names, and no script of a
-/// package runs.
-#[test]
-fn the_archive_upload_installs_locked_packages() -> Result<()> {
-    let action: Value = oneyaml::from_str(&read(&format!("{UPLOAD}/action.yml"))?)?;
-    let install = running(&action["runs"], "npm")?;
-    assert!(text(install, "run").contains(" npm ci --ignore-scripts"));
-    let lock: Value = serde_json::from_str(&read(&format!("{UPLOAD}/package-lock.json"))?)?;
-    let package: Value = serde_json::from_str(&read(&format!("{UPLOAD}/package.json"))?)?;
-    let locked = &lock["packages"][""]["dependencies"];
-    assert_eq!(*locked, package["dependencies"]);
     Ok(())
 }
 
@@ -248,7 +238,7 @@ fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
     Ok(())
 }
 
-/// Pull request tests run one instrumented build and the report reuses its parts.
+/// Pull request subjects compile and run their own tests; the report reuses their parts.
 #[test]
 fn a_change_builds_its_tests_once_for_verdict_and_coverage() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
@@ -263,7 +253,10 @@ fn a_change_builds_its_tests_once_for_verdict_and_coverage() -> Result<()> {
     );
     assert_eq!(tests["instrumented"]["with"]["measure-only"], true);
     let coverage = jobs(COVERAGE)?;
-    assert!(text(&coverage["build"], "if").contains("!inputs.collect-only"));
+    assert!(
+        text(running(&coverage["plan"], "ci:coverage plan")?, "if")
+            .contains("!inputs.collect-only")
+    );
     assert!(text(&coverage["measure"], "if").contains("!inputs.collect-only"));
     assert!(text(&coverage["report"], "if").contains("!inputs.measure-only"));
     assert!(!called_workflows("ci")?.contains("memory"));
@@ -318,6 +311,25 @@ fn the_required_check_fails_with_any_selected_job() -> Result<()> {
         }
     }
     assert!(!passes(&[("grammars", "failure")])?);
+    Ok(())
+}
+
+#[test]
+fn merge_groups_use_their_own_commit_and_do_not_cancel() -> Result<()> {
+    let workflow: Value = oneyaml::from_str(&read(".github/workflows/ci.yml")?)?;
+    let concurrency = &workflow["concurrency"];
+    assert!(
+        text(concurrency, "group").contains("github.event_name == 'merge_group' && github.sha")
+    );
+    assert_eq!(
+        concurrency["cancel-in-progress"],
+        "${{ github.event_name == 'pull_request' }}"
+    );
+    let select = running(&workflow["jobs"]["changes"], "ci:select")?;
+    assert_eq!(
+        select["env"]["BEFORE"],
+        "${{ github.event.merge_group.base_sha || github.event.before }}"
+    );
     Ok(())
 }
 
@@ -383,28 +395,23 @@ fn the_check_of_a_dependency_update_is_built_from_the_base() -> Result<()> {
 }
 
 #[test]
-fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
+fn compiler_cache_is_shared_by_debug_builds_and_adopted_on_main() -> Result<()> {
     let binaries = jobs(BINARIES)?;
     let debug = &binaries["debug"];
     assert_eq!(debug["env"]["CARGO_INCREMENTAL"], "0");
-    assert_eq!(debug["env"]["SCCACHE_CACHE_SIZE"], "2G");
+    assert!(debug["env"]["SCCACHE_CACHE_SIZE"].is_null());
     assert_eq!(debug["env"]["SCCACHE_CACHE_PROC_MACROS"], "1");
     let all = steps(debug)?;
     let position = |found: &Value| all.iter().position(|step| step == found);
-    let restore = using(debug, "actions/cache/restore@")?;
-    let save = using(debug, "actions/cache/save@")?;
+    let restore = using(debug, "./.github/actions/setup-compiler-cache")?;
+    let save = using(debug, "./.github/actions/save-compiler-cache")?;
     let make = running(debug, "ci:exact-build make")?;
-    let warm = running(debug, "cargo build --locked --bins")?;
-    for build in [make, warm] {
-        assert!(position(restore) < position(build) && position(build) < position(save));
-    }
-    assert_eq!(restore["with"]["path"], save["with"]["path"]);
-    assert_eq!(
-        save["with"]["key"],
-        "${{ steps.compiler-cache.outputs.cache-primary-key }}"
-    );
-    assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
-    assert!(text(running(debug, "--show-stats")?, "run").contains("GITHUB_STEP_SUMMARY"));
+    assert!(position(restore) < position(make) && position(make) < position(save));
+    assert_eq!(restore["with"]["family"], "debug");
+    assert_eq!(save["with"]["family"], "debug");
+    assert_eq!(save["with"]["subject"], "debug");
+    assert_eq!(save["continue-on-error"], true);
+    assert!(text(save, "if").contains("!cancelled()"));
     assert!(
         steps(&binaries["release"])?
             .iter()
@@ -412,38 +419,43 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
     );
 
     let ci = jobs(".github/workflows/ci.yml")?;
-    let warm = &ci["warm-compiler-cache"];
-    // A push without a change of Rust has nothing to compile.
+    assert!(ci["warm-compiler-cache"].is_null());
+    let retire = &ci["retire-caches"];
+    let adopt = using(retire, "./.github/actions/adopt-compiler-cache")?;
+    assert_eq!(adopt["with"]["family"], "debug");
     assert_eq!(
-        warm["if"],
-        "github.event_name == 'push' && needs.changes.outputs.warm == 'true'"
+        retire["if"],
+        "${{ !cancelled() && github.event_name == 'push' }}"
     );
-    assert_eq!(warm["with"]["tests"], true);
-    assert_eq!(warm["with"]["cache-only"], true);
+    assert_eq!(retire["concurrency"]["group"], "ci-main-compiler-cache");
+    assert_eq!(retire["concurrency"]["cancel-in-progress"], false);
     assert!(
         !ci["ci"]["needs"]
             .as_array()
             .context("required jobs")?
-            .contains(&Value::from("warm-compiler-cache"))
+            .contains(&Value::from("retire-caches"))
     );
     Ok(())
 }
 
-/// Whether a job of the workflow `name`, or of one it calls, saves a cache.
-/// The setup actions, which every run shares, don't count.
+/// Whether a job of the workflow `name`, or of one it calls, saves a cache
+/// or uploads compiler objects for adoption. Shared setup actions don't count.
 fn saves_a_cache(name: &str) -> Result<bool> {
     let mut workflows = called_workflows(name)?;
     workflows.insert(name.to_owned());
     for workflow in workflows {
         let text = read(&format!(".github/workflows/{workflow}.yml"))?;
-        if text.contains("actions/cache/save@") || text.contains("Swatinem/rust-cache@") {
+        if text.contains("actions/cache/save@")
+            || text.contains("Swatinem/rust-cache@")
+            || text.contains("./.github/actions/save-compiler-cache")
+        {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-/// A cache that is saved after the old ones are retired leaves both behind.
+/// Every writer must finish before the adoption and retirement of caches.
 #[test]
 fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
     let ci = jobs(".github/workflows/ci.yml")?;
@@ -460,7 +472,9 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
             writers.push(name.as_str());
         }
     }
-    assert!(writers.contains(&"coverage"), "{writers:?}");
+    for writer in ["binaries", "build-and-test", "coverage"] {
+        assert!(writers.contains(&writer), "{writers:?}");
+    }
     for writer in writers {
         assert!(needs.contains(&Value::from(writer)), "{writer}");
     }
@@ -470,67 +484,66 @@ fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
         retire["if"],
         "${{ !cancelled() && github.event_name == 'push' }}"
     );
-    // Pushes that arrive while it waits don't stop it.
+    // Pushes that arrive while it waits don't change the commit it adopts.
     let checkout = using(retire, "actions/checkout@")?;
-    assert_eq!(checkout["with"]["ref"], "main");
+    assert_eq!(checkout["with"]["ref"], "${{ github.sha }}");
+    let all = steps(retire)?;
     let run = running(retire, "ci:retire-caches")?;
+    let position = |found: &Value| all.iter().position(|step| step == found);
+    let mut families = BTreeSet::new();
+    for adopt in all
+        .iter()
+        .filter(|step| text(step, "uses") == "./.github/actions/adopt-compiler-cache")
+    {
+        assert!(position(adopt) < position(run));
+        assert_eq!(adopt["continue-on-error"], true);
+        families.insert(text(&adopt["with"], "family"));
+    }
+    assert_eq!(families, BTreeSet::from(["debug", "coverage"]));
     assert!(text(run, "run").contains("--commit \"$(git rev-parse HEAD)\""));
     Ok(())
 }
 
-/// The shared instrumented build keeps the cache on main, and each measure
-/// job downloads the exact build rather than recompiling its own crates.
+/// Each subject shares the compiler cache and contributes newly built objects.
 #[test]
-fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
+fn the_unit_jobs_share_compiler_objects_for_main_to_adopt() -> Result<()> {
     let coverage = jobs(COVERAGE)?;
-    let (build, measure) = (&coverage["build"], &coverage["measure"]);
-    assert!(text(build, "if").contains("needs.plan.outputs.hit != 'true'"));
-    assert_eq!(build["needs"], "plan");
-    assert!(
-        measure["needs"]
-            .as_array()
-            .context("coverage dependencies")?
-            .contains(&Value::from("build"))
-    );
-    let restore = using(build, "actions/cache/restore@")?;
-    let save = using(build, "actions/cache/save@")?;
-    let compile = running(build, "ci:coverage build --mode")?;
-    let warm = running(build, "ci:coverage build --warm-only")?;
-    assert!(text(warm, "if").contains("needs.plan.outputs.hit == 'true'"));
-    assert!(text(compile, "if").contains("needs.plan.outputs.hit != 'true'"));
-    assert!(text(&restore["with"], "key").starts_with("coverage-sccache-v2-shared-"));
-    let all = steps(build)?;
+    let measure = &coverage["measure"];
+    assert!(coverage["build"].is_null());
+    assert_eq!(measure["needs"], json!(["plan", "test-environment"]));
+    assert!(text(measure, "if").contains("needs.plan.outputs.hit != 'true'"));
+    assert_eq!(measure["env"]["CARGO_INCREMENTAL"], "0");
+    assert!(measure["env"]["SCCACHE_CACHE_SIZE"].is_null());
+    assert_eq!(measure["env"]["SCCACHE_CACHE_PROC_MACROS"], "1");
+    let restore = using(measure, "./.github/actions/setup-compiler-cache")?;
+    let save = using(measure, "./.github/actions/save-compiler-cache")?;
+    let compile = running(measure, "ci:coverage measure")?;
+    let verdict = running(measure, "test \"$(cat")?;
+    let all = steps(measure)?;
     let position = |found: &Value| all.iter().position(|step| step == found);
-    for step in [compile, warm] {
-        assert!(position(restore) < position(step) && position(step) < position(save));
-    }
+    assert!(position(restore) < position(compile) && position(compile) < position(save));
+    assert!(position(save) < position(verdict));
+    assert_eq!(restore["with"]["family"], "coverage");
+    assert_eq!(save["with"]["family"], "coverage");
+    assert_eq!(save["with"]["subject"], "${{ matrix.part }}");
+    assert_eq!(save["continue-on-error"], true);
+    assert!(text(save, "if").contains("!cancelled()"));
+    assert!(text(verdict, "if").contains("always()"));
+    assert!(running(measure, "ci:coverage build").is_err());
     assert!(
         !steps(measure)?
             .iter()
-            .any(|step| text(&step["with"], "key").contains("sccache"))
-    );
-    assert!(running(measure, "ci:coverage build").is_err());
-    assert!(
-        steps(measure)?
-            .iter()
             .any(|step| step["with"]["name"] == "${{ matrix.archive }}")
     );
-    assert!(text(running(measure, "ci:coverage measure")?, "run").contains("--archive"));
-    assert!(text(save, "if").contains("github.ref == 'refs/heads/main'"));
-    assert!(text(save, "if").contains("inputs.fill-cache"));
-    let statistics = running(build, "--show-stats")?;
-    assert_eq!(statistics["shell"], "bash");
-    assert!(text(statistics, "run").contains("| tee -a \"$GITHUB_STEP_SUMMARY\""));
+    assert!(text(compile, "run").contains("--plan"));
+    assert!(!text(compile, "run").contains("--archive"));
+    let action: Value =
+        oneyaml::from_str(&read(".github/actions/save-compiler-cache/action.yml")?)?;
+    assert!(text(running(&action["runs"], "--show-stats")?, "run").contains("GITHUB_STEP_SUMMARY"));
 
     let ci = jobs(".github/workflows/ci.yml")?;
-    assert_eq!(
-        ci["changes"]["outputs"]["coverage-cache"],
-        "${{ steps.select.outputs.coverage-cache }}"
-    );
-    assert_eq!(
-        ci["coverage"]["with"]["fill-cache"],
-        "${{ needs.changes.outputs.coverage-cache == 'true' }}"
-    );
+    assert!(ci["changes"]["outputs"]["coverage-cache"].is_null());
+    assert!(ci["coverage"]["with"]["fill-cache"].is_null());
     Ok(())
 }
 
@@ -562,6 +575,7 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
                 let corpus = name == "fuzz" && text(step, "name").ends_with(" the corpus");
                 let caches = uses.starts_with("actions/cache")
                     || uses.starts_with("Swatinem/rust-cache")
+                    || uses.ends_with("-compiler-cache")
                     // What a release publishes comes from its own run alone.
                     || name.starts_with("release") && uses == "./.github/actions/setup-xtask";
                 assert!(corpus || !caches, "{name}/{job}: {uses}");
@@ -583,8 +597,8 @@ fn nightly_only_and_release_workflows_have_no_actions_caches() -> Result<()> {
     Ok(())
 }
 
-/// A run that finds the build of its commit installs no compiler and uploads no
-/// archive again. The mark comes after them, so it proves that they are there.
+/// A run that finds the build of its commit installs no compiler. The mark
+/// comes after the binaries, so it proves that they are there.
 #[test]
 fn an_exact_build_compiles_nothing_and_is_marked_last() -> Result<()> {
     let binaries = jobs(BINARIES)?;
@@ -592,7 +606,6 @@ fn an_exact_build_compiles_nothing_and_is_marked_last() -> Result<()> {
     let miss = "steps.restored.outputs.hit != 'true'";
     for command in [
         "rustup toolchain install",
-        "mise which sccache",
         "cargo fetch",
         "ci:exact-build make",
     ] {
@@ -600,6 +613,13 @@ fn an_exact_build_compiles_nothing_and_is_marked_last() -> Result<()> {
             text(running(debug, command)?, "if").contains(miss),
             "{command}"
         );
+    }
+
+    for action in [
+        "./.github/actions/setup-compiler-cache",
+        "./.github/actions/save-compiler-cache",
+    ] {
+        assert!(text(using(debug, action)?, "if").contains(miss), "{action}");
     }
 
     let find = running(debug, "ci:exact-build find")?;

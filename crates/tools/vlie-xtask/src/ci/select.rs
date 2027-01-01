@@ -33,7 +33,7 @@ pub(crate) struct SelectArgs {
     /// The commit to check.
     #[arg(long, env = "GITHUB_SHA")]
     commit: String,
-    /// The commit that `main` pointed at before a push.
+    /// The preceding merge group or the commit before a push.
     #[arg(long, env = "BEFORE", default_value = "")]
     before: String,
 }
@@ -62,12 +62,6 @@ pub struct Selection {
     pub grammars: bool,
     pub guide: bool,
     pub editors: Vec<Editor>,
-    /// Fill the compiler cache of `main` after a push that needs no checks.
-    pub warm: bool,
-    /// Fill the compiler cache of the coverage unit jobs. A push to `main`
-    /// does so for a Rust change, verified or not: its own unit jobs save none,
-    /// and no pull request can read a cache of a merge group.
-    pub coverage_cache: bool,
 }
 
 impl Selection {
@@ -81,19 +75,14 @@ impl Selection {
             grammars: true,
             guide: true,
             editors: Editor::ALL.to_vec(),
-            warm: false,
-            coverage_cache: false,
         }
     }
 
     /// The jobs that `event` runs for a change. `verified` tells that the merge
     /// queue passed this commit.
     pub fn new(event: Event, scope: &ChangeScope, verified: bool) -> Self {
-        let checks = match event {
-            Event::Push if verified => Self {
-                warm: scope.run_rust,
-                ..Self::default()
-            },
+        match event {
+            Event::Push if verified => Self::default(),
             Event::Push | Event::WorkflowDispatch => Self::everything(),
             Event::PullRequest | Event::MergeGroup => {
                 let queue = event == Event::MergeGroup;
@@ -108,14 +97,8 @@ impl Selection {
                     grammars: scope.run_grammars,
                     guide: scope.run_guide,
                     editors: scope.editors.iter().copied().collect(),
-                    warm: false,
-                    coverage_cache: false,
                 }
             }
-        };
-        Self {
-            coverage_cache: event == Event::Push && scope.run_rust,
-            ..checks
         }
     }
 
@@ -158,8 +141,6 @@ impl Selection {
             ("editors", editors.join(" ")),
             ("debug", self.debug().to_string()),
             ("binaries", (self.tests || self.debug()).to_string()),
-            ("warm", self.warm.to_string()),
-            ("coverage-cache", self.coverage_cache.to_string()),
             ("expected", self.expected()),
         ]
     }
@@ -212,11 +193,9 @@ fn base(root: &Path, args: &SelectArgs) -> Result<String> {
         // GitHub checks out a merge of the request into its base. The base that
         // the request records can lag behind `main`.
         Event::PullRequest => git(root, &["rev-parse", "--verify", &format!("{commit}^1")]),
-        // The queue merges this commit together with the entries ahead of it,
-        // whose own runs may have failed or been cancelled. The base in the
-        // event is the entry just ahead, so compare with `main`.
-        Event::MergeGroup => git(root, &["merge-base", "origin/main", commit]),
-        Event::Push => git(
+        // Each queue entry has its own gate. Its event names the commit
+        // against which that entry's own changes are checked.
+        Event::MergeGroup | Event::Push => git(
             root,
             &[
                 "rev-parse",
@@ -250,8 +229,12 @@ fn queue_run(commit: &str) -> Option<String> {
         let endpoint = format!(
             "actions/workflows/ci.yml/runs?event=merge_group&head_sha={commit}&per_page=100"
         );
+        let repository = std::env::var("GITHUB_REPOSITORY_ID")
+            .context("reading GITHUB_REPOSITORY_ID")?
+            .parse::<u64>()
+            .context("invalid GITHUB_REPOSITORY_ID")?;
         let runs = github.list(&endpoint, Some("workflow_runs"))?;
-        passed_run(&runs, commit, |id| {
+        passed_run(&runs, commit, repository, |id| {
             github.list(
                 &format!("actions/runs/{id}/jobs?per_page=100"),
                 Some("jobs"),
@@ -268,16 +251,21 @@ fn queue_run(commit: &str) -> Option<String> {
     })
 }
 
-/// The page of the run of the queue whose required job passed `commit`. The
+/// The page of the run of this repository's queue whose required job passed
+/// exactly `commit`. The
 /// queue merges when that job does, while the run's report is still being
 /// written, so the run itself has no conclusion yet.
 pub fn passed_run(
     runs: &[Value],
     commit: &str,
+    repository: u64,
     jobs: impl Fn(u64) -> Result<Vec<Value>>,
 ) -> Result<Option<String>> {
     for run in runs {
-        if run["head_sha"] != commit || run["event"] != "merge_group" {
+        if run["head_sha"] != commit
+            || run["event"] != "merge_group"
+            || run["head_repository"]["id"].as_u64() != Some(repository)
+        {
             continue;
         }
         let id = run["id"].as_u64().context("a run without an ID")?;

@@ -4,18 +4,10 @@
 //! `cargo xtask test-jobs`: the test jobs of a CI run.
 //!
 //! A pull request gets the tests its change can break most directly
-//! (`ChangeScope::pull_request_crates`), and every other run gets all of
-//! them. No list of crates or fixtures is kept by hand: the crates come from
-//! the tests nextest lists in the binaries CI built, and the fixtures from the
-//! gold trees. A crate names what its tests start in its own manifest, under
-//! `[package.metadata.vlie]`. The same list decides which test archives are
-//! written (`archives`).
-//!
-//! A crate that starts a tool has a job of its own, or several when its manifest
-//! splits its tests (`split`). The others share jobs of
-//! about the same number of tests, apart by whether they read a JDK, so a job
-//! downloads no JDK that none of its tests opens. The gold fixtures are dealt
-//! out in turn, which spreads each topic over all of the gold jobs.
+//! (`ChangeScope::pull_request_crates`), and every other local inventory
+//! validation checks all of them. The subject groups name their test packages,
+//! and nextest's local listing proves each runnable test has exactly one
+//! owner. A crate names what its tests start under `[package.metadata.vlie]`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -28,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use super::changes::rust_diff;
 use super::graph::WorkspaceGraph;
 use super::scope::ChangeScope;
-use super::{EditScope, TESTSUITE, archives, selection};
+use super::{EditScope, TESTSUITE, selection};
 use vlie_xtask_core::workspace::workspace_root;
 
 pub mod split;
@@ -48,10 +40,6 @@ pub struct TestJobsArgs {
     /// `VLIE_GOLD_ONLY`.
     #[arg(long)]
     pub gold: PathBuf,
-    /// Directory to write the test archive of each crate with a job to, as
-    /// `nextest-<crate>.tar.zst`. The workspace's tests must be built.
-    #[arg(long)]
-    pub archives: Option<PathBuf>,
 }
 
 /// A tool only some crates' tests start, which their jobs install.
@@ -117,26 +105,6 @@ pub struct CrateTests {
 pub struct TestList {
     #[serde(rename = "rust-suites")]
     suites: BTreeMap<String, Suite>,
-    #[serde(rename = "rust-build-meta", default)]
-    build: BuildMeta,
-    #[serde(skip)]
-    explicit_programs: BTreeMap<String, PathBuf>,
-}
-
-#[derive(Default, Deserialize)]
-struct BuildMeta {
-    #[serde(rename = "target-directory", default)]
-    target_directory: PathBuf,
-    /// The programs of each package, by the package's id.
-    #[serde(rename = "non-test-binaries", default)]
-    programs: BTreeMap<String, Vec<Program>>,
-}
-
-#[derive(Deserialize)]
-struct Program {
-    name: String,
-    /// The path from the target directory.
-    path: String,
 }
 
 #[derive(Deserialize)]
@@ -188,59 +156,24 @@ impl TestList {
                 .map(move |(name, _)| (suite.package.as_str(), id.as_str(), name.as_str()))
         })
     }
-
-    /// The ids of the test binaries of the package `krate`.
-    pub fn binaries(&self, krate: &str) -> BTreeSet<&str> {
-        self.suites
-            .iter()
-            .filter(|(_, suite)| suite.package == krate)
-            .map(|(id, _)| id.as_str())
-            .collect()
-    }
-
-    /// Add the executable paths Cargo reported when building the regular
-    /// binaries separately from the tests.
-    pub fn record_programs(&mut self, programs: &BTreeMap<String, PathBuf>) -> Result<()> {
-        ensure!(
-            programs.is_empty() || self.build.target_directory.is_absolute(),
-            "nextest listed no target directory"
-        );
-        for (name, path) in programs {
-            let relative = path
-                .strip_prefix(&self.build.target_directory)
-                .with_context(|| {
-                    format!(
-                        "{name} is outside the nextest target directory: {}",
-                        path.display()
-                    )
-                })?;
-            self.explicit_programs
-                .insert(name.clone(), relative.to_owned());
-        }
-        Ok(())
-    }
-
-    /// The path of the built program `name` from the target directory.
-    pub fn program(&self, name: &str) -> Option<&str> {
-        if let Some(path) = self.explicit_programs.get(name) {
-            return path.to_str();
-        }
-        let mut programs = self.build.programs.values().flatten();
-        let program = programs.find(|program| program.name == name)?;
-        Some(&program.path)
-    }
-
-    /// Every test binary identifier reported by nextest.
-    pub fn suites(&self) -> impl Iterator<Item = &str> {
-        self.suites.keys().map(String::as_str)
-    }
 }
 
 /// A full run reaches every package through its own runnable tests, the
 /// dependencies and programs of those tests, or the gold runners. A package
 /// without runnable tests never needs an empty nextest job.
 pub fn validate_test_coverage(list: &TestList, graph: &WorkspaceGraph) -> Result<()> {
-    let mut roots: BTreeSet<_> = list.crates().into_keys().map(str::to_owned).collect();
+    validate_package_coverage(
+        list.crates().into_keys().map(str::to_owned).collect(),
+        graph,
+    )
+}
+
+/// Every workspace package must be reached by the configured test or gold
+/// roots, including executable dependencies of tests.
+pub fn validate_package_coverage(
+    mut roots: BTreeSet<String>,
+    graph: &WorkspaceGraph,
+) -> Result<()> {
     let unknown: Vec<_> = roots.difference(&graph.all_packages).cloned().collect();
     ensure!(
         unknown.is_empty(),
@@ -325,30 +258,14 @@ pub fn run(args: &TestJobsArgs) -> Result<()> {
     Ok(())
 }
 
-/// Lists the jobs as `name=value` lines, and writes the fixture lists and the
-/// archives that `args` names.
+/// Lists the jobs as `name=value` lines and writes their fixture lists.
 pub fn plan(args: &TestJobsArgs) -> Result<String> {
-    plan_with_programs(args, &BTreeMap::new())
-}
-
-/// Plans the jobs using the executable paths from the separate Cargo build
-/// of the normal programs, which nextest's test build may not report.
-///
-/// # Errors
-///
-/// Workspace metadata, test listing, executable paths, or archive generation
-/// are invalid or cannot be read or written.
-pub fn plan_with_programs(
-    args: &TestJobsArgs,
-    programs: &BTreeMap<String, PathBuf>,
-) -> Result<String> {
     let root = workspace_root()?;
     let graph = WorkspaceGraph::load(&root)?.with_inputs(&root)?;
     let text = std::fs::read_to_string(&args.tests)
         .with_context(|| format!("reading {}", args.tests.display()))?;
-    let mut list: TestList =
+    let list: TestList =
         serde_json::from_str(&text).with_context(|| format!("parsing {}", args.tests.display()))?;
-    list.record_programs(programs)?;
     ensure!(
         !list.crates().is_empty(),
         "{} lists no test",
@@ -388,9 +305,6 @@ pub fn plan_with_programs(
         .with_context(|| format!("creating {}", args.gold.display()))?;
     for (name, share) in &gold {
         write_list(&args.gold, name, share.iter().copied())?;
-    }
-    if let Some(dir) = &args.archives {
-        archives::write(&root, &list, &graph, &selected.crates, dir)?;
     }
 
     let gold: Vec<_> = gold.keys().collect();

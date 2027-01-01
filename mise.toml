@@ -212,7 +212,7 @@ description = "Check the crates of the Zed extension and the fuzz targets agains
 [tasks.audit-npm]
 run = '''
 set -e
-for directory in .github/actions/upload-files editors/vim/coc-vlie editors/vscode grammars; do
+for directory in editors/vim/coc-vlie editors/vscode grammars; do
   tools/attempt.sh "npm audit of $directory" npm audit --prefix "$directory" --package-lock-only --audit-level=high
 done
 '''
@@ -456,10 +456,6 @@ description = "Fail unless every selected job of a CI run succeeded"
 [tasks."ci:prepare-env"]
 run = "{{vars.xtask}} ci prepare-env"
 description = "Collect the JDKs and the Kotlin libraries of the test jobs"
-
-[tasks."ci:test-crates"]
-run = "{{vars.xtask}} ci test-crates"
-description = "Run the archived tests of the crates of one CI job"
 
 [tasks."ci:prepare-hikaricp"]
 run = "{{vars.xtask}} ci prepare-hikaricp"

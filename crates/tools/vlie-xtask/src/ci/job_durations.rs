@@ -50,7 +50,7 @@ pub(crate) fn run(args: &JobDurationsArgs) -> Result<()> {
 }
 
 /// Summarize the completed jobs from every page of the GitHub jobs API.
-/// Shared builds count toward the totals but are exempt from the target.
+/// The main debug build counts toward the totals and is exempt from the target.
 pub fn summary(jobs: Vec<Value>) -> Result<String> {
     let jobs: Vec<Job> = jobs
         .into_iter()
@@ -83,13 +83,11 @@ pub fn summary(jobs: Vec<Value>) -> Result<String> {
             minutes(end.duration_since(start))
         )?;
     }
-    out.push_str("\nJobs over the ten-minute target (the shared builds are exempt):\n\n| Job | Minutes | Longest step | Step minutes |\n| --- | ---: | --- | ---: |\n");
+    out.push_str("\nJobs over the ten-minute target (the main build is exempt):\n\n| Job | Minutes | Longest step | Step minutes |\n| --- | ---: | --- | ---: |\n");
     for (duration, job) in completed {
         let name = &job.timed.name;
         let subject = name.rsplit(" / ").next().unwrap_or(name);
-        if duration <= SignedDuration::from_secs(600)
-            || matches!(subject, "Debug" | "Build instrumented tests")
-        {
+        if duration <= SignedDuration::from_secs(600) || subject == "Debug" {
             continue;
         }
         let longest = job

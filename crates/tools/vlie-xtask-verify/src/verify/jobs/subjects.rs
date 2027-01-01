@@ -102,14 +102,7 @@ impl Group {
     }
 }
 
-/// The exact test groups of this workspace, with their tool prerequisites.
-/// Every runnable test is checked against the full inventory before selection.
-pub fn jobs(
-    root: &Path,
-    list: &TestList,
-    graph: &WorkspaceGraph,
-    selected: &BTreeSet<String>,
-) -> Result<Vec<CrateJob>> {
+fn validated_configuration(root: &Path, graph: &WorkspaceGraph) -> Result<Config> {
     let config = configuration(root)?;
     let mut names = BTreeSet::new();
     for group in &config.group {
@@ -132,13 +125,89 @@ pub fn jobs(
         }
     }
     for (dir, package) in graph.crate_dirs() {
-        if dir.starts_with("tests/crates/") {
+        if dir.starts_with("tests/crates/") || graph.integration_targets.contains_key(package) {
             ensure!(
                 config.group.iter().any(|group| group.owns_package(package)),
                 "{package} has no test subject"
             );
         }
     }
+    Ok(config)
+}
+
+/// The statically named packages that have a unit-test subject.
+pub fn configured_packages(root: &Path, graph: &WorkspaceGraph) -> Result<BTreeSet<String>> {
+    let config = validated_configuration(root, graph)?;
+    Ok(config
+        .group
+        .into_iter()
+        .flat_map(|group| group.packages.into_iter().chain(group.package))
+        .collect())
+}
+
+fn job(
+    group: &Group,
+    graph: &WorkspaceGraph,
+    packages: BTreeMap<String, BTreeSet<String>>,
+) -> CrateJob {
+    let tools = group.tools.clone().unwrap_or_else(|| {
+        packages
+            .keys()
+            .flat_map(|package| graph.test_tools.get(package).into_iter().flatten().copied())
+            .collect()
+    });
+    let named = |pin: fn(TestTool) -> Option<&'static str>| {
+        tools
+            .iter()
+            .filter_map(|tool| pin(*tool))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    CrateJob {
+        name: group.name.clone(),
+        crates: packages.keys().cloned().collect::<Vec<_>>().join(" "),
+        mise: named(TestTool::mise),
+        sync: named(TestTool::sync_toolchain),
+        tools,
+        filter: group.filter(),
+        partition: String::new(),
+        test_ids: packages,
+    }
+}
+
+/// Plan subject jobs from the manifest and subject configuration alone.
+/// Each job checks its actual test inventory when it builds its packages.
+pub fn planned_jobs(
+    root: &Path,
+    graph: &WorkspaceGraph,
+    selected: &BTreeSet<String>,
+) -> Result<Vec<CrateJob>> {
+    let config = validated_configuration(root, graph)?;
+    Ok(config
+        .group
+        .iter()
+        .filter_map(|group| {
+            let packages: BTreeMap<_, _> = selected
+                .iter()
+                .filter(|package| group.owns_package(package))
+                .cloned()
+                .map(|package| (package, BTreeSet::new()))
+                .collect();
+            (!packages.is_empty()).then(|| job(group, graph, packages))
+        })
+        .collect())
+}
+
+/// Check every runnable test against the configured subject groups, returning
+/// exact test IDs for the selected packages. The inventory can be local to
+/// one job; every subject of each listed package still participates.
+pub fn jobs(
+    root: &Path,
+    list: &TestList,
+    graph: &WorkspaceGraph,
+    selected: &BTreeSet<String>,
+) -> Result<Vec<CrateJob>> {
+    let config = validated_configuration(root, graph)?;
     let mut packages: BTreeMap<&str, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
     for (package, id, test) in list.runnable_tests() {
         let target = id.split_once("::").map_or(id, |(_, target)| target);
@@ -167,29 +236,7 @@ pub fn jobs(
         let Some(packages) = packages.remove(group.name.as_str()) else {
             continue;
         };
-        let tools = group.tools.clone().unwrap_or_else(|| {
-            packages
-                .keys()
-                .flat_map(|package| graph.test_tools.get(package).into_iter().flatten().copied())
-                .collect()
-        });
-        let named = |pin: fn(TestTool) -> Option<&'static str>| {
-            tools
-                .iter()
-                .filter_map(|tool| pin(*tool))
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        jobs.push(CrateJob {
-            name: group.name.clone(),
-            crates: packages.keys().cloned().collect::<Vec<_>>().join(" "),
-            mise: named(TestTool::mise),
-            sync: named(TestTool::sync_toolchain),
-            tools,
-            filter: group.filter(),
-            partition: String::new(),
-            test_ids: packages,
-        });
+        jobs.push(job(group, graph, packages));
     }
     Ok(jobs)
 }

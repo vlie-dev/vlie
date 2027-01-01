@@ -1,0 +1,89 @@
+name: Set up compiler cache
+description: Restore a bounded main cache and import available peer deltas before compilation
+inputs:
+  family:
+    description: Compiler cache family (debug or coverage)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned compiler cache
+      continue-on-error: true
+      shell: bash
+      env:
+        MISE_GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        "$GITHUB_ACTION_PATH/../../../tools/attempt.sh" "sccache" mise install sccache
+    - name: Choose a local disk budget
+      id: capacity
+      continue-on-error: true
+      shell: bash
+      env:
+        LOCAL_BYTES: ${{ vars.VLIE_COMPILER_CACHE_LOCAL_BYTES || '21474836480' }}
+      run: |
+        free=$(df -PB1 "$RUNNER_TEMP" | awk 'END { print $4 }')
+        [[ "$LOCAL_BYTES" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]
+        # Leave at least half the available disk for Cargo's own outputs.
+        limit=$((free / 2))
+        if (( LOCAL_BYTES < limit )); then limit=$LOCAL_BYTES; fi
+        (( limit >= 1048576 ))
+        echo "Compiler cache: $limit bytes of $free available runner bytes"
+        echo "limit=$limit" >> "$GITHUB_OUTPUT"
+    - name: Find a main cache that fits
+      id: lookup
+      if: steps.capacity.outputs.limit != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FAMILY: ${{ inputs.family }}
+        TOOLCHAIN: ${{ hashFiles('rust-toolchain.toml') }}
+        LIMIT: ${{ steps.capacity.outputs.limit }}
+      run: |
+        "$VLIE_XTASK" ci compiler-cache lookup --family "$FAMILY" \
+          --toolchain "$TOOLCHAIN" --limit "$LIMIT"
+    - name: Restore the compiler cache
+      if: steps.lookup.outputs.key != ''
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sccache
+        key: ${{ steps.lookup.outputs.key }}
+    - name: Take the finished deltas
+      if: steps.capacity.outputs.limit != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FAMILY: ${{ inputs.family }}
+        LIMIT: ${{ steps.capacity.outputs.limit }}
+      run: |
+        "$VLIE_XTASK" ci compiler-cache prepare --family "$FAMILY" \
+          --cache "$RUNNER_TEMP/sccache" \
+          --baseline "$RUNNER_TEMP/sccache-baseline.json" --limit "$LIMIT"
+    - name: Enable the available compiler cache
+      if: steps.capacity.outputs.limit != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        LIMIT: ${{ steps.capacity.outputs.limit }}
+      run: |
+        wrapper=$(mise which sccache) || exit 0
+        "$wrapper" --stop-server || true
+        export SCCACHE_DIR="$RUNNER_TEMP/sccache"
+        export SCCACHE_CACHE_SIZE="$((LIMIT / 1048576))M"
+        export SCCACHE_CACHE_PROC_MACROS=1 SCCACHE_GHA_ENABLED=false
+        export SCCACHE_IGNORE_SERVER_IO_ERROR=1
+        if "$wrapper" --start-server; then
+          {
+            echo "RUSTC_WRAPPER=$wrapper"
+            echo "SCCACHE_DIR=$SCCACHE_DIR"
+            echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+            echo "SCCACHE_CACHE_PROC_MACROS=1"
+            echo "SCCACHE_GHA_ENABLED=false"
+            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
+            echo "VLIE_COMPILER_CACHE_BYTES=$LIMIT"
+          } >> "$GITHUB_ENV"
+        else
+          echo "::warning::Compiler cache unavailable, compiling without it."
+        fi

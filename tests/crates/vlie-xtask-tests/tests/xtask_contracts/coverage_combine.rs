@@ -24,11 +24,8 @@ mod cases {
             tools: BTreeSet::new(),
             filter: String::new(),
             partition: String::new(),
-            archive: String::new(),
-            test_ids: Default::default(),
             gold_fixtures: Vec::new(),
             edits: String::new(),
-            save_cache: false,
         }
     }
 

@@ -211,7 +211,7 @@ fn a_tool_or_a_workflow_runs_the_xtask_tests() {
         ".github/workflows/fuzz.yml",
         ".github/workflows/guide.yml",
         ".github/workflows/release.yml",
-        ".github/actions/upload-files/upload.mjs",
+        ".github/actions/save-compiler-cache/action.yml",
         ".github/dependabot.yml",
         "fuzz/Cargo.toml",
         "tools/check-linux-package.sh",

@@ -32,19 +32,18 @@ permissions:
   actions: read
   pull-requests: read
 
-# The merge queue shares one group: a newer entry holds every change ahead of
-# it, so its run replaces theirs, and the queue merges them together. A push to
-# `main` has a group of its own, as nothing may cancel it. The empty run of a
-# text edit must not cancel the run of the commit.
+# Each merge-queue entry checks its own commit, independently of entries
+# ahead of it. Neither another entry nor a push to main cancels it. The
+# empty run of a text edit must not cancel the run of the commit.
 concurrency:
   group: >-
     ci-${{ github.event_name }}-${{
-      github.event_name == 'merge_group' && 'queue' ||
+      github.event_name == 'merge_group' && github.sha ||
       github.event_name == 'push' && github.sha ||
       github.event.action == 'edited' && github.actor == 'dependabot[bot]' && !github.event.changes.base && github.run_id ||
       github.ref
     }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -74,8 +73,6 @@ jobs:
       guide: ${{ steps.select.outputs.guide }}
       debug: ${{ steps.select.outputs.debug }}
       binaries: ${{ steps.select.outputs.binaries }}
-      warm: ${{ steps.select.outputs.warm }}
-      coverage-cache: ${{ steps.select.outputs.coverage-cache }}
       expected: ${{ steps.select.outputs.expected }}
       pr-base: ${{ steps.select.outputs.pr-base }}
     steps:
@@ -90,7 +87,7 @@ jobs:
         run: mise run ci:select
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.merge_group.base_sha || github.event.before }}
 
   policies:
     name: Policies
@@ -121,27 +118,17 @@ jobs:
       tests: ${{ needs.changes.outputs.tests == 'true' }}
       full: ${{ needs.changes.outputs.full == 'true' }}
 
-  # No pull request can read a cache that a merge group saved. So a push that
-  # changes Rust fills the compiler cache of `main`, without its tests.
-  warm-compiler-cache:
-    name: Fill the compiler cache
-    needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.warm == 'true'
-    uses: ./.github/workflows/binaries.yml
-    with:
-      tests: true
-      cache-only: true
-
-  # Cache keys are immutable. Once `main` has a new cache, the ones it replaces
-  # only use up the quota. So this waits for every job that saves one, which can
-  # take hours, and goes by the newest `main`: a push in the meantime would
-  # otherwise stop it.
+  # Consolidate the compiler cache from the builds already performed for this
+  # commit. Only main and its trusted merge group supply objects. Retire the
+  # older cache keys after the new ones are saved.
   retire-caches:
-    name: Delete old caches
+    name: Adopt and retire caches
+    concurrency:
+      group: ci-main-compiler-cache
+      cancel-in-progress: false
     needs:
       - code-checks
       - binaries
-      - warm-compiler-cache
       - test-environment
       - build-and-test
       - coverage
@@ -156,13 +143,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
       - uses: ./.github/actions/setup-xtask
+      - name: Adopt the debug compiler cache
+        uses: ./.github/actions/adopt-compiler-cache
+        continue-on-error: true
+        with:
+          family: debug
+      - name: Adopt the instrumented compiler cache
+        uses: ./.github/actions/adopt-compiler-cache
+        continue-on-error: true
+        with:
+          family: coverage
       - run: mise run ci:retire-caches --commit "$(git rev-parse HEAD)"
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          VLIE_CACHE_BUDGET_BYTES: ${{ vars.VLIE_CACHE_BUDGET_BYTES || '45000000000' }}
 
   # The layers that the tests and the coverage read, filled once for both.
   test-environment:
@@ -190,12 +189,11 @@ jobs:
       always() && !cancelled() && needs.changes.result == 'success'
     uses: ./.github/workflows/coverage.yml
     with:
-      mode: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
-      collect-only: ${{ github.event_name != 'push' || needs.changes.outputs.tests == 'true' }}
+      mode: ${{ (github.event_name == 'pull_request' || (github.event_name == 'merge_group' && needs.changes.outputs.full != 'true')) && 'changed' || 'full' }}
+      collect-only: ${{ needs.changes.outputs.tests == 'true' }}
       standalone: ${{ github.event_name == 'push' && needs.changes.outputs.tests != 'true' }}
       reuse: ${{ github.event_name == 'push' }}
       keep: ${{ github.event_name == 'push' && 'coverage-main' || '' }}
-      fill-cache: ${{ needs.changes.outputs.coverage-cache == 'true' }}
 
   grammars:
     name: Grammars

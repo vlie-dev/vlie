@@ -64,15 +64,16 @@ run get every test.
 
 Test subjects are declared in `.config/test-jobs.toml`. A subject owns
 whole test packages or the modules and integration targets of one larger
-package. The planner checks the exact nextest inventory against these
-subjects, requiring one owner for every runnable test and every
-companion crate. `cargo xtask test-jobs` lists the jobs. The shared
-instrumented build supplies the archives, and each required test runs
-once, generating both its verdict and its coverage. A crate names the
-tools its tests start under `[package.metadata.vlie]` in its manifest.
-Each subject installs only the tools it needs. The coverage comparison
-check is informational. The job time target is ten minutes, with the
-main build exempt, and never fails a run.
+package. The planner checks the manifests against these subjects,
+requiring one owner for every companion crate. Each subject checks its
+own nextest inventory so every runnable test has one owner.
+`cargo xtask test-jobs` lists the jobs. Each subject builds its own
+instrumented tests and runs each once, generating both its verdict and
+its coverage. A crate names the tools its tests start under
+`[package.metadata.vlie]` in its manifest. Each subject installs only
+the tools it needs. The coverage comparison check is informational. The
+job time target is ten minutes, with the main build exempt, and never
+fails a run.
 
 Merge Queue runs every test on the synthetic merge commit, including
 applicable dependency, grammar, and editor checks. It skips the Rust
@@ -90,20 +91,21 @@ off: its analyses held the runners the merge queue needs. Use
 `workflow_dispatch` of `ci.yml` for a full main verification run before
 tagging.
 
-The merge queue merges up to eight pull requests as one batch. Each
-entry holds the changes ahead of it, so a new entry cancels the run of
-the one before, and the last run decides for the whole batch. It selects
-its checks by everything the batch changes, compared with `main`. A
-commit inside a batch may fail on its own; the commit `main` ends on
-passed the full CI.
+The merge queue checks up to eight entries concurrently, with one pull
+request per entry and `ALLGREEN` required. Each entry contains the
+changes ahead of it and selects applicable checks against the entry
+ahead. Every entry has its own concurrency group and runs the required
+gate independently. Each commit landing on `main` has passed its own
+gate. If several entries land together, the push to `main` reuses the
+result, coverage and compiler cache of the exact last commit.
 
 `nightly.yml` is the only scheduled workflow. When `main` has moved, it
 runs the full CI and everything the merge queue doesn't: the editors on
 Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
-other systems, the latency budgets, the corpora, the compiler oracle,
-and an hour of fuzzing for each target. The dependency policy runs every
-night, because advisories appear without new commits. The **Report** job
-lists each part's result.
+other systems, the memory and counted-work checks, the corpora, the
+compiler oracle, and an hour of fuzzing for each target. The dependency
+policy runs every night, because advisories appear without new commits.
+The **Report** job lists each part's result.
 
 On `main`, the run then publishes its release builds as the pre-release
 `nightly-YYYYMMDD` and keeps the newest seven. A failure of `corpora`,
@@ -118,24 +120,24 @@ closes it.
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | Name on GitHub                 | What it checks                                       |
-| -------------------- | ------------------------------ | ---------------------------------------------------- |
-| `build-and-test.yml` | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures        |
-| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV             |
-| `corpora.yml`        | Test: All corpora              | Every corpus, one language after another             |
-| `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus    |
-| `coverage.yml`       | Check: Coverage                | What unit tests and gold fixtures cover              |
-| `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name       |
-| `first-use.yml`      | Performance: First use         | First-use diagnostic latency and clean installation  |
-| `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`        |
-| `grammars.yml`       | Check: Grammars                | The grammars and editing rules                       |
-| `guide.yml`          | Check: User guide              | The user guide's links and pages                     |
-| `kotlin-probes.yml`  | Performance: Kotlin probes     | `bench check` and `bench edit` on Kotlin probes      |
-| `lsp-budgets.yml`    | Performance: Language server   | Language server and reparse latency, editing memory  |
-| `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check |
-| `oracle.yml`         | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests   |
-| `platforms.yml`      | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios      |
-| `policies.yml`       | Check: Policies                | Contribution, static checks, and dependencies        |
+| Workflow             | Name on GitHub                 | What it checks                                        |
+| -------------------- | ------------------------------ | ----------------------------------------------------- |
+| `build-and-test.yml` | Test: Crates and gold fixtures | The tests of the crates and the gold fixtures         |
+| `code-checks.yml`    | Check: Code                    | Clippy, API docs, EditorConfig, and MSRV              |
+| `corpora.yml`        | Test: All corpora              | Every corpus, one language after another              |
+| `corpus.yml`         | Test: One corpus               | `vlie check` on the Java, Kotlin, or mixed corpus     |
+| `coverage.yml`       | Check: Coverage                | What unit tests and gold fixtures cover               |
+| `editors.yml`        | Editor: All                    | Every editor integration, or the ones you name        |
+| `first-use.yml`      | Performance: First use         | First-use answers and clean installation              |
+| `fuzz.yml`           | Test: Fuzzing                  | An hour of fuzzing for each target in `fuzz/`         |
+| `grammars.yml`       | Check: Grammars                | The grammars and editing rules                        |
+| `guide.yml`          | Check: User guide              | The user guide's links and pages                      |
+| `kotlin-probes.yml`  | Performance: Kotlin probes     | Memory and counted work on Kotlin probes              |
+| `lsp-budgets.yml`    | Performance: Language server   | Language server correctness, counters, editing memory |
+| `memory.yml`         | Performance: Memory            | The memory budgets of the server and the batch check  |
+| `oracle.yml`         | Test: Compiler oracle          | Agreement with the compilers' own diagnostic tests    |
+| `platforms.yml`      | Test: Platforms                | Local IPC, the daemon, and end-to-end scenarios       |
+| `policies.yml`       | Check: Policies                | Contribution, static checks, and dependencies         |
 
 A job that runs `vlie`, a corpus, the oracle or a benchmark takes the
 program from `binaries.yml` instead of building it: the debug build in
@@ -143,11 +145,10 @@ CI, and one release build for each system at night. The workflows that
 need it call `binaries.yml` themselves when started by hand
 (`standalone`).
 
-Benchmarks and release builds run only at night, never on a pull request
-or in the merge queue: they take a release build, and a slow runner
-would fail a batch that did nothing wrong. Add a new benchmark or
-latency gate to `lsp-budgets.yml` or another nightly part, not to
-`ci.yml`.
+Release builds run in the nightly and release pipelines. Their automated
+checks measure memory and counted work and check answers. Timing
+benchmarks can be started by hand. Issue #4142 tracks the separate
+benchmark run.
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.
@@ -167,10 +168,12 @@ release binaries: it checks the reference workspace memory budgets with
 them and opens the editors against them.
 
 A push to `main` links to a successful merge group CI run for the exact
-commit when available, and then only fills the compiler cache of `main`
-if Rust changed. CI runs the full gate when the commit needs
-verification. Filling the cache and retiring the caches that newer ones
-replace are outside the required CI verdict.
+commit when available. CI runs the full gate when the commit needs
+verification. Needed builds share compiler-cache entries as they finish.
+The existing cache retirement job on `main` adopts entries from its
+trusted merge group and its own builds, then retires old keys. It
+compiles nothing for the cache. Adoption and cache retirement are
+outside the required CI verdict.
 
 ### Changing a workflow
 

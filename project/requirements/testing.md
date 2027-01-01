@@ -1138,19 +1138,23 @@ written for that path.
 
 - class: functional
 - status: approved
-- revised: 2026-12-30
+- revised: 2027-01-01
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-xtask-tests/tests/verify_contracts/archives.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
+  tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
+  tests/crates/vlie-xtask-tests/tests/verify_contracts/fixture_programs.rs,
   tests/crates/vlie-xtask-tests/tests/xtask_contracts/gate.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs,
   tests/crates/vlie-xtask-tests/tests/it/test_jobs_workflow.rs]
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite
 to completion on GitHub-hosted runners in separate jobs, with each job
-reporting its own independent verdict. The build may reuse compiler
-outputs, but every selected test MUST execute against the build of the
-run's commit, independently of any cache hit.
+reporting its own independent verdict. Each test job MUST build its own
+selected test packages with the coverage counters and run its assigned
+tests once for both the verdict and the coverage figures. The build may
+reuse compiler outputs, but every selected test MUST execute against the
+build of the run's commit, independently of any cache hit. Shared test
+executable archives and cache-only builds MUST NOT be used in CI.
 
 `nextest`'s default filter excludes the gold test binary and stops at
 its first failure, so running the gold suite sequentially after

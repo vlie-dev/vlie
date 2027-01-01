@@ -41,7 +41,6 @@ use vlie_xtask_core::sweep;
 use vlie_xtask_core::sweep::SweepArgs;
 use vlie_xtask_core::workspace::workspace_root;
 
-pub mod archives;
 pub mod changes;
 pub mod coverage_plan;
 pub mod graph;

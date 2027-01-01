@@ -39,6 +39,18 @@ mod cases {
         assert_eq!(ids(&caches), [1, 3]);
     }
 
+    #[test]
+    fn legacy_coverage_is_kept_until_a_consolidated_cache_replaces_it() {
+        let old = [
+            cache(1, "coverage-sccache-v1-unit-a-1", MAIN, 1),
+            cache(2, "coverage-sccache-v1-unit-a-2", MAIN, 2),
+        ];
+        assert_eq!(ids(&old), [1]);
+        let replacement = cache(3, "coverage-sccache-v2-shared-a-3", MAIN, 3);
+        let caches = [old[0].clone(), old[1].clone(), replacement];
+        assert_eq!(ids(&caches), [1, 2]);
+    }
+
     /// The systems that run at night save their `xtask` after Linux has.
     #[test]
     fn each_system_keeps_its_newest_xtask() {
@@ -85,6 +97,16 @@ mod cases {
         // A key that another step computed was found where it is written.
         let key = Regex::new(r#"(?:key: |restore-keys: |echo "key=)([a-z0-9][^\s]*)"#)?;
         let mut unused: Vec<_> = FAMILIES.iter().map(|(prefix, _)| *prefix).collect();
+        // The compiler cache actions get their keys from the Rust command.
+        use vlie_xtask::ci::compiler_cache::Family;
+        for family in [Family::Debug, Family::Coverage] {
+            assert!(
+                FAMILIES
+                    .iter()
+                    .any(|(prefix, _)| *prefix == family.cache_prefix())
+            );
+            unused.retain(|prefix| *prefix != family.cache_prefix());
+        }
         for file in files {
             let text = fs::read_to_string(&file)?;
             if text.contains("uses: Swatinem/rust-cache@") {

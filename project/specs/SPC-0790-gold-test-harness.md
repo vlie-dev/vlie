@@ -220,41 +220,40 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   Gradle and Kotlin test-data JVM tests ahead of fast unit tests.
   Selected-crate verification includes `vlie` and `vlied` when testing
   the oracle, whose integration test launches both executables. Missing
-  sibling executables fail immediately in CI and relocated test
-  archives. Only a local developer run can build them inside the test.
-  Gradle model tests run offline on Gradle 5.5.1 with JDK 11 and on the
-  current Gradle toolchain. Each Gradle test runs with its own writable
-  `GRADLE_USER_HOME` and never reads the user's home or
-  `GRADLE_RO_DEP_CACHE`; before running tests, CI prepares one read-only
-  Gradle store (`xtask gradle-test-store`, exported as
-  `VLIE_TEST_GRADLE_STORE`) holding unpacked native libraries and
-  compiled init-script caches that each test copies into its isolated
-  home. The Maven compile capture tests in `vlie-sync-dispatch` sync
-  offline, once. `cargo xtask maven-test-repository`
-  (`mise run maven-test-repository`) downloads the plugins their fixture
-  POM pins, falling back to Central's Google-hosted mirror, and proves
-  that they serve an offline run; the job of each crate that names
-  `maven` runs it before the tests. When the local Maven repository
-  lacks a plugin, those tests skip, and fail on CI. Those jobs restore
-  the repository from a cache, and a run on `main` saves it after the
-  fill succeeds. The Maven private-network fixtures pin the same plugins
-  and read the warmed repository as a local tail. Their Central mirror
-  names an empty local repository with the original Central repository
-  id, so neither plugin lookup nor a refused private parent dependency
-  depends on an external repository. The fixture proxy accepts tunnels
-  only to its own private HTTPS repository, whose real authentication
-  and certificate are exercised by both clients. Bazel sync tests share
-  a content-addressed repository cache, and the Android fixture's
-  dependencies are prepared before the test deadline in
-  `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a Bazel disk cache
-  (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture and `mise.toml` so
-  unchanged runs reuse compiled `rules_android` tool outputs without
-  recompiling them. The runner's Bazel downloader tries Central's
-  Google-hosted mirror and retains the official repositories as fallback
-  URLs for the same verified artifacts. Every test job that reads a JDK
-  exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib` jar, which CI
-  checks against the SHA-256 of `tests/oracle/reference.toml`
-  (`REQ-7908`).
+  declared executables fail immediately in CI. Only a local developer
+  run can build them inside the test. Gradle model tests run offline on
+  Gradle 5.5.1 with JDK 11 and on the current Gradle toolchain. Each
+  Gradle test runs with its own writable `GRADLE_USER_HOME` and never
+  reads the user's home or `GRADLE_RO_DEP_CACHE`; before running tests,
+  CI prepares one read-only Gradle store (`xtask gradle-test-store`,
+  exported as `VLIE_TEST_GRADLE_STORE`) holding unpacked native
+  libraries and compiled init-script caches that each test copies into
+  its isolated home. The Maven compile capture tests in
+  `vlie-sync-dispatch` sync offline, once.
+  `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
+  downloads the plugins their fixture POM pins, falling back to
+  Central's Google-hosted mirror, and proves that they serve an offline
+  run; the job of each crate that names `maven` runs it before the
+  tests. When the local Maven repository lacks a plugin, those tests
+  skip, and fail on CI. Those jobs restore the repository from a cache,
+  and a run on `main` saves it after the fill succeeds. The Maven
+  private-network fixtures pin the same plugins and read the warmed
+  repository as a local tail. Their Central mirror names an empty local
+  repository with the original Central repository id, so neither plugin
+  lookup nor a refused private parent dependency depends on an external
+  repository. The fixture proxy accepts tunnels only to its own private
+  HTTPS repository, whose real authentication and certificate are
+  exercised by both clients. Bazel sync tests share a content-addressed
+  repository cache, and the Android fixture's dependencies are prepared
+  before the test deadline in `VLIE_TEST_BAZEL_ANDROID_WORKSPACE` with a
+  Bazel disk cache (`VLIE_TEST_BAZEL_DISK_CACHE`) keyed on the fixture
+  and `mise.toml` so unchanged runs reuse compiled `rules_android` tool
+  outputs without recompiling them. The runner's Bazel downloader tries
+  Central's Google-hosted mirror and retains the official repositories
+  as fallback URLs for the same verified artifacts. Every test job that
+  reads a JDK exports `KOTLIN_STDLIB`, the reference `kotlin-stdlib`
+  jar, which CI checks against the SHA-256 of
+  `tests/oracle/reference.toml` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
@@ -287,19 +286,21 @@ its workspace-relative path with `/` separators (`REQ-0518`).
 
 ### Test jobs of a CI run
 
-`cargo xtask ci coverage build` plans the required tests and supplies
-their instrumented executables. `build-and-test.yml` invokes the
-measurement jobs of `coverage.yml`; the report workflow combines their
-parts without running the tests again.
+`cargo xtask ci coverage plan` plans the required tests without building
+them. `build-and-test.yml` invokes the measurement jobs of
+`coverage.yml`; the report workflow combines their parts without running
+the tests again.
 
 - **Subjects** — `.config/test-jobs.toml` names each job after its
   subject. Whole test packages share related jobs, and a large package
   is divided by its top-level test modules and integration targets. The
-  exact nextest inventory is validated so every runnable test belongs to
-  one subject and every companion crate has a subject. The dependencies
-  and executable inputs of those tests, together with the gold runners,
-  reach every workspace crate. Gold jobs group fixtures by language and
-  diagnostic subject, with pipeline and layer jobs by language.
+  manifest and subject inventory is validated before compilation. Each
+  job checks its own nextest inventory against all subjects of the
+  packages it builds, so every runnable test belongs to one subject and
+  every companion crate has a subject. The dependencies and executable
+  inputs of those tests, together with the gold runners, reach every
+  workspace crate. Gold jobs group fixtures by language and diagnostic
+  subject, with pipeline and layer jobs by language.
 - **Selection** — the merge queue and nightly run select every test and
   every gold fixture. A pull request selects changed crates, all their
   transitive dependents (including dev, build, platform and executable
@@ -308,19 +309,20 @@ parts without running the tests again.
   changes select everything. Gold edit trials use
   `VLIE_GOLD_EDITS=stated` for a selected change and `full` for a
   complete run.
-- **Build and archives** — one instrumented workspace build unifies the
-  features. It lists the exact tests and builds any missing fixture
-  executables with the same compiler flags. A subject downloads the
-  nextest archive of its packages and their declared external
-  executables. Subjects of the same packages share the archive.
-  `VLIE_TEST_EXACT_ARCHIVE` prohibits a test from building an undeclared
-  executable on the runner. The archived executable paths come from
-  Cargo's artifacts. Gold subjects share their instrumented runner
-  archive. The ordinary debug artifact supplies the editor and
-  parallel-determinism checks of the actual product binaries.
-- **Compiler cache and tools** — the build uses `sccache` and the pinned
-  Rust toolchain. `test-environment.yml` prepares the runner, JDK and
-  gold layers once. A subject restores only the layers it reads;
+- **Build** — each subject compiles only the test packages it runs, with
+  coverage counters, and their required dependencies. Listing and
+  running use the same Cargo inputs so the executable is built once on
+  that runner. Each gold subject builds its own harness target. A
+  subject builds the external fixture executables its manifests name
+  with the same instrumentation. `VLIE_TEST_EXACT_BUILD` prohibits a
+  test from building an undeclared executable on the runner. Paths to
+  the executables come from Cargo's artifacts. The ordinary debug
+  artifact supplies the editor and parallel-determinism checks of the
+  actual product binaries. No test executable archive is transferred.
+- **Compiler cache and tools** — each build uses `sccache` and the
+  pinned Rust toolchain. See SPC-0100 for the exchange of compiled
+  objects between jobs. `test-environment.yml` prepares the runner, JDK
+  and gold layers once. A subject restores only the layers it reads;
   manifests declare `test-tools` and `test-binaries` under
   `[package.metadata.vlie]`, and the subject configuration can select
   the relevant tools of a split package.

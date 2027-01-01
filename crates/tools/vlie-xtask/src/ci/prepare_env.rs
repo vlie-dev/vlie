@@ -43,7 +43,7 @@ pub(crate) struct PrepareEnvArgs {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Layer {
-    /// The program that runs the archived tests.
+    /// The program that runs the unit tests.
     Runner,
     /// The JDK of the reference javac, and the Kotlin libraries.
     Jdk,

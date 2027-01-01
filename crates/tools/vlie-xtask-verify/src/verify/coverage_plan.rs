@@ -16,7 +16,7 @@ use super::EditScope;
 use super::changes::rust_diff;
 use super::graph::WorkspaceGraph;
 use super::jobs::subjects;
-use super::jobs::{Selected, TestList, TestTool, validate_test_coverage};
+use super::jobs::{TestTool, validate_package_coverage};
 use super::scope::ChangeScope;
 use super::selection;
 use vlie_xtask_core::workspace::git;
@@ -89,15 +89,6 @@ pub struct Job {
     /// Gold edit-test policy used by the required verdict.
     #[serde(default)]
     pub edits: String,
-    /// Exact artifact of the test executables for this job.
-    #[serde(default)]
-    pub archive: String,
-    /// The exact planned test IDs, grouped by the package executing them.
-    #[serde(default)]
-    pub test_ids: BTreeMap<String, BTreeSet<String>>,
-    /// The job whose compiler cache `main` keeps for the gold runners.
-    #[serde(rename = "save-cache")]
-    pub save_cache: bool,
 }
 
 /// The work a job measures.
@@ -152,9 +143,6 @@ impl Job {
             partition: String::new(),
             gold_fixtures: Vec::new(),
             edits: String::new(),
-            archive: String::new(),
-            test_ids: BTreeMap::new(),
-            save_cache: false,
         }
     }
 }
@@ -269,30 +257,36 @@ pub fn checked_out(root: &Path) -> Result<(String, String)> {
     }
 }
 
-/// Plan the actual required test jobs from the archived test inventory.
-/// The test verdict and coverage consume this same selection exactly once.
-pub fn from_test_list(root: &Path, mode: Mode, list: &TestList) -> Result<Plan> {
+/// Plan the required test jobs from the checked-out manifests and subject
+/// configuration, before any test executable is built.
+pub fn from_workspace(root: &Path, mode: Mode) -> Result<Plan> {
     let graph = WorkspaceGraph::load(root)?.with_inputs(root)?;
-    validate_test_coverage(list, &graph)?;
-    let (selected, edits) = match mode {
-        Mode::Full => (Selected::everything(root, list, &graph)?, EditScope::Full),
+    let all = subjects::configured_packages(root, &graph)?;
+    validate_package_coverage(all.clone(), &graph)?;
+    let (selected_names, selected_fixtures, layers, edits) = match mode {
+        Mode::Full => (all, selection::all(root)?, true, EditScope::Full),
         Mode::Changed => {
             let scope = ChangeScope::detect(root, &graph, Some("HEAD^1"))?;
             ensure!(scope.git_available, "git cannot tell what changed");
-            let diff = rust_diff(root, Some("HEAD^1"));
-            (
-                Selected::for_change(root, list, &graph, &scope, &diff)?,
-                EditScope::Stated,
-            )
+            if scope.run_all_crates {
+                (all, selection::all(root)?, true, EditScope::Stated)
+            } else {
+                let diff = rust_diff(root, Some("HEAD^1"));
+                let selected = all
+                    .intersection(&scope.pull_request_crates(&graph))
+                    .cloned()
+                    .collect();
+                (
+                    selected,
+                    selection::select(root, &scope, &diff)?,
+                    scope.run_layers,
+                    EditScope::Stated,
+                )
+            }
         }
     };
-    let selected_names: BTreeSet<_> = selected
-        .crates
-        .iter()
-        .map(|krate| krate.krate.clone())
-        .collect();
     let mut plan = inventory_with_graph(root, &graph, mode)?;
-    let mut jobs: Vec<_> = subjects::jobs(root, list, &graph, &selected_names)?
+    let mut jobs: Vec<_> = subjects::planned_jobs(root, &graph, &selected_names)?
         .into_iter()
         .map(|crate_job| {
             let work = Work::Unit {
@@ -305,7 +299,6 @@ pub fn from_test_list(root: &Path, mode: Mode, list: &TestList) -> Result<Plan> 
             let mut job = Job::new(crate_job.name, work, crate_job.tools);
             job.filter = crate_job.filter;
             job.partition = crate_job.partition;
-            job.test_ids = crate_job.test_ids;
             job
         })
         .collect();
@@ -314,15 +307,14 @@ pub fn from_test_list(root: &Path, mode: Mode, list: &TestList) -> Result<Plan> 
     for suite in Suite::ALL {
         for language in LANGUAGES {
             let chosen: Vec<_> = if suite == Suite::Layers {
-                if selected.layers {
+                if layers {
                     fixtures(root, suite, language)?
                 } else {
                     Vec::new()
                 }
             } else {
                 let prefix = format!("tests/{}/{language}/", suite.name());
-                selected
-                    .fixtures
+                selected_fixtures
                     .iter()
                     .filter(|path| path.starts_with(&prefix))
                     .cloned()
@@ -363,22 +355,9 @@ pub fn from_test_list(root: &Path, mode: Mode, list: &TestList) -> Result<Plan> 
         }
     }
     ensure!(
-        covered_fixtures == selected.fixtures,
+        covered_fixtures == selected_fixtures,
         "a selected gold fixture has no job"
     );
-    let mut archives = BTreeMap::new();
-    for job in &mut jobs {
-        job.archive = match &job.work {
-            Work::Unit { crates } => {
-                let index = archives.len();
-                archives
-                    .entry(crates.clone())
-                    .or_insert_with(|| format!("coverage-unit-{index}"))
-                    .clone()
-            }
-            Work::Gold { .. } => "coverage-gold-build".to_owned(),
-        };
-    }
     plan.jobs = jobs;
     Ok(plan)
 }

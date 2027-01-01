@@ -46,9 +46,9 @@ fn oracle_bin() -> PathBuf {
 }
 
 /// A developer running the oracle crate alone can build missing siblings
-/// locally. CI and relocated test archives must supply them before testing.
-fn can_build_siblings(oracle: &Path, compiled_oracle: &Path, ci: bool) -> bool {
-    !ci && oracle == compiled_oracle
+/// locally. Exact builds and relocated tests must supply them before testing.
+fn can_build_siblings(oracle: &Path, compiled_oracle: &Path, exact: bool) -> bool {
+    !exact && oracle == compiled_oracle
 }
 
 #[test]
@@ -64,9 +64,8 @@ fn missing_siblings_can_only_be_built_in_local_unarchived_tests() {
 /// Returns the `vlie` binary beside `oracle` (and its sibling `vlied`),
 /// building both locally only when they are missing from a developer run.
 ///
-/// A nextest archive extracts `vlie`, `vlied`, and `vlie-oracle` into the
-/// same profile directory on a runner without a Cargo cache, so archive
-/// runs must never invoke `cargo`.
+/// CI builds `vlie`, `vlied`, and `vlie-oracle` into the same profile
+/// directory before running the tests.
 fn vlie_bin_beside(oracle: &Path) -> PathBuf {
     let exe = std::env::consts::EXE_SUFFIX;
     let vlie = oracle.with_file_name(format!("vlie{exe}"));
@@ -78,7 +77,8 @@ fn vlie_bin_beside(oracle: &Path) -> PathBuf {
         can_build_siblings(
             oracle,
             &oracle_bin(),
-            std::env::var_os("CI").is_some_and(|value| value == "true"),
+            std::env::var_os("CI").is_some_and(|value| value == "true")
+                || std::env::var_os("VLIE_TEST_EXACT_BUILD").is_some(),
         ),
         "vlie-oracle is missing sibling {} or {}; build -p vlie -p vlied before running the test",
         vlie.display(),

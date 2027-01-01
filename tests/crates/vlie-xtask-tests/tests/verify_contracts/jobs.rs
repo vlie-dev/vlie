@@ -17,8 +17,7 @@ pub(super) mod cases {
         (root, graph)
     }
 
-    /// A list with two binaries for each package of `graph`, one test each,
-    /// and a program named after each package.
+    /// A list with two test binaries for each package of `graph`, one test each.
     pub(crate) fn listing(graph: &WorkspaceGraph) -> TestList {
         let suites: serde_json::Map<_, _> = graph
             .all_packages
@@ -32,19 +31,7 @@ pub(super) mod cases {
                 (id, suite)
             })
             .collect();
-        let programs: serde_json::Map<_, _> = graph
-            .all_packages
-            .iter()
-            .map(|name| {
-                let program = json!({"name": name, "path": format!("debug/{name}")});
-                (format!("path+file:///{name}#0.0.0"), json!([program]))
-            })
-            .collect();
-        serde_json::from_value(json!({
-            "rust-suites": suites,
-            "rust-build-meta": { "non-test-binaries": programs },
-        }))
-        .expect("a test list")
+        serde_json::from_value(json!({"rust-suites": suites})).expect("a test list")
     }
 
     fn scope(graph: &WorkspaceGraph, files: &[&str]) -> ChangeScope {
@@ -91,7 +78,7 @@ pub(super) mod cases {
                 ][..],
             ),
             (
-                ".github/actions/upload-files/upload.mjs",
+                ".github/actions/save-compiler-cache/action.yml",
                 &["vlie-xtask", "vlie-xtask-release", "vlie-xtask-tests"][..],
             ),
         ] {
@@ -109,10 +96,16 @@ pub(super) mod cases {
             xtask.iter().any(|name| name == "vlie-xtask-tests"),
             "{xtask:?}"
         );
-        assert!(
-            xtask.iter().any(|name| name == "vlie-xtask-release"),
-            "{xtask:?}"
-        );
+        // The release crate is a dependency of the dispatcher. Its contract
+        // tests live in the selected companion; a change to the release
+        // crate also selects the dispatcher that consumes it.
+        let release = selected(&["crates/tools/vlie-xtask-release/src/lib.rs"]);
+        for krate in ["vlie-xtask-release", "vlie-xtask", "vlie-xtask-tests"] {
+            assert!(
+                release.iter().any(|name| name == krate),
+                "{release:?}: {krate}"
+            );
+        }
         // The crates that use the declaration index transitively, including
         // those whose tests start build tools, and the diagnostics suite.
         let def = selected(&["crates/frontend/vlie-declaration-index/src/lib.rs"]);

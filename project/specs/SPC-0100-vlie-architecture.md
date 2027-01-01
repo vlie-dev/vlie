@@ -1025,14 +1025,41 @@ parts:
 `cargo xtask ci` holds the logic of the CI run: which jobs a change
 needs, the exact build, the test environment, the coverage reports, the
 caches to retire, and the verdict. `cargo xtask nightly`, `release` and
-`pgo` do the same for the other pipelines. The caches of the repository
-have a budget of 10 GB, and `ci retire-caches` keeps the newest of each
-family of keys. On a push to `main` it runs once every job that saves a
-cache has ended, outside the required check, by the rules of the newest
-`main`. `tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs` holds
-every workflow and action to the shared rules, such as a time limit for
-each job, a lock file for each Cargo command, a name that starts with
-the group of the workflow, and a checksum for each download.
+`pgo` do the same for the other pipelines. The repository has a 50 GB
+cache quota, with a default operating budget of 45 GB. The compiler
+cache keeps separate families for ordinary debug and instrumented
+builds, keyed by the Rust toolchain. Each needed build restores a
+compatible snapshot of `main` that fits its runner and imports up to
+three finished deltas from its own run. It records the existing
+content-addressed keys and publishes only the new objects in a short-
+lived artifact. No job waits for another subject to compile its tests.
+The jobs log the cache hits, misses, and retained and newly compiled
+bytes. Cache unavailability never changes the verdict.
+
+On a push to `main`, the existing cache retirement job consolidates
+objects from builds of that push and from a merge group of this
+repository whose head is exactly the checked-out commit. It never
+imports from a pull request or compiles solely to populate a cache. The
+adopter counts distinct object sizes before retention, keeps each family
+within the available repository and runner disk capacity, and saves a
+new immutable snapshot only when needed. The local ceiling is 20 GiB or
+half the free runner disk, whichever is smaller. Repository variables
+`VLIE_CACHE_BUDGET_BYTES`, `VLIE_COMPILER_CACHE_LOCAL_BYTES` and
+`VLIE_COMPILER_CACHE_FAMILY_BYTES` can lower the budget or set a
+different ceiling. The two compiler families share the remaining
+repository budget equally after other caches have been accounted for.
+`ci retire-caches` keeps the newest of each family of keys. Both
+operations are outside the required check and skip a checkout that
+`main` has left behind. The merge queue checks one pull request per
+entry, with up to eight entries concurrently and `ALLGREEN` required.
+Each entry runs the gate against its own merge commit and may select
+checks against the entry ahead. Concurrency never cancels another
+merge-group run. A push to `main` reuses only the result and coverage of
+its exact merge-group commit, including when several entries land
+together. `tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs`
+holds every workflow and action to the shared rules, such as a time
+limit for each job, a lock file for each Cargo command, a name that
+starts with the group of the workflow, and a checksum for each download.
 
 The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
 in `tests/oracle/reference.toml` (27.0.1.1 by default, with

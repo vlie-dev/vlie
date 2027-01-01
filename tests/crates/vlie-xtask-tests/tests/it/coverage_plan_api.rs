@@ -49,22 +49,7 @@ fn plan(root: &Path, mode: &str) -> Value {
     } else {
         Mode::Changed
     };
-    let graph = WorkspaceGraph::load(root).unwrap();
-    let suites: serde_json::Map<_, _> = graph
-        .all_packages
-        .iter()
-        .map(|name| {
-            (
-                name.clone(),
-                json!({
-                    "package-name": name,
-                    "testcases": {"contract": {"filter-match": {"status": "matches"}}},
-                }),
-            )
-        })
-        .collect();
-    let list: TestList = serde_json::from_value(json!({"rust-suites": suites})).unwrap();
-    serde_json::to_value(coverage_plan::from_test_list(root, mode, &list).unwrap()).unwrap()
+    serde_json::to_value(coverage_plan::from_workspace(root, mode).unwrap()).unwrap()
 }
 
 fn unit_packages(plan: &Value) -> BTreeSet<String> {
@@ -199,10 +184,31 @@ fn coverage_jobs_keep_exact_test_identities() {
     }
     git(root, &["init", "-q"]);
     commit(root);
-    let full = plan(root, "full");
+    let full = coverage_plan::from_workspace(root, Mode::Full).unwrap();
+    let graph = WorkspaceGraph::load(root).unwrap();
+    let listing: TestList = serde_json::from_value(json!({"rust-suites": {
+        "root": {"package-name": "root", "testcases": {"contract": {"filter-match": {"status": "matches"}}}}
+    }})).unwrap();
+    let expected = vlie_xtask::ci::coverage::measure::expected_unit_tests(
+        root,
+        &graph,
+        &full.jobs[0],
+        &listing,
+    )
+    .unwrap();
     assert_eq!(
-        full["jobs"][0]["test_ids"]["root"],
-        json!(["root::contract"])
+        expected["root"],
+        BTreeSet::from(["root::contract".to_owned()])
+    );
+    let unknown: TestList = serde_json::from_value(json!({"rust-suites": {}})).unwrap();
+    assert!(
+        vlie_xtask::ci::coverage::measure::expected_unit_tests(
+            root,
+            &graph,
+            &full.jobs[0],
+            &unknown
+        )
+        .is_err()
     );
 }
 
@@ -213,7 +219,8 @@ fn the_repository_is_planned_whole() {
         .canonicalize()
         .unwrap();
     let graph = WorkspaceGraph::load(&root).expect("the manifests");
-    let full = serde_json::to_value(coverage_plan::inventory(&root, Mode::Full).unwrap()).unwrap();
+    let full =
+        serde_json::to_value(coverage_plan::from_workspace(&root, Mode::Full).unwrap()).unwrap();
     assert_eq!(
         full["crates"]
             .as_object()
@@ -228,4 +235,51 @@ fn the_repository_is_planned_whole() {
     }
     assert_eq!(full["crates"]["vlie-inference-bodies"]["analysis"], true);
     assert_eq!(full["crates"]["vlie-xtask"]["analysis"], false);
+}
+
+#[test]
+fn a_local_inventory_proves_every_split_test_has_one_subject() {
+    use vlie_xtask::ci::coverage::measure::expected_unit_tests;
+
+    let checkout = tempfile::tempdir().unwrap();
+    let root = checkout.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = 'root'\n[workspace]\nmembers = []\n",
+    );
+    let config = "gold = []\n[[group]]\nname = 'Parser'\npackage = 'root'\nmodules = ['parse']\n[[group]]\nname = 'Resolution'\npackage = 'root'\nmodules = ['resolve']\n";
+    write(root, ".config/test-jobs.toml", config);
+    for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] {
+        fs::create_dir_all(root.join(tree)).unwrap();
+    }
+    git(root, &["init", "-q"]);
+    commit(root);
+    let plan = coverage_plan::from_workspace(root, Mode::Full).unwrap();
+    let graph = WorkspaceGraph::load(root).unwrap();
+    let listing: TestList = serde_json::from_value(json!({"rust-suites": {
+        "root::it": {"package-name": "root", "testcases": {
+            "parse::valid": {"filter-match": {"status": "matches"}},
+            "resolve::valid": {"filter-match": {"status": "matches"}},
+        }}
+    }}))
+    .unwrap();
+    assert_eq!(
+        expected_unit_tests(root, &graph, &plan.jobs[0], &listing).unwrap()["root"],
+        BTreeSet::from(["root::it::parse::valid".to_owned()])
+    );
+    assert_eq!(
+        expected_unit_tests(root, &graph, &plan.jobs[1], &listing).unwrap()["root"],
+        BTreeSet::from(["root::it::resolve::valid".to_owned()])
+    );
+    // The local parser job detects a gap or duplicate even in a different
+    // subject of this package, before running any test.
+    for rule in ["['other']", "['parse', 'resolve']"] {
+        write(
+            root,
+            ".config/test-jobs.toml",
+            &config.replace("['resolve']", rule),
+        );
+        assert!(expected_unit_tests(root, &graph, &plan.jobs[0], &listing).is_err());
+    }
 }

@@ -2,16 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod cases {
-    use std::{
-        collections::{BTreeMap, BTreeSet},
-        path::Path,
-    };
+    use std::collections::{BTreeMap, BTreeSet};
     use vlie_xtask::ci::coverage::measure::*;
     use vlie_xtask_core::workspace::workspace_root;
     use vlie_xtask_verify::verify::coverage_plan::Plan;
 
     #[test]
-    fn archived_companion_tests_count_toward_their_package() {
+    fn companion_tests_count_toward_their_package() {
         use vlie_xtask_verify::verify::coverage_plan::{CrateInfo, Mode};
         let plan = Plan {
             commit: String::new(),
@@ -35,7 +32,7 @@ mod cases {
             <testcase name="a" time="0.25"/><testcase name="b" time="0.5"/>
             <testcase name="c" time="0"><skipped/></testcase>
             </testsuite></testsuites>"#;
-        let counts = unit_times(junit, &plan, &crates).expect("the archive results");
+        let counts = unit_times(junit, &plan, &crates).expect("the test results");
         assert_eq!(counts["owner"], (0, 0.0, 0));
         assert_eq!(counts["owner-tests"], (2, 0.75, 2));
         let wrong = junit.replace("owner-tests::it", "different::it");
@@ -83,14 +80,26 @@ mod cases {
         let root = workspace_root().expect("the root");
         let path = junit_path(&root).expect("a path");
         assert_eq!(path, root.join("target/nextest/coverage/junit.xml"));
-        let archive = Path::new("tests.tar.zst");
+        let crates = ["vlie-xtask-tests".to_owned()];
         let filter = "package(=vlie-xtask-tests)";
-        let mut command = nextest(&root, archive, filter);
+        let listing = nextest_list(&root, &crates);
+        let list_args: Vec<_> = listing.get_args().collect();
+        assert!(
+            list_args
+                .windows(2)
+                .any(|pair| pair[0] == "-p" && pair[1] == crates[0].as_str())
+        );
+        assert!(
+            !list_args.iter().any(|arg| *arg == "--workspace"
+                || *arg == "--filterset"
+                || *arg == "--archive-file")
+        );
+        let mut command = nextest(&root, &crates, filter);
         let arguments: Vec<_> = command.get_args().collect();
         assert!(
             arguments
                 .windows(2)
-                .any(|pair| pair[0] == "--archive-file" && pair[1] == archive.as_os_str())
+                .any(|pair| pair[0] == "-p" && pair[1] == crates[0].as_str())
         );
         assert!(
             arguments
@@ -100,7 +109,7 @@ mod cases {
         assert!(
             command
                 .get_envs()
-                .any(|(name, value)| name == "VLIE_TEST_EXACT_ARCHIVE"
+                .any(|(name, value)| name == "VLIE_TEST_EXACT_BUILD"
                     && value == Some(std::ffi::OsStr::new("1")))
         );
         let path = root.join("target/debug/xtask-test-stub");

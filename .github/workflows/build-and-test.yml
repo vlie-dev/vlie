@@ -1,7 +1,7 @@
 # Tests `vlie`, `vlied` and the rest of the Rust workspace. `ci.yml` and
 # `nightly.yml` call it.
 #
-# Subject jobs use the shared instrumented build and produce their verdict
+# Subject jobs build their own instrumented tests and produce their verdict
 # and coverage in a single run. Parallel determinism checks actual binaries.
 name: "Test: Crates and gold fixtures"
 
@@ -66,7 +66,6 @@ jobs:
     with:
       mode: ${{ inputs.full && 'full' || 'changed' }}
       measure-only: true
-      fill-cache: ${{ github.event_name == 'push' }}
 
   # REQ-7402: one real project, checked at one, two and every worker, must
   # give identical output. A cache keeps the prepared `hikaricp` project.

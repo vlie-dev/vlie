@@ -39,7 +39,7 @@ fn completed_jobs_report_totals_and_the_longest_step_above_the_target() {
             json!([]),
         ),
         task(
-            "Coverage / Build instrumented tests",
+            "Tests / Fixture runners",
             "success",
             start,
             Some("2027-01-01T10:15:00Z"),
@@ -68,8 +68,9 @@ fn completed_jobs_report_totals_and_the_longest_step_above_the_target() {
         concat!(
             "## Job durations\nCompleted runner minutes: 72.0\n",
             "Elapsed minutes through the completed jobs: 30.0\n",
-            "\nJobs over the ten-minute target (the shared builds are exempt):\n",
+            "\nJobs over the ten-minute target (the main build is exempt):\n",
             "\n| Job | Minutes | Longest step | Step minutes |\n| --- | ---: | --- | ---: |\n",
+            "| Tests / Fixture runners | 15.0 | — | — |\n",
             "| Tests / Other | 15.0 | — | — |\n",
             "| Tests / Verify | 12.0 | Tests | 11.0 |\n",
         )

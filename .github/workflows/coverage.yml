@@ -2,10 +2,9 @@
 # that are never added up (`cargo xtask ci coverage`). Required test verdicts
 # come from the measurement jobs; coverage comparison is informational.
 #
-# `plan` lists the jobs. One instrumented workspace build supplies the unit
-# test archive and the gold executables. The measure jobs only run tests and
-# export their figures; `report` merges those parts. A reused report skips
-# both the build and the measurements.
+# `plan` lists the jobs without compiling tests. Each measure job builds its
+# own instrumented test executables and runs them once; `report` merges the
+# resulting parts. A reused report skips the measurements.
 name: "Check: Coverage"
 
 on:
@@ -43,10 +42,6 @@ on:
         description: "Fill the test environment first, as no other workflow has"
         type: boolean
         default: false
-      fill-cache:
-        description: "Keep the shared instrumented compiler cache on main"
-        type: boolean
-        default: false
   workflow_dispatch:
     inputs:
       mode:
@@ -77,6 +72,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       hit: ${{ steps.restored.outputs.hit }}
+      jobs: ${{ steps.plan.outputs.jobs }}
     steps:
       # A pull request compares its merge commit with the first parent.
       - &checkout
@@ -129,6 +125,21 @@ jobs:
           overwrite: true
           retention-days: 90
           if-no-files-found: error
+      - name: Plan the subject jobs
+        id: plan
+        if: ${{ !inputs.collect-only && steps.restored.outputs.hit != 'true' }}
+        run: mise run ci:coverage plan --mode "$MODE" --out "$RUNNER_TEMP/plan.json"
+        env:
+          MODE: ${{ inputs.mode }}
+      - name: Upload the test plan
+        if: steps.plan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-plan
+          path: ${{ runner.temp }}/plan.json
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
 
   # `ci.yml` and `nightly.yml` fill it for the tests and this workflow alike.
   test-environment:
@@ -139,16 +150,20 @@ jobs:
 
   measure:
     name: ${{ matrix.name }}
-    needs: [plan, test-environment, build]
+    needs: [plan, test-environment]
     if: >-
       !failure() && !cancelled() && !inputs.collect-only && needs.plan.outputs.hit != 'true' &&
-      needs.build.outputs.jobs != '[]'
+      needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      SCCACHE_GHA_ENABLED: "false"
+      SCCACHE_CACHE_PROC_MACROS: "1"
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.build.outputs.jobs) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
       - *checkout
       - name: Install the tools
@@ -164,23 +179,12 @@ jobs:
           runner: true
           jdk: ${{ contains(matrix.tools, 'jdk') }}
           gold: ${{ contains(matrix.tools, 'gold') }}
-      - &rust
-        name: Install Rust and its LLVM tools
+      - name: Install Rust and its LLVM tools
         run: |
           tools/attempt.sh "Rust toolchain" rustup toolchain install
           tools/attempt.sh "LLVM tools" rustup component add llvm-tools-preview
-      - name: Download the Rust packages needed by tool-building tests
-        if: contains(matrix.tools, 'rust')
+      - name: Download the Rust packages
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
-      - name: Download the shared instrumented build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.archive }}
-          path: ${{ runner.temp }}/shared
-      - name: Unpack the instrumented build
-        env:
-          ARCHIVE: ${{ matrix.archive }}
-        run: tar --zstd -xf "$RUNNER_TEMP/shared/$ARCHIVE.tar.zst" -C "$RUNNER_TEMP/shared"
       # What the tests of some crates start, as their manifests name it.
       - name: Prepare the Gradle test store
         if: contains(matrix.tools, 'gradle')
@@ -292,16 +296,28 @@ jobs:
         with:
           name: coverage-plan
           path: ${{ runner.temp }}
+      - name: Restore the compiler cache
+        uses: ./.github/actions/setup-compiler-cache
+        continue-on-error: true
+        with:
+          family: coverage
       - name: Run the tests and collect coverage
         id: measure
         continue-on-error: true
         run: >-
           mise run ci:coverage measure --plan "$RUNNER_TEMP/plan.json"
-          --archive "$RUNNER_TEMP/shared" --out "$RUNNER_TEMP/parts"
+          --out "$RUNNER_TEMP/parts"
           --verdict "$RUNNER_TEMP/test-verdict"
         env:
           COVERAGE_JOB: ${{ matrix.name }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/coverage-test-config
+      - name: Share newly compiled objects
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/save-compiler-cache
+        with:
+          family: coverage
+          subject: ${{ matrix.part }}
       - name: Verify the test verdict
         if: ${{ always() && !cancelled() }}
         run: test "$(cat "$RUNNER_TEMP/test-verdict")" = passed
@@ -314,97 +330,11 @@ jobs:
           overwrite: true
           retention-days: 7
           if-no-files-found: error
-  # The instrumented build is the only compiling job in coverage.
-  build:
-    name: Build instrumented tests
-    needs: plan
-    if: >-
-      ${{ (!inputs.collect-only && needs.plan.outputs.hit != 'true') ||
-          (inputs.fill-cache && github.ref == 'refs/heads/main' && needs.plan.outputs.hit == 'true') }}
-    outputs:
-      jobs: ${{ steps.build.outputs.jobs }}
-      tree: ${{ steps.build.outputs.tree }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    env:
-      CARGO_INCREMENTAL: "0"
-      SCCACHE_CACHE_SIZE: 2G
-      SCCACHE_GHA_ENABLED: "false"
-      SCCACHE_CACHE_PROC_MACROS: "1"
-    steps:
-      - *checkout
-      - name: Install the tools
-        uses: ./.github/actions/setup-mise
-        with:
-          tools: github:taiki-e/cargo-llvm-cov github:nextest-rs/nextest sccache
-      - *xtask
-      - *rust
-      - name: Use the compiler cache
-        run: |
-          {
-            echo "RUSTC_WRAPPER=$(mise which sccache)"
-            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
-          } >> "$GITHUB_ENV"
-      - name: Restore the compiler cache
-        id: compiler-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: coverage-sccache-v2-shared-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
-          restore-keys: |
-            coverage-sccache-v2-shared-${{ hashFiles('rust-toolchain.toml') }}-
-            coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Download the Rust packages
-        run: tools/attempt.sh "Rust packages" cargo fetch --locked
-      - name: Warm the instrumented compiler cache for the reused test run
-        if: needs.plan.outputs.hit == 'true' && steps.compiler-cache.outputs.cache-hit != 'true'
-        run: >-
-          mise run ci:coverage build --warm-only --plan "$RUNNER_TEMP/plan.json"
-          --out "$RUNNER_TEMP/coverage-build"
-      - name: Build instrumented tests and name the subject jobs
-        id: build
-        if: needs.plan.outputs.hit != 'true'
-        run: >-
-          mise run ci:coverage build --mode "$MODE" --plan "$RUNNER_TEMP/plan.json"
-          --out "$RUNNER_TEMP/coverage-build"
-        env:
-          MODE: ${{ inputs.mode }}
-      - name: Upload the exact test plan
-        if: needs.plan.outputs.hit != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-plan
-          path: ${{ runner.temp }}/plan.json
-          overwrite: true
-          retention-days: 7
-          if-no-files-found: error
-      - name: Upload the executable archives of the subject jobs
-        if: needs.plan.outputs.hit != 'true'
-        uses: ./.github/actions/upload-files
-        with:
-          directory: ${{ runner.temp }}/coverage-build
-      - name: Compiler cache statistics
-        shell: bash
-        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
-        run: |
-          {
-            echo '### Compiler cache (rustc calls)'
-            echo '```'
-            "$RUSTC_WRAPPER" --show-stats
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Save the compiler cache
-        if: inputs.fill-cache && github.ref == 'refs/heads/main' && steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
-
   # Fails when a part is missing or can't be merged, or a crate has no figure.
   # A lower figure only says so at the top of the report.
   report:
     name: Report
-    needs: [plan, build, measure]
+    needs: [plan, measure]
     if: ${{ always() && !cancelled() && !inputs.measure-only }}
     outputs:
       check: ${{ steps.compare.outputs.coverage_check }}

@@ -17,8 +17,7 @@ use std::io::Write as _;
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
 
-/// The budget of all caches together, which GitHub sets.
-const BUDGET: u64 = 10_000_000_000;
+use super::compiler_cache::{Family, LEGACY_COVERAGE, REPOSITORY_LIMIT};
 
 pub const MAIN: &str = "refs/heads/main";
 
@@ -27,9 +26,9 @@ pub const MAIN: &str = "refs/heads/main";
 /// crate are current at the same time.
 pub const FAMILIES: &[(&str, usize)] = &[
     // The compiler cache of the debug build holds what the ones before did.
-    ("debug-sccache-v1-", 1),
-    // The one shared instrumented build holds all test packages.
-    ("coverage-sccache-v2-shared-", 1),
+    (Family::Debug.cache_prefix(), 1),
+    // The merged compiler objects of instrumented test subjects.
+    (Family::Coverage.cache_prefix(), 1),
     // Each system keeps its own binary. The one of Linux, which every pull
     // request needs, is saved before those that only run at night.
     ("xtask-v1-Linux-ARM64-", 1),
@@ -70,6 +69,9 @@ pub(crate) struct RetireCachesArgs {
     /// List what a run would delete.
     #[arg(long)]
     dry_run: bool,
+    /// Keep a margin below the repository's cache quota.
+    #[arg(long, env = "VLIE_CACHE_BUDGET_BYTES", default_value_t = REPOSITORY_LIMIT)]
+    budget: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -111,14 +113,15 @@ pub(crate) fn run(args: &RetireCachesArgs) -> Result<()> {
     }
     let freed: u64 = retired.iter().map(|cache| cache.size_in_bytes).sum();
     let used = caches.iter().map(|cache| cache.size_in_bytes).sum::<u64>() - freed;
+    let budget = args.budget;
     actions::summary(&format!(
-        "Repository caches: {used} of {BUDGET} bytes, after retiring {} of them.",
+        "Repository caches: {used} of {budget} bytes, after retiring {} of them.",
         retired.len()
     ))?;
-    if used > BUDGET {
+    if used > budget {
         writeln!(
             std::io::stdout(),
-            "::warning::the repository caches exceed the budget of {BUDGET} bytes"
+            "::warning::the repository caches exceed the budget of {budget} bytes"
         )
         .expect("writing task output");
     }
@@ -134,11 +137,19 @@ pub fn retired(caches: &[Cache]) -> Vec<&Cache> {
         .collect();
     // The API's timestamps sort as text. The newest comes first.
     on_main.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+    let coverage_prefix = Family::Coverage.cache_prefix();
+    let has_coverage = on_main
+        .iter()
+        .any(|cache| cache.key.starts_with(coverage_prefix));
     let mut kept = vec![0; FAMILIES.len()];
     on_main.retain(|cache| {
-        let family = FAMILIES
-            .iter()
-            .position(|(prefix, _)| cache.key.starts_with(prefix));
+        let legacy_coverage = cache.key.starts_with(LEGACY_COVERAGE);
+        if legacy_coverage && has_coverage {
+            return true;
+        }
+        let family = FAMILIES.iter().position(|(prefix, _)| {
+            cache.key.starts_with(prefix) || legacy_coverage && *prefix == coverage_prefix
+        });
         let Some(family) = family else { return true };
         kept[family] += 1;
         kept[family] > FAMILIES[family].1

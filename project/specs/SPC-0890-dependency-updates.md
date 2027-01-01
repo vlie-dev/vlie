@@ -20,11 +20,11 @@ states: []
 `.github/dependabot.yml` configures Dependabot version checks on the
 default branch for the following locations.
 
-| Ecosystem      | Locations                                                                                                        |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                     |
-| npm            | `.github/actions/upload-files/`, `editors/sublime/`, `editors/vim/coc-vlie/`, `editors/vscode/`, and `grammars/` |
-| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/`      |
+| Ecosystem      | Locations                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Cargo          | Repository root, `editors/zed/`, and `fuzz/`                                                                |
+| npm            | `editors/sublime/`, `editors/vim/coc-vlie/`, `editors/vscode/`, and `grammars/`                             |
+| GitHub Actions | Repository root, which selects the workflows in `.github/workflows/`, and each action in `.github/actions/` |
 
 The schedule is Monday at 09:00 UTC for all three ecosystems. Each
 ecosystem has one group for minor and patch version updates. Security
@@ -77,8 +77,7 @@ It checks the workspace and the Zed extension with `cargo deny` against
 `deny.toml`. For the fuzz targets, which are never shipped, it checks
 advisories, bans, and sources but no licenses, after it brings their
 lock file up to date with the workspace. `npm audit` reads the lock file
-of `editors/vscode`, `editors/vim/coc-vlie`, `grammars`, and
-`.github/actions/upload-files`. An advisory of high or critical severity
-fails the job. Lower ones are printed: these packages are build tools
-that read only the repository's own files. A failed check doesn't hide
-the ones after it.
+of `editors/vscode`, `editors/vim/coc-vlie`, and `grammars`. An advisory
+of high or critical severity fails the job. Lower ones are printed:
+these packages are build tools that read only the repository's own
+files. A failed check doesn't hide the ones after it.

@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 pub(super) fn prepare(client: &str, engine: &Path) {
     static READY: OnceLock<()> = OnceLock::new();
     READY.get_or_init(|| {
-        if std::env::var_os("VLIE_TEST_EXACT_ARCHIVE").is_some() {
-            assert_archived_engine(engine);
+        if std::env::var_os("VLIE_TEST_EXACT_BUILD").is_some() {
+            assert_exact_engine(engine);
         } else {
             ensure_matching_engine(engine, || rebuild(client, engine));
         }
@@ -29,11 +29,11 @@ fn matches_build(engine: &Path) -> bool {
         })
 }
 
-/// Replay must use the exact sibling engine shipped in the archive.
-pub(super) fn assert_archived_engine(engine: &Path) {
+/// CI uses the exact sibling engine from its build.
+pub(super) fn assert_exact_engine(engine: &Path) {
     assert!(
         matches_build(engine),
-        "archived engine {} does not match test build {}",
+        "exact engine {} does not match test build {}",
         engine.display(),
         vlie::BUILD_ID
     );
@@ -68,12 +68,11 @@ pub(super) fn ensure_matching_engine(engine: &Path, build: impl FnOnce()) {
 }
 
 fn rebuild(client: &str, engine: &Path) {
-    // An archive is an installation of its own. Never replace its artifacts
-    // with an engine compiled from the checkout on the test runner.
+    // A local rebuild must use the checkout that supplied the client.
     assert_eq!(
         Path::new(client),
         vlie_test_support::workspace_bin("vlie", "vlie").as_path(),
-        "archived client has a missing or mismatched engine"
+        "external client has a missing or mismatched engine"
     );
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     // Nextest exports the build script's revision into the test environment.

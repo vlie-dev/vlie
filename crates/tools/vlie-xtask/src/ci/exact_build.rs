@@ -5,8 +5,7 @@
 //!
 //! A run that builds a commit leaves an artifact named after everything the
 //! build depends on. A later run of the same commit finds it and compiles
-//! nothing: a repeated job, and a run on `main` after the merge queue. The test
-//! archives are uploaded once and read from the run that made them.
+//! nothing: a repeated job, and a run on `main` after its own merge queue entry.
 //!
 //! The name is no proof of the origin, as any run may upload an artifact. So a
 //! build is taken only from a run that GitHub reports for the same commit, in
@@ -112,7 +111,7 @@ struct MakeArgs {
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Manifest {
     pub name: String,
-    /// The run that has the test archives.
+    /// The run that has the built binaries.
     pub run: u64,
     /// The files of the build, from its folder.
     pub files: Vec<String>,
@@ -229,9 +228,16 @@ pub fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bo
 }
 
 impl Current {
+    fn is_main_push(&self) -> bool {
+        self.event == "push" && self.reference == "refs/heads/main"
+    }
+
     /// Whether this run takes what the run `id` made, which `describe` reads.
     pub fn accepts(&self, id: u64, describe: impl FnOnce() -> Result<Value>) -> Result<bool> {
-        Ok(id == self.run || self.trusts(&describe()?))
+        if id == self.run {
+            return Ok(!self.is_main_push());
+        }
+        Ok(self.trusts(&describe()?))
     }
 
     /// Whether `run`, as GitHub's API describes it, built the same commit for
@@ -244,8 +250,10 @@ impl Current {
         let event = run["event"].as_str().unwrap_or_default();
         let trusted = if self.event == "pull_request" {
             same_branch && event == "pull_request"
+        } else if self.is_main_push() {
+            // A push adopts the exact queue entry that passed its gate.
+            event == "merge_group"
         } else if self.reference == "refs/heads/main" {
-            // The queue's commit is the one that lands.
             event == "merge_group"
                 || (same_branch && matches!(event, "push" | "schedule" | "workflow_dispatch"))
         } else {
@@ -256,7 +264,7 @@ impl Current {
 }
 
 /// Checks that the build in `directory` is `name` and complete, and returns the
-/// run that has its archives. An artifact drops the file modes.
+/// run that has its programs. An artifact drops the file modes.
 pub fn restore(directory: &Path, name: &str) -> Result<u64> {
     let path = directory.join(MANIFEST);
     let text =
@@ -425,12 +433,5 @@ impl Built {
             }
         }
         Ok(built)
-    }
-
-    pub(in crate::ci) fn extend(&mut self, other: Self) {
-        self.programs.extend(other.programs);
-        self.runners.extend(other.runners);
-        self.compiled += other.compiled;
-        self.fresh += other.fresh;
     }
 }

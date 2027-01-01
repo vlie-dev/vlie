@@ -92,7 +92,6 @@ fn plan(graph: &WorkspaceGraph, gold: &Path) -> Vec<Job> {
         tests,
         gold: gold.join("fixtures"),
         base: None,
-        archives: None,
     })
     .unwrap();
     let line = output
@@ -315,7 +314,6 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
             tests: root.join("listing.json"),
             base: Some("HEAD".into()),
             gold: root.join("planned-gold"),
-            archives: None,
         })
         .unwrap();
         std::fs::write(output, text).unwrap();

@@ -67,8 +67,7 @@ mod cases {
         assert_eq!(taken(Vec::new(), &run("merge_group", "sha", 42)), None);
     }
 
-    /// A run that a newer group cancelled has uploaded no report, and one
-    /// that has expired is gone.
+    /// A cancelled run has uploaded no report, and one that has expired is gone.
     #[test]
     fn a_cancelled_group_and_an_expired_report_leave_nothing_to_take() {
         let mut cancelled = run("merge_group", "sha", 42);
@@ -79,10 +78,17 @@ mod cases {
 
     #[test]
     fn a_foreign_report_is_not_taken() {
+        // Artifact names identify the tree. A producer with an adjacent
+        // commit of that same tree is still foreign.
+        let mut adjacent = run("merge_group", "other", 42);
+        adjacent["head_branch"] = json!("gh-readonly-queue/main/pr-2");
         for foreign in [
             run("pull_request", "sha", 42),
-            run("merge_group", "other", 42),
+            adjacent,
             run("merge_group", "sha", 7),
+            run("push", "sha", 42),
+            run("schedule", "sha", 42),
+            run("workflow_dispatch", "sha", 42),
         ] {
             assert_eq!(taken(vec![artifact(7, false)], &foreign), None, "{foreign}");
         }
@@ -134,6 +140,10 @@ mod cases {
         assert!(!unfinished(going(99, "merge_group", "sha")), "this run");
         assert!(!unfinished(going(7, "pull_request", "sha")));
         assert!(!unfinished(going(7, "merge_group", "other")));
+        assert!(!unfinished(going(7, "push", "sha")));
+        let mut foreign = going(7, "merge_group", "sha");
+        foreign["head_repository"]["id"] = json!(7);
+        assert!(!unfinished(foreign));
         let mut ended = going(7, "merge_group", "sha");
         ended["status"] = json!("completed");
         assert!(!unfinished(ended));
@@ -191,11 +201,8 @@ mod cases {
                 tools: BTreeSet::new(),
                 filter: String::new(),
                 partition: String::new(),
-                archive: String::new(),
-                test_ids: Default::default(),
                 gold_fixtures: Vec::new(),
                 edits: String::new(),
-                save_cache: false,
             }],
             crates: BTreeMap::from([("a".to_owned(), info), ("t".to_owned(), tools)]),
         };
@@ -260,6 +267,9 @@ mod cases {
                 .expect("a page")
                 .contains("## Test coverage")
         );
+        plan.commit = "adjacent-commit".to_owned();
+        assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
+        plan.commit = "c".to_owned();
         plan.tree = "other".to_owned();
         assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
     }
