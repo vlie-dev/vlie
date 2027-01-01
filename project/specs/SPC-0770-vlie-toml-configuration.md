@@ -205,7 +205,7 @@ reads only the configuration: it sets a `DiagnosticsConfig` on a
 database with no workspace, resolves each code through the resolver
 checks use (SPC-0250), and applies no `[analysis]` tuning or extension.
 
-`vlie fmt` (`crates/app/vlied-engine/src/fmt.rs`) is a third consumer of
+`vlie fmt` (`crates/app/vlied-format/src/lib.rs`) is a third consumer of
 the `[format]` tables only and reads no `PROJECT_DIR`. `--config <PATH>`
 selects one file for the entire run, including standard input. Otherwise
 each source file takes the nearest `.vlie.toml` found upward from its

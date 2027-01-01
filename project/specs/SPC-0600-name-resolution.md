@@ -551,7 +551,7 @@ several imports share a name or one import binds several overloads.
   package; otherwise skips unresolved targets silently (`REQ-2507`).
 - **Java module imports (`ImportItem::Module`, JEP 511)**: Calls
   `vlie_def::module_import_packages(db, from, module)`
-  (`crates/frontend/vlie-declaration-index/src/module_imports.rs`) and appends
+  (`crates/frontend/vlie-declaration-visibility/src/module_imports.rs`) and appends
   exported packages to `module_on_demand` (`REQ-9751`). That lower-layer
   query reads workspace `module-info.java` descriptors
   (`workspace_module_descriptors`, extracted from `item_tree` with no

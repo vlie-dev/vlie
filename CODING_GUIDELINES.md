@@ -443,14 +443,14 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   `std::collections::{HashMap, HashSet}` and
   `std::sync::{Mutex, RwLock}`). Library crates, test harnesses and the
   library halves of the command-line packages satisfy `print_stdout` and
-  `print_stderr` with zero suppressions; only the four CLI binary crate
-  roots (the `main.rs` of `vlie-xtask`, `vlie-corpus`, `vlie-bench` and
+  `print_stderr` with zero suppressions; only the three CLI binary crate
+  roots (the `main.rs` of `vlie-xtask`, `vlie-bench` and
   `vlie-oracle`) declare crate-root
   `#![expect(clippy::print_stdout, reason = "...")]` and
   `#![expect(clippy::print_stderr, reason = "...")]`, so a module that
   prints belongs to a binary, and a library returns what its caller must
-  show. `vlie` and `vlied` declare neither: they write through
-  `writeln!` and handle a failed write. Where an external protocol type
+  show. `vlie`, `vlied`, and `vlie-corpus` declare neither: they write
+  through explicit I/O at command boundaries. Where an external protocol type
   requires a banned `std` type at a wire boundary, annotate that exact
   site with `#[expect(clippy::disallowed_types, reason = "...")]`.
 - Never let the iteration order of an `FxHashMap` or `FxHashSet` reach

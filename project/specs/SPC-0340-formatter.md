@@ -45,7 +45,7 @@ states:
 
 | Aspect        | Current state                                                                                                                                                                                                                                                                                                                               |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates | `crates/syntax/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/ide/vlie-service`, `crates/app/vlie-lsp`, `crates/workspace/vlie-project-model/src/format.rs`, `crates/app/vlied-engine/src/fmt.rs` |
+| Owning crates | `crates/syntax/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `splice.rs`, `imports.rs`, `cst.rs`, `cst/sequence.rs`, `cst/lists.rs`, `cst/chains.rs`, `java/`, `kotlin/`), `crates/ide/vlie-service`, `crates/app/vlie-lsp`, `crates/workspace/vlie-project-model/src/format.rs`, `crates/app/vlied-format/src/lib.rs` |
 
 `vlie-formatter` implements per-file Java and Kotlin formatting outside
 Salsa using a Biome-style `FormatElement` IR, lossless CST comment
@@ -426,7 +426,7 @@ current entries (`SPC-0770`).
 
 ### CLI (`vlie fmt`) and service/LSP integration
 
-- **`vlie fmt` (`crates/app/vlied-engine/src/fmt.rs`,
+- **`vlie fmt` (`crates/app/vlied-format/src/lib.rs`,
   `crates/app/vlied/src/command.rs`)**: Resolves each file's settings
   from the nearest `.vlie.toml` or user configuration (or the explicit
   `--config` file for the run) and `.editorconfig`, resolves standard

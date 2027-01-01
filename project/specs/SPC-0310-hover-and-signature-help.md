@@ -33,7 +33,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-view/src/signature.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-signature/src/lib.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
 startup and use inference and library types at `FullSemantic`.
@@ -75,7 +75,7 @@ LSP responses:
 - `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>`
   (reused by `completionItem/resolve` in `SPC-0300`)
 - `signature_help(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<SignatureHelp>`
-  (`crates/ide/vlie-ide-view/src/signature.rs`)
+  (`crates/ide/vlie-ide-signature/src/lib.rs`)
 
 Workspace `hover` and `signature_help` read library declarations through
 the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while

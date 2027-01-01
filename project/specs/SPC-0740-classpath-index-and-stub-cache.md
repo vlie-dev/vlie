@@ -54,7 +54,7 @@ states:
 | Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates and modules | `crates/frontend/vlie-library-index/src/{queries.rs, disk_cache.rs, jdk_modules.rs, prefetch.rs, symbol_cache.rs}`, `crates/frontend/vlie-binary-archives/src/{jar.rs, jdk.rs, jimage.rs, automatic_module.rs}`, `crates/frontend/vlie-class-file/src/{class_parser.rs,class_references.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-declaration-index/src/decl_queries.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
+| Owning crates and modules | `crates/frontend/vlie-library-index/src/{queries.rs, disk_cache.rs, jdk_modules.rs, prefetch.rs, symbol_cache.rs}`, `crates/frontend/vlie-binary-archives/src/{jar.rs, jdk.rs, jimage.rs, automatic_module.rs}`, `crates/frontend/vlie-class-file/src/{class_parser.rs,class_references.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-declaration-index/src/decl_queries.rs`, `crates/frontend/vlie-declaration-visibility/src/archive_views.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
 
 ## Scope
 
@@ -303,7 +303,7 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 - **Multi-copy listing:** `vlie_def::class_copies(db, tid)` lists every
   `ClassLocation` for `tid` in pool order.
 - **Archive ranking order
-  (`crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs`):**
+  (`crates/frontend/vlie-declaration-visibility/src/archive_views.rs`):**
   The internal `class_views(db, compilations, classpath)` query maps
   each compilation to an `Arc<ClassView>`. Equal views share one
   allocation. Readers use `class_view`, `archives_in`, and
@@ -839,7 +839,7 @@ it requests.
   `crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs`,
   `crates/frontend/vlie-declaration-index/src/decl_queries/tests/classpath.rs`,
   and
-  `crates/frontend/vlie-declaration-index/src/decl_queries/archive_views.rs`.
+  `crates/frontend/vlie-declaration-visibility/src/archive_views.rs`.
   Tests of `kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
   `kotlinx-serialization-core-jvm`, and the JDK jimage skip locally when
   their external artifacts are absent and fail under `CI`, which
