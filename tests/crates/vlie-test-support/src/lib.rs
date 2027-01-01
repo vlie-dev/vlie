@@ -299,8 +299,9 @@ mod imp {
 ///
 /// Honors `NEXTEST_BIN_EXE_<bin>` and `CARGO_BIN_EXE_<bin>` when set (for
 /// example during `cargo-nextest` archive replay), and otherwise resolves
-/// `<target>/<profile>/<bin>` beside the running test executable, lazily
-/// building it offline via Cargo if absent.
+/// `<target>/<profile>/<bin>` beside the running test executable. When no
+/// exact executable was supplied, Cargo verifies freshness before that
+/// process uses the binary.
 pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
     let nextest_var = format!("NEXTEST_BIN_EXE_{bin}");
     let cargo_var = format!("CARGO_BIN_EXE_{bin}");
@@ -313,7 +314,6 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
         .and_then(Path::parent)
         .and_then(Path::parent)
         .expect("workspace root");
-    let bin_name = format!("{bin}{}", std::env::consts::EXE_SUFFIX);
     // Walk up from the test executable to locate the Cargo profile directory
     // (`debug`, `release`, `debugging`, `dist`), handling both `deps/` and
     // Cargo 1.100 `build-dir/.../out/` layouts.
@@ -327,20 +327,32 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
         })
         .map(Path::to_path_buf)
         .unwrap_or_else(|| workspace.join("target").join("debug"));
-    let path = profile_dir.join(&bin_name);
-    let usable = path.is_file() && {
-        #[cfg(target_os = "linux")]
-        {
-            fs::read(&path)
-                .map(|b| b.starts_with(b"\x7fELF"))
-                .unwrap_or(false)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            true
-        }
-    };
-    if usable {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    verified_workspace_binary(&cargo, workspace, &profile_dir, pkg, bin)
+}
+
+/// Cargo owns fingerprint checking for local test executables. Exact CI
+/// executables bypass this fallback through their environment variables.
+fn verified_workspace_binary(
+    cargo: &std::ffi::OsStr,
+    workspace: &Path,
+    profile_dir: &Path,
+    pkg: &str,
+    bin: &str,
+) -> PathBuf {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, OnceLock};
+
+    // A cached executable can predate the sources even when its file format
+    // is correct. Let Cargo decide freshness once per executable and process.
+    static VERIFIED: OnceLock<Mutex<BTreeSet<(PathBuf, String, String)>>> = OnceLock::new();
+    let mut verified = VERIFIED
+        .get_or_init(|| Mutex::new(BTreeSet::new()))
+        .lock()
+        .expect("binary verification lock");
+    let key = (profile_dir.to_path_buf(), pkg.to_owned(), bin.to_owned());
+    let path = profile_dir.join(format!("{bin}{}", std::env::consts::EXE_SUFFIX));
+    if verified.contains(&key) {
         return path;
     }
     let target_dir = profile_dir
@@ -352,10 +364,10 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
         .and_then(|name| name.to_str())
         .unwrap_or("debug");
     let profile_arg = if profile == "debug" { "dev" } else { profile };
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let status = std::process::Command::new(cargo)
         .args([
             "build",
+            "--locked",
             "--offline",
             "-p",
             pkg,
@@ -370,12 +382,45 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
         .status()
         .expect("build workspace binary for test");
     assert!(status.success(), "building {pkg}/{bin} failed: {status}");
+    assert!(path.is_file(), "Cargo made no executable at {}", path.display());
+    verified.insert(key);
     path
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_binary_is_refreshed_by_cargo() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target/debug");
+        fs::create_dir_all(&target).unwrap();
+        let bin = target.join("example");
+        fs::write(&bin, b"\x7fELF stale").unwrap();
+        let cargo = dir.path().join("cargo");
+        write_executable(&cargo, r#"#!/bin/sh
+[ "$1" = build ] && [ "$2" = --locked ] && [ "$3" = --offline ] || exit 1
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = --target-dir ]; then
+        printf current > "$2/debug/example"
+        printf call >> "$2/calls"
+        exit 0
+    fi
+    shift
+done
+exit 1
+"#).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                verified_workspace_binary(cargo.as_os_str(), dir.path(), &target, "fixture", "example"),
+                bin
+            );
+        }
+        assert_eq!(fs::read(bin).unwrap(), b"current");
+        assert_eq!(fs::read(dir.path().join("target/calls")).unwrap(), b"call");
+    }
 
     #[test]
     fn seeding_copies_read_only_store_as_writable_and_preserves_existing_home() {
