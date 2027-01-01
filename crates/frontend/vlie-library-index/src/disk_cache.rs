@@ -932,16 +932,6 @@ mod tests {
         assert!(library_cache_status().unwrap().missing);
     }
 
-    #[test]
-    fn default_cache_dir_with_project() {
-        let dir = default_cache_dir(Some(Path::new("/my/project")));
-        assert!(
-            dir.as_os_str()
-                .to_string_lossy()
-                .contains(".vlie/cache/stubs")
-        );
-    }
-
     /// Concurrent writes of one entry must survive: the entry reads back as the
     /// stub that was written, never as a mix of two writers' bytes.
     #[test]

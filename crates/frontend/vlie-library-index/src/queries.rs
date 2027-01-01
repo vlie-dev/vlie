@@ -2060,17 +2060,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn replacement_index_keeps_class_reference_facts_conservative() {
-        let tmp = TempDir::new().unwrap();
-        let (archive, old_hash) = unique_jar(tmp.path(), &["replacement/Original.class"]);
-        unique_jar(tmp.path(), &["replacement/Changed.class"]);
-        let db = VlieDatabase::new();
-        let entry = JarEntry::new(archive, old_hash);
-        let references = jar_class_references(&db, entry.jar_id(&db));
-        assert!(references.may_name(vlie_class_file::top_level_class_key("external/Other")));
-    }
-
-    #[test]
     fn source_set_keys_keep_their_archive_index_alive_and_distinct() {
         let memo = ArchiveMemo::new(3);
         let index = Arc::new(JarClassIndex::default());
@@ -2087,28 +2076,6 @@ pub(crate) mod tests {
         assert!(retained.upgrade().is_some());
         drop(memo);
         assert!(retained.upgrade().is_none());
-    }
-
-    #[test]
-    fn replacement_index_never_fills_the_merged_cache_for_the_old_archive() {
-        let tmp = TempDir::new().unwrap();
-        let (archive, old_hash) = unique_jar(tmp.path(), &["replacement/Original.class"]);
-        let old_archive = std::fs::read(&archive).unwrap();
-        let (_, new_hash) = unique_jar(tmp.path(), &["replacement/Changed.class"]);
-        assert_ne!(old_hash, new_hash);
-        let entry = JarEntry::new(archive.clone(), old_hash);
-        let first = VlieDatabase::new();
-        let classpath = ClasspathInput::new(&first, Arc::from([entry.clone()]));
-        let index = classpath_class_index(&first, classpath);
-        assert!(index.location("replacement.Changed").is_some());
-        assert!(index.location("replacement.Original").is_none());
-
-        std::fs::write(&archive, old_archive).unwrap();
-        let second = VlieDatabase::new();
-        let classpath = ClasspathInput::new(&second, Arc::from([entry]));
-        let index = classpath_class_index(&second, classpath);
-        assert!(index.location("replacement.Original").is_some());
-        assert!(index.location("replacement.Changed").is_none());
     }
 
     thread_local! {
@@ -2688,47 +2655,6 @@ pub(crate) mod tests {
 #[cfg(test)]
 mod class_directory {
     use super::*;
-
-    /// The directory's own mtime only moves when an entry is added or removed,
-    /// so the fingerprint has to digest the tree — or a cached index survives
-    /// a rebuild that changed a class in place.
-    #[test]
-    fn a_class_directorys_fingerprint_follows_its_contents() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        std::fs::create_dir_all(root.join("a")).unwrap();
-        let class = root.join("a/B.class");
-        std::fs::write(&class, b"\xca\xfe\xba\xbe").unwrap();
-        let before = vlie_runtime::hash_classpath_entry_cached(root).unwrap();
-
-        std::fs::write(&class, b"\xca\xfe\xba\xbe\x00\x00\x00\x00").unwrap();
-        assert_ne!(
-            before,
-            vlie_runtime::hash_classpath_entry_cached(root).unwrap(),
-            "a changed class file must change the directory's fingerprint"
-        );
-    }
-
-    /// REQ-3108: a class directory that has no hash is read again by the next
-    /// database, because its own times don't move when a class deeper in it
-    /// comes or goes.
-    #[test]
-    fn a_class_directory_without_a_hash_is_not_remembered() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir_all(tmp.path().join("a/b")).unwrap();
-        let classes = || {
-            let db = vlie_salsa::VlieDatabase::new();
-            let entry = vlie_salsa::JarEntry::new(tmp.path().to_path_buf(), [0; 16]);
-            let classpath = ClasspathInput::new(&db, Arc::from([entry]));
-            classpath_class_index(&db, classpath).len()
-        };
-        for (count, class) in ["C", "D"].into_iter().enumerate() {
-            assert_eq!(classes(), count);
-            let file = tmp.path().join(format!("a/b/{class}.class"));
-            std::fs::write(file, b"\xca\xfe\xba\xbe").unwrap();
-        }
-        assert_eq!(classes(), 2);
-    }
 
     /// The fingerprint reports a path's kind from the metadata it reads, so a
     /// caller needs no second `stat` to tell a class directory from a JAR.

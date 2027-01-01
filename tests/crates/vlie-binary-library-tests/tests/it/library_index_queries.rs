@@ -645,3 +645,41 @@ fn classpath_change_invalidates_jar_indexes() {
         "classpath change must invalidate and re-run the query"
     );
 }
+
+fn unique_jar(dir: &Path, entries: &[&str]) -> (PathBuf, [u8; 16]) {
+    let classes: Vec<_> = entries.iter().map(|&name| (name, b"class".as_slice())).collect();
+    jar_of_classes(dir, &classes)
+}
+
+#[test]
+fn replacement_index_keeps_class_reference_facts_conservative() {
+    let tmp = TempDir::new().unwrap();
+    let (archive, old_hash) = unique_jar(tmp.path(), &["replacement/Original.class"]);
+    unique_jar(tmp.path(), &["replacement/Changed.class"]);
+    let db = VlieDatabase::new();
+    let entry = JarEntry::new(archive, old_hash);
+    let references = jar_class_references(&db, entry.jar_id(&db));
+    assert!(references.may_name(vlie_class_file::top_level_class_key("external/Other")));
+}
+
+#[test]
+fn replacement_index_never_fills_the_merged_cache_for_the_old_archive() {
+    let tmp = TempDir::new().unwrap();
+    let (archive, old_hash) = unique_jar(tmp.path(), &["replacement/Original.class"]);
+    let old_archive = std::fs::read(&archive).unwrap();
+    let (_, new_hash) = unique_jar(tmp.path(), &["replacement/Changed.class"]);
+    assert_ne!(old_hash, new_hash);
+    let entry = JarEntry::new(archive.clone(), old_hash);
+    let first = VlieDatabase::new();
+    let classpath = ClasspathInput::new(&first, Arc::from([entry.clone()]));
+    let index = classpath_class_index(&first, classpath);
+    assert!(index.location("replacement.Changed").is_some());
+    assert!(index.location("replacement.Original").is_none());
+
+    std::fs::write(&archive, old_archive).unwrap();
+    let second = VlieDatabase::new();
+    let classpath = ClasspathInput::new(&second, Arc::from([entry]));
+    let index = classpath_class_index(&second, classpath);
+    assert!(index.location("replacement.Original").is_some());
+    assert!(index.location("replacement.Changed").is_none());
+}

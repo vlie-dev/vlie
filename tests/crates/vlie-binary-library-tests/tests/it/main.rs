@@ -31,3 +31,4 @@ mod class_file_reads;
 
 mod library_index_queries;
 mod library_directory_indexes;
+mod library_prefetch;

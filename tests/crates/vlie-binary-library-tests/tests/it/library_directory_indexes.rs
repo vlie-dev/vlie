@@ -131,3 +131,54 @@ fn release_signatures_preserve_native_handle_methods_only() {
     names.sort_unstable();
     assert_eq!(names, ["invoke", "invokeExact"]);
 }
+
+/// The directory's own mtime only moves when an entry is added or removed,
+/// so the fingerprint has to digest the tree — or a cached index survives
+/// a rebuild that changed a class in place.
+#[test]
+fn a_class_directorys_fingerprint_follows_its_contents() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    let class = root.join("a/B.class");
+    std::fs::write(&class, b"\xca\xfe\xba\xbe").unwrap();
+    let before = vlie_runtime::hash_classpath_entry_cached(root).unwrap();
+
+    std::fs::write(&class, b"\xca\xfe\xba\xbe\x00\x00\x00\x00").unwrap();
+    assert_ne!(
+        before,
+        vlie_runtime::hash_classpath_entry_cached(root).unwrap(),
+        "a changed class file must change the directory's fingerprint"
+    );
+}
+
+/// REQ-3108: a class directory that has no hash is read again by the next
+/// database, because its own times don't move when a class deeper in it
+/// comes or goes.
+#[test]
+fn a_class_directory_without_a_hash_is_not_remembered() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir_all(tmp.path().join("a/b")).unwrap();
+    let classes = || {
+        let db = vlie_salsa::VlieDatabase::new();
+        let entry = vlie_salsa::JarEntry::new(tmp.path().to_path_buf(), [0; 16]);
+        let classpath = vlie_salsa::ClasspathInput::new(&db, std::sync::Arc::from([entry]));
+        vlie_library_index::classpath_class_index(&db, classpath).len()
+    };
+    for (count, class) in ["C", "D"].into_iter().enumerate() {
+        assert_eq!(classes(), count);
+        let file = tmp.path().join(format!("a/b/{class}.class"));
+        std::fs::write(file, b"\xca\xfe\xba\xbe").unwrap();
+    }
+    assert_eq!(classes(), 2);
+}
+
+#[test]
+fn default_cache_dir_with_project() {
+    let dir = vlie_library_index::default_cache_dir(Some(Path::new("/my/project")));
+    assert!(
+        dir.as_os_str()
+            .to_string_lossy()
+            .contains(".vlie/cache/stubs")
+    );
+}
