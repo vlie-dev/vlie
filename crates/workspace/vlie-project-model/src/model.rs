@@ -266,7 +266,9 @@ fn wildcard_matches<P, T>(
     // Where the pattern goes on after the last run, and the first element
     // that run doesn't take.
     let mut last_run: Option<(usize, usize)> = None;
+    let mut steps = 0u64;
     while let Some(element) = text.get(at_text) {
+        steps += 1;
         match pattern.get(at_pattern) {
             Some(part) if is_run(part) => {
                 at_pattern += 1;
@@ -278,7 +280,7 @@ fn wildcard_matches<P, T>(
             }
             _ => {
                 let Some((after_run, taken)) = last_run else {
-                    return false;
+                    break;
                 };
                 last_run = Some((after_run, taken + 1));
                 at_pattern = after_run;
@@ -286,7 +288,9 @@ fn wildcard_matches<P, T>(
             }
         }
     }
-    pattern.iter().skip(at_pattern).all(is_run)
+    let matched = at_text == text.len() && pattern.iter().skip(at_pattern).all(is_run);
+    tracing::trace!(target: "vlie_project_model::wildcard", steps, matched, "wildcard match completed");
+    matched
 }
 
 impl ProjectConfig {

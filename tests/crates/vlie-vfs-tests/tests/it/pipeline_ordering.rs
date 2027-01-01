@@ -149,17 +149,19 @@ fn queued_overlays_on_every_call_do_not_starve_disk_events() {
     let saved_id = vfs.intern_file(saved.clone(), FileLanguage::Java);
     let window = Duration::from_millis(30);
     let debouncer = Debouncer::new(window, 50, window, window);
-    let (mut pipeline, _senders) =
-        ChangePipeline::with_debouncer(vfs, SourceRootRegistry::new(), debouncer);
-
-    std::fs::write(&saved, "class Saved { int y; }").unwrap();
-    pipeline.submit(modified(&saved));
     let opened = Instant::now();
     let ticks = Arc::new(std::sync::atomic::AtomicU64::new(0));
-    pipeline.test_set_clock({
-        let ticks = Arc::clone(&ticks);
-        move || opened + Duration::from_millis(ticks.load(Ordering::Relaxed))
-    });
+    let (mut pipeline, _senders) = ChangePipeline::with_clock(
+        vfs,
+        SourceRootRegistry::new(),
+        debouncer,
+        {
+            let ticks = Arc::clone(&ticks);
+            move || opened + Duration::from_millis(ticks.load(Ordering::Relaxed))
+        },
+    );
+    std::fs::write(&saved, "class Saved { int y; }").unwrap();
+    pipeline.submit(modified(&saved));
 
     let mut calls = 0u32;
     let disk_change = loop {

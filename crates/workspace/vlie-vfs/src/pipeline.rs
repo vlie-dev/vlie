@@ -80,6 +80,7 @@ pub struct ChangePipeline {
     batch: DiskBatch,
     /// Drains snapshot requests from the background scanner.
     snapshot_rx: Receiver<SnapshotRequest>,
+    clock: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
 /// Senders that external threads (watcher, scanner, editor handlers) use to
@@ -109,6 +110,17 @@ impl ChangePipeline {
         source_roots: SourceRootRegistry,
         debouncer: Debouncer,
     ) -> (Self, PipelineSenders) {
+        Self::with_clock(vfs, source_roots, debouncer, Instant::now)
+    }
+
+    /// Constructs the pipeline with its own monotonic clock for debounce and idle deadlines.
+    /// A caller using blocking `process` must provide a clock that advances during a wait.
+    pub fn with_clock(
+        vfs: Vfs,
+        source_roots: SourceRootRegistry,
+        debouncer: Debouncer,
+        clock: impl Fn() -> Instant + Send + Sync + 'static,
+    ) -> (Self, PipelineSenders) {
         let (disk_tx, disk_rx) = disk_channel(DISK_EVENT_CHANNEL_CAPACITY);
         let (overlay_tx, overlay_rx) = mpsc::channel();
         let overlay_tx = OverlaySender::new(overlay_tx, disk_tx.clone());
@@ -132,9 +144,14 @@ impl ChangePipeline {
             debouncer,
             batch: debouncer.batch(),
             snapshot_rx,
+            clock: Box::new(clock),
         };
 
         (pipeline, senders)
+    }
+
+    fn now(&self) -> Instant {
+        (self.clock)()
     }
 
     /// Returns the [`Debouncer`] configuration used for disk event batching.
@@ -192,7 +209,7 @@ impl ChangePipeline {
         if self.pending.is_empty() {
             self.wait_for_events();
         }
-        if self.batch.is_due(Instant::now()) {
+        if self.batch.is_due(self.now()) {
             let batch = self.batch.take();
             self.process_disk_batch(&batch);
         }
@@ -240,7 +257,7 @@ impl ChangePipeline {
         for _ in 0..DISK_EVENT_CHANNEL_CAPACITY {
             match self.disk_rx.try_recv() {
                 Ok(DiskItem::Event(event)) => {
-                    let now = *now.get_or_insert_with(Instant::now);
+                    let now = *now.get_or_insert_with(|| self.now());
                     self.batch.push(event, now);
                 }
                 Ok(DiskItem::Wake) => self.drain_overlays(),
@@ -260,7 +277,7 @@ impl ChangePipeline {
     /// window behind a consumed marker, and a snapshot request never waits
     /// out a window longer than the scanner's timeout.
     fn wait_for_events(&mut self) {
-        let idle_until = Instant::now() + PROCESS_IDLE_POLL;
+        let idle_until = self.now() + PROCESS_IDLE_POLL;
         loop {
             self.drain_overlays();
             if !self.pending.is_empty() {
@@ -269,7 +286,7 @@ impl ChangePipeline {
             self.handle_snapshot_requests();
             // No batch is open, or the open one's windows never close.
             let until = self.batch.deadline().unwrap_or(idle_until);
-            let now = Instant::now();
+            let now = self.now();
             if now >= until {
                 return;
             }
@@ -277,7 +294,7 @@ impl ChangePipeline {
                 .disk_rx
                 .recv_timeout((until - now).min(PROCESS_IDLE_POLL))
             {
-                Ok(DiskItem::Event(event)) => self.batch.push(event, Instant::now()),
+                Ok(DiskItem::Event(event)) => self.batch.push(event, self.now()),
                 Ok(DiskItem::Wake) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }

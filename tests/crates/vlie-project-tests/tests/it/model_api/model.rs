@@ -993,25 +993,49 @@ fn a_glob_matches_module_ids() {
 /// file or a hand-edited model can hold any pattern.
 #[test]
 fn a_pattern_with_many_runs_ends_at_once() {
-    let started = std::time::Instant::now();
-    let stars = "*a".repeat(40) + "b";
-    let text = "a".repeat(200);
-    assert!(!in_working_set(&stars, &text));
-    assert!(!vlie_project_model::model::excluded_by(
-        std::slice::from_ref(&stars),
-        Path::new(&text)
-    ));
-    let deep = "**/a/".repeat(40) + "b";
-    let path: PathBuf = std::iter::repeat_n("a", 200).collect();
-    assert!(!vlie_project_model::model::excluded_by(
-        std::slice::from_ref(&deep),
-        &path
-    ));
-    assert!(vlie_project_model::model::excluded_by(
-        &[deep],
-        &path.join("b")
-    ));
-    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::prelude::*;
+
+    struct WildcardWork(Arc<AtomicU64>);
+    impl Visit for WildcardWork {
+        fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+        fn record_u64(&mut self, field: &Field, value: u64) {
+            if field.name() == "steps" {
+                self.0.fetch_add(value, Ordering::Relaxed);
+            }
+        }
+    }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for WildcardWork {
+        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+            if event.metadata().target() == "vlie_project_model::wildcard" {
+                event.record(&mut WildcardWork(Arc::clone(&self.0)));
+            }
+        }
+    }
+    let steps = Arc::new(AtomicU64::new(0));
+    let subscriber = tracing_subscriber::registry().with(WildcardWork(Arc::clone(&steps)));
+    tracing::subscriber::with_default(subscriber, || {
+        let stars = "*a".repeat(40) + "b";
+        let text = "a".repeat(200);
+        assert!(!in_working_set(&stars, &text));
+        assert!(!vlie_project_model::model::excluded_by(
+            std::slice::from_ref(&stars),
+            Path::new(&text)
+        ));
+        let deep = "**/a/".repeat(40) + "b";
+        let path: PathBuf = std::iter::repeat_n("a", 200).collect();
+        assert!(!vlie_project_model::model::excluded_by(
+            std::slice::from_ref(&deep),
+            &path
+        ));
+        assert!(vlie_project_model::model::excluded_by(
+            &[deep],
+            &path.join("b")
+        ));
+    });
+    let steps = steps.load(Ordering::Relaxed);
+    assert!(steps > 0 && steps < 10_000, "wildcard work must stay bounded");
 }
 
 /// REQ-9903: a run gives back what it took too much of, within one
