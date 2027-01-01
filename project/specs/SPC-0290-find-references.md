@@ -514,7 +514,7 @@ and common public symbol targets at p95 for repeated searches on
 generated Java, Kotlin, and mixed workspaces, checks the first complete
 common-public answer after indexing the fixed 2,000-source mixed
 workspace, and records the open, index, and edit latencies. Debug-level
-`vlie_ide_symbol_queries::references` logging reports candidate, archive,
+The stable `vlie_service::references` logging target reports candidate, archive,
 resolution and result-delivery times, and counts of candidate probes,
 archived, cached, and freshly resolved file searches.
 
