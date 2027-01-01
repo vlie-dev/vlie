@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use vlie_salsa::TestDb;
 
 use vlie_salsa::CompilationId;
+use vlie_item_tree::{Item, queries::item_tree};
 use vlie_item_tree::expect_actual::{ExpectActualKind, expected_constructor_defaults, workspace_expect_actual_index};
 
 #[test]

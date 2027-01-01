@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rkyv::Deserialize;
 use salsa::Setter;
 use vlie_core::{ContentHash, FileId};
-use vlie_salsa::{AvailabilityLevel, CompilationId, Db, Language, SourceFile, VlieDatabase};
+use vlie_salsa::{AvailabilityLevel, Db, Language, SourceFile, VlieDatabase};
 use vlie_store::{Store, Table};
 use vlie_item_tree::persist::*;
 
