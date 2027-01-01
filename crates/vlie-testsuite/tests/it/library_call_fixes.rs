@@ -105,7 +105,7 @@ fn fixed(source: &str, kind: DiagnosticKind) -> (String, String) {
     assert!(actions[0].preferred);
     let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default())
         .expect("the fix applies to the text it was computed on");
-    let [change] = tx.file_edits.as_slice() else {
+    let [change] = &tx.file_edits[..] else {
         panic!("one file changes");
     };
     (apply(source, &change.edits), actions[0].title.clone())

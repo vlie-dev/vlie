@@ -200,9 +200,7 @@ impl Analysis for CheckAnalysis {
                     let mut tx = tx.clone();
                     // Quick fixes edit the source of the diagnostic's compilation view.
                     // Independent compilations can read the same physical source.
-                    for edit in &mut tx.file_edits {
-                        edit.file = self.vfs.file_of(edit.file);
-                    }
+                    tx.file_edits.map_files(|file| self.vfs.file_of(file));
                     Some(tx)
                 },
             );

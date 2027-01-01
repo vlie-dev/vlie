@@ -48,7 +48,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                 |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/vlied/src/script/transaction/editor.rs` (split commits), `crates/vlie-lsp/src/session/commit.rs` (versioned editor requests) |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/file_edits.rs` (`FileEdits`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/vlied/src/script/transaction/editor.rs` (split commits), `crates/vlie-lsp/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
 
@@ -272,9 +272,12 @@ pub struct FileEdit {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileEdits { /* the entries, and where each file's entry is */ }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RefactoringTransaction {
  pub label: SmolStr,
- pub file_edits: Vec<FileEdit>,
+ pub file_edits: FileEdits, // reads as a slice of FileEdit
  pub creates: Vec<(String, String)>, // (path, initial_text)
  pub deletes: Vec<FileId>,
  pub moves: Vec<(FileId, String)>, // (file, new_filename_in_same_dir)
@@ -314,12 +317,19 @@ Builder and utility methods:
   `replace_node(db, file, node, new_text)`, and
   `delete_node(db, file, node)` append edits to `file`, stamping
   `content_hash` from `db.lookup_file(file)` the first time `file` is
-  touched (or returning `TransactionError::MissingFile`). The entry of a
-  file is looked up by its `FileId`, so an edit costs the same however
-  many files the transaction edits. Because node ranges come from Vlie's
-  lossless Rowan CST—which retains trivia and `ERROR` regions
-  verbatim—unchanged source, comments, and formatting outside edited
-  ranges reproduce byte-for-byte (`REQ-1442`).
+  touched (or returning `TransactionError::MissingFile`). Because node
+  ranges come from Vlie's lossless Rowan CST—which retains trivia and
+  `ERROR` regions verbatim—unchanged source, comments, and formatting
+  outside edited ranges reproduce byte-for-byte (`REQ-1442`).
+- `FileEdits` owns the entries and the position of each file's entry, so
+  an edit costs the same however many files the transaction edits. The
+  entries can be read in place, but an entry's file changes only through
+  `map_files` or by collecting the entries into a new list. The
+  positions therefore always follow from the entries, and two lists are
+  equal exactly when their entries are. `push` adds an entry, and `join`
+  adds the edits to the entry that the file already has. The script host
+  combines the edits of several compilation views of one source with
+  `join`.
 - `move_file(file, new_name)` records a same-directory file rename (used
   when renaming a top-level Java/Kotlin type).
 - `placeholder(option, file, edit, span)` marks the part of an edit's

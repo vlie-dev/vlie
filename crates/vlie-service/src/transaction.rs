@@ -29,11 +29,12 @@ use crate::library::{
     LibraryDocument, extracted_document_path, extracted_root, library_document_at,
 };
 
+mod file_edits;
 mod placeholder;
-mod positions;
 mod splice;
 mod targets;
 mod validation;
+pub use file_edits::FileEdits;
 pub use placeholder::Placeholder;
 pub use splice::{Layout, Splice};
 pub(crate) use validation::FileValidator;
@@ -74,7 +75,7 @@ pub struct RefactoringTransaction {
     /// What the edit does, as the editor may show it.
     pub label: SmolStr,
     /// The text edits, one entry per file.
-    pub file_edits: Vec<FileEdit>,
+    pub file_edits: FileEdits,
     /// The files to create, by path, with their text.
     pub creates: Vec<(String, String)>,
     /// The files to delete.
@@ -84,7 +85,6 @@ pub struct RefactoringTransaction {
     pub moves: Vec<(FileId, String)>,
     /// The parts of the new text that hold an option's value.
     pub placeholders: Vec<Placeholder>,
-    positions: positions::Positions,
 }
 
 /// Why a transaction can't be sent.
@@ -339,23 +339,19 @@ impl RefactoringTransaction {
         db: &dyn Db,
         file: FileId,
     ) -> Result<&mut Vec<TextEdit>, TransactionError> {
-        let index = match self.positions.of(&self.file_edits, file) {
-            Some(index) => index,
-            None => {
-                let source = db
-                    .lookup_file(file)
-                    .ok_or(TransactionError::MissingFile(file))?;
-                self.file_edits.push(FileEdit {
-                    file,
-                    content_hash: ContentHash::of(source.content(db)),
-                    edits: Vec::new(),
-                });
-                let index = self.file_edits.len() - 1;
-                self.positions.added(file, index);
-                index
-            }
-        };
-        Ok(&mut self.file_edits[index].edits)
+        if self.file_edits.edits_of_mut(file).is_none() {
+            let source = db
+                .lookup_file(file)
+                .ok_or(TransactionError::MissingFile(file))?;
+            self.file_edits.push(FileEdit {
+                file,
+                content_hash: ContentHash::of(source.content(db)),
+                edits: Vec::new(),
+            });
+        }
+        self.file_edits
+            .edits_of_mut(file)
+            .ok_or(TransactionError::MissingFile(file))
     }
 
     /// Check the transaction against the current text and put each file's
@@ -379,7 +375,8 @@ impl RefactoringTransaction {
         syntax: bool,
     ) -> Result<Self, TransactionError> {
         let mut edited = FxHashSet::default();
-        for file_edit in &mut self.file_edits {
+        let mut checked = FileEdits::default();
+        for mut file_edit in std::mem::take(&mut self.file_edits) {
             if !edited.insert(file_edit.file) {
                 return Err(TransactionError::InvalidTarget(
                     "two edits of one file".into(),
@@ -390,7 +387,9 @@ impl RefactoringTransaction {
                 return Err(TransactionError::StaleContent(file_edit.file));
             }
             source.validate_with_syntax(&mut file_edit.edits, syntax)?;
+            checked.push(file_edit);
         }
+        self.file_edits = checked;
         self.validate_placeholders()?;
         let mut deleted = FxHashSet::default();
         for &file in &self.deletes {
