@@ -27,9 +27,12 @@ const WATCHERS: &str = "vlie:watched-files";
 /// waits for it, and native coverage remains active throughout.
 const WATCH_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// One outstanding registration operation and its coverage revision.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum WatchRequest {
+pub enum WatchRequest {
+    /// Register the desired revision.
     Register(u64),
+    /// Remove the confirmed revision before registering a replacement.
     Remove(u64),
 }
 
@@ -43,16 +46,20 @@ pub(super) struct ClientCoverage {
     /// computed it.
     patterns: Option<Patterns>,
     confirmed: Option<u64>,
-    phase: Phase,
+    phase: RegistrationPhase,
 }
 
 /// The client's watchers, each once, by their text.
 type Patterns = BTreeMap<String, Value>;
 
+/// State of the owning connection's registration handshake.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Phase {
+pub enum RegistrationPhase {
+    /// The client has no request awaiting an answer.
     Idle,
+    /// The client owes an answer to this request.
     Pending(WatchRequest),
+    /// A failed or timed-out request makes native coverage permanent.
     Rejected,
 }
 
@@ -65,7 +72,7 @@ impl ClientCoverage {
             desired: 0,
             patterns: None,
             confirmed: None,
-            phase: Phase::Idle,
+            phase: RegistrationPhase::Idle,
         }
     }
 
@@ -86,10 +93,36 @@ impl ClientCoverage {
     }
 }
 
-struct WatchReply {
-    owner: u64,
-    request: WatchRequest,
-    error: Option<String>,
+/// The asynchronous reply to a registration operation.
+pub struct WatchReply {
+    /// The connection that owned the operation.
+    pub owner: u64,
+    /// The operation to which the client answered.
+    pub request: WatchRequest,
+    /// Failure reported by the client or the request timeout.
+    pub error: Option<String>,
+}
+
+/// The exact registration state observed by deterministic handoff tests.
+#[cfg(feature = "test-utils")]
+pub struct RegistrationState {
+    /// Latest desired coverage revision.
+    pub desired: u64,
+    /// Confirmed client coverage.
+    pub confirmed: Option<u64>,
+    /// Status of the in-flight handshake.
+    pub phase: RegistrationPhase,
+}
+
+#[cfg(feature = "test-utils")]
+impl ClientCoverage {
+    pub(super) fn state(&self) -> RegistrationState {
+        RegistrationState {
+            desired: self.desired,
+            confirmed: self.confirmed,
+            phase: self.phase,
+        }
+    }
 }
 
 /// Cover what the configuration and the build inputs lead to now. Begin a new
@@ -132,7 +165,7 @@ pub(super) fn coverage_changed(state: &mut ServerState) {
 /// inputs.
 fn client_patterns(state: &ServerState, coverage: &ClientCoverage) -> Patterns {
     let relative = coverage.client.filter().negotiated().watched_files_relative;
-    let config = state.workspace.watch.config.read();
+    let config = state.workspace.watch.configuration();
     watchers(&state.roots, relative, config.project_watch_targets())
         .into_iter()
         .chain(input_watchers(&state.workspace.watch.input_watch, relative))
@@ -156,7 +189,7 @@ fn drive_registration(state: &mut ServerState) {
         .filter()
         .negotiated()
         .watched_files_registration
-        || coverage.phase != Phase::Idle
+        || coverage.phase != RegistrationPhase::Idle
         || coverage.confirmed == Some(coverage.desired)
     {
         return;
@@ -179,7 +212,7 @@ fn drive_registration(state: &mut ServerState) {
         WatchRequest::Remove(_) => None,
     };
     if let Some(coverage) = state.workspace.watch.coverage.as_mut() {
-        coverage.phase = Phase::Pending(request);
+        coverage.phase = RegistrationPhase::Pending(request);
     }
     vlie_runtime::context::spawn(async move {
         let reply = tokio::time::timeout(WATCH_REPLY_TIMEOUT, async {
@@ -216,19 +249,20 @@ fn drive_registration(state: &mut ServerState) {
     });
 }
 
-fn registration_finished(state: &mut ServerState, reply: WatchReply) {
+/// Apply an answer from the owning connection to its current handshake.
+pub fn registration_finished(state: &mut ServerState, reply: WatchReply) {
     let Some(coverage) = state.workspace.watch.coverage.as_mut() else {
         return;
     };
-    if coverage.owner != reply.owner || coverage.phase != Phase::Pending(reply.request) {
+    if coverage.owner != reply.owner || coverage.phase != RegistrationPhase::Pending(reply.request) {
         return;
     }
-    coverage.phase = Phase::Idle;
+    coverage.phase = RegistrationPhase::Idle;
     if let Some(error) = reply.error {
         // A timed-out registration may have reached the client. Never reuse
         // its identifier on this connection, and retain a confirmed watch
         // until its removal has actually been acknowledged.
-        coverage.phase = Phase::Rejected;
+        coverage.phase = RegistrationPhase::Rejected;
         let operation = match reply.request {
             WatchRequest::Register(_) => "register",
             WatchRequest::Remove(_) => "unregister",
@@ -261,163 +295,4 @@ pub(super) fn register(router: &mut Router<ServerState>) {
         registration_finished(state, reply);
         ControlFlow::Continue(())
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Falling back from one inherited configuration to the next, and a build
-    /// check that names the same places, need no other registration. A place
-    /// nothing covered yet does.
-    #[tokio::test]
-    async fn watch_coverage_is_replaced_only_for_new_places() {
-        let base = tempfile::tempdir().unwrap();
-        let base = base.path().canonicalize().unwrap();
-        let root = base.join("app");
-        std::fs::create_dir(&root).unwrap();
-        let own = root.join(".vlie.toml");
-        let ancestor = base.join(".vlie.toml");
-        for file in [&own, &ancestor] {
-            std::fs::write(file, "").unwrap();
-        }
-        let mut state = ServerState::for_test();
-        state.roots = vec![root.clone()];
-        super::super::begin(&mut state);
-        let settle = |state: &mut ServerState| {
-            super::super::refresh_config_watch(state);
-            let (_, inputs) = vlie_sync_dispatch::check_model(&root, None);
-            super::super::watch_inputs(state, vec![std::sync::Arc::new(inputs)]);
-            let coverage = state.workspace.watch.coverage.as_mut().unwrap();
-            coverage.confirmed = Some(coverage.desired);
-            state.workspace.watch.native = None;
-            coverage.desired
-        };
-        let first = settle(&mut state);
-        std::fs::remove_file(&own).unwrap();
-        let inherited = settle(&mut state);
-        assert_eq!(inherited, first + 1, "the inherited places are new");
-        std::fs::remove_file(&ancestor).unwrap();
-        assert_eq!(settle(&mut state), inherited);
-        std::fs::write(&ancestor, "").unwrap();
-        assert_eq!(settle(&mut state), inherited);
-        std::fs::write(&own, "").unwrap();
-        assert_eq!(settle(&mut state), inherited);
-        let (_, inputs) = vlie_sync_dispatch::check_model(&root, None);
-        super::super::watch_inputs(&mut state, vec![std::sync::Arc::new(inputs)]);
-        assert!(
-            state.workspace.watch.native.is_none(),
-            "the client's confirmed watchers cover the same places"
-        );
-
-        std::fs::write(
-            root.join("pom.xml"),
-            "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
-        )
-        .unwrap();
-        assert_eq!(settle(&mut state), inherited + 1);
-    }
-
-    /// Rejected removal keeps the confirmed registration and native
-    /// coverage. A reply from the departed owner cannot affect its successor.
-    #[tokio::test]
-    async fn watch_coverage_rejected_removal_retains_confirmed_revision() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut state = ServerState::for_test();
-        state.roots = vec![dir.path().to_path_buf()];
-        super::super::begin(&mut state);
-        let owner = state.connection_id;
-        let coverage = state.workspace.watch.coverage.as_mut().unwrap();
-        coverage.confirmed = Some(1);
-        coverage.desired = 2;
-        coverage.phase = Phase::Pending(WatchRequest::Remove(1));
-        state.workspace.scanning_sources = true;
-        registration_finished(
-            &mut state,
-            WatchReply {
-                owner,
-                request: WatchRequest::Remove(1),
-                error: Some("client refused removal".to_owned()),
-            },
-        );
-        let coverage = state.workspace.watch.coverage.as_ref().unwrap();
-        assert_eq!(coverage.confirmed, Some(1));
-        assert_eq!(coverage.phase, Phase::Rejected);
-        assert!(state.workspace.watch.native.is_some());
-        assert!(state.workspace.watch.buffered_loss);
-        assert!(state.workspace.watch.disconnected(owner));
-        state.connection_id += 1;
-        super::super::begin(&mut state);
-        let coverage = state.workspace.watch.coverage.as_mut().unwrap();
-        let pending = WatchRequest::Register(coverage.desired);
-        coverage.phase = Phase::Pending(pending);
-        registration_finished(
-            &mut state,
-            WatchReply {
-                owner,
-                request: pending,
-                error: None,
-            },
-        );
-        assert_eq!(
-            state.workspace.watch.coverage.as_ref().unwrap().phase,
-            Phase::Pending(pending)
-        );
-        assert!(state.workspace.watch.native.is_some());
-    }
-
-    /// A superseded acknowledgement can record installation, but only
-    /// current coverage may retire native watches.
-    #[tokio::test]
-    async fn watch_coverage_superseded_acknowledgment_keeps_native() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut state = ServerState::for_test();
-        state.roots = vec![dir.path().to_path_buf()];
-        super::super::begin(&mut state);
-        state.workspace.scanning_sources = true;
-        let owner = state.connection_id;
-        let coverage = state.workspace.watch.coverage.as_mut().unwrap();
-        let earlier = coverage.desired;
-        coverage.phase = Phase::Pending(WatchRequest::Register(earlier));
-        coverage.supersede();
-        registration_finished(
-            &mut state,
-            WatchReply {
-                owner,
-                request: WatchRequest::Register(earlier),
-                error: None,
-            },
-        );
-        let coverage = state.workspace.watch.coverage.as_mut().unwrap();
-        assert_eq!(coverage.confirmed, Some(earlier));
-        assert!(state.workspace.watch.native.is_some());
-        assert!(!state.workspace.watch.buffered_loss);
-        coverage.phase = Phase::Pending(WatchRequest::Remove(earlier));
-        registration_finished(
-            &mut state,
-            WatchReply {
-                owner,
-                request: WatchRequest::Remove(earlier),
-                error: None,
-            },
-        );
-        let coverage = state.workspace.watch.coverage.as_mut().unwrap();
-        assert_eq!(coverage.confirmed, None);
-        let current = coverage.desired;
-        coverage.phase = Phase::Pending(WatchRequest::Register(current));
-        registration_finished(
-            &mut state,
-            WatchReply {
-                owner,
-                request: WatchRequest::Register(current),
-                error: None,
-            },
-        );
-        assert_eq!(
-            state.workspace.watch.coverage.as_ref().unwrap().confirmed,
-            Some(current)
-        );
-        assert!(state.workspace.watch.native.is_none());
-        assert!(state.workspace.watch.buffered_loss);
-    }
 }

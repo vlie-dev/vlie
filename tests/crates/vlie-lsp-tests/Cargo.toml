@@ -72,6 +72,7 @@ vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }
 
