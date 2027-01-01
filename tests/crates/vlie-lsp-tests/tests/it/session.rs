@@ -12,6 +12,7 @@ use vlie_item_tree::persist::{StoreEntry, present_masks};
 use vlie_test_support::lacks;
 
 mod changes;
+mod command_turns;
 mod diagnostics;
 mod file_ops;
 mod middleware;

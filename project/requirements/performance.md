@@ -1225,6 +1225,7 @@ the cache during what the record calls a cold run.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/usages/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs]

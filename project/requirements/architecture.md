@@ -370,6 +370,7 @@ duplicate import resolution or cyclic optional features.
   crates/app/vlied-transport/src/listen.rs,
   crates/app/vlied/src/daemon/reclaim.rs,
   crates/app/vlie-lsp-session/src/host_link.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
