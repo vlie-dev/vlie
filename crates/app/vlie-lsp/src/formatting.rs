@@ -6,7 +6,7 @@
 //!
 //! Full-document formatting, single- and multi-range formatting, on-type
 //! indentation, and save-time formatting (`textDocument/willSaveWaitUntil`)
-//! all delegate to protocol-agnostic `vlie-service` wrappers backed by
+//! all delegate to protocol-agnostic `vlie-ide-edit` wrappers backed by
 //! `vlie-formatter` and never read or write any CLI format cache (`REQ-1425`).
 
 use std::path::{Path, PathBuf};

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Semantic tokens, adapted from `vlie-service` (SPC-0320).
+//! Semantic tokens, adapted from `vlie-ide-semantic-tokens` (SPC-0320).
 //!
 //! `full` and `range` encode the service's tokens as the protocol's
 //! relative five-number groups. The last `full` result of each document is

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The type and call hierarchies and monikers, adapted from
-//! `vlie-service` (ADR-0446).
+//! `vlie-ide-navigation-targets` (ADR-0446).
 //!
 //! A hierarchy item's [`ResolveData`] carries its declaration's `SymbolId`,
 //! so a later `supertypes` or `incomingCalls` resolves the symbol from the

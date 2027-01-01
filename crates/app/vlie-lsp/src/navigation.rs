@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Navigation requests, adapted from `vlie-service`: go to definition,
+//! Navigation requests, adapted from `vlie-ide-navigation-targets`: go to definition,
 //! declaration, type definition and implementation (SPC-0280), and find references
 //! (SPC-0290).
 

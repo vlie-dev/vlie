@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The structure requests, adapted from `vlie-service` (ADR-0446, SPC-0282).
+//! The structure requests, adapted from `vlie-ide-symbol-queries` and `vlie-ide-navigation-targets` (ADR-0446, SPC-0282).
 //!
 //! Each handler resolves the document to a file on the main loop, then runs
 //! the service function and converts its byte ranges on a snapshot.

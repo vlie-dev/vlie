@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Rename, adapted from `vlie-service` (SPC-0360).
+//! Rename, adapted from `vlie-ide-rename` (SPC-0360).
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{

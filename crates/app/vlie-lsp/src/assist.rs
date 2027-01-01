@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Hover and signature help, adapted from `vlie-service` (SPC-0310).
+//! Hover and signature help, adapted from `vlie-ide-declaration-rendering` and `vlie-ide-signature` (SPC-0310).
 
 use gen_lsp_types::{
     ActiveParameter, Contents, Documentation, Hover, HoverRequest, MarkupContent, MarkupKind,

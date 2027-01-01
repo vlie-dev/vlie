@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Completion, adapted from `vlie-service` (SPC-0300).
+//! Completion, adapted from `vlie-ide-completion` (SPC-0300).
 //!
 //! Each item replaces the typed prefix through a text edit and carries its
 //! import as an additional edit. A postfix template also deletes the
