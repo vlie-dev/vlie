@@ -835,7 +835,7 @@ const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
     ("vlie-xtask-guide", 14),
     ("vlie-xtask-release", 119),
     ("vlie-xtask-test-stores", 12),
-    ("vlie-xtask-verify", 143),
+    ("vlie-xtask-verify", 136),
     ("vlied", 89),
     ("vlied-engine", 94),
     ("vlied-format", 4),
