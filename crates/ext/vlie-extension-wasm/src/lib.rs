@@ -8,25 +8,25 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Engine settings are deterministic. | a pure data structure or algorithm | REQ-1428 | `tests::engine_settings_are_deterministic` |
-//! | Data initialization consumes portable fuel. | a pure data structure or algorithm | REQ-1428 | `tests::data_initialization_has_a_portable_exact_fuel_count` |
+//! | Data initialization consumes portable fuel. | a pure data structure or algorithm | REQ-1428 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::data_initialization_has_a_portable_exact_fuel_count` |
 //! | Each call has fresh state and repeatable fuel. | a pure data structure or algorithm | REQ-1428 | `tests::every_call_starts_with_fresh_state_and_repeatable_fuel` |
-//! | Failed calls leave other packs available. | an error path that no source file can reach | REQ-1429 | `tests::exhausted_calls_are_repeatable_and_other_packs_continue` |
-//! | Only reviewed WIT imports link. | bytecode decoding | REQ-1430 | `tests::capability_imports_and_runtime_loading_are_refused_at_admission` |
-//! | Tampered and oversized components are refused. | bytecode decoding | REQ-8813, REQ-8816 | `tests::tampered_and_oversized_components_are_refused_before_compilation` |
-//! | Shared memory is refused. | bytecode decoding | REQ-8813 | `tests::shared_memory_is_refused` |
-//! | Memory is charged across core instances. | an error path that no source file can reach | REQ-8813 | `tests::memory_is_charged_across_all_core_instances` |
-//! | Excessively nested binary code is refused. | bytecode decoding | REQ-8813 | `tests::excessively_nested_binary_code_is_refused_before_compilation` |
+//! | Failed calls leave other packs available. | an error path that no source file can reach | REQ-1429 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::exhausted_calls_are_repeatable_and_other_packs_continue` |
+//! | Only reviewed WIT imports link. | bytecode decoding | REQ-1430 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::capability_imports_and_runtime_loading_are_refused_at_admission` |
+//! | Tampered and oversized components are refused. | bytecode decoding | REQ-8813, REQ-8816 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::tampered_and_oversized_components_are_refused_before_compilation` |
+//! | Shared memory is refused. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::shared_memory_is_refused` |
+//! | Memory is charged across core instances. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::memory_is_charged_across_all_core_instances` |
+//! | Excessively nested binary code is refused. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::excessively_nested_binary_code_is_refused_before_compilation` |
 //! | Expanded instantiations are bounded before compilation. | bytecode decoding | REQ-8813 | `tests::expanded_instantiations_are_bounded_before_compilation` |
 //! | Repeated component input is bounded before compilation. | bytecode decoding | REQ-8813 | `tests::repeated_component_input_is_bounded_before_compilation` |
-//! | Internal component values resolve through aliases and arguments. | bytecode decoding | REQ-8813 | `tests::admitted_component_values_travel_through_arguments_and_aliases` |
-//! | Core instance count is bounded. | an error path that no source file can reach | REQ-8813 | `tests::core_instance_count_is_bounded` |
-//! | Memory count is bounded. | an error path that no source file can reach | REQ-8813 | `tests::memory_count_is_bounded` |
-//! | Table count is bounded. | an error path that no source file can reach | REQ-8813 | `tests::table_count_is_bounded` |
-//! | Recursive calls and table allocations are bounded. | an error path that no source file can reach | REQ-8813 | `tests::recursive_calls_and_table_allocations_are_bounded` |
-//! | Host import lifting is bounded. | an error path that no source file can reach | REQ-8813 | `tests::host_import_lifting_is_bounded` |
-//! | Total host import input is bounded. | an error path that no source file can reach | REQ-8813 | `tests::total_host_import_input_is_bounded` |
-//! | A cancellation unwind stops guest execution. | concurrency or cancellation | REQ-8814 | `tests::cancellation_from_an_import_unwinds_after_guest_execution` |
-//! | A cancelled probe stops guest execution. | concurrency or cancellation | REQ-8814 | `tests::cancellation_probe_returning_true_stops_the_guest` |
+//! | Internal component values resolve through aliases and arguments. | bytecode decoding | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::admitted_component_values_travel_through_arguments_and_aliases` |
+//! | Core instance count is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::core_instance_count_is_bounded` |
+//! | Memory count is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::memory_count_is_bounded` |
+//! | Table count is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::table_count_is_bounded` |
+//! | Recursive calls and table allocations are bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::recursive_calls_and_table_allocations_are_bounded` |
+//! | Host import lifting is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::host_import_lifting_is_bounded` |
+//! | Total host import input is bounded. | an error path that no source file can reach | REQ-8813 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::total_host_import_input_is_bounded` |
+//! | A cancellation unwind stops guest execution. | concurrency or cancellation | REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::cancellation_from_an_import_unwinds_after_guest_execution` |
+//! | A cancelled probe stops guest execution. | concurrency or cancellation | REQ-8814 | `tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs::cancellation_probe_returning_true_stops_the_guest` |
 //! | Every semantic import polls cancellation and returns none when unavailable. | concurrency or cancellation | REQ-8815 | `imports::tests::every_semantic_import_polls_cancellation_and_returns_none` |
 //! | A second load of the same pack deserializes from disk cache without compiling. | a pure data structure or algorithm | REQ-1428 | `tests::cached_pack_deserializes_on_second_load_without_compiling` |
 //! | Changing the engine config hash or wasmtime version misses the cache. | a pure data structure or algorithm | REQ-1428 | `tests::changing_wasmtime_version_or_engine_config_hash_misses_cache` |

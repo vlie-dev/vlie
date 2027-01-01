@@ -19,6 +19,7 @@ sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
 vlie-extension-wasm = { path = "../../../crates/ext/vlie-extension-wasm" }
 vlie-test-support = { path = "../vlie-test-support" }
