@@ -559,26 +559,3 @@ impl Drop for WriterLock<'_> {
         }
     }
 }
-
-#[cfg(feature = "test-utils")]
-pub mod test_utils {
-    use super::*;
-
-    /// Read the actual waiting queue length under the turnstile.
-    pub fn queue_len(dir: &Path, deadline: Instant) -> usize {
-        let turnstile = open(&dir.join(TURNSTILE_FILE)).unwrap();
-        let guard = TurnstileGuard::acquire(&turnstile, deadline);
-        assert!(guard.is_ok(), "turnstile stayed locked");
-        let len = read_queue(&turnstile).unwrap().entries.len();
-        drop(guard);
-        len
-    }
-
-    /// Plant a waiter record whose process has already ended.
-    pub fn plant_orphaned_waiter(dir: &Path) {
-        let turnstile = open(&dir.join(TURNSTILE_FILE)).unwrap();
-        let mut orphaned = Queue::empty();
-        orphaned.push(u32::MAX - 1, now_ms());
-        write_queue(&turnstile, &orphaned).unwrap();
-    }
-}

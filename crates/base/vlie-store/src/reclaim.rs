@@ -479,6 +479,7 @@ impl Store {
         loop {
             let more =
                 self.write(|writer| self.release_checkout_batch(writer, checkout, step_size))?;
+            tracing::trace!(target: "vlie_store::reclaim_checkout", more, "committed checkout release batch");
             if !more {
                 break;
             }

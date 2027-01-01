@@ -7,6 +7,7 @@ use vlie_test_support as _;
 
 mod archived_coordinates;
 mod processes;
+mod store_observations;
 mod reclaim;
 mod references;
 mod store_behavior;

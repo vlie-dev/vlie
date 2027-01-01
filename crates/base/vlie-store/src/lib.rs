@@ -99,8 +99,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-#[cfg(feature = "test-utils")]
-use self::lease::LeaseCounters;
 use self::lease::{PublisherRegistry, RecoveryLease};
 use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
@@ -224,9 +222,6 @@ pub struct Store {
     versions: [AtomicU32; Table::ALL.len()],
     /// How the reclaim pass drops claims from each table that records them.
     retire: [OnceLock<RetireClaims>; Table::ALL.len()],
-    /// Active typed leases held on this environment in this process.
-    #[cfg(feature = "test-utils")]
-    leases: LeaseCounters,
     /// Active archive publisher leases and retirement sequence tracking.
     publishers: PublisherRegistry,
     /// Whether this environment is tracked in the process-local registry.
@@ -631,8 +626,7 @@ impl Store {
         } else {
             WRITE_LOCK_TIMEOUT
         };
-        #[cfg(feature = "test-utils")]
-        test_utils::LAST_WRITE_WAIT.set(wait);
+        tracing::trace!(target: "vlie_store::writer", wait_ms = wait.as_millis() as u64, "acquiring store writer lock");
         match self.write_lock.acquire(wait) {
             Ok(held) => {
                 self.read_only.store(false, Ordering::Relaxed);
@@ -664,6 +658,7 @@ impl Store {
             // opens one.
             unsafe { self.env().resize(size)? };
             *gate = self.guard.mapping(self.env());
+            tracing::trace!(target: "vlie_store::mapping", map_size = size, "grew store mapping");
             Ok(())
         })
     }
@@ -720,6 +715,7 @@ impl Store {
             // A truncation that lost no page this read touched still
             // invalidates the store.
             self.check_extent()?;
+            tracing::trace!(target: "vlie_store::reader", reader_slots = self.env().info().number_of_readers, "released store reader transaction");
             result
         });
         drop(gate);

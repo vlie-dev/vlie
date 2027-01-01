@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use vlie_workspace_git::{GitScope, GitChangeScope, GitFallback};
 
@@ -59,26 +59,52 @@ impl Repo {
     }
 }
 
+const CHILD_ROOT: &str = "VLIE_GIT_COMMAND_RECOVERY_ROOT";
+const CHILD_CONFIG: &str = "VLIE_GIT_COMMAND_RECOVERY_CONFIG";
+
+fn child_reader() -> Option<GitScope> {
+    let root = PathBuf::from(std::env::var_os(CHILD_ROOT)?);
+    let config = PathBuf::from(std::env::var_os(CHILD_CONFIG).unwrap());
+    Some(GitScope::open(&root, |root| {
+        vlie_project_model::is_workspace_trusted_in(root, Some(&config))
+    }).unwrap())
+}
+
+/// The child executes the normal Git search against a private PATH, so no
+/// other test or the developer's environment sees the missing or failing Git.
+fn isolated_git(repo: &Repo, test: &str, path: &Path) {
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(CHILD_ROOT, repo.root.path())
+        .env(CHILD_CONFIG, repo.config.path())
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "{output:?}");
+}
+
 #[test]
 fn raw_head_and_git_failure() {
+    if let Some(reader) = child_reader() {
+        assert!(matches!(reader.changes(GitChangeScope::WorkingTree), Err(GitFallback::MissingGit)));
+        return;
+    }
     let repo = Repo::new();
     repo.write("Example.java", "original\n");
     repo.commit();
     repo.write(".gitattributes", "*.java filter=fixture\n");
     repo.git(&["config", "filter.fixture.smudge", "echo converted"]);
     repo.write("Example.java", "modified\n");
-    let mut reader = repo.reader();
+    let reader = repo.reader();
     let changes = reader.changes(GitChangeScope::WorkingTree).unwrap();
     assert_eq!(changes[0].head.as_deref(), Some(b"original\n".as_slice()));
     assert!(matches!(
         reader.changed_since("missing-ref"),
         Err(GitFallback::GitFailed(_))
     ));
-    reader.test_set_executable(repo.root.path().join("missing-git"));
-    assert!(matches!(
-        reader.changes(GitChangeScope::WorkingTree),
-        Err(GitFallback::MissingGit)
-    ));
+    let empty_path = tempfile::tempdir().unwrap();
+    isolated_git(&repo, "git_scope_command_recovery::raw_head_and_git_failure", empty_path.path());
 }
 
 #[test]
@@ -128,18 +154,19 @@ fn configuration_changes_and_nested_scope() {
 #[cfg(unix)]
 #[test]
 fn batch_failure_preserves_git_error_when_input_pipe_closes() {
+    if let Some(reader) = child_reader() {
+        let oid = "0123456789012345678901234567890123456789";
+        assert!(matches!(
+            reader.head_blobs(std::iter::repeat_n(oid, 100_000)),
+            Err(GitFallback::GitFailed(message)) if message == "fixture git error"
+        ));
+        return;
+    }
     let repo = Repo::new();
-    let executable = repo.root.path().join("failing-git");
+    let bin = tempfile::tempdir().unwrap();
     vlie_test_support::write_executable(
-        &executable,
+        &bin.path().join("git"),
         "#!/bin/sh\nprintf 'fixture git error\\n' >&2\nexit 1\n",
-    )
-    .unwrap();
-    let mut reader = repo.reader();
-    reader.test_set_executable(executable);
-    let oid = "0123456789012345678901234567890123456789";
-    assert!(matches!(
-        reader.head_blobs(std::iter::repeat_n(oid, 100_000)),
-        Err(GitFallback::GitFailed(message)) if message == "fixture git error"
-    ));
+    ).unwrap();
+    isolated_git(&repo, "git_scope_command_recovery::batch_failure_preserves_git_error_when_input_pipe_closes", bin.path());
 }

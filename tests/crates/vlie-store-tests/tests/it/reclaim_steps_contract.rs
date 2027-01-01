@@ -687,21 +687,31 @@ fn gone_checkout_releases_many_references_in_bounded_batches() {
     fixture.store.reference_exactly(&linked, &files).unwrap();
     std::fs::remove_dir(linked.root()).unwrap();
 
-    // Commit batch 1 (4 of 10 refs) via shipped `release_checkout_batch`.
-    let has_more = fixture
-        .store
-        .write(|writer| {
-            fixture
-                .store
-                .test_release_checkout_batch(writer, &linked.id(), 4)
-        })
-        .unwrap();
-    assert!(has_more);
-
-    // Recreate the checkout directory before calling shipped `release_if_gone`:
-    // it sees the directory back and preserves the remaining 6 refs and record.
-    std::fs::create_dir(linked.root()).unwrap();
-    fixture.store.release_if_gone(&linked.id(), 4).unwrap();
+    // Recreate the directory exactly after the first real release commit,
+    // before the next write transaction rechecks it.
+    use std::path::PathBuf;
+    use std::sync::atomic::AtomicBool;
+    use tracing_subscriber::prelude::*;
+    struct Reappear { path: PathBuf, committed: Arc<AtomicBool> }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Reappear {
+        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+            if event.metadata().target() == "vlie_store::reclaim_checkout"
+                && !self.committed.swap(true, Ordering::Relaxed)
+            {
+                std::fs::create_dir(&self.path).unwrap();
+            }
+        }
+    }
+    let committed = Arc::new(AtomicBool::new(false));
+    let subscriber = tracing_subscriber::registry().with(Reappear {
+        path: linked.root().to_path_buf(),
+        committed: Arc::clone(&committed),
+    });
+    tracing::subscriber::with_default(subscriber, || {
+        fixture.store.release_if_gone(&linked.id(), 4).unwrap();
+    });
+    assert!(committed.load(Ordering::Relaxed));
+    assert!(linked.root().is_dir());
 
     let remaining_refs = fixture
         .store

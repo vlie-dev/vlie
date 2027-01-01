@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use vlie_store::*;
-use vlie_store::test_utils;
 use vlie_store::test_utils::{PublisherRegistry, encode_seq_record, is_publisher_lease_file};
 
 const INITIAL_MAP_SIZE: usize = 1 << 20;
@@ -24,15 +23,17 @@ fn sequential_reads_on_different_threads_reuse_one_reader_slot() {
     store
         .write(|w| w.put(Table::ItemTree, b"key", &42u32))
         .unwrap();
+    let (_observer, slots) = super::store_observations::observe("vlie_store::reader", "reader_slots");
     let read = || assert_eq!(store.get::<u32>(Table::ItemTree, b"key"), Some(42));
     read();
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
     // The first thread stays alive throughout the second read. LMDB
     // reports the high-water mark, so even a short-lived second slot
     // would still be visible after the worker finishes.
     std::thread::scope(|scope| {
-        scope.spawn(read);
+        scope.spawn(|| tracing::dispatcher::with_default(&dispatch, read));
     });
-    assert_eq!(store.test_env_info().number_of_readers, 1);
+    assert_eq!(slots.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -48,18 +49,37 @@ fn review_map_growth_fails_when_capacity_cannot_double() {
 /// available for opens and inspection.
 #[test]
 fn review_store_open_is_independent_of_another_directory() {
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use tracing_subscriber::prelude::*;
+
+    struct HoldOpen { ready: Sender<()>, release: parking_lot::Mutex<Receiver<()>> }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for HoldOpen {
+        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+            if event.metadata().target() == "vlie_store::registry" {
+                self.ready.send(()).unwrap();
+                self.release.lock().recv().unwrap();
+            }
+        }
+    }
     let first = tempfile::tempdir().unwrap();
-    let path = format_path(first.path());
-    std::fs::create_dir_all(&path).unwrap();
-    let _opening = test_utils::enter_busy_for_test(path.canonicalize().unwrap());
     let second = tempfile::tempdir().unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (ready, opened) = mpsc::channel();
+    let (release, permit) = mpsc::channel();
+    let opening = std::thread::spawn(move || {
+        let subscriber = tracing_subscriber::registry().with(HoldOpen { ready, release: parking_lot::Mutex::new(permit) });
+        tracing::subscriber::with_default(subscriber, || Store::shared(first.path()).unwrap());
+    });
+    opened.recv_timeout(Duration::from_secs(30)).unwrap();
+    let (tx, rx) = mpsc::channel();
     let thread = std::thread::spawn(move || {
         let store = Store::shared(second.path()).unwrap();
         tx.send(store.path().is_dir()).unwrap();
     });
-    assert!(rx.recv_timeout(Duration::from_secs(30)).unwrap());
+    let other_opened = rx.recv_timeout(Duration::from_secs(30));
+    release.send(()).unwrap();
+    opening.join().unwrap();
     thread.join().unwrap();
+    assert!(other_opened.unwrap());
 }
 
 /// A malformed version marker may never be used as a table-wide prefix.
@@ -196,13 +216,15 @@ fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
 #[test]
 fn a_write_larger_than_the_map_grows_it() {
     let (_dir, store) = store();
+    let (_observer, map_size) = super::store_observations::observe("vlie_store::mapping", "map_size");
     let chunk = vec![0xA5u8; 512 * 1024];
     for i in 0u32..8 {
         store
             .write(|w| w.put_raw(Table::Stubs, &i.to_le_bytes(), &chunk))
             .unwrap();
     }
-    assert!(store.test_env_info().map_size > INITIAL_MAP_SIZE);
+    let grown = map_size.load(Ordering::Relaxed);
+    assert!(grown != u64::MAX && grown > INITIAL_MAP_SIZE as u64);
     assert_eq!(
         store.get_with(Table::Stubs, &7u32.to_le_bytes(), |b| b.len()),
         Some(chunk.len())
@@ -212,7 +234,8 @@ fn a_write_larger_than_the_map_grows_it() {
 #[test]
 fn maintenance_reports_held_writer_and_corruption() {
     let (dir, store) = store();
-    let locked = store.test_hold_writer(Duration::ZERO).ok().unwrap();
+    let locks = vlie_store::lock::WriteLocks::open(store.path()).unwrap();
+    let locked = locks.acquire(Duration::ZERO).ok().unwrap();
     for result in [
         inspect(dir.path()).map(|_| ()),
         compact(dir.path()).map(|_| ()),
@@ -222,7 +245,8 @@ fn maintenance_reports_held_writer_and_corruption() {
         );
     }
     drop(locked);
-    store.test_mark_corrupt("test");
+    let corruption: Result<(), StoreError> = store.read(|_| Err(StoreError::Corrupt { table: "test" }));
+    assert!(corruption.is_err());
     assert!(inspect(dir.path()).unwrap().corrupt);
     drop(store);
     assert!(matches!(
@@ -246,7 +270,8 @@ fn worktree_and_configuration_churn_keeps_open_environments_bounded_by_live_leas
     let anchor_checkout = Checkout::new(&anchor_root);
     let anchor_dir = group.join(format!("{:016x}", 0u64));
     let anchor_lease = Store::open_worktree(&anchor_dir, &anchor_checkout).unwrap();
-    assert_eq!(anchor_lease.store().lease_counts().worktrees, 1);
+    assert_eq!(anchor_lease.kind(), LeaseKind::Worktree);
+    assert_eq!(Arc::strong_count(anchor_lease.store()), 1);
 
     for step in 1..=16u64 {
         let wt_root = worktrees.path().join(format!("wt-{step}"));
@@ -327,8 +352,10 @@ fn concurrent_live_readers_and_other_format_versions_survive_idle_handle_retirem
         .unwrap();
     let reader_a = session.reader();
     let reader_b = Store::live_reader(&active_dir).expect("live store yields a reader lease");
-    assert_eq!(session.store().lease_counts().sessions, 1);
-    assert_eq!(session.store().lease_counts().readers, 2);
+    assert_eq!(session.kind(), LeaseKind::Session);
+    assert!(Arc::ptr_eq(session.store(), reader_a.store()));
+    assert!(Arc::ptr_eq(session.store(), reader_b.store()));
+    assert_eq!(Arc::strong_count(session.store()), 3);
 
     let active_weak = Arc::downgrade(session.store());
     // Dropping the session lease leaves concurrent readers valid.
@@ -444,23 +471,25 @@ fn failed_open_and_failed_write_leave_no_lease_behind() {
     let writable_dir = base.path().join("writable");
     let lease = Store::open_lease(&writable_dir, LeaseKind::Session).unwrap();
     let publisher = lease.publisher().unwrap();
-    assert_eq!(lease.store().lease_counts().publishers, 1);
+    assert!(Arc::ptr_eq(lease.store(), publisher.store()));
+    assert_eq!(Arc::strong_count(lease.store()), 2);
     let failed: Result<(), StoreError> =
         publisher.publish(|_| Err(StoreError::Encoding("injected write failure".into())));
     assert!(matches!(failed, Err(StoreError::Encoding(_))));
-    assert_eq!(lease.store().lease_counts().publishers, 0);
+    assert_eq!(Arc::strong_count(lease.store()), 1);
 
     let other_dir = base.path().join("other");
     let other_lease = Store::open_lease(&other_dir, LeaseKind::Session).unwrap();
     let foreign_pub = other_lease.publisher().unwrap();
-    assert_eq!(other_lease.store().lease_counts().publishers, 1);
+    assert!(Arc::ptr_eq(other_lease.store(), foreign_pub.store()));
+    assert_eq!(Arc::strong_count(other_lease.store()), 2);
     let mismatch = lease
         .store()
         .publish_with_leases(vec![foreign_pub], |_| Ok(()));
     assert!(matches!(mismatch, Err(StoreError::Encoding(_))));
     assert_eq!(
-        other_lease.store().lease_counts().publishers,
-        0,
+        Arc::strong_count(other_lease.store()),
+        1,
         "rejected foreign publisher lease must still be dropped cleanly"
     );
     drop(other_lease);
@@ -469,6 +498,26 @@ fn failed_open_and_failed_write_leave_no_lease_behind() {
     drop(lease);
     assert!(weak.upgrade().is_none());
     assert!(Store::live_reader(&writable_dir).is_none());
+}
+
+/// The actual minimum publisher epoch this process exposes to peer stores.
+fn publisher_sequence(store: &Store) -> u64 {
+    let prefix = format!("p-{}-", std::process::id());
+    let records: Vec<_> = std::fs::read_dir(store.path().join("publishers"))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(&prefix) && name.ends_with(".seq")
+        })
+        .collect();
+    assert_eq!(records.len(), 1);
+    let bytes = std::fs::read(records[0].path()).unwrap();
+    assert_eq!(bytes.len(), 16);
+    let seq = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+    assert_eq!(u64::from_le_bytes(bytes[8..].try_into().unwrap()), !seq);
+    seq
 }
 
 #[test]
@@ -489,22 +538,24 @@ fn delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease
 
     // A rolled-back retirement transaction must not advance `retire-seq`.
     let rollback_pub = store.publisher_lease().unwrap();
+    let rollback_seq = publisher_sequence(&store);
     let rollback: Result<(), StoreError> = store.write(|w| {
         w.update_archives(&[(loc, h2)])?;
         Err(StoreError::Encoding("rollback update_archives".into()))
     });
     assert!(rollback.is_err());
     let after_rollback_pub = store.publisher_lease().unwrap();
+    drop(rollback_pub);
     assert_eq!(
-        after_rollback_pub.started_sequence(),
-        rollback_pub.started_sequence(),
+        publisher_sequence(&store),
+        rollback_seq,
         "rolled-back update_archives must not advance retire-seq"
     );
     drop(after_rollback_pub);
-    drop(rollback_pub);
 
     // A publisher starts before h1 is retired.
     let delayed = store.publisher_lease().unwrap();
+    let delayed_seq = publisher_sequence(&store);
     store.write(|w| w.update_archives(&[(loc, h2)])).unwrap();
     assert_eq!(store.get::<u32>(Table::Stubs, &stub_key(&h1)), None);
     assert_eq!(
@@ -516,7 +567,7 @@ fn delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease
     // A newer publisher starts after retirement; it cannot keep h1's marker alive
     // once `delayed` finishes.
     let fresh = store.publisher_lease().unwrap();
-    assert!(fresh.started_sequence() > delayed.started_sequence());
+    assert_eq!(publisher_sequence(&store), delayed_seq);
 
     // The delayed publisher attempts to publish h1: retired content stays retired
     // and its marker is pruned in the same write transaction once `delayed` ends.
@@ -536,6 +587,7 @@ fn delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease
         0,
         "marker must be pruned once no pre-retirement publisher lease remains"
     );
+    assert!(publisher_sequence(&store) > delayed_seq);
     drop(fresh);
 
     // Give-up path: a publisher that drops without publishing still lets online
@@ -554,7 +606,7 @@ fn delayed_publisher_keeps_retired_content_rejected_and_marker_prunes_once_lease
     // Cross-process peer publisher epoch tracking under `publishers/`:
     // Peer 1 starts at seq 0 before retirement; Peer 2 starts after retirement.
     // Once Peer 1 ends, the marker prunes even while Peer 2 remains live.
-    let pub_dir = store.test_publishers_dir();
+    let pub_dir = store.path().join("publishers");
     let peer1_lock_path = pub_dir.join("p-99991-peer1.lock");
     let peer1_seq_path = pub_dir.join("p-99991-peer1.seq");
     let peer1_lock = std::fs::OpenOptions::new()
@@ -757,7 +809,7 @@ fn publisher_registering_between_update_archives_scan_and_commit_sees_retirement
         })
         .unwrap();
     let raced = raced_publisher.expect("racing publisher acquired");
-    assert_eq!(raced.started_sequence(), 0);
+    assert_eq!(publisher_sequence(&store), 0);
     assert_eq!(
         store.retired_archive_count().unwrap(),
         1,
@@ -794,7 +846,7 @@ fn publisher_registry_open_racing_peer_scans_never_loses_liveness_lock() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path();
     let anchor = Store::open_lease(base, LeaseKind::Session).unwrap();
-    let pub_dir = anchor.store().test_publishers_dir().to_path_buf();
+    let pub_dir = anchor.store().path().join("publishers");
 
     // A staged `t-*.lock` file is recognized for retention but ignored by peer
     // scans so an opener's unlocked staging file can never be deleted.

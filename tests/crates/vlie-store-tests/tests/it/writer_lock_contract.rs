@@ -1,18 +1,43 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::fs::{OpenOptions, TryLockError};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use parking_lot::Mutex;
-use vlie_store::lock::{WriteLocks, LockError, test_utils};
+use vlie_store::lock::{WriteLocks, LockError};
 
 /// Far longer than any step of a test takes on a loaded machine.
 const LONG: Duration = Duration::from_secs(60);
 
+/// Inspect the on-disk queue under the same file lock as a peer reader.
+/// The format is an eight-byte ticket header followed by 20-byte records.
+fn queue_len(dir: &Path, deadline: Instant) -> usize {
+    let file = OpenOptions::new().read(true).write(true).open(dir.join("turnstile.lock")).unwrap();
+    loop {
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(TryLockError::WouldBlock) => {
+                assert!(Instant::now() < deadline, "turnstile stayed locked");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(error) => panic!("locking the turnstile failed: {error}"),
+        }
+    }
+    let size = file.metadata().unwrap().len();
+    file.unlock().unwrap();
+    if size == 0 {
+        return 0;
+    }
+    assert!(size >= 8 && (size - 8).is_multiple_of(20), "invalid queue length: {size}");
+    ((size - 8) / 20) as usize
+}
+
 fn wait_for_queue_len(dir: &Path, expected: usize) {
     let deadline = Instant::now() + LONG;
     loop {
-        let len = test_utils::queue_len(dir, deadline);
+        let len = queue_len(dir, deadline);
         if len >= expected {
             return;
         }
@@ -82,13 +107,30 @@ fn queued_writers_acquire_in_fifo_order() {
 /// `waiters.lock` was released by the OS are cleared immediately.
 #[test]
 fn a_dead_waiter_in_the_queue_is_cleared_at_once() {
+    const CHILD: &str = "VLIE_STORE_WAITING_CHILD_DIR";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        let locks = WriteLocks::open(&PathBuf::from(dir)).unwrap();
+        let held = locks.acquire(LONG);
+        assert!(held.is_ok());
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let locks = WriteLocks::open(dir.path()).unwrap();
-    test_utils::plant_orphaned_waiter(dir.path());
-
+    let held = locks.acquire(LONG).ok().unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "writer_lock_contract::a_dead_waiter_in_the_queue_is_cleared_at_once"])
+        .env(CHILD, dir.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn().unwrap();
+    wait_for_queue_len(dir.path(), 1);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(queue_len(dir.path(), Instant::now() + LONG), 1, "the killed waiter left its queue record");
+    drop(held);
     let held = locks.acquire(Duration::ZERO);
     assert!(held.is_ok(), "orphaned queue entry blocked zero-wait acquire");
-    assert_eq!(test_utils::queue_len(dir.path(), Instant::now() + LONG), 0);
+    assert_eq!(queue_len(dir.path(), Instant::now() + LONG), 0);
 }
 
 /// REQ-8634: a zero-wait read-only probe does not cut ahead of a queued
@@ -103,15 +145,18 @@ fn a_read_only_probe_respects_a_queued_writer() {
     let held = first.acquire(LONG);
     assert!(held.is_ok());
     std::thread::scope(|scope| {
-        scope.spawn(|| {
+        let (release, permit) = std::sync::mpsc::channel();
+        scope.spawn(move || {
             let acquired = queued.acquire(LONG);
             assert!(acquired.is_ok());
+            // Keep the queued writer's turn until the zero-wait probe has
+            // tried, regardless of which thread the scheduler runs first.
+            let _ = permit.recv();
         });
         wait_for_queue_len(dir.path(), 1);
         drop(held);
-        assert!(matches!(
-            probe.acquire(Duration::ZERO),
-            Err(LockError::Contended)
-        ));
+        let result = probe.acquire(Duration::ZERO);
+        release.send(()).unwrap();
+        assert!(matches!(result, Err(LockError::Contended)));
     });
 }

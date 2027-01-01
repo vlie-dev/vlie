@@ -125,14 +125,9 @@ impl RefExtraInputs {
 pub struct GitScope {
     root: PathBuf,
     top: PathBuf,
-    executable: PathBuf,
 }
 
 impl GitScope {
-    /// Substitute the Git executable for deterministic command failure tests.
-    #[cfg(feature = "test-utils")]
-    pub fn test_set_executable(&mut self, executable: PathBuf) { self.executable = executable; }
-
     /// Open a workspace's Git scope using per-user workspace trust.
     ///
     /// # Errors
@@ -150,7 +145,6 @@ impl GitScope {
         Ok(Self {
             root,
             top: dirs.top,
-            executable: PathBuf::from("git"),
         })
     }
 
@@ -160,7 +154,7 @@ impl GitScope {
     }
 
     pub fn command(&self) -> Command {
-        let mut command = Command::new(&self.executable);
+        let mut command = Command::new("git");
         command
             .current_dir(&self.root)
             .args(["-c", "core.fsmonitor=false", "--no-optional-locks"])

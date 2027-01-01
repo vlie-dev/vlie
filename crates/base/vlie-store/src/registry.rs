@@ -96,6 +96,7 @@ pub(crate) fn open_or_get(
         }
     };
 
+    tracing::trace!(target: "vlie_store::registry", path = %key.display(), "opening store environment");
     let store = Arc::new(open(&key)?);
     store.registered.store(true, Ordering::Release);
     {
@@ -193,16 +194,4 @@ pub(crate) fn begin_close(path: &Path) {
 pub(crate) fn finish_close(path: &Path) {
     REGISTRY.lock().remove(path);
     REGISTRY_CV.notify_all();
-}
-
-#[cfg(feature = "test-utils")]
-pub fn enter_busy_for_test(key: PathBuf) -> BusyGuard {
-    let mut registry = REGISTRY.lock();
-    loop {
-        if !registry.contains_key(&key) {
-            registry.insert(key.clone(), Entry::Busy);
-            return BusyGuard::new(key);
-        }
-        REGISTRY_CV.wait(&mut registry);
-    }
 }

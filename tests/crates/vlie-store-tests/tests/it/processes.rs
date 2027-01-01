@@ -1120,10 +1120,11 @@ fn a_writer_that_waits_two_seconds_runs_read_only() {
         .unwrap();
     let mut holder = holder(dir.path());
 
+    let (_observer, wait) = super::store_observations::observe("vlie_store::writer", "wait_ms");
     let refused = store
         .write(|w| w.put(Table::ItemTree, &1_u32.to_be_bytes(), &value_for(1)))
         .unwrap_err();
-    assert_eq!(vlie_store::test_utils::LAST_WRITE_WAIT.get(), LOCK_WAIT);
+    assert_eq!(Duration::from_millis(wait.load(std::sync::atomic::Ordering::Relaxed)), LOCK_WAIT);
     let vlie_store::StoreError::ReadOnly { holder: named } = refused else {
         panic!("expected a read-only refusal, got {refused:?}");
     };
@@ -1140,7 +1141,7 @@ fn a_writer_that_waits_two_seconds_runs_read_only() {
             .write(|w| w.put(Table::ItemTree, &2_u32.to_be_bytes(), &value_for(2)))
             .is_err()
     );
-    assert_eq!(vlie_store::test_utils::LAST_WRITE_WAIT.get(), Duration::ZERO);
+    assert_eq!(Duration::from_millis(wait.load(std::sync::atomic::Ordering::Relaxed)), Duration::ZERO);
 
     // The holder leaves, and the next write takes the lock.
     holder.kill().unwrap();

@@ -12,8 +12,6 @@ use heed::types::Bytes;
 use heed::{CommitOrAbort, EnvOpenOptions, WithoutTls};
 use parking_lot::RwLock;
 
-#[cfg(feature = "test-utils")]
-use crate::lease::LeaseCounters;
 use crate::lease::{PublisherRegistry, RecoveryLease};
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
 use crate::{
@@ -171,8 +169,6 @@ impl Store {
             stale_readers,
             versions: std::array::from_fn(|_| AtomicU32::new(0)),
             retire: std::array::from_fn(|_| OnceLock::new()),
-            #[cfg(feature = "test-utils")]
-            leases: LeaseCounters::default(),
             publishers,
             registered: AtomicBool::new(false),
             path: dir.to_path_buf(),

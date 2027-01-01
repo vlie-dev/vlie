@@ -19,8 +19,6 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-#[cfg(feature = "test-utils")]
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -48,56 +46,6 @@ pub enum LeaseKind {
     Session,
     /// Held by a workspace checkout or worktree view.
     Worktree,
-}
-
-/// Snapshot of active typed leases currently held on a [`Store`].
-#[cfg(feature = "test-utils")]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct LeaseCounts {
-    /// Active [`LeaseKind::Session`] leases.
-    pub sessions: usize,
-    /// Active [`LeaseKind::Worktree`] leases.
-    pub worktrees: usize,
-    /// Active [`ReaderLease`] handles.
-    pub readers: usize,
-    /// Active [`PublisherLease`] handles.
-    pub publishers: usize,
-}
-
-#[cfg(feature = "test-utils")]
-#[derive(Default)]
-pub(crate) struct LeaseCounters {
-    sessions: AtomicUsize,
-    worktrees: AtomicUsize,
-    readers: AtomicUsize,
-    publishers: AtomicUsize,
-}
-
-#[cfg(feature = "test-utils")]
-impl LeaseCounters {
-    pub(crate) fn snapshot(&self) -> LeaseCounts {
-        LeaseCounts {
-            sessions: self.sessions.load(Ordering::Relaxed),
-            worktrees: self.worktrees.load(Ordering::Relaxed),
-            readers: self.readers.load(Ordering::Relaxed),
-            publishers: self.publishers.load(Ordering::Relaxed),
-        }
-    }
-
-    fn acquire(&self, kind: LeaseKind) {
-        self.counter(kind).fetch_add(1, Ordering::Relaxed);
-    }
-
-    fn release(&self, kind: LeaseKind) {
-        self.counter(kind).fetch_sub(1, Ordering::Relaxed);
-    }
-
-    fn counter(&self, kind: LeaseKind) -> &AtomicUsize {
-        match kind {
-            LeaseKind::Session => &self.sessions,
-            LeaseKind::Worktree => &self.worktrees,
-        }
-    }
 }
 
 impl Store {
@@ -128,13 +76,6 @@ impl Store {
     /// malformed, or the process's publisher epoch record cannot be updated.
     pub fn publisher_lease(self: &Arc<Self>) -> Result<PublisherLease, StoreError> {
         PublisherLease::acquire(Arc::clone(self))
-    }
-
-    /// Snapshot of active typed leases currently held on this environment in
-    /// this process.
-    #[cfg(feature = "test-utils")]
-    pub fn lease_counts(&self) -> LeaseCounts {
-        self.leases.snapshot()
     }
 
     /// Run `f` inside one write transaction using `leases`, pruning any
@@ -195,8 +136,6 @@ pub struct StoreLease {
 
 impl StoreLease {
     pub(crate) fn new(store: Arc<Store>, kind: LeaseKind) -> Self {
-        #[cfg(feature = "test-utils")]
-        store.leases.acquire(kind);
         Self { store, kind }
     }
 
@@ -231,13 +170,6 @@ impl Clone for StoreLease {
     }
 }
 
-impl Drop for StoreLease {
-    fn drop(&mut self) {
-        #[cfg(feature = "test-utils")]
-        self.store.leases.release(self.kind);
-    }
-}
-
 /// A lease held by a live reader while reading from a [`Store`].
 #[derive(Debug)]
 pub struct ReaderLease {
@@ -246,8 +178,6 @@ pub struct ReaderLease {
 
 impl ReaderLease {
     pub(crate) fn new(store: Arc<Store>) -> Self {
-        #[cfg(feature = "test-utils")]
-        store.leases.readers.fetch_add(1, Ordering::Relaxed);
         Self { store }
     }
 
@@ -260,13 +190,6 @@ impl ReaderLease {
 impl Clone for ReaderLease {
     fn clone(&self) -> Self {
         Self::new(Arc::clone(&self.store))
-    }
-}
-
-impl Drop for ReaderLease {
-    fn drop(&mut self) {
-        #[cfg(feature = "test-utils")]
-        self.store.leases.readers.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -486,10 +409,6 @@ impl PublisherRegistry {
         local_min.min(peer_min)
     }
 
-    #[cfg(feature = "test-utils")]
-    pub(crate) fn publishers_dir(&self) -> &Path {
-        &self.publishers_dir
-    }
 }
 
 /// Inspect all peer `p-*.lock` / `p-*.seq` pairs in `dir` other than
@@ -552,8 +471,6 @@ fn scan_peer_publishers(dir: &Path, own_prefix: &str) -> u64 {
 pub struct PublisherLease {
     store: Arc<Store>,
     id: u64,
-    #[cfg(feature = "test-utils")]
-    started_seq: u64,
 }
 
 impl PublisherLease {
@@ -580,26 +497,12 @@ impl PublisherLease {
         store.publishers.finish_registration(id, started_seq)?;
         guard.armed = false;
         drop(guard);
-        #[cfg(feature = "test-utils")]
-        store.leases.publishers.fetch_add(1, Ordering::Relaxed);
-        Ok(Self {
-            store,
-            id,
-            #[cfg(feature = "test-utils")]
-            started_seq,
-        })
+        Ok(Self { store, id })
     }
 
     /// The leased store environment.
     pub fn store(&self) -> &Arc<Store> {
         &self.store
-    }
-
-    /// The store's committed archive retirement sequence when this publisher
-    /// began.
-    #[cfg(feature = "test-utils")]
-    pub fn started_sequence(&self) -> u64 {
-        self.started_seq
     }
 
     pub(crate) fn id(&self) -> u64 {
@@ -633,8 +536,6 @@ impl PublisherLease {
 impl Drop for PublisherLease {
     fn drop(&mut self) {
         self.store.publishers.unregister(self.id);
-        #[cfg(feature = "test-utils")]
-        self.store.leases.publishers.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
