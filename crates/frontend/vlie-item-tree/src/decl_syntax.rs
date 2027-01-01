@@ -253,6 +253,7 @@ fn is_signature(kind: SyntaxKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::declaration_nodes;
     use vlie_parse_queries::ParseMode;
 
     fn root(text: &str, language: Language, mode: ParseMode) -> SyntaxNode {
