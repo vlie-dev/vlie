@@ -118,8 +118,10 @@ impl<'db> ReceiverSelectionOps<'db> for vlie_infer_ctx::state::ReceiverSelection
             call.method_name,
             candidates,
             &selection,
-            call.args,
-            call.arg_tys,
+            vlie_infer_ctx::state::CallArguments {
+                exprs: call.args,
+                types: call.arg_tys,
+            },
             None,
         );
         Self {
@@ -215,10 +217,13 @@ pub fn diagnose_call_application<'db>(
     method_name: &str,
     candidates: &[ResolvedName<'db>],
     selection: &CallSelection<'db>,
-    args: &[ExprId<'db>],
-    arg_tys: &[InferTy<'db>],
+    arguments: vlie_infer_ctx::state::CallArguments<'_, 'db, InferTy<'db>>,
     created: Option<Type<'db>>,
 ) -> CallDiagnosis<'db> {
+    let vlie_infer_ctx::state::CallArguments {
+        exprs: args,
+        types: arg_tys,
+    } = arguments;
     if !vlie_infer_ctx::utils::is_java(ctx) {
         return CallDiagnosis::applies(None);
     }
@@ -400,8 +405,10 @@ pub fn diagnose_call_application<'db>(
                     sig,
                     class_type,
                     phase,
-                    args,
-                    &judged,
+                    vlie_infer_ctx::state::CallArguments {
+                        exprs: args,
+                        types: &judged,
+                    },
                     &selection.type_args,
                 );
             }
@@ -797,10 +804,13 @@ pub fn record_diamond_invocation<'db>(
     sig: &Candidate<'db>,
     created: Type<'db>,
     phase: Phase,
-    args: &[ExprId<'db>],
-    arg_types: &[Type<'db>],
+    arguments: vlie_infer_ctx::state::CallArguments<'_, 'db, Type<'db>>,
     witnesses: &[Type<'db>],
 ) {
+    let vlie_infer_ctx::state::CallArguments {
+        exprs: args,
+        types: arg_types,
+    } = arguments;
     let open_type = vlie_infer_resolve::call::with_own_type_params(ctx, created);
     let Some(open) = Candidate::of(ctx, &sig.name, Site::Receiver(Receiver::written(open_type)))
     else {
@@ -1215,8 +1225,7 @@ pub fn report_no_potentially_applicable<'db>(
                     lists.len() == 1,
                     args,
                     arg_types,
-                    index,
-                    param,
+                    (index, param),
                 );
                 return true;
             }

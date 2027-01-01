@@ -8,9 +8,6 @@ use vlie_types::{Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// Bound recursive type traversals and body alias expansions against
-/// pathologically nested or cyclic types.
-
 /// `ty`, a type a Java member declared in `declaring_file` names in its
 /// signature, as the file under inference sees it. The declaration's imports
 /// determine the binary name, but a consuming compilation can supply its own

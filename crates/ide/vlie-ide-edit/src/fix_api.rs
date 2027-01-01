@@ -678,7 +678,7 @@ pub fn compute_refactoring_with_options(
             provider.compute_with_options(providers, db, file, &data, options, refactor_options)
         })
         .ok_or_else(stale)??;
-    Ok(tx.validate(db)?)
+    tx.validate(db)
 }
 
 /// Find the lowered HIR expression corresponding to CST node `node` in `file`.

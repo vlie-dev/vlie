@@ -10,8 +10,6 @@ use vlie_infer_ctx::context::InferenceContext;
 
 use crate::flow::let_binding_type;
 
-/// The property whose value or accessor the body under inference is.
-
 /// Check the value `value` of the top-level or member property under
 /// inference against the type it declares, as a local's initializer is.
 pub fn check_value<'db>(

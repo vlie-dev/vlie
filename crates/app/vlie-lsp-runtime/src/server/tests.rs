@@ -709,7 +709,8 @@ async fn background_usage_collection_runs_no_full_parses() {
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
     use vlie_salsa::Db;
 
-    use crate::idle::tests::{full_parses, log_queries};
+    use crate::idle::test_utils::log_queries;
+    use crate::idle::tests::full_parses;
 
     struct Begin(PathBuf);
     struct Check(oneshot::Sender<Option<usize>>);

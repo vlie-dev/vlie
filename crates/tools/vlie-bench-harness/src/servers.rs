@@ -697,10 +697,8 @@ pub fn load_all(dir: &Path) -> Result<Vec<Description>> {
     Ok(descriptions)
 }
 
-/// Minimal valid server [`Description`] fixture for unit tests.
 #[cfg(any(test, feature = "test-utils"))]
-pub fn minimal_description() -> Description {
-    const MINIMAL: &str = r#"
+const MINIMAL: &str = r#"
         name = "Example"
         version = "1.0.0"
         license = "EPL-2.0"
@@ -735,6 +733,10 @@ pub fn minimal_description() -> Description {
         [readiness]
         indexed = [{ method = "language/status", pointer = "/type", equals = "ProjectStatus" }]
     "#;
+
+/// Minimal valid server [`Description`] fixture for unit tests.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn minimal_description() -> Description {
     Description::parse("example", MINIMAL).expect("minimal server description parses")
 }
 

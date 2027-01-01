@@ -72,10 +72,12 @@ impl TextLoader for MemoryTextLoader {
     }
 }
 
+type PersistedEntries = FxHashMap<(String, Vec<u8>), Vec<u8>>;
+
 /// In-memory [`PersistedReader`] substitute for testing persisted cache hits,
 /// misses, and corruption guards without LMDB.
 pub struct MemoryPersistedReader {
-    entries: Mutex<FxHashMap<(String, Vec<u8>), Vec<u8>>>,
+    entries: Mutex<PersistedEntries>,
     corrupt: AtomicBool,
 }
 
@@ -457,9 +459,8 @@ impl vlie_ide_view::library::LibrarySourceReader for MemoryLibrarySourceReader {
             .entries
             .lock()
             .iter()
-            .filter_map(|((arch, name), text)| {
-                (arch == archive).then(|| (name.clone(), text.clone()))
-            })
+            .filter(|((arch, _), _)| arch == archive)
+            .map(|((_, name), text)| (name.clone(), text.clone()))
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         Some(Box::new(MemorySourceArchive { entries }))

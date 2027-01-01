@@ -126,7 +126,7 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::PushYieldTarget(t) => ctx.push_yield_target(t),
             Step::PopYieldTarget => ctx.pop_yield_target(),
             Step::DeclareClass(class) => {
-                vlie_infer_solve::class_facts::record::<crate::drive::WorklistWalk>(ctx, class)
+                vlie_infer_solve::class_facts::record::<crate::drive::WorklistWalk>(ctx, class);
             }
             Step::SaveRefinements => ctx.refinements.defer_continuation(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
@@ -386,7 +386,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             else_branch,
         ),
         PostStep::WhenGuard(guard) => {
-            vlie_infer_java_func::flow::post_when_guard::<crate::drive::WorklistWalk>(ctx, guard)
+            vlie_infer_java_func::flow::post_when_guard::<crate::drive::WorklistWalk>(ctx, guard);
         }
         PostStep::MatchArmDone {
             expr,
@@ -419,7 +419,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             );
         }
         PostStep::Let { stmt, declared } => {
-            vlie_infer_flow::flow::post_let::<crate::drive::WorklistWalk>(ctx, stmt, declared)
+            vlie_infer_flow::flow::post_let::<crate::drive::WorklistWalk>(ctx, stmt, declared);
         }
     }
 }

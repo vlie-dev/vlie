@@ -10,8 +10,8 @@ use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
 use serde_json::{Value, json};
 
-use crate::poison::DocumentChange;
 use crate::wire_tests::Wire;
+use vlie_lsp_runtime::poison::DocumentChange;
 
 const URI: &str = "file:///poison/A.java";
 const KOTLIN: &str = "file:///poison/B.kt";

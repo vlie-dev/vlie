@@ -18,9 +18,9 @@ clap = { version = "4", features = ["derive"] }
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
-tempfile = "3"
 walkdir = "2"
 
 [dev-dependencies]
+tempfile = "3"
 vlie-bench-harness = { path = "../vlie-bench-harness", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

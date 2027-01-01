@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use la_arena::Arena;
 use smol_str::SmolStr;
+
+use super::*;
 
 fn new_db() -> vlie_salsa::VlieDatabase {
     vlie_salsa::VlieDatabase::new()

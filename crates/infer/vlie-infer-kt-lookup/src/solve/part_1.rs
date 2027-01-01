@@ -78,17 +78,20 @@ pub fn fresh_vars<'db>(
 }
 
 /// Join call.
-pub fn join_call<'db>(
+pub(super) fn join_call<'db>(
     ctx: &InferenceContext<'db>,
     policy: &dyn InferencePolicy<'db>,
-    sess: &mut InferenceSession<'db>,
-    joined_vars: &mut JoinedVars<'db>,
-    nested_owners: &mut Vec<(u32, vlie_hir::ExprId<'db>, bool)>,
+    state: JoinState<'_, 'db>,
     call: &NestedCall<'db>,
     source: BoundSource,
-    minimize: Minimize,
-    deferred: &mut Vec<InferVarId>,
 ) -> Type<'db> {
+    let JoinState {
+        sess,
+        joined_vars,
+        nested_owners,
+        minimize,
+        deferred,
+    } = state;
     let db = ctx.db;
     // Drain bounds queued by the enclosing invocation under its own owner
     // before switching to the nested call's owner, so enclosing unchecked
@@ -139,15 +142,17 @@ pub fn join_call<'db>(
             join_argument(
                 ctx,
                 policy,
-                sess,
-                joined_vars,
-                nested_owners,
+                JoinState {
+                    sess,
+                    joined_vars,
+                    nested_owners,
+                    minimize,
+                    deferred: &mut own_deferred,
+                },
                 j,
                 *param,
                 &to_vars,
                 source,
-                minimize,
-                &mut own_deferred,
             );
             continue;
         }
@@ -307,13 +312,15 @@ pub fn resolves_eagerly<'db>(
     let ret = join_call(
         ctx,
         &JavaPolicy,
-        &mut sess,
-        &mut Vec::new(),
-        &mut Vec::new(),
+        JoinState {
+            sess: &mut sess,
+            joined_vars: &mut Vec::new(),
+            nested_owners: &mut Vec::new(),
+            minimize: Minimize::Whole,
+            deferred: &mut Vec::new(),
+        },
         call,
         BoundSource::Argument(0),
-        Minimize::Whole,
-        &mut Vec::new(),
     );
     sess.incorporate(db, &JavaPolicy);
     sess.var_of(db, ret)

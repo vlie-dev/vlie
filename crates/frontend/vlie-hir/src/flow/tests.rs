@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use crate::each_pat_expr;
+use crate::{Pat, each_pat_expr};
 
 #[test]
 fn type_only_edit_reuses_the_flow_skeleton() {

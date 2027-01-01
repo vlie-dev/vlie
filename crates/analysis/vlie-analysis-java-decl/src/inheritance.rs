@@ -992,8 +992,6 @@ fn has_constant_body(node: &SyntaxNode) -> bool {
         .any(|c| c.children().any(|b| b.kind() == SyntaxKind::CLASS_BODY))
 }
 
-/// Where javac reports about the anonymous class `creation` declares: an
-/// enum constant's name, or the `{` of a creation's class body.
 // ── J13002 InheritsGenericWithDifferentArgs ──────────────────────────────
 
 /// J13002 — a type whose direct supertypes include two parameterizations of the

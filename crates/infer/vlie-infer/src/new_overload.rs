@@ -29,10 +29,6 @@ use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
 /// The calls and method references of the body that no longer mean the method
 /// they mean once `changes` adds its overloads, in the order the body holds
 /// them.
-
-/// The calls and method references of the body that no longer mean the method
-/// they mean once `changes` adds its overloads, in the order the body holds
-/// them.
 pub fn lost_calls<'db>(
     ctx: &InferenceContext<'db>,
     changes: &ChangedSignatures<'db>,

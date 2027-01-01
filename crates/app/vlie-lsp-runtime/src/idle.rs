@@ -15,6 +15,8 @@
 
 mod flush;
 mod mapped_pages;
+#[cfg(any(test, feature = "test-utils"))]
+pub mod test_utils;
 #[cfg(test)]
 pub mod tests;
 

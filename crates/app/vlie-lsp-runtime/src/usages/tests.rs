@@ -289,7 +289,8 @@ async fn a_result_an_internal_change_outdated_is_collected_again() {
 /// require the full CST, while an explicit return type needs only the header.
 #[tokio::test]
 async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
-    use crate::idle::tests::{full_parses, log_queries};
+    use crate::idle::test_utils::log_queries;
+    use crate::idle::tests::full_parses;
     use crate::server::OpenDocument;
 
     for (callee, expected_parses) in [

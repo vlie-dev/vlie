@@ -21,11 +21,12 @@ use vlie_service::diagnostics::Demand;
 
 use crate::delivery::{Batch, Target, delivered_views};
 use crate::executor::{Reruns, on_job, spawn_resuming_job};
-use crate::guard::tests::{Wire, hold_until_cancelled};
-use crate::idle::tests::{Logs, log_queries};
+use crate::idle::test_utils::{Logs, log_queries};
 use crate::priority::Budget;
 use crate::router::Router;
 use crate::uri;
+use crate::wire_tests::Wire;
+use vlie_lsp_runtime::guard::tests::hold_until_cancelled;
 
 const PUBLISH: &str = "textDocument/publishDiagnostics";
 
@@ -337,7 +338,7 @@ fn routes(
         let started = started.clone();
         spawn_resuming_job(state, "held", Reruns::AFTER_INTERNAL, move |snapshots| {
             let mut hold = true;
-            batch.diagnostics(snapshots, |db, _, event| {
+            batch.diagnostics_from(batch.admitted(snapshots)?, snapshots, |db, _, event| {
                 if let DriverEvent::Finished(..) = event
                     && std::mem::take(&mut hold)
                 {
@@ -352,7 +353,7 @@ fn routes(
         std::future::ready(Ok(Value::Null))
     });
     router.request::<QueueTick, _>(|state, _| {
-        state.delivery.closed = state.delivery.prior_diagnostics.keys().copied().collect();
+        state.delivery.queue_prior_diagnostics_for_test();
         crate::delivery::push::tick(state);
         std::future::ready(Ok(Value::Null))
     });

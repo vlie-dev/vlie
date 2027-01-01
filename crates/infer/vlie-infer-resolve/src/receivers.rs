@@ -12,10 +12,6 @@ use vlie_infer_ctx::context::{InferenceContext, LambdaReceiver};
 
 use vlie_def::FieldScope;
 
-/// An extension binds bare `this` and `this@name` to its receiver, in its
-/// body or, for a property, in its accessors'. In a member of a class the
-/// extension's body declares, only the label reaches the receiver.
-
 /// The class that the Kotlin receiver `receiver_expr` is the name of, where
 /// that name gives no instance of it. A class's name reaches the class's static
 /// members and its companion object ([`companion_value`]), never an instance

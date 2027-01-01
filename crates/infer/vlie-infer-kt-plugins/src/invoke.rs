@@ -11,11 +11,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_java_func::call::ReceiverCall;
 use vlie_infer_solve::call::Pass;
 
-/// The type of `call` as a call of a property `receiver` has: the value of a
-/// member property, or of the property of a Java getter, invoked with the
-/// call's arguments. `on` says which receiver of the call that is. `None` when the receiver has no such property that the
-/// call can access, or its value doesn't take them.
-
 /// Whether `test` holds for the call `expr_id` as far as its arguments are
 /// typed, those `known_arg_tys` gives at that type.
 pub fn holds_so_far<'db>(

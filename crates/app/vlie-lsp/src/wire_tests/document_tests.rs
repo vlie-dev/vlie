@@ -1,9 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use gen_lsp_types::{TextDocumentContentChangeEvent, TextDocumentIdentifier, Uri};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use crate::document::*;
+use gen_lsp_types::{
+    DidChangeTextDocumentParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+    TextDocumentContentChangeEvent, TextDocumentIdentifier, Uri,
+};
+use salsa::Durability;
+use vlie_core::{FileId, Language};
+use vlie_lsp_proto::document_edits::{ContentUpdate, coalesce_changes};
+use vlie_salsa::{Db, VfsChange, apply_vfs_changes};
+use vlie_vfs::Vfs;
+
+use crate::document::extracted_document_path;
+use crate::position::Encoding;
+use crate::server::ServerState;
+use crate::uri;
 
 fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {
     state.did_close(DidCloseTextDocumentParams {
@@ -1043,94 +1057,11 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
         );
     }
 }
-/// If the diagnostic cache is empty when a `didChange` starts, a concurrent
-/// workspace pull worker can insert a report of the old text before
-/// `before_db_mutation(Update::DocumentEdit)` bumps the generation.
-/// `finish_diagnostic_cache_edit` must clear that raced entry so the next pull
-/// analyzes the edited text rather than serving the old report.
-#[tokio::test]
-async fn empty_cache_edit_clears_report_raced_before_generation_bump() {
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("Race.java");
-    std::fs::write(&path, "class Race { int f() { return 1; } }\n").unwrap();
-
-    let mut state = ServerState::for_test();
-    vlie_workspace::bootstrap_workspace(
-        &mut state.workspace.db,
-        &mut state.workspace.vfs,
-        tmp.path(),
-    );
-    state
-        .workspace
-        .db
-        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-    let file = state.workspace.vfs.lookup(&path).unwrap();
-    open(
-        &mut state,
-        path.to_str().unwrap(),
-        "class Race { int f() { return 1; } }\n",
-    );
-
-    let views = state.workspace.vfs.ids_of(file);
-    let level = state.workspace.db.availability();
-    assert!(state.workspace.diagnostics.lock().is_empty());
-
-    // Step 1: edit starts while cache is empty -> capture returns `None`.
-    let pull_gen = state.workspace.diagnostics.lock().generation();
-    let before = state.capture_surfaces_for_edit(&views);
-    assert!(before.is_none());
-
-    // Step 2: concurrent workspace pull worker inserts old-text report using
-    // the pre-edit generation before `before_db_mutation` runs.
-    let sf = state.workspace.db.lookup_file(file).unwrap();
-    let old_report = vlie_analysis::UnitReport {
-        unit: sf,
-        diagnostics: Arc::from([]),
-        elapsed: std::time::Duration::ZERO,
-        partial: false,
-        capped: false,
-    };
-    let (prepared_id, prepared) = vlie_service::diagnostics::DiagnosticCache::prepare_report(
-        &state.workspace.db,
-        &old_report,
-    );
-    assert!(
-        state
-            .workspace
-            .diagnostics
-            .lock()
-            .insert_prepared_if_generation(pull_gen, prepared_id, prepared, level)
-    );
-    assert!(
-        state
-            .workspace
-            .diagnostics
-            .lock()
-            .get(file, level)
-            .is_some()
-    );
-
-    // Step 3: edit applies `Update::DocumentEdit` and finishes invalidation.
-    let edited: Arc<str> = Arc::from("class Race { int f() { return 1 } }\n");
-    assert!(state.set_edited_text(file, &edited, Durability::LOW));
-    state.finish_diagnostic_cache_edit(&views, before.as_deref());
-
-    assert!(
-        state
-            .workspace
-            .diagnostics
-            .lock()
-            .get(file, level)
-            .is_none(),
-        "raced report of pre-edit text must be cleared after edit"
-    );
-}
-
 /// REQ-9883: a ranged edit followed by a syntax answer must not spend time
 /// checking declarations for refresh requests that the client cannot receive.
 #[tokio::test]
 async fn keystroke_without_refresh_support_skips_declaration_hash() {
-    use crate::idle::tests::log_queries;
+    use crate::idle::test_utils::log_queries;
     use vlie_service::document::SyntaxDocument;
 
     let cases = [

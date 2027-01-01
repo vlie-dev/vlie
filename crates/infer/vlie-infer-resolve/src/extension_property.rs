@@ -6,8 +6,6 @@
 use vlie_resolve::ResolvedName;
 use vlie_types::Type;
 
-/// A selected extension property and its type through both receivers.
-
 /// The accepted properties of the nearest level of the tower that has one.
 pub struct Level<'db> {
     /// The properties, in lookup order and never none.

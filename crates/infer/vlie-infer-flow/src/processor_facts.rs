@@ -226,13 +226,16 @@ pub fn extension_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             .collect();
         let result = crate::call::lookup_method_in_type::<Walk>(
             ctx,
-            expr_id,
+            &vlie_infer_java_func::call::ReceiverCall {
+                expr_id,
+                method_name,
+                args: &ext_args,
+                arg_tys: &ext_arg_tys,
+                type_args,
+                pass: vlie_infer_solve::call::Pass::Final,
+            },
             class,
-            method_name,
-            &ext_arg_tys,
-            &ext_args,
             &[],
-            type_args,
             None,
         );
         let chosen = ctx
@@ -331,13 +334,16 @@ pub fn delegated_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         );
         let result = crate::call::lookup_method_in_type::<Walk>(
             ctx,
-            expr_id,
+            &vlie_infer_java_func::call::ReceiverCall {
+                expr_id,
+                method_name,
+                args,
+                arg_tys: &arg_tys,
+                type_args,
+                pass: vlie_infer_solve::call::Pass::Final,
+            },
             base,
-            method_name,
-            &arg_tys,
-            args,
             &targs,
-            type_args,
             Some(delegate.ty),
         )
         .map(|result| {
@@ -440,13 +446,16 @@ pub fn helper_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let arg_tys: Vec<_> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
     crate::call::lookup_method_in_type::<Walk>(
         ctx,
-        expr_id,
+        &vlie_infer_java_func::call::ReceiverCall {
+            expr_id,
+            method_name,
+            args,
+            arg_tys: &arg_tys,
+            type_args,
+            pass: vlie_infer_solve::call::Pass::Final,
+        },
         helper,
-        method_name,
-        &arg_tys,
-        args,
         &[],
-        type_args,
         None,
     )
 }

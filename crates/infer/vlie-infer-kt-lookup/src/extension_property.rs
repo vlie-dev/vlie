@@ -15,8 +15,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::Candidate;
 
 /// A selected extension property and its type through both receivers.
-
-/// A selected extension property and its type through both receivers.
 pub struct Property<'db> {
     /// The selected declaration.
     pub name: ResolvedName<'db>,

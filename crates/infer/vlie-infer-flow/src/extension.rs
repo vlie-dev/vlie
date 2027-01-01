@@ -14,7 +14,6 @@ use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
 use vlie_infer_kt_lookup::receivers::Reached;
 
-/// The function a source file declares as `name`, with that file.
 use vlie_infer_kt_call::extension::candidate;
 use vlie_infer_kt_dispatch::extension::extensions_accepting;
 use vlie_infer_resolve::extension::ExtensionKind;
@@ -24,13 +23,16 @@ use vlie_infer_resolve::extension::top_level_property_type;
 pub fn callable_applicable<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
-    args: &[ExprId<'db>],
-    arg_tys: &[InferTy<'db>],
+    arguments: vlie_infer_ctx::state::CallArguments<'_, 'db, InferTy<'db>>,
     explicit_type_args: &[Type<'db>],
     receiver: Option<Type<'db>>,
     member: MemberId<'db>,
     kind: ExtensionKind,
 ) -> bool {
+    let vlie_infer_ctx::state::CallArguments {
+        exprs: args,
+        types: arg_tys,
+    } = arguments;
     match kind {
         ExtensionKind::Function => {
             let fn_name = match member.owner.origin(ctx.db) {
@@ -168,8 +170,10 @@ pub fn callables_applicable_to_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             callable_applicable::<Walk>(
                 &ctx,
                 call,
-                args,
-                &arg_tys,
+                vlie_infer_ctx::state::CallArguments {
+                    exprs: args,
+                    types: &arg_tys,
+                },
                 &explicit_type_args,
                 receiver,
                 member,

@@ -468,7 +468,7 @@ pub mod test_support {
         serde_json::from_slice(&body).ok()
     }
 
-    fn connected_streams() -> (TcpStream, TcpStream) {
+    pub(super) fn connected_streams() -> (TcpStream, TcpStream) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback test listener");
         let addr = listener.local_addr().expect("read loopback listener addr");
         let client_end = TcpStream::connect(addr).expect("connect to loopback test listener");
@@ -499,8 +499,10 @@ pub mod test_support {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io::BufReader;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::{Sender, channel};
 
+    use super::test_support::connected_streams;
     pub(crate) use super::test_support::{connected, frame, read_frame};
     use super::*;
 

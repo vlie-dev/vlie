@@ -8,8 +8,6 @@ use vlie_types::{Nullability, Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_subtype::SubtypeChecker;
 
-/// The function a source file declares as `name`, with that file.
-
 /// Whether a function type's `receiver` takes a value of type `value`, type
 /// arguments included and the nullability of the value itself left out,
 /// which the call's own checks report. What can't be read is never ruled

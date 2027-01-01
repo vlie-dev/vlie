@@ -12,8 +12,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::Candidate;
 use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
 
-/// A selected extension property and its type through both receivers.
-
 /// The property of `level` whose extension receiver is the most specific, by
 /// the rule that selects among overloaded functions (Kotlin specification,
 /// "Choosing the most specific candidate from the overload candidate set").

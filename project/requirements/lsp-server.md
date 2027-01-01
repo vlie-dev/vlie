@@ -1093,6 +1093,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp/src/navigation.rs,
   crates/app/vlie-lsp/src/wire_tests/partial_tests.rs,
+  crates/app/vlie-lsp-proto/src/partial.rs,
   tests/crates/vlie-service-tests/tests/core/references_tests.rs]
 
 When a references, workspace symbol, call hierarchy or workspace
@@ -1634,6 +1635,7 @@ LSP 3.18 sections:
 - tests: [crates/app/vlie-lsp/src/pull_diagnostics.rs,
   crates/app/vlie-lsp/src/pull_diagnostics/workspace.rs,
   crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
+  crates/app/vlie-lsp-runtime/src/document/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
 
 `workspace/diagnostic` MUST report the diagnostics of every source file
@@ -1868,6 +1870,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   crates/ide/vlie-ide-rename/src/file_moves/package_name.rs,
   crates/app/vlie-lsp/src/file_ops.rs,
+  crates/app/vlie-lsp-proto/src/file_ops_guard.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 

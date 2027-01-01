@@ -22,6 +22,14 @@ use crate::context::{
     MemberKinds, ValidConversion,
 };
 
+/// A call's argument expressions and the types attributed to those expressions.
+pub struct CallArguments<'a, 'db, T> {
+    /// Argument expressions in written order.
+    pub exprs: &'a [ExprId<'db>],
+    /// Corresponding argument types in the same order.
+    pub types: &'a [T],
+}
+
 /// Class type-argument substitution pair `(owner, args)`.
 pub type ClsSubst<'db> = (TypeId<'db>, Vec<Type<'db>>);
 

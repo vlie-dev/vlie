@@ -14,11 +14,6 @@ use vlie_ty_subtype::SubtypeChecker;
 
 use vlie_infer_ctx::state::Candidate;
 
-/// Outcome of resolving one delegate-operator convention by name over a
-/// receiver type. Also reused by [`super::convention`] for the `for`-loop
-/// (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions,
-/// which share the exact same receiver-scoped resolution shape.
-
 /// The three delegate-operator-contract codes of one delegated-property
 /// scope: a local or top-level property reports under
 /// [`DelegateContractKinds::LOCAL`] (`K16006`, `K16014`, `K16015`), a class-level

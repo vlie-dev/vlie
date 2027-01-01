@@ -16,8 +16,6 @@ use vlie_infer_ctx::context::{Expected, InferenceContext};
 
 use vlie_infer_kt_lookup::receivers::Reached;
 
-/// The classes the declared bounds of the type variable `owner`'s `index`-th
-/// name (`declared_bounds::type_param_bound_classes`).
 use vlie_infer_ctx::state::DiamondSelection;
 use vlie_infer_ctx::utils::owner_is_java;
 use vlie_infer_ctx::utils::resolve_type_param_bound_types;
@@ -392,8 +390,10 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             &class_name,
             &candidates,
             &made.selection,
-            args,
-            arg_tys,
+            vlie_infer_ctx::state::CallArguments {
+                exprs: args,
+                types: arg_tys,
+            },
             Some(class_type),
         );
         ctx.diamond_selections.insert(expr_id, made);
@@ -426,8 +426,10 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             &class_name,
             &candidates,
             &selection,
-            args,
-            arg_tys,
+            vlie_infer_ctx::state::CallArguments {
+                exprs: args,
+                types: arg_tys,
+            },
             None,
         )
     };
@@ -1074,24 +1076,12 @@ pub fn kotlin_call_on_classes<
 /// Lookup method in type.
 pub fn lookup_method_in_type<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
+    call: &ReceiverCall<'_, 'db>,
     tid: TypeId<'db>,
-    method_name: &str,
-    arg_tys: &[InferTy<'db>],
-    args: &[ExprId<'db>],
     receiver_args: &[TypeArg<'db>],
-    call_type_args: &[vlie_def::TypeRef],
     site: Option<Type<'db>>,
 ) -> Option<InferTy<'db>> {
-    let call = ReceiverCall {
-        expr_id,
-        method_name,
-        args,
-        arg_tys,
-        type_args: call_type_args,
-        pass: Pass::Final,
-    };
-    let lookup = SelectionLookup::new(ctx, &call, tid, receiver_args, site);
+    let lookup = SelectionLookup::new(ctx, call, tid, receiver_args, site);
     type_through_receiver::<Walk>(ctx, &lookup)
 }
 

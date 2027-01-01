@@ -172,7 +172,7 @@ impl Rebuilds {
         matches!(self.index, IndexState::Ready)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn is_building(&self) -> bool {
         matches!(self.index, IndexState::Building)
     }

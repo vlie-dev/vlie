@@ -33,7 +33,7 @@ impl Jobs {
     }
 
     /// How many jobs of `kind` have started.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn started(&self, kind: &'static str) -> u64 {
         self.generations.get(kind).copied().unwrap_or_default()
     }

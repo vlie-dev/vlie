@@ -16,6 +16,11 @@ use crate::server::ServerState;
 pub(crate) struct Wire(vlie_lsp_runtime::guard::tests::Wire);
 
 impl Wire {
+    /// Attach to a server pipe assembled by the test.
+    pub(crate) fn over(client_io: tokio::io::DuplexStream) -> Self {
+        Self(vlie_lsp_runtime::guard::tests::Wire::over(client_io))
+    }
+
     /// Captures notifications emitted by a standalone [`ServerState`].
     pub(crate) fn capture() -> (Client, Self) {
         let (client, inner) = vlie_lsp_runtime::guard::tests::Wire::capture();

@@ -25,7 +25,6 @@ use vlie_infer_kt_conventions::kotlin_call_selection::KotlinSelection;
 use vlie_infer_kt_lookup::receivers::Reached;
 
 use vlie_infer_kt_call::operator_selection::extension_cache_key;
-/// What an operator's call selects.
 use vlie_infer_kt_dispatch::operator_selection::is_operator;
 use vlie_infer_resolve::operator_selection::Callable;
 use vlie_infer_resolve::operator_selection::ExtensionCacheKey;
@@ -848,15 +847,14 @@ impl<'db> Selected<'db> {
                 let name = candidate.name.clone();
                 vlie_infer_kt_conventions::call::infer_call_result::<Walk>(
                     ctx,
-                    call.expr_id,
-                    None,
-                    &Some(InferTy::Resolved(receiver)),
-                    Some(receiver),
+                    call,
+                    vlie_infer_kt_conventions::call::ResultReceiver {
+                        expr: None,
+                        inferred: &Some(InferTy::Resolved(receiver)),
+                        resolved: Some(receiver),
+                    },
                     &name,
                     Some(candidate),
-                    call.arg_tys,
-                    call.args,
-                    call.type_args,
                     Applicability::Applies,
                 )
             }

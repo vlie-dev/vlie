@@ -12,13 +12,6 @@ use vlie_infer_ctx::context::{Expected, InferenceContext};
 use vlie_infer_ctx::drive::{PostStep, Step, push_post, sched_child_with_expected};
 use vlie_infer_ctx::state::{Joined, JoinedKind, LambdaResult};
 
-/// Schedules the Java invocation `expr_id` in the walk: its outer instance
-/// and receiver, each a standalone expression (JLS 15.12, 8.8.7.1), then each
-/// argument with no target, then the invocation itself. No argument is typed
-/// against a candidate's parameter before one is chosen (JLS 15.12.2.2): an
-/// implicitly typed lambda's body waits for the check phase, and a nested
-/// generic invocation keeps its inference context open for this one.
-
 /// What attributing one waiting argument adds to its invocation's bound
 /// set.
 pub enum Added<'db> {

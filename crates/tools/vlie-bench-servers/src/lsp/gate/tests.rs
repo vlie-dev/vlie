@@ -3,6 +3,8 @@
 
 //! The verdicts of the gate on records, and the soak against a test server.
 
+use std::path::Path;
+
 use super::*;
 use crate::lsp::sources::source_files;
 use vlie_bench_harness::record::{Conditions, ProjectRecord};

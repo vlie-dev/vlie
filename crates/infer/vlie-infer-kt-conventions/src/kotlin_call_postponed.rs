@@ -67,7 +67,7 @@ impl PostponedAtoms {
         self.0.iter().copied().find(|&i| {
             targets
                 .get(i)
-                .is_some_and(|target| inputs_ready::<Walk>(ctx, args[i], target))
+                .is_some_and(|target| inputs_ready(ctx, args[i], target))
         })
     }
 
@@ -99,7 +99,7 @@ impl PostponedAtoms {
     }
 }
 
-fn inputs_ready<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+fn inputs_ready<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
     target: &Expected<'db>,
@@ -197,7 +197,7 @@ pub fn lambda_tail<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 /// nullable left-hand side of an Elvis (`?:`) operator, regardless of whether
 /// any leaf still remains in `ctx.nested_calls`. Returns `None` when `expr` is
 /// not a branching expression.
-fn collect_branch_leaves<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+fn collect_branch_leaves<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Option<Vec<(ExprId<'db>, bool)>> {
@@ -275,7 +275,7 @@ pub fn branch_results<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     if ctx.nested_calls.is_empty() || ctx.nested_calls.contains_key(&expr) {
         return None;
     }
-    let leaves = collect_branch_leaves::<Walk>(ctx, expr)?;
+    let leaves = collect_branch_leaves(ctx, expr)?;
     leaves
         .iter()
         .any(|(leaf, _)| ctx.nested_calls.contains_key(leaf))
@@ -478,7 +478,7 @@ pub fn refresh_branch_expr<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,
 ) {
-    let Some(leaves) = collect_branch_leaves::<Walk>(ctx, expr) else {
+    let Some(leaves) = collect_branch_leaves(ctx, expr) else {
         return;
     };
     let mut ty: Option<Type<'db>> = None;
@@ -617,7 +617,7 @@ pub fn schedule_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 
 /// The parts of the call `expr_id` its steps read: its receiver, method name
 /// and arguments. `None` for any other expression, which no call step names.
-fn call_parts<'a, 'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+fn call_parts<'a, 'db>(
     hir: &'a vlie_hir::BodyWithSourceMap<'db>,
     expr_id: ExprId<'db>,
 ) -> Option<(Option<ExprId<'db>>, &'a str, &'a [ExprId<'db>])> {
@@ -640,7 +640,7 @@ pub fn post_call_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     expr_id: ExprId<'db>,
 ) {
     let hir = Arc::clone(&ctx.bwsm);
-    let Some((receiver, method_name, args)) = call_parts::<Walk>(&hir, expr_id) else {
+    let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
         return;
     };
     if let Some(receiver) = receiver {
@@ -674,11 +674,7 @@ pub fn post_call_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     );
     for (i, &arg) in args.iter().enumerate().rev() {
         if !is_callback_argument(ctx, arg) {
-            sched_child_with_expected(
-                stack,
-                arg,
-                agreed_expected::<Walk>(&targets.types, &disagree, i),
-            );
+            sched_child_with_expected(stack, arg, agreed_expected(&targets.types, &disagree, i));
         }
     }
     if !pending {
@@ -690,11 +686,7 @@ pub fn post_call_receiver<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 /// `disagree` says that the functions the call can mean expect different
 /// types there. A shared callback input target already accounts for the
 /// disagreement, as does a target on which they all expect nothing.
-fn agreed_expected<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
-    expected: &[Expected<'db>],
-    disagree: &[bool],
-    i: usize,
-) -> Expected<'db> {
+fn agreed_expected<'db>(expected: &[Expected<'db>], disagree: &[bool], i: usize) -> Expected<'db> {
     match expected.get(i) {
         Some(Expected::Nothing) => Expected::Nothing,
         Some(inputs @ Expected::CallbackInputs(_)) => inputs.clone(),
@@ -743,7 +735,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     resumed: bool,
 ) {
     let hir = Arc::clone(&ctx.bwsm);
-    let Some((receiver, method_name, args)) = call_parts::<Walk>(&hir, expr_id) else {
+    let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
         return;
     };
     if let Some(receiver) = receiver {
@@ -785,7 +777,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     let targets = callee.expected::<Walk>(ctx, expr_id, args, known);
     let disagreements = callee.disagreements::<Walk>(ctx, expr_id, args, known);
     let mut agreed: Vec<_> = (0..args.len())
-        .map(|i| agreed_expected::<Walk>(&targets.types, &disagreements, i))
+        .map(|i| agreed_expected(&targets.types, &disagreements, i))
         .collect();
     // Where an argument that waits for its target has none yet, a lambda that
     // writes no parameter type and whose inputs are unknown or a suspended
@@ -798,7 +790,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
             }
             vlie_infer_resolve::func::takes_inputs_from_target(ctx, args[i])
                 && ctx.in_progress.expr_tys.get(args[i]).is_none()
-                && !inputs_ready::<Walk>(ctx, args[i], &agreed[i])
+                && !inputs_ready(ctx, args[i], &agreed[i])
         })
         .collect();
     if !undecided.is_empty()
@@ -806,7 +798,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     {
         for i in undecided {
             if let Some(target) = chosen.get(i)
-                && (nested.contains(&i) || inputs_ready::<Walk>(ctx, args[i], target))
+                && (nested.contains(&i) || inputs_ready(ctx, args[i], target))
             {
                 agreed[i] = target.clone();
             }
@@ -850,7 +842,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         return;
     };
     for (arg, id, ty) in targets.input_fixations {
-        if arg == args[i] && inputs_ready::<Walk>(ctx, arg, &agreed[i]) {
+        if arg == args[i] && inputs_ready(ctx, arg, &agreed[i]) {
             vlie_infer_ctx::utils::record_postponed_bindings(
                 ctx,
                 arg,
@@ -870,7 +862,7 @@ pub fn complete_kotlin_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .input_views
         .into_iter()
         .find(|view| view.arg == args[i])
-        && inputs_ready::<Walk>(ctx, args[i], &agreed[i])
+        && inputs_ready(ctx, args[i], &agreed[i])
     {
         agreed[i] = if matches!(agreed[i], Expected::CallbackInputs(_))
             && let Some((receiver, params, suspend)) =

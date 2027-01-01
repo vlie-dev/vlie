@@ -9,11 +9,6 @@ use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_infer_ctx::state::Candidate;
 
-/// One method of a Kotlin call through a receiver, as a member of the
-/// receiver's type, with the enclosing type the supertype clause that
-/// reaches its declaring class gives, which a result naming an enclosing
-/// class's type parameter reads.
-
 /// Erased array component.
 pub fn erased_array_component<'db>(
     ctx: &InferenceContext<'db>,

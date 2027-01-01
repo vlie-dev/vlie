@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::cancellation::*;
+use async_lsp::{ErrorCode, ResponseError};
 use serde_json::json;
+
+use crate::cancellation::*;
+use crate::capabilities::CapabilityFilter;
 
 #[test]
 fn a_diagnostic_pull_is_server_cancelled() {

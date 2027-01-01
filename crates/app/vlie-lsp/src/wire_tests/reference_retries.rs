@@ -19,9 +19,9 @@ use vlie_salsa::{AvailabilityLevel, Db, VfsChange, VlieDatabase, Workspace, appl
 use vlie_vfs::{FileLanguage, Vfs};
 
 use super::Wire;
-use crate::guard::Update;
 use crate::router::Router;
 use crate::server::{OpenDocument, ServerState};
+use vlie_lsp_runtime::guard::Update;
 
 /// The first Salsa cancellation checkpoint of an armed request waits until
 /// the main loop sets the old revision's cancellation flag. The checkpoint

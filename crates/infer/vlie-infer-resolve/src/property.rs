@@ -10,8 +10,6 @@ use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// The property whose value or accessor the body under inference is.
-
 /// Where the type of a property of a class declared in a body comes from.
 pub enum BodyClassType<'db> {
     /// The type the property declares.

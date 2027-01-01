@@ -20,7 +20,6 @@ thiserror = "2"
 toml = "1"
 tracing = { workspace = true }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
-vlie-diagnostics = { path = "../../base/vlie-diagnostics", features = ["serde"] }
 
 [dev-dependencies]
 tempfile = "3"

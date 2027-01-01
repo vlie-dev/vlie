@@ -8,8 +8,6 @@ use vlie_types::InferTy;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// What an operator's call selects.
-
 /// The arguments' types of an operator's call as selection reads them.
 pub fn argument_types<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> Vec<InferTy<'db>> {
     args.iter()

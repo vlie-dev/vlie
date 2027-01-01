@@ -56,9 +56,6 @@ use vlie_infer_solve::call::{
 };
 use vlie_infer_solve::overload::maybe_emit_platform_coercion;
 
-/// The classes the declared bounds of the type variable `owner`'s `index`-th
-/// name (`declared_bounds::type_param_bound_classes`).
-
 /// A call's step once its receiver and arguments are typed: select the
 /// callee and record the call's type.
 pub fn post_call_args<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
@@ -1902,8 +1899,10 @@ fn infer_call_at<'db>(
             method_name,
             &candidates,
             selection,
-            args,
-            arg_tys,
+            vlie_infer_ctx::state::CallArguments {
+                exprs: args,
+                types: arg_tys,
+            },
             None,
         )
     });
@@ -2135,15 +2134,14 @@ fn infer_call_at<'db>(
     });
     let result = infer_call_result::<crate::drive::WorklistWalk>(
         ctx,
-        expr_id,
-        receiver,
-        &receiver_ty,
-        receiver_type,
+        call,
+        vlie_infer_kt_conventions::call::ResultReceiver {
+            expr: receiver,
+            inferred: &receiver_ty,
+            resolved: receiver_type,
+        },
         &best,
         selected_kotlin,
-        arg_tys,
-        args,
-        type_args,
         applicability,
     );
     if unchecked {

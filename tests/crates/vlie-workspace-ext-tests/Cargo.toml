@@ -12,6 +12,7 @@ description = "Integration tests for vlie-workspace-ext"
 workspace = true
 
 [dev-dependencies]
+parking_lot = { workspace = true }
 salsa = "0.28"
 semver = "1"
 sha2 = "0.10"

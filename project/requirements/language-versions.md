@@ -185,6 +185,7 @@ version.
   crates/frontend/vlie-resolve/src/constant/kotlin/tests.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
   crates/base/vlie-core/src/version.rs,
+  tests/crates/vlie-core-tests/tests/version.rs,
   tests/crates/vlie-gold/src/lib.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27.java,

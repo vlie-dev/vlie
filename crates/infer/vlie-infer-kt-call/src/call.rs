@@ -1344,19 +1344,24 @@ pub fn property_of_receiver<'db>(
 pub fn record_unchecked_inferred_args<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    tp_owner: TypeId<'db>,
-    param_types: &[Type<'db>],
+    candidate: &vlie_infer_ctx::state::Candidate<'db>,
     arg_concrete: &[Type<'db>],
     args: &[ExprId<'db>],
-    is_vararg: bool,
-    declared_bounds: &[Vec<Type<'db>>],
 ) {
+    let Some(own) = &candidate.type_params else {
+        return;
+    };
+    let tp_owner = own.owner;
     let db = ctx.db;
     if !ctx.in_progress.invocations.contains_key(&expr_id) {
         return;
     }
-    let pairs =
-        vlie_infer_kt_lookup::solve::argument_pairs(ctx, param_types, arg_concrete, is_vararg);
+    let pairs = vlie_infer_kt_lookup::solve::argument_pairs(
+        ctx,
+        &candidate.params,
+        arg_concrete,
+        candidate.varargs,
+    );
     let open: Vec<usize> = pairs
         .iter()
         .enumerate()
@@ -1375,7 +1380,7 @@ pub fn record_unchecked_inferred_args<'db>(
         &vlie_infer_kt_lookup::solve::Problem {
             call: None,
             owner: tp_owner,
-            declared_bounds: declared_bounds.to_vec(),
+            declared_bounds: own.bounds.clone(),
             pairs: pairs.clone(),
             return_target: None,
             recorded: Vec::new(),

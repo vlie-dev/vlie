@@ -21,8 +21,6 @@ jiff = "1"
 # The release workflow matrix the supported platforms page is checked against.
 oneyaml = "1.4"
 percent-encoding = "2"
-# The coverage report finds the code that only a test build compiles.
-proc-macro2 = { version = "1", features = ["span-locations"] }
 # The fenced blocks of the user guide, which `guide-test` runs.
 pulldown-cmark = { workspace = true }
 regex = "1"
@@ -31,7 +29,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 sha1 = "0.10"
 sha2 = "0.10"
-syn = { version = "2", features = ["full", "visit"] }
 tar = "0.4"
 # Temporary directories for the editor and release checks; the same crate the thin client uses.
 tempfile = "3"

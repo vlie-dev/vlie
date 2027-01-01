@@ -8,10 +8,6 @@ use vlie_types::InferTy;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// The narrowings `condition` makes when it holds and when it doesn't, each
-/// type test narrowing to the type the walk resolved for it where it is
-/// written.
-
 /// Whether the Kotlin initializer `init` is a lambda whose type `init_ty` is
 /// still the variable Case C deferred it with, and `declared` an interface no
 /// Kotlin lambda converts to, a Kotlin one declared without `fun`: reports

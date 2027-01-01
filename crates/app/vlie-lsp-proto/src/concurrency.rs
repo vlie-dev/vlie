@@ -104,7 +104,7 @@ pub struct Ongoing(Arc<Mutex<FxHashMap<RequestId, Option<AbortHandle>>>>);
 
 impl Ongoing {
     /// How many requests are in flight.
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.0.lock().len()
     }
 

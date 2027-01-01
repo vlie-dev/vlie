@@ -10,10 +10,6 @@ use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// The receiver type when at least one concrete class type bounds `ty` (after
-/// peeling type aliases, flexible types, captured types, intersections, and
-/// type parameter bounds via [`vlie_infer_java_func::receivers::member_classes`]).
-
 /// A context for questions about the body of `func`, which knows no type of a
 /// local.
 pub fn body_context<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Option<InferenceContext<'db>> {

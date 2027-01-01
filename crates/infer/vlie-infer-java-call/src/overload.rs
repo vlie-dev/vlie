@@ -277,9 +277,9 @@ pub fn report_lambda_arity_fault<'db>(
     lone: bool,
     args: &[ExprId<'db>],
     arg_types: &[Type<'db>],
-    index: usize,
-    param: Type<'db>,
+    fault: (usize, Type<'db>),
 ) {
+    let (index, param) = fault;
     let shown = ctx.type_printer().display_type(param);
     if compact_method_diags(ctx) {
         let range = ctx.expr_diagnostic_range(args[index]);

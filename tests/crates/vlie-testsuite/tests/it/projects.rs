@@ -9,11 +9,6 @@
 //! `project.gold`.
 //! Regenerate with `UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects::`.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::path::Path;
 
 use vlie_core::Language;

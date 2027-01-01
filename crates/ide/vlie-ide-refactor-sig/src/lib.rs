@@ -78,24 +78,6 @@ pub(crate) mod fixes {
                 .unwrap_or_default()
         }
 
-        pub(crate) fn cli_option_keys(
-            self,
-            db: &vlie_salsa::VlieDatabase,
-            file: vlie_salsa::SourceFile,
-            data: &FixData,
-        ) -> Vec<smol_str::SmolStr> {
-            let level = LanguageLevel::of_file(db, file);
-            self.0
-                .iter()
-                .copied()
-                .filter(|p| supports(*p, file.language(db), level))
-                .find_map(|p| {
-                    let keys = p.cli_option_keys(db, file, data);
-                    (!keys.is_empty()).then_some(keys)
-                })
-                .unwrap_or_default()
-        }
-
         pub(crate) fn requires_input_prompt(
             self,
             db: &vlie_salsa::VlieDatabase,
@@ -139,6 +121,3 @@ pub(crate) mod refactor {
 #[cfg(test)]
 #[path = "../../../../tests/crates/vlie-service-tests/tests/it/library_jar.rs"]
 mod library_jar;
-#[cfg(test)]
-#[path = "../../vlie-service/src/test_jar.rs"]
-mod test_jar;

@@ -12,7 +12,6 @@ description = "Sandboxed Starlark runtime for the processor plugins of the Vlie 
 workspace = true
 
 [dependencies]
-vlie-runtime = { path = "../../base/vlie-runtime" }
 blake3 = "1"
 globset = "0.4"
 semver = "1"

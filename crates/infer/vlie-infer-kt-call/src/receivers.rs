@@ -10,10 +10,6 @@ use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_def::FieldScope;
 
-/// An extension binds bare `this` and `this@name` to its receiver, in its
-/// body or, for a property, in its accessors'. In a member of a class the
-/// extension's body declares, only the label reaches the receiver.
-
 /// Like [`member_property`], observing Kotlin API-version bounds for
 /// `use_site`.
 pub fn member_property_for_use<'db>(

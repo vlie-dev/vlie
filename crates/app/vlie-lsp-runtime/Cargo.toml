@@ -12,8 +12,8 @@ description = "LSP server runtime state, session actor, executor, watch, and del
 workspace = true
 
 [features]
-## Export the in-memory `Wire` test harness for downstream `vlie-lsp` tests.
-test-utils = []
+## Export the in-memory wire harness and probes for downstream LSP tests.
+test-utils = ["vlie-lsp-proto/test-utils"]
 
 [dependencies]
 vlie-workspace-ext = { path = "../../workspace/vlie-workspace-ext" }

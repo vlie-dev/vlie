@@ -41,8 +41,8 @@ impl Recency {
     }
 
     /// How many symbols are remembered.
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn remembered_count(&self) -> usize {
         self.ranked.len()
     }
 
@@ -124,7 +124,7 @@ mod tests {
         recency.accept(symbol("p/A"));
         recency.accept(symbol("p/B"));
         recency.accept(symbol("p/A"));
-        assert_eq!(recency.len(), 2);
+        assert_eq!(recency.remembered_count(), 2);
         assert_eq!(recency.boosts().of(Some(&symbol("p/A"))), 25);
     }
 
@@ -134,7 +134,7 @@ mod tests {
         for n in 0..=CAPACITY {
             recency.accept(symbol(&format!("p/S{n}")));
         }
-        assert_eq!(recency.len(), CAPACITY);
+        assert_eq!(recency.remembered_count(), CAPACITY);
         let boosts = recency.boosts();
         assert!(!recency.ranked.contains(&symbol("p/S0")));
         assert_eq!(recency.ranked.back(), Some(&symbol("p/S1")));

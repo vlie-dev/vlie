@@ -9,8 +9,6 @@ use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// Declarations of one name in one layer.
-
 /// The implicit receivers at `expr` that a bare name asks before it reaches
 /// `found`, the declarations a lookup by name alone gives it, innermost
 /// first: all those inside the one `found` is a member of. A local

@@ -134,7 +134,7 @@ impl Snapshots {
     /// Call it holding no other snapshot of the run's: the write that
     /// cancelled the last one waits until every snapshot drops, and the main
     /// loop answers only after it.
-    pub fn next(&mut self) -> Option<VlieDatabase> {
+    pub fn next_snapshot(&mut self) -> Option<VlieDatabase> {
         if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
             self.first = None;
             return None;
@@ -163,7 +163,7 @@ impl Snapshots {
     /// run as cancelled, and its rules decide whether it runs again. A
     /// semantic gate changed nothing, so the work goes on after one.
     ///
-    /// Call it holding no other snapshot of the run's, as [`Self::next`].
+    /// Call it holding no other snapshot of the run's, as [`Self::next_snapshot`].
     pub fn again(&mut self) -> Option<VlieDatabase> {
         if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
             return None;
@@ -412,10 +412,10 @@ mod tests {
         let lease = Lease::default();
         let mut snapshots = Snapshots::new(db, &lease);
         assert!(!snapshots.revision_moved());
-        let first = snapshots.next().expect("the first snapshot");
+        let first = snapshots.next_snapshot().expect("the first snapshot");
         assert_eq!(text(&first, file), "class A {}");
         drop(first);
-        assert!(snapshots.next().is_none());
+        assert!(snapshots.next_snapshot().is_none());
         assert!(!snapshots.revision_moved());
     }
 }

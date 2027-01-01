@@ -303,15 +303,14 @@ pub fn type_extension_call<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
 
     let result = crate::call::infer_call_result::<Walk>(
         ctx,
-        call.expr_id,
-        None,
-        &Some(InferTy::Resolved(receiver)),
-        Some(receiver),
+        call,
+        crate::call::ResultReceiver {
+            expr: None,
+            inferred: &Some(InferTy::Resolved(receiver)),
+            resolved: Some(receiver),
+        },
         &function,
         Some(selected.clone()),
-        call.arg_tys,
-        call.args,
-        call.type_args,
         Applicability::Applies,
     );
     Some((function, result))

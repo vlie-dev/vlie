@@ -294,7 +294,7 @@ mod tests {
                 let observed = json!({
                     "revision": format!("{:?}", salsa::plumbing::current_revision(&state.workspace.db)),
                     "writes": state.workspace.db_mutations,
-                    "remembered": state.recency.len(),
+                    "remembered": state.recency.remembered_count(),
                 });
                 std::future::ready(Ok(observed))
             });

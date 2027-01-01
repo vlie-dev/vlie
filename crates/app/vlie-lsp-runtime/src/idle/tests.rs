@@ -7,6 +7,7 @@ use gen_lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
 use parking_lot::Mutex;
 use vlie_core::FileId;
 
+use super::test_utils::{Logs, log_queries};
 use super::*;
 use crate::uri;
 
@@ -40,17 +41,6 @@ fn analyze(db: &VlieDatabase, files: &[FileId]) -> Vec<Vec<String>> {
                 .collect()
         })
         .collect()
-}
-
-/// The query events a database with logs recorded.
-pub type Logs = Arc<Mutex<Option<Vec<String>>>>;
-
-/// Give `state` a database that logs the queries it runs, with the
-/// same inputs, and return its log.
-pub fn log_queries(state: &mut ServerState) -> Logs {
-    let logs: Logs = Arc::new(Mutex::new(Some(Vec::new())));
-    rebuild_into(state, VlieDatabase::with_logs(logs.clone()));
-    logs
 }
 
 /// How many full parses `logs` recorded since the last call. Salsa's

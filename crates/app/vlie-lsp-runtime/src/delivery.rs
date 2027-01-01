@@ -104,6 +104,12 @@ impl Delivery {
 struct DebounceElapsed(u64);
 
 impl Delivery {
+    /// Queue the files whose last published diagnostics may need clearing.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn queue_prior_diagnostics_for_test(&mut self) {
+        self.closed = self.prior_diagnostics.keys().copied().collect();
+    }
+
     /// The mode and rendering the client's capabilities ask for.
     pub fn configure(&mut self, filter: &CapabilityFilter, encoding: crate::position::Encoding) {
         let negotiated = filter.negotiated();
@@ -397,8 +403,9 @@ pub fn stream_partial<T: serde::Serialize>(
     Ok(())
 }
 
-#[cfg(test)]
-fn report(n: usize) -> FileReport {
+/// Build a report with `n` empty diagnostics for protocol tests.
+#[cfg(any(test, feature = "test-utils"))]
+pub fn report(n: usize) -> FileReport {
     let items = vec![gen_lsp_types::Diagnostic::default(); n];
     let result_id = crate::diagnostics::result_id(&items);
     FileReport {

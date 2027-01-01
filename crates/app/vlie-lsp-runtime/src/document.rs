@@ -711,3 +711,6 @@ pub fn file_language(language: Language) -> FileLanguage {
         _ => FileLanguage::Unknown,
     }
 }
+
+#[cfg(test)]
+mod tests;

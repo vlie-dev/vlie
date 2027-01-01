@@ -5025,12 +5025,10 @@ dependencies = [
 name = "vlie-core"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "rustc-hash 2.1.4",
  "serde",
  "smol_str",
  "tempfile",
  "thiserror",
- "tracing",
  "unicode-general-category",
  "vlie-test-support",
  "xxhash-rust",
@@ -5041,6 +5039,7 @@ name = "vlie-core-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "vlie-core",
+ "vlie-diagnostics",
  "vlie-test-support",
 ]
 
@@ -5238,6 +5237,8 @@ dependencies = [
  "vlie-def-item-tree",
  "vlie-def-kotlin",
  "vlie-def-model",
+ "vlie-fixtures",
+ "vlie-runtime",
  "vlie-salsa",
  "vlie-store",
  "vlie-stubs",
@@ -5320,7 +5321,6 @@ dependencies = [
  "tracing",
  "unicode-ident",
  "vlie-ext-abi",
- "vlie-runtime",
  "vlie-test-support",
 ]
 
@@ -5376,7 +5376,6 @@ dependencies = [
  "toml",
  "tracing",
  "vlie-core",
- "vlie-diagnostics",
  "vlie-test-support",
 ]
 
@@ -5758,6 +5757,7 @@ dependencies = [
  "vlie-diagnostics",
  "vlie-fixtures",
  "vlie-formatter",
+ "vlie-gold",
  "vlie-hir",
  "vlie-ide-change-sig",
  "vlie-ide-core",
@@ -5767,6 +5767,7 @@ dependencies = [
  "vlie-infer",
  "vlie-parser",
  "vlie-resolve",
+ "vlie-runtime",
  "vlie-salsa",
  "vlie-stubs",
  "vlie-syntax-kind",
@@ -7492,9 +7493,7 @@ dependencies = [
 name = "vlie-syntax-kind"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "rowan",
  "smol_str",
- "vlie-core",
  "vlie-test-support",
 ]
 
@@ -7851,6 +7850,7 @@ dependencies = [
 name = "vlie-workspace-ext-tests"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "parking_lot 0.13.0",
  "salsa",
  "semver",
  "sha2",
@@ -8020,7 +8020,6 @@ dependencies = [
  "jiff",
  "oneyaml",
  "percent-encoding",
- "proc-macro2",
  "pulldown-cmark",
  "regex",
  "rustix",
@@ -8029,7 +8028,6 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
- "syn 2.0.119",
  "tar",
  "tempfile",
  "toml",

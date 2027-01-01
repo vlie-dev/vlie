@@ -17,31 +17,6 @@ impl Request for StreamRequest {
     const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
 }
 
-#[test]
-fn finished_streams_reuse_small_allocations_and_reclaim_bursts() {
-    use crate::partial::Streams;
-    use gen_lsp_types::ProgressToken;
-
-    let streams = Streams::default();
-    let register = |id| {
-        streams
-            .register(ProgressToken::Int(id), "textDocument/references")
-            .unwrap()
-    };
-    drop(register(0));
-    let capacity = streams.0.lock().capacity();
-    assert!(capacity > 0);
-    for id in 1..16 {
-        drop(register(id));
-        assert_eq!(streams.0.lock().capacity(), capacity, "stream {id}");
-    }
-    let burst: Vec<_> = (0..1000).map(register).collect();
-    drop(burst);
-    let active = streams.0.lock();
-    assert!(active.is_empty());
-    assert!((1..=64).contains(&active.capacity()));
-}
-
 /// A cancelled worker cannot deliver a late result to a subsequent
 /// request that reuses its partial-result token.
 #[tokio::test]

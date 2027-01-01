@@ -437,6 +437,7 @@ impl<'db> SmartcastDemand<'db> {
 }
 
 /// In-progress mutable accumulator for the inference walk.
+#[derive(Default)]
 pub struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
     pub expr_tys: ArenaMap<ExprId<'db>, InferTy<'db>>,
@@ -521,36 +522,9 @@ pub struct InProgressResult<'db> {
 }
 
 impl<'db> InProgressResult<'db> {
+    /// Create an empty accumulator for a new inference walk.
     pub fn new() -> Self {
-        InProgressResult {
-            expr_tys: ArenaMap::default(),
-            contextual_integer_types: FxHashMap::default(),
-            dispatch_receiver_types: FxHashMap::default(),
-            schema_sources: FxHashMap::default(),
-            call_resolutions: ArenaMap::default(),
-            call_candidates: FxHashMap::default(),
-            dispatch_receivers: FxHashMap::default(),
-            refused_call_candidates: FxHashMap::default(),
-            reported_calls: FxHashSet::default(),
-            path_resolutions: ArenaMap::default(),
-            field_resolutions: ArenaMap::default(),
-            method_ref_resolutions: ArenaMap::default(),
-            constructor_resolutions: FxHashMap::default(),
-            delegated_constructors: FxHashMap::default(),
-            invocations: FxHashMap::default(),
-            assignment_targets: FxHashMap::default(),
-            raw_method_ref_qualifiers: FxHashMap::default(),
-            method_type_args: FxHashMap::default(),
-            type_ref_resolutions: FxHashMap::default(),
-            type_names: FxHashMap::default(),
-            self_recursive_calls: rustc_hash::FxHashSet::default(),
-            anonymous_creation_throws: FxHashMap::default(),
-            anonymous_supertypes: FxHashMap::default(),
-            unstable_smartcasts: FxHashMap::default(),
-            unstable_type_tests: FxHashMap::default(),
-            pending_local_smartcasts: FxHashMap::default(),
-            diagnostics: Vec::new(),
-        }
+        Self::default()
     }
 
     /// Demand a tested type after the declared type failed the consumer.

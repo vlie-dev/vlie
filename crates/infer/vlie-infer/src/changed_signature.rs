@@ -20,8 +20,6 @@ use crate::InferenceStage;
 use vlie_infer_ctx::context::{InferenceContext, LexicalEnvironment};
 use vlie_infer_ctx::refinements;
 
-/// The types a method has in place of its declared ones.
-
 /// A call that a change rewrites, beside the methods it could mean instead.
 #[derive(Clone, Debug)]
 pub struct ChangedCall<'db> {

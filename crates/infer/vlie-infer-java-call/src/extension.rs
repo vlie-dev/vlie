@@ -9,8 +9,6 @@ use vlie_types::Type;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// The function a source file declares as `name`, with that file.
-
 /// The implicit receivers of one body. Those the body as a whole has are read
 /// once, so a check can ask for the receivers at each expression.
 pub struct ImplicitReceivers<'db> {

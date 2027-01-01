@@ -25,6 +25,8 @@ vlie-def-ext = { path = "../../../crates/frontend/vlie-def-ext" }
 vlie-def-item-tree = { path = "../../../crates/frontend/vlie-def-item-tree" }
 vlie-def-kotlin = { path = "../../../crates/frontend/vlie-def-kotlin" }
 vlie-def-model = { path = "../../../crates/frontend/vlie-def-model" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }

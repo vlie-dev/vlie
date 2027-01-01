@@ -11,11 +11,6 @@ use vlie_ty_subtype::SubtypeChecker;
 
 use vlie_infer_ctx::state::{Candidate, OwnTypeParams};
 
-/// Outcome of resolving one delegate-operator convention by name over a
-/// receiver type. Also reused by [`super::convention`] for the `for`-loop
-/// (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions,
-/// which share the exact same receiver-scoped resolution shape.
-
 /// The type parameters `own` of an extension on `formal` as a receiver of
 /// type `receiver` alone solves them.
 pub fn receiver_constraint<'db>(

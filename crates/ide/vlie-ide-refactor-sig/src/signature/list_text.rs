@@ -80,7 +80,7 @@ pub(super) fn replace_items(
 
 fn written(source: &str, list: &List, inside: TextRange, items: &[Item]) -> String {
     let slice = |start, end| &source[TextRange::new(start, end)];
-    if list.len() == 0 {
+    if list.is_empty() {
         // A comment in an empty list stays before what is added.
         let kept = slice(inside.start(), inside.end());
         if items.is_empty() || kept.trim().is_empty() {

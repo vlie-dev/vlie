@@ -250,11 +250,14 @@ pub fn super_member_implementation<'db>(
     view: ClassViewKey<'db>,
     from_file: vlie_salsa::FileId,
     start: TypeId<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
+    member: vlie_hir::MemberId<'db>,
     name: &Name,
     access: SuperAccess,
 ) -> Option<bool> {
+    let vlie_hir::MemberId {
+        owner,
+        index: member_index,
+    } = member;
     let (visible, complete) =
         effective_declarations(db, view, start, name, access, Some(from_file));
     let signature = match access {

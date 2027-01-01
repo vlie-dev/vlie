@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use gen_lsp_types::{ProgressNotification, ProgressParams, WorkspaceFoldersRequest};
+use gen_lsp_types::{ProgressNotification, ProgressParams, ProgressToken, WorkspaceFoldersRequest};
 use serde_json::json;
 
 use crate::wire_tests::Wire;
-
-use crate::bridge::*;
 
 /// Outgoing standard messages serialize the same JSON-RPC envelope as
 /// incoming replies. The bridge preserves the typed response, the

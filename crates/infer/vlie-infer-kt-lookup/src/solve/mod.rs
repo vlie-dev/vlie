@@ -773,15 +773,17 @@ pub fn solve_with<'db>(
             join_argument(
                 ctx,
                 policy,
-                &mut sess,
-                &mut joined_vars,
-                &mut nested_owners,
+                JoinState {
+                    sess: &mut sess,
+                    joined_vars: &mut joined_vars,
+                    nested_owners: &mut nested_owners,
+                    minimize,
+                    deferred: &mut Vec::new(),
+                },
                 j,
                 *param,
                 &to_vars,
                 source,
-                minimize,
-                &mut Vec::new(),
             );
             continue;
         }
@@ -1347,6 +1349,15 @@ pub fn solve_with<'db>(
 /// nested invocation.
 pub type JoinedVars<'db> = Vec<(vlie_hir::ExprId<'db>, Vec<InferVarId>)>;
 
+/// The enclosing bound set and bookkeeping that a nested argument joins.
+struct JoinState<'a, 'db> {
+    sess: &'a mut InferenceSession<'db>,
+    joined_vars: &'a mut JoinedVars<'db>,
+    nested_owners: &'a mut Vec<(u32, vlie_hir::ExprId<'db>, bool)>,
+    minimize: Minimize,
+    deferred: &'a mut Vec<InferVarId>,
+}
+
 /// Variables whose joint bounds are grounded in actual call evidence before
 /// completion fixes upper-bound-only variables. An equality or subtype edge
 /// between two uninformed variables cannot make either one informed. A
@@ -1493,19 +1504,22 @@ pub fn extend_kotlin_joint_evidence<'db>(
 }
 
 /// Join argument.
-pub fn join_argument<'db>(
+fn join_argument<'db>(
     ctx: &InferenceContext<'db>,
     policy: &dyn InferencePolicy<'db>,
-    sess: &mut InferenceSession<'db>,
-    joined_vars: &mut JoinedVars<'db>,
-    nested_owners: &mut Vec<(u32, vlie_hir::ExprId<'db>, bool)>,
+    state: JoinState<'_, 'db>,
     j: &Joined<'db>,
     param: Type<'db>,
     to_vars: &dyn Fn(Type<'db>) -> Type<'db>,
     source: BoundSource,
-    minimize: Minimize,
-    deferred: &mut Vec<InferVarId>,
 ) {
+    let JoinState {
+        sess,
+        joined_vars,
+        nested_owners,
+        minimize,
+        deferred,
+    } = state;
     let db = ctx.db;
     let meet = |sess: &mut InferenceSession<'db>, lhs: Type<'db>, rhs: Type<'db>| {
         sess.add_constraint(
@@ -1524,13 +1538,15 @@ pub fn join_argument<'db>(
             let ret = join_call(
                 ctx,
                 policy,
-                sess,
-                joined_vars,
-                nested_owners,
+                JoinState {
+                    sess,
+                    joined_vars,
+                    nested_owners,
+                    minimize,
+                    deferred,
+                },
                 call,
                 source,
-                minimize,
-                deferred,
             );
             meet(sess, ret, to_vars(param));
         }
@@ -1541,13 +1557,15 @@ pub fn join_argument<'db>(
                     LambdaResult::Call(call) => join_call(
                         ctx,
                         policy,
-                        sess,
-                        joined_vars,
-                        nested_owners,
+                        JoinState {
+                            sess,
+                            joined_vars,
+                            nested_owners,
+                            minimize,
+                            deferred,
+                        },
                         call,
                         source,
-                        minimize,
-                        deferred,
                     ),
                     LambdaResult::Type(t) => *t,
                     LambdaResult::Branches(_) => continue,
@@ -1622,13 +1640,15 @@ pub fn join_argument<'db>(
                                 LambdaResult::Call(call) => join_call(
                                     ctx,
                                     policy,
-                                    sess,
-                                    joined_vars,
-                                    nested_owners,
+                                    JoinState {
+                                        sess,
+                                        joined_vars,
+                                        nested_owners,
+                                        minimize,
+                                        deferred,
+                                    },
                                     call,
                                     source,
-                                    minimize,
-                                    deferred,
                                 ),
                                 LambdaResult::Type(t) => *t,
                                 LambdaResult::Branches(_) => continue,
@@ -1651,13 +1671,15 @@ pub fn join_argument<'db>(
                             let joined = join_call(
                                 ctx,
                                 policy,
-                                sess,
-                                joined_vars,
-                                nested_owners,
+                                JoinState {
+                                    sess,
+                                    joined_vars,
+                                    nested_owners,
+                                    minimize,
+                                    deferred,
+                                },
                                 call,
                                 source,
-                                minimize,
-                                deferred,
                             );
                             if vlie_infer_ctx::utils::is_java(ctx)
                                 && let Some(eager) = eager_return(ctx, policy, sess, joined, ret)

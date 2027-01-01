@@ -222,10 +222,6 @@ pub fn type_args_as_types<'db>(
         .collect()
 }
 
-/// Conditional operands and switch results share their enclosing invocation
-/// or lambda result context (JLS 15.25.3, 15.28.1). Keep nested calls open
-/// until the target is available, even across a mixture of the two forms.
-
 fn class_type_variable<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,

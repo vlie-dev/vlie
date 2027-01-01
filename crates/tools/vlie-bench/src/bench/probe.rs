@@ -268,9 +268,11 @@ mod tests {
         let selected = select(root.path(), None).unwrap();
         assert_eq!(selected.len(), PROBES.len());
         for (project, probe) in selected.iter().zip(PROBES) {
-            let catalog = vlie_corpus::projects::all()
-                .find(|entry| entry.name == probe.name)
-                .unwrap_or_else(|| panic!("{} is missing from the corpus catalog", probe.name));
+            assert!(
+                vlie_corpus::projects::all().any(|entry| entry.name == probe.name),
+                "{} is missing from the corpus catalog",
+                probe.name
+            );
             assert_eq!(project.name, probe.name);
             assert_eq!(project.language, language_for(probe.name), "{}", probe.name);
         }

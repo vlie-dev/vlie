@@ -1207,7 +1207,7 @@ pub fn post_expr<'db>(
         Expr::Call { .. } => {
             vlie_infer_kt_conventions::kotlin_call_postponed::post_call_receiver::<
                 crate::drive::WorklistWalk,
-            >(ctx, stack, expr_id)
+            >(ctx, stack, expr_id);
         }
 
         Expr::MethodRef {
@@ -1233,7 +1233,7 @@ pub fn post_expr<'db>(
         }
 
         Expr::Lambda { body, .. } => {
-            vlie_infer_flow::func::post_lambda::<crate::drive::WorklistWalk>(ctx, expr_id, *body)
+            vlie_infer_flow::func::post_lambda::<crate::drive::WorklistWalk>(ctx, expr_id, *body);
         }
 
         Expr::ClassRef(ClassRefTarget::Expr(of)) => {

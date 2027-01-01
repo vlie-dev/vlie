@@ -570,6 +570,12 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
         .and_then(|b| b.tokens.clone())
         .expect("second edit must populate ReparseBase::tokens");
     assert!(Arc::ptr_eq(after_lex.tokens_arc(), &base_tokens.tokens));
+    assert!(Arc::ptr_eq(after_lex.source_arc(), &base_tokens.source));
+    assert!(Arc::ptr_eq(after_lex.offsets_arc(), &base_tokens.offsets));
+    assert!(Arc::ptr_eq(
+        after_lex.diagnostics_arc(),
+        &base_tokens.diagnostics
+    ));
     assert!(
         delta < kt_total / 2,
         "second edit inside Kotlin template lexed {delta} tokens out of {kt_total}"
@@ -605,6 +611,12 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
         .and_then(|b| b.tokens.clone())
         .expect("second Java edit must populate ReparseBase::tokens");
     assert!(Arc::ptr_eq(after_lex.tokens_arc(), &base_tokens.tokens));
+    assert!(Arc::ptr_eq(after_lex.source_arc(), &base_tokens.source));
+    assert!(Arc::ptr_eq(after_lex.offsets_arc(), &base_tokens.offsets));
+    assert!(Arc::ptr_eq(
+        after_lex.diagnostics_arc(),
+        &base_tokens.diagnostics
+    ));
     assert!(
         delta < java_total / 2,
         "second edit after Java backslash checkpoint lexed {delta} tokens out of {java_total}"

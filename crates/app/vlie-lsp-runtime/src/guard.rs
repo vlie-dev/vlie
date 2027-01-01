@@ -217,7 +217,8 @@ pub mod tests {
             (client, Wire::over(client_io))
         }
 
-        fn over(client_io: DuplexStream) -> Wire {
+        /// Attach the test harness to the client end of an existing pipe.
+        pub fn over(client_io: DuplexStream) -> Wire {
             let (reader, writer) = tokio::io::split(client_io);
             let (sender, incoming) = channel(WIRE_CAPACITY);
             tokio::spawn(read_frames(BufReader::new(reader), sender));
@@ -400,11 +401,26 @@ pub mod tests {
         }
     }
 
+    /// Hold `db` until a write cancels it, telling `started` first. A run
+    /// still holding it after 30 s returns, so a broken test fails rather
+    /// than hangs.
+    pub fn hold_until_cancelled(
+        db: &vlie_salsa::VlieDatabase,
+        started: &std::sync::mpsc::Sender<()>,
+    ) {
+        use salsa::Database;
+
+        let _ = started.send(());
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
+            db.unwind_if_revision_cancelled();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     #[cfg(test)]
     mod unit_tests {
         use std::sync::mpsc;
-
-        use vlie_salsa::VlieDatabase;
 
         use super::super::*;
         use super::*;
@@ -514,20 +530,6 @@ pub mod tests {
             type Result = Option<String>;
             const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/heldText");
             const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
-        }
-
-        /// Hold `db` until a write cancels it, telling `started` first. A run
-        /// still holding it after 30 s returns, so a broken test fails rather
-        /// than hangs.
-        pub fn hold_until_cancelled(db: &VlieDatabase, started: &mpsc::Sender<()>) {
-            use salsa::Database;
-
-            let _ = started.send(());
-            let deadline = Instant::now() + Duration::from_secs(30);
-            while Instant::now() < deadline {
-                db.unwind_if_revision_cancelled();
-                std::thread::sleep(Duration::from_millis(1));
-            }
         }
 
         /// REQ-8796, REQ-9818, REQ-9922: an edit that finds 17 live snapshots

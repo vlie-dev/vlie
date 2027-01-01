@@ -197,12 +197,14 @@ fn interior_operator_less_spine_node_lowers_to_missing_operand() {
     }
 }
 
-/// Build a synthetic Java `WHILE_STMT` chain nested `depth` levels deep
-/// ending in `return 42;`.
+/// Build a Java block containing a synthetic `WHILE_STMT` chain nested
+/// `depth` levels deep ending in `return 42;`.
 fn synthetic_java_nested_while(depth: usize) -> SyntaxNode {
-    use rowan::{GreenNodeBuilder, Language};
+    use rowan::GreenNodeBuilder;
     use vlie_parser::VlieLang;
     let mut b = GreenNodeBuilder::new();
+    b.start_node(VlieLang::kind_to_raw(SyntaxKind::BLOCK));
+    b.token(VlieLang::kind_to_raw(SyntaxKind::L_BRACE), "{");
     for _ in 0..depth {
         b.start_node(VlieLang::kind_to_raw(SyntaxKind::WHILE_STMT));
         b.token(VlieLang::kind_to_raw(SyntaxKind::WHILE_KW), "while");
@@ -222,13 +224,15 @@ fn synthetic_java_nested_while(depth: usize) -> SyntaxNode {
     for _ in 0..depth {
         b.finish_node();
     }
+    b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
     SyntaxNode::new_root(b.finish())
 }
 
 /// Build a synthetic Kotlin `KT_WHILE_STMT` chain nested `depth` levels
 /// deep ending in `42`.
 fn synthetic_kotlin_nested_while(depth: usize) -> SyntaxNode {
-    use rowan::{GreenNodeBuilder, Language};
+    use rowan::GreenNodeBuilder;
     use vlie_parser::VlieLang;
     let mut b = GreenNodeBuilder::new();
     for _ in 0..depth {
@@ -249,13 +253,15 @@ fn synthetic_kotlin_nested_while(depth: usize) -> SyntaxNode {
     SyntaxNode::new_root(b.finish())
 }
 
-/// Build a synthetic Java `IF_STMT` whose condition is
+/// Build a Java block containing a synthetic `IF_STMT` whose condition is
 /// `o instanceof R(R(...(int leaf)...))` nested `depth` levels deep and
 /// whose then-branch is `return leaf;`.
 fn synthetic_java_nested_record_pattern_if(depth: usize) -> SyntaxNode {
-    use rowan::{GreenNodeBuilder, Language};
+    use rowan::GreenNodeBuilder;
     use vlie_parser::VlieLang;
     let mut b = GreenNodeBuilder::new();
+    b.start_node(VlieLang::kind_to_raw(SyntaxKind::BLOCK));
+    b.token(VlieLang::kind_to_raw(SyntaxKind::L_BRACE), "{");
     b.start_node(VlieLang::kind_to_raw(SyntaxKind::IF_STMT));
     b.token(VlieLang::kind_to_raw(SyntaxKind::IF_KW), "if");
     b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
@@ -302,14 +308,19 @@ fn synthetic_java_nested_record_pattern_if(depth: usize) -> SyntaxNode {
     b.token(VlieLang::kind_to_raw(SyntaxKind::SEMICOLON), ";");
     b.finish_node(); // RETURN_STMT
     b.finish_node(); // IF_STMT
+    b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
     SyntaxNode::new_root(b.finish())
 }
 
-/// Build a synthetic Java colon `SWITCH_STMT` with `cases` non-empty groups.
+/// Build a Java block containing a colon `SWITCH_STMT` with `cases`
+/// non-empty groups.
 fn synthetic_java_colon_switch(cases: usize) -> SyntaxNode {
-    use rowan::{GreenNodeBuilder, Language};
+    use rowan::GreenNodeBuilder;
     use vlie_parser::VlieLang;
     let mut b = GreenNodeBuilder::new();
+    b.start_node(VlieLang::kind_to_raw(SyntaxKind::BLOCK));
+    b.token(VlieLang::kind_to_raw(SyntaxKind::L_BRACE), "{");
     b.start_node(VlieLang::kind_to_raw(SyntaxKind::SWITCH_STMT));
     b.token(VlieLang::kind_to_raw(SyntaxKind::SWITCH_KW), "switch");
     b.token(VlieLang::kind_to_raw(SyntaxKind::L_PAREN), "(");
@@ -339,13 +350,15 @@ fn synthetic_java_colon_switch(cases: usize) -> SyntaxNode {
     b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
     b.finish_node();
     b.finish_node();
+    b.token(VlieLang::kind_to_raw(SyntaxKind::R_BRACE), "}");
+    b.finish_node();
     SyntaxNode::new_root(b.finish())
 }
 
 /// Build a synthetic Java `BLOCK` with a local variable carrying `depth`
 /// nested `@A(@A(...(42)...))` annotations.
 fn synthetic_java_nested_annotation_local(depth: usize) -> SyntaxNode {
-    use rowan::{GreenNodeBuilder, Language};
+    use rowan::GreenNodeBuilder;
     use vlie_parser::VlieLang;
     let mut b = GreenNodeBuilder::new();
     b.start_node(VlieLang::kind_to_raw(SyntaxKind::BLOCK));
@@ -389,7 +402,7 @@ fn synthetic_java_nested_annotation_local(depth: usize) -> SyntaxNode {
 /// properties whose annotation values are themselves `KT_BLOCK`s nested
 /// `depth` levels deep.
 fn synthetic_kotlin_nested_annotation_blocks(depth: usize) -> SyntaxNode {
-    use rowan::{GreenNodeBuilder, Language};
+    use rowan::GreenNodeBuilder;
     use vlie_parser::VlieLang;
     let mut b = GreenNodeBuilder::new();
     for _ in 0..depth {
@@ -428,6 +441,20 @@ fn synthetic_kotlin_nested_annotation_blocks(depth: usize) -> SyntaxNode {
     SyntaxNode::new_root(b.finish())
 }
 
+/// Lower the synthetic block through the Java driver's production entry and
+/// return its sole statement's expression for the shape assertions below.
+fn lower_java_single_statement<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
+    let block = crate::lower::lower_java::driver::run_block_inserting(ctx, node, None);
+    let Expr::Block { stmts, .. } = &ctx.exprs[block] else {
+        panic!("expected a lowered Java block");
+    };
+    assert_eq!(stmts.len(), 1);
+    let crate::Stmt::Expr(expr) = ctx.stmts[stmts[0]] else {
+        panic!("expected a lowered Java statement expression");
+    };
+    expr
+}
+
 /// Deep synthetic CSTs past `MAX_DEPTH` for statements, record patterns
 /// with introduced bindings, colon switches, and nested annotation values
 /// lower in full on a 2 MiB default-size stack (`REQ-9889`).
@@ -441,7 +468,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 1. Java nested statements past MAX_DEPTH.
             let java_while = synthetic_java_nested_while(deep);
             with_ctx(|ctx| {
-                let root = crate::lower::lower_java::driver::run_stmt_or_expr(ctx, &java_while);
+                let root = lower_java_single_statement(ctx, &java_while);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
                 let mut count = 0usize;
@@ -507,7 +534,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 3. Java nested record pattern past MAX_DEPTH with introduced binding.
             let java_pat_if = synthetic_java_nested_record_pattern_if(deep);
             with_ctx(|ctx| {
-                let root = crate::lower::lower_java::driver::run_stmt_or_expr(ctx, &java_pat_if);
+                let root = lower_java_single_statement(ctx, &java_pat_if);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
                 let Expr::If {
@@ -556,7 +583,7 @@ fn deep_synthetic_statements_patterns_annotations_and_switch_lower_on_default_st
             // 4. Java colon switch with MAX_DEPTH + 200 cases (driver/switch.rs regression).
             let java_switch = synthetic_java_colon_switch(deep);
             with_ctx(|ctx| {
-                let root = crate::lower::lower_java::driver::run_stmt_or_expr(ctx, &java_switch);
+                let root = lower_java_single_statement(ctx, &java_switch);
                 assert!(ctx.source_map.diagnostics.is_empty());
                 assert!(!ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)));
                 let Expr::Match { ref arms, .. } = ctx.exprs[root] else {

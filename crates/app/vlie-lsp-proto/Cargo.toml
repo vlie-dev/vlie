@@ -11,6 +11,10 @@ description = "LSP 3.18 protocol types, transport, middleware, and stateless con
 [lints]
 workspace = true
 
+[features]
+## Export protocol-state probes for downstream LSP tests.
+test-utils = []
+
 [dependencies]
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
 futures = "0.3"

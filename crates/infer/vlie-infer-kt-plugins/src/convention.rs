@@ -11,10 +11,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_kt_call::delegate::extension_result;
 use vlie_infer_kt_dispatch::operator_selection::{is_operator, operator_extension};
 
-/// The receiver type when at least one concrete class type bounds `ty` (after
-/// peeling type aliases, flexible types, captured types, intersections, and
-/// type parameter bounds via [`vlie_infer_java_func::receivers::member_classes`]).
-
 /// Whether an operator extension `name` without parameters in scope at `at`
 /// takes `receiver`, a value that can be null.
 pub fn extension_takes<'db>(

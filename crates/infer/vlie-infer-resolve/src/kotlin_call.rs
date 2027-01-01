@@ -11,11 +11,6 @@ use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_infer_ctx::state::Candidate;
 
-/// One method of a Kotlin call through a receiver, as a member of the
-/// receiver's type, with the enclosing type the supertype clause that
-/// reaches its declaring class gives, which a result naming an enclosing
-/// class's type parameter reads.
-
 /// Whether a Kotlin call through a receiver may recover through a declaration
 /// that does not take its arguments after the applicable candidates run out.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

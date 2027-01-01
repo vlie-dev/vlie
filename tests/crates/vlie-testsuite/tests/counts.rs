@@ -13,11 +13,6 @@
 //! as its own binary. The fixture declares every type it uses, so the counts
 //! don't depend on the JDK or Kotlin standard library a machine has.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use vlie_test_support as _;
 
 use std::fmt::Write as _;

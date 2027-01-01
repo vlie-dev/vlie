@@ -7,9 +7,6 @@ use vlie_salsa::TypeId;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// The property a Java getter gives a receiver. It keeps the getter the
-/// lookup selected, which every use of the property reads.
-
 /// Which getters make a property of a name.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Getters {

@@ -120,6 +120,20 @@ enum Collection {
 }
 
 impl Collector {
+    /// The first store and its file membership for contention tests.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn first_store_for_test(&self) -> (Arc<CheckoutStore>, Vec<FileId>) {
+        let folder = &self.stores[0];
+        (folder.store.clone(), folder.files.iter().copied().collect())
+    }
+
+    /// A live probe of a write waiting on or working in the store.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn writing_probe(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let turns = self.turns.clone();
+        move || turns.is_writing()
+    }
+
     /// Whether this workspace has any mapped indexes to reclaim.
     pub fn has_stores(&self) -> bool {
         !self.stores.is_empty()

@@ -13,8 +13,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::CallCandidates;
 use vlie_infer_ctx::state::Candidate;
 
-/// What an operator's call selects.
-
 /// What can take an operator call before its callback is typed.
 #[derive(Default)]
 pub struct Callable<'db> {

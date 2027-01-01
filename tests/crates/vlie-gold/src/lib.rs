@@ -59,11 +59,6 @@
 //! | A repeated single-valued header key fails. | configuration, project-model or command-line parsing | — | `header::tests::a_repeated_single_valued_key_is_rejected` |
 //! | A panic fails its trial with its message and place, and a gold mismatch is named as one. | an error path that no source file can reach | REQ-9431 | `worker::tests::a_panic_is_reported_with_its_message_and_place` |
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "the gold harness runs only inside tests, where a failed unwrap fails the fixture"
-)]
-
 #[cfg(test)]
 use vlie_test_support as _;
 

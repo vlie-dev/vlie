@@ -15,8 +15,6 @@ use vlie_infer_solver::{Bound, BoundKind};
 
 use vlie_infer_ctx::state::CandidateResult;
 
-/// The codes a lambda body that misses its target's result is reported under.
-
 /// A lambda or method reference argument of a call, by its parameter type
 /// in the callee's placeholders, and whether its function type's parameters
 /// are its input: an implicitly typed lambda's and an inexact method

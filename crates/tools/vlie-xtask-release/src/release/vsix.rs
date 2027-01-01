@@ -67,8 +67,6 @@ fn check(package: &Path, platform: &Platform) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
-
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 

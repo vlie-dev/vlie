@@ -3,7 +3,6 @@
 
 use rowan::{GreenNode, TextRange, TextSize};
 use vlie_diagnostics::Diagnostic;
-use vlie_syntax_kind::SyntaxKind;
 
 use super::*;
 use crate::SyntaxNode;

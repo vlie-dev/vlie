@@ -86,7 +86,7 @@ fn run_check_indexes_files_and_reports_syntax_errors() {
 
 #[test]
 fn oracle_types_read_the_loaded_workspace() {
-    use vlie_fixtures::inferred_types::{SemanticShape, TypeRecord, TypeRole};
+    use vlie_core::type_record::{SemanticShape, TypeRecord, TypeRole};
     let dir = tempfile::TempDir::new().unwrap();
     let java = dir.path().join("Types.java");
     let kotlin = dir.path().join("Types.kt");

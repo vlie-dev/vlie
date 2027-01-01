@@ -1,20 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::atomic::AtomicBool;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
+use vlie_analysis::{DriverEvent, Jobs};
+use vlie_core::FileId;
 use vlie_diagnostics::Diagnostic;
-use vlie_salsa::Db;
+use vlie_salsa::{Db, SourceFile, VlieDatabase};
+use vlie_service::diagnostics::Demand;
 
 use crate::delivery::*;
-use crate::executor::{Reruns, on_job, spawn_resuming_job};
-use crate::guard::tests::{Wire, hold_until_cancelled};
+use crate::executor::{Reruns, Snapshots, on_job, spawn_resuming_job};
+use crate::priority::Budget;
 use crate::uri;
+use crate::wire_tests::Wire;
+use vlie_lsp_runtime::guard::tests::hold_until_cancelled;
 
 /// The jobs the scenario's client asks for, as a 16-CPU host has.
 const JOBS: usize = 16;
@@ -98,7 +103,7 @@ struct Converged {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
     use crate::executor::{Resuming, run_on_snapshot};
-    use crate::guard::Update;
+    use vlie_lsp_runtime::guard::Update;
     use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
 
     struct Edit(FileId);
@@ -156,26 +161,30 @@ async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
                     let client = state.client.clone();
                     Resuming(move |snapshots: &mut Snapshots| {
                         let run = runs.fetch_add(1, Ordering::SeqCst) + 1;
-                        let analyzed = batch.diagnostics(snapshots, |db, _, event| {
-                            match event {
-                                DriverEvent::Finished(0, _) if run == 1 => {
-                                    client.emit(Edit(edited)).unwrap();
-                                    let (started, _waiting) = mpsc::channel();
-                                    // AssertUnwindSafe: this holds no mutable state
-                                    // and only waits for cancellation of this round.
-                                    let held = salsa::Cancelled::catch(
-                                        std::panic::AssertUnwindSafe(|| {
-                                            hold_until_cancelled(db, &started);
-                                        }),
-                                    );
-                                    assert!(held.is_err());
+                        let analyzed = batch.diagnostics_from(
+                            batch.admitted(snapshots)?,
+                            snapshots,
+                            |db, _, event| {
+                                match event {
+                                    DriverEvent::Finished(0, _) if run == 1 => {
+                                        client.emit(Edit(edited)).unwrap();
+                                        let (started, _waiting) = mpsc::channel();
+                                        // AssertUnwindSafe: this holds no mutable state
+                                        // and only waits for cancellation of this round.
+                                        let held = salsa::Cancelled::catch(
+                                            std::panic::AssertUnwindSafe(|| {
+                                                hold_until_cancelled(db, &started);
+                                            }),
+                                        );
+                                        assert!(held.is_err());
+                                    }
+                                    DriverEvent::Requeued { .. } if run == 1 => {
+                                        client.emit(Rebuild).unwrap();
+                                    }
+                                    _ => {}
                                 }
-                                DriverEvent::Requeued { .. } if run == 1 => {
-                                    client.emit(Rebuild).unwrap();
-                                }
-                                _ => {}
-                            }
-                        })?;
+                            },
+                        )?;
                         let found = analyzed.reports[analyzed.plan.ranges[0].clone()]
                             .iter()
                             .map(|report| report.diagnostics.len())
@@ -285,42 +294,49 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
                 let mut first: FxHashMap<usize, Stages> = FxHashMap::default();
                 let mut syntax_reused = 0;
                 let mut semantic_reused = 0;
-                let analyzed = batch.diagnostics(snapshots, |db, plan, event| match event {
-                    DriverEvent::Finished(index, report) => {
-                        if index == HELD && hold.swap(false, Ordering::SeqCst) {
-                            // Held as a slow unit would be, until the
-                            // edit cancels the round, which goes on to
-                            // see the rest of its units cancelled.
-                            let held =
-                                salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
-                                    hold_until_cancelled(db, &started);
-                                }));
-                            assert!(held.is_err(), "the edit cancelled the round");
+                let analyzed = batch.diagnostics_from(
+                    batch.admitted(snapshots)?,
+                    snapshots,
+                    |db, plan, event| match event {
+                        DriverEvent::Finished(index, report) => {
+                            if index == HELD && hold.swap(false, Ordering::SeqCst) {
+                                // Held as a slow unit would be, until the
+                                // edit cancels the round, which goes on to
+                                // see the rest of its units cancelled.
+                                let held =
+                                    salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                                        hold_until_cancelled(db, &started);
+                                    }));
+                                assert!(held.is_err(), "the edit cancelled the round");
+                            }
+                            if index == HELD
+                                && rounds == 2
+                                && hold_again.swap(false, Ordering::SeqCst)
+                            {
+                                let _ = resumed.send(());
+                                let _ = released.lock().recv_timeout(Duration::from_secs(30));
+                            }
+                            // The edited target is first. None of its views
+                            // can establish reuse for an unaffected file.
+                            if plan.owner(index) == 0 {
+                                return;
+                            }
+                            let Some(result) = stages(db, report.unit) else {
+                                return;
+                            };
+                            if rounds == 1 {
+                                first.insert(index, result);
+                            } else if let Some(kept) = first.get(&index) {
+                                syntax_reused +=
+                                    usize::from(Arc::ptr_eq(&kept.syntax, &result.syntax));
+                                semantic_reused +=
+                                    usize::from(Arc::ptr_eq(&kept.semantic, &result.semantic));
+                            }
                         }
-                        if index == HELD && rounds == 2 && hold_again.swap(false, Ordering::SeqCst)
-                        {
-                            let _ = resumed.send(());
-                            let _ = released.lock().recv_timeout(Duration::from_secs(30));
-                        }
-                        // The edited target is first. None of its views
-                        // can establish reuse for an unaffected file.
-                        if plan.owner(index) == 0 {
-                            return;
-                        }
-                        let Some(result) = stages(db, report.unit) else {
-                            return;
-                        };
-                        if rounds == 1 {
-                            first.insert(index, result);
-                        } else if let Some(kept) = first.get(&index) {
-                            syntax_reused += usize::from(Arc::ptr_eq(&kept.syntax, &result.syntax));
-                            semantic_reused +=
-                                usize::from(Arc::ptr_eq(&kept.semantic, &result.semantic));
-                        }
-                    }
-                    DriverEvent::Cancelled(_) => {}
-                    DriverEvent::Requeued { .. } => rounds += 1,
-                })?;
+                        DriverEvent::Cancelled(_) => {}
+                        DriverEvent::Requeued { .. } => rounds += 1,
+                    },
+                )?;
                 let edited = batch
                     .targets
                     .iter()
@@ -414,7 +430,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
         "the batch leaves two permits for requests: {live}"
     );
     assert!(
-        snapshots <= crate::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
+        snapshots <= vlie_lsp_runtime::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
         "a lone batch leaves the guard headroom: {live}"
     );
 
@@ -460,7 +476,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
         "round two leaves two permits for requests: {live}"
     );
     assert!(
-        snapshots <= crate::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
+        snapshots <= vlie_lsp_runtime::guard::MAX_OUTSTANDING_SNAPSHOTS as u64,
         "round two leaves the guard headroom: {live}"
     );
     let _ = release.send(());

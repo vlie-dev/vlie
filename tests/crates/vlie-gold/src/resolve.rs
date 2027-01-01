@@ -40,8 +40,8 @@ pub fn run_import_map(db: &TestDb, sf: SourceFile) -> (Vec<Diagnostic>, String) 
 fn format_import_map_section(db: &dyn vlie_salsa::Db, map: &FileImportMap<'_>) -> String {
     let mut s = String::new();
 
-    writeln!(s, "\n## FileImportMap").unwrap();
-    writeln!(s, "language: {:?}", map.language).unwrap();
+    writeln!(s, "\n## FileImportMap").expect("rendering gold text into a String");
+    writeln!(s, "language: {:?}", map.language).expect("rendering gold text into a String");
     let package_str = map
         .package
         .as_ref()
@@ -53,21 +53,23 @@ fn format_import_map_section(db: &dyn vlie_salsa::Db, map: &FileImportMap<'_>) -
                 .join(".")
         })
         .unwrap_or_else(|| "<none>".to_string());
-    writeln!(s, "package: {package_str}").unwrap();
+    writeln!(s, "package: {package_str}").expect("rendering gold text into a String");
 
-    writeln!(s, "\nexplicit:").unwrap();
+    writeln!(s, "\nexplicit:").expect("rendering gold text into a String");
     let mut keys: Vec<&smol_str::SmolStr> = map.explicit.keys().collect();
     keys.sort();
     for key in keys {
         let targets = &map.explicit[key];
         for target in targets {
-            writeln!(s, "  {key} -> {}", format_target(db, target)).unwrap();
+            writeln!(s, "  {key} -> {}", format_target(db, target))
+                .expect("rendering gold text into a String");
         }
     }
 
-    writeln!(s, "\non_demand:").unwrap();
+    writeln!(s, "\non_demand:").expect("rendering gold text into a String");
     for star in &map.on_demand {
-        writeln!(s, "  {}", format_star_source(&star.source)).unwrap();
+        writeln!(s, "  {}", format_star_source(&star.source))
+            .expect("rendering gold text into a String");
     }
 
     s
@@ -148,7 +150,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
     let map = file_import_map(db.db(), sf);
 
     let mut s = String::new();
-    writeln!(s, "\n## Resolution").unwrap();
+    writeln!(s, "\n## Resolution").expect("rendering gold text into a String");
 
     for (expr_id, expr) in bws.body.exprs.iter() {
         let scope = bws
@@ -171,7 +173,8 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     &vlie_infer::InferredFacts,
                 );
                 let found = format_resolved_list(db.db(), &result);
-                writeln!(s, "{} -> {found}", p.segments[0]).unwrap();
+                writeln!(s, "{} -> {found}", p.segments[0])
+                    .expect("rendering gold text into a String");
             }
             vlie_hir::Expr::FieldAccess { receiver, name } => {
                 if let Some(mut segments) = flatten_path(&bws.body, *receiver) {
@@ -194,7 +197,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                         &vlie_infer::InferredFacts,
                     );
                     let found = format_path_resolution(db.db(), &result);
-                    writeln!(s, "{joined} -> {found}").unwrap();
+                    writeln!(s, "{joined} -> {found}").expect("rendering gold text into a String");
                 }
             }
             _ => {}
@@ -228,7 +231,8 @@ pub fn run_visible_names(db: &TestDb, sf: SourceFile, _source: &str) -> Vec<Stri
         .into_iter()
         .map(|ns| {
             let mut section = String::new();
-            writeln!(section, "\n## VisibleNames ({ns:?})").unwrap();
+            writeln!(section, "\n## VisibleNames ({ns:?})")
+                .expect("rendering gold text into a String");
             for c in visible_names_at(
                 db.db(),
                 func,
@@ -240,7 +244,8 @@ pub fn run_visible_names(db: &TestDb, sf: SourceFile, _source: &str) -> Vec<Stri
             .iter()
             .filter(|c| !from_library(db.db(), &c.kind))
             {
-                writeln!(section, "  {} ({})", c.name, format_candidate_kind(&c.kind)).unwrap();
+                writeln!(section, "  {} ({})", c.name, format_candidate_kind(&c.kind))
+                    .expect("rendering gold text into a String");
             }
             section
         })

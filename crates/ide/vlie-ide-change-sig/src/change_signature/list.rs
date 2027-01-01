@@ -182,6 +182,11 @@ impl List {
         self.items.len()
     }
 
+    /// Whether there are no items between the parentheses.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
     /// The text of the item at `index`, with its comments.
     pub fn item(&self, index: usize) -> TextRange {
         self.items[index].range

@@ -6,19 +6,18 @@
 //! and the store tell once the writer lets go (REQ-6049, REQ-9909).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 use vlie_core::ContentHash;
-use vlie_def::persist::StoreEntry;
+use vlie_def::persist::{CheckoutStore, StoreEntry};
 use vlie_vfs::ChangeKind;
 
 use crate::bridge::Client;
 use crate::server::ServerState;
-use crate::usages::*;
 use crate::wire_tests::Wire;
 
 /// How long one state of the server may take to come.
@@ -44,7 +43,7 @@ struct Look {
     /// The uses of `A.g` counted.
     uses: Option<u32>,
     store: Arc<CheckoutStore>,
-    turns: Arc<Turns>,
+    writing: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Look {
@@ -64,7 +63,7 @@ impl Look {
         });
         Look {
             jobs: state.workspace.jobs.started("usage collection"),
-            idle: state.workspace.usages.collection == Collection::Idle,
+            idle: !state.workspace.usages.is_running() && !state.workspace.usages.is_pending(),
             text,
             entry: StoreEntry::of(&state.workspace.db, file),
             attached,
@@ -72,8 +71,8 @@ impl Look {
                 let counts = stats.counts(&state.workspace.db);
                 counts.overall.get("A#g()").copied()
             }),
-            store: state.workspace.usages.stores[0].store.clone(),
-            turns: state.workspace.usages.turns.clone(),
+            store: state.workspace.usages.first_store_for_test().0,
+            writing: Box::new(state.workspace.usages.writing_probe()),
         }
     }
 
@@ -235,9 +234,8 @@ impl Session {
         self.on_loop(move |state| {
             let changed = state.workspace.vfs.lookup(&path).expect("a tracked file");
             let db = &state.workspace.db;
-            let folder = &state.workspace.usages.stores[0];
-            let entries: Vec<StoreEntry> = folder
-                .files
+            let (store, files) = state.workspace.usages.first_store_for_test();
+            let entries: Vec<StoreEntry> = files
                 .iter()
                 .filter_map(|&id| {
                     let mut entry = StoreEntry::of(db, db.lookup_file(id)?);
@@ -248,7 +246,7 @@ impl Session {
                 })
                 .collect();
             assert_eq!(entries.len(), 3);
-            folder.store.hold(&entries);
+            store.hold(&entries);
         })
         .await;
     }
@@ -258,7 +256,7 @@ impl Session {
     async fn blocked(&mut self, name: &str) -> Look {
         let jobs = self.jobs;
         let look = self
-            .until(name, |look| look.jobs > jobs && look.turns.is_writing())
+            .until(name, |look| look.jobs > jobs && (look.writing)())
             .await;
         assert!(!look.idle);
         self.jobs = look.jobs;
@@ -307,8 +305,10 @@ impl Session {
     async fn change_on_disk(&self, name: &str, text: &str) {
         let path = self.path(name);
         std::fs::write(&path, text).unwrap();
-        self.on_loop(|state| crate::disk_sync::sync_paths(state, [(path, ChangeKind::Modified)]))
-            .await;
+        self.on_loop(|state| {
+            vlie_lsp_runtime::disk_sync::sync_paths(state, [(path, ChangeKind::Modified)])
+        })
+        .await;
         assert_eq!(&*self.look(name).await.text, text);
     }
 
@@ -394,7 +394,7 @@ async fn an_edit_lands_while_the_collection_waits_on_the_store() {
             .iter()
             .filter_map(|fold| fold["startLine"].as_u64());
         assert_eq!(lines.max(), Some(7), "{kotlin}: {folds}");
-        assert!(before.turns.is_writing(), "{kotlin}: the store is held");
+        assert!((before.writing)(), "{kotlin}: the store is held");
 
         session.save("A", &class_a(kotlin, 2)).await;
         drop(held);
@@ -481,7 +481,7 @@ async fn a_disk_change_during_the_last_write_is_collected() {
         session.close("A").await;
         session.blocked("A").await;
         session.change_on_disk("B", &changed).await;
-        assert!(before.turns.is_writing(), "{kotlin}: the store is held");
+        assert!((before.writing)(), "{kotlin}: the store is held");
 
         // The run starts over, or the main loop starts another.
         drop(held);
@@ -505,10 +505,10 @@ async fn a_disk_change_during_the_shutdown_write_is_stored() {
         session.change_on_disk("A", &class_a(kotlin, 1)).await;
         session.ask_shutdown().await;
         // No collection runs, so the write is the flush's.
-        let flushing = session.until("B", |look| look.turns.is_writing()).await;
+        let flushing = session.until("B", |look| (look.writing)()).await;
         assert!(flushing.idle, "{kotlin}");
         session.change_on_disk("B", &class_b(kotlin, 1)).await;
-        assert!(before.turns.is_writing(), "{kotlin}: the store is held");
+        assert!((before.writing)(), "{kotlin}: the store is held");
 
         drop(held);
         session.shut_down().await;
@@ -545,7 +545,7 @@ async fn a_live_deletion_releases_the_files_entries() {
         std::fs::remove_file(&deleted).unwrap();
         session
             .on_loop(|state| {
-                crate::disk_sync::sync_paths(state, [(deleted, ChangeKind::Deleted)]);
+                vlie_lsp_runtime::disk_sync::sync_paths(state, [(deleted, ChangeKind::Deleted)]);
             })
             .await;
 

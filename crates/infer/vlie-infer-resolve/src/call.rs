@@ -903,8 +903,7 @@ pub fn report_abstract_super_call<'db>(
         ctx.view,
         ctx.func.file(ctx.db),
         *base,
-        owner,
-        member_index,
+        vlie_hir::MemberId::new(owner, member_index),
         &vlie_def::Name::new(method_name.as_str()),
         access,
     ) != Some(false)

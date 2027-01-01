@@ -907,7 +907,7 @@ mod tests {
     /// measured it.
     #[test]
     fn an_unknown_server_is_refused_beside_a_known_one() {
-        let all = [servers::tests::minimal()];
+        let all = [servers::minimal_description()];
         let ids = |ids: &[&str]| -> Vec<String> { ids.iter().map(|i| (*i).to_string()).collect() };
         assert_eq!(choose(&all, &[]).unwrap().len(), 1);
         assert_eq!(choose(&all, &ids(&["example"])).unwrap().len(), 1);
@@ -929,7 +929,7 @@ mod tests {
             project: dir.path().join("project"),
             port: None,
         };
-        let mut desc = servers::tests::minimal();
+        let mut desc = servers::minimal_description();
         desc.state.paths = vec!["{state}".to_string(), "{project}/.example".to_string()];
         // Neither is there yet.
         clear_state(&desc, &ctx).unwrap();

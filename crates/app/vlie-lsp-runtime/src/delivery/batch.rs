@@ -190,7 +190,7 @@ impl Batch {
     /// is granted after the handlers before it have run, so the check after
     /// it sees every close its revision holds.
     pub fn admitted(&self, snapshots: &mut Snapshots) -> Option<VlieDatabase> {
-        snapshots.next().filter(|_| self.admission.holds())
+        snapshots.next_snapshot().filter(|_| self.admission.holds())
     }
 
     /// Like [`Self::diagnostics`], starting from an already-[`Self::admitted`]

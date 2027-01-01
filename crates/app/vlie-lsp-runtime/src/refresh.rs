@@ -164,7 +164,7 @@ impl Refresh {
     }
 
     /// Whether any feature waits for its refresh.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-utils"))]
     pub fn is_pending(&self) -> bool {
         !self.pending.is_empty() || !self.pending_declarations.is_empty()
     }
@@ -574,7 +574,7 @@ mod tests {
     /// of the window only a changed declaration stales semantic tokens.
     #[tokio::test]
     async fn declaration_refresh_checks_wait_for_the_window() {
-        use crate::idle::tests::log_queries;
+        use crate::idle::test_utils::log_queries;
         use vlie_service::document::SyntaxDocument;
 
         for (path, language, original, declared) in [

@@ -191,64 +191,70 @@ fn format_body<'db>(
 ) -> String {
     let mut s = String::new();
 
-    writeln!(s, "Body {{").unwrap();
-    writeln!(s, "  params: {:?}", body.params).unwrap();
+    writeln!(s, "Body {{").expect("rendering gold text into a String");
+    writeln!(s, "  params: {:?}", body.params).expect("rendering gold text into a String");
     if !body.context_params.is_empty() {
-        writeln!(s, "  context_params: {:?}", body.context_params).unwrap();
+        writeln!(s, "  context_params: {:?}", body.context_params)
+            .expect("rendering gold text into a String");
     }
 
     if !body.bindings.is_empty() {
-        writeln!(s, "  bindings: [").unwrap();
+        writeln!(s, "  bindings: [").expect("rendering gold text into a String");
         for (id, binding) in body.bindings.iter() {
             let ptr = source_map.binding_source(id);
             let ptr_str = format_source(ptr, body_base);
-            writeln!(s, "    {:?} = {:?}{}", id, binding.name, ptr_str).unwrap();
+            writeln!(s, "    {:?} = {:?}{}", id, binding.name, ptr_str)
+                .expect("rendering gold text into a String");
         }
-        writeln!(s, "  ]").unwrap();
+        writeln!(s, "  ]").expect("rendering gold text into a String");
     }
 
     if !body.labels.is_empty() {
-        writeln!(s, "  labels: [").unwrap();
+        writeln!(s, "  labels: [").expect("rendering gold text into a String");
         for (id, label) in body.labels.iter() {
-            writeln!(s, "    {:?} = {:?}", id, label.name).unwrap();
+            writeln!(s, "    {:?} = {:?}", id, label.name)
+                .expect("rendering gold text into a String");
         }
-        writeln!(s, "  ]").unwrap();
+        writeln!(s, "  ]").expect("rendering gold text into a String");
     }
 
     if !body.pats.is_empty() {
-        writeln!(s, "  pats: [").unwrap();
+        writeln!(s, "  pats: [").expect("rendering gold text into a String");
         for (id, pat) in body.pats.iter() {
             let ptr = source_map.pat_source(id);
             let ptr_str = format_source(ptr, body_base);
-            writeln!(s, "    {:?} = {:?}{}", id, PatDebug(pat), ptr_str).unwrap();
+            writeln!(s, "    {:?} = {:?}{}", id, PatDebug(pat), ptr_str)
+                .expect("rendering gold text into a String");
         }
-        writeln!(s, "  ]").unwrap();
+        writeln!(s, "  ]").expect("rendering gold text into a String");
     }
 
     if !body.stmts.is_empty() {
-        writeln!(s, "  stmts: [").unwrap();
+        writeln!(s, "  stmts: [").expect("rendering gold text into a String");
         for (id, stmt) in body.stmts.iter() {
             let ptr = source_map.stmt_source(id);
             let ptr_str = format_source(ptr, body_base);
-            writeln!(s, "    {:?} = {:?}{}", id, StmtDebug(stmt), ptr_str).unwrap();
+            writeln!(s, "    {:?} = {:?}{}", id, StmtDebug(stmt), ptr_str)
+                .expect("rendering gold text into a String");
         }
-        writeln!(s, "  ]").unwrap();
+        writeln!(s, "  ]").expect("rendering gold text into a String");
     }
 
     if !body.exprs.is_empty() {
-        writeln!(s, "  exprs: [").unwrap();
+        writeln!(s, "  exprs: [").expect("rendering gold text into a String");
         for (id, expr) in body.exprs.iter() {
             let ptr = source_map.expr_source(id);
             let ptr_str = format_source(ptr, body_base);
-            writeln!(s, "    {:?} = {:?}{}", id, ExprDebug(expr), ptr_str).unwrap();
+            writeln!(s, "    {:?} = {:?}{}", id, ExprDebug(expr), ptr_str)
+                .expect("rendering gold text into a String");
         }
-        writeln!(s, "  ]").unwrap();
+        writeln!(s, "  ]").expect("rendering gold text into a String");
     }
 
-    writeln!(s, "  body_expr: {:?}", body.body_expr).unwrap();
+    writeln!(s, "  body_expr: {:?}", body.body_expr).expect("rendering gold text into a String");
 
     if !body.local_classes.is_empty() {
-        writeln!(s, "  local_classes: [").unwrap();
+        writeln!(s, "  local_classes: [").expect("rendering gold text into a String");
         for (i, lc) in body.local_classes.iter().enumerate() {
             writeln!(
                 s,
@@ -261,20 +267,20 @@ fn format_body<'db>(
                     .collect::<Vec<_>>()
                     .join(", ")
             )
-            .unwrap();
+            .expect("rendering gold text into a String");
         }
-        writeln!(s, "  ]").unwrap();
+        writeln!(s, "  ]").expect("rendering gold text into a String");
     }
 
-    writeln!(s, "}}").unwrap();
+    writeln!(s, "}}").expect("rendering gold text into a String");
 
     s
 }
 
 fn format_scopes<'db>(scopes: &BodyScopes<'db>) -> String {
     let mut s = String::new();
-    writeln!(s, "Scopes {{").unwrap();
-    writeln!(s, "  root: {:?}", scopes.root).unwrap();
+    writeln!(s, "Scopes {{").expect("rendering gold text into a String");
+    writeln!(s, "  root: {:?}", scopes.root).expect("rendering gold text into a String");
     for (id, data) in scopes.iter() {
         let parent_str = data
             .parent()
@@ -296,9 +302,9 @@ fn format_scopes<'db>(scopes: &BodyScopes<'db>) -> String {
             "  {:?} = {:?} (parent: {}, bindings: [{}]{})",
             id, data.kind, parent_str, bindings_str, introduced_str
         )
-        .unwrap();
+        .expect("rendering gold text into a String");
     }
-    writeln!(s, "}}").unwrap();
+    writeln!(s, "}}").expect("rendering gold text into a String");
     s
 }
 

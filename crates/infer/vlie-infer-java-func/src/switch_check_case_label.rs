@@ -27,8 +27,6 @@ use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 use vlie_infer_ctx::context::InferenceContext;
 use vlie_ty_subtype::SubtypeChecker;
 
-/// How a switch's selector type decides what its constant labels may be.
-
 /// Checks one case label once it is typed, against the selector's type
 /// `selector_ty` (JLS 14.11.1). javac attributes a label against the
 /// selector's type first, so a label whose type doesn't convert to it is a

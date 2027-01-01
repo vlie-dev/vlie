@@ -100,13 +100,13 @@ fn format_inference_section<'db>(
     body_base: rowan::TextSize,
 ) -> String {
     let mut s = String::new();
-    writeln!(s, "\n## Inference: {label}").unwrap();
+    writeln!(s, "\n## Inference: {label}").expect("rendering gold text into a String");
 
     let mut rows: Vec<_> = result.expr_types.iter().collect();
     rows.sort_by_key(|(id, _)| id.into_raw().into_u32());
 
     if rows.is_empty() {
-        writeln!(s, "  (no expressions)").unwrap();
+        writeln!(s, "  (no expressions)").expect("rendering gold text into a String");
         return s;
     }
 
@@ -129,7 +129,7 @@ fn format_inference_section<'db>(
             "  {:<10}  {:<20}  {:<18}  {}",
             range_str, snippet, expr_kind, ty_str
         )
-        .unwrap();
+        .expect("rendering gold text into a String");
     }
     s
 }

@@ -63,18 +63,21 @@ pub enum SamTarget {
     Unknown,
 }
 
+/// A hook that finds an omitted property type and its typing body.
+pub type OmittedMemberType = for<'db> fn(
+    &'db dyn Db,
+    ClassViewKey<'db>,
+    TypeId<'db>,
+    u32,
+    &TypeRef,
+) -> Option<(FunctionLoc<'db>, Type<'db>)>;
+
 /// Cold-path body-inference hooks submitted by `vlie-infer` at link time.
 pub struct BodyInferenceProvider {
     /// Recorded supertype of anonymous class `anon_index` in `func`.
     pub anonymous_supertype: for<'db> fn(&'db dyn Db, FunctionLoc<'db>, u32) -> Option<Type<'db>>,
     /// Omitted Kotlin property type and its typing body for `member_index` of `owner`.
-    pub omitted_member_type: for<'db> fn(
-        &'db dyn Db,
-        ClassViewKey<'db>,
-        TypeId<'db>,
-        u32,
-        &TypeRef,
-    ) -> Option<(FunctionLoc<'db>, Type<'db>)>,
+    pub omitted_member_type: OmittedMemberType,
     /// Inferred return type of an expression-bodied member as `view` reads it.
     pub inferred_member_return_type:
         for<'db> fn(&'db dyn Db, ClassViewKey<'db>, SourceFile, &ItemLoc, u32) -> Option<Type<'db>>,

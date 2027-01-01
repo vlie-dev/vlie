@@ -11,11 +11,6 @@
 //! returns at once when its variable is unset, so in a normal run it is an
 //! empty test.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};

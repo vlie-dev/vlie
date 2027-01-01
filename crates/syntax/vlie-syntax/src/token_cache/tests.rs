@@ -435,12 +435,11 @@ fn a_mode_change_above_cached_tokens_reaches_all_of_them() {
 fn checkpoints_of_deeply_nested_templates_stay_small() {
     let source = "\"${".repeat(10_000);
     let mut cache = TokenCache::new(Language::Kotlin, Arc::from(source.as_str()));
-    let hash = vlie_core::ContentHash::of(&source);
-    let stored = cache.snapshot().to_salsa_snapshot(hash, hash).unwrap();
+    let stored = cache.snapshot().encode_checkpoints().unwrap();
     assert!(
-        stored.checkpoints.len() < source.len(),
+        stored.len() < source.len(),
         "{} bytes of checkpoints for {} bytes of text",
-        stored.checkpoints.len(),
+        stored.len(),
         source.len()
     );
 
@@ -456,8 +455,17 @@ fn checkpoints_of_deeply_nested_templates_stay_small() {
 }
 
 #[test]
-fn salsa_snapshot_checkpoint_codec_round_trips_non_default_states_and_rejects_invalid_bytes() {
-    use vlie_core::ContentHash;
+fn snapshot_checkpoint_codec_round_trips_non_default_states_and_rejects_invalid_bytes() {
+    fn decode(snapshot: &TokenSnapshot, checkpoints: &[u8]) -> Option<Arc<TokenSnapshot>> {
+        TokenSnapshot::from_raw_parts(
+            snapshot.language(),
+            Arc::clone(snapshot.source_arc()),
+            Arc::clone(snapshot.tokens_arc()),
+            Arc::clone(snapshot.offsets_arc()),
+            Arc::clone(snapshot.diagnostics_arc()),
+            checkpoints,
+        )
+    }
 
     // 1. Kotlin nested SingleLineString interpolation stack with brace_depth > 0.
     let mut nested_single = String::from("val s = \"${ \"${ ");
@@ -542,12 +550,10 @@ fn salsa_snapshot_checkpoint_codec_round_trips_non_default_states_and_rejects_in
             _ => {}
         }
 
-        let hash = ContentHash::of(src);
         let encoded = original
-            .to_salsa_snapshot(hash, hash)
+            .encode_checkpoints()
             .expect("valid snapshot must encode");
-        let decoded =
-            TokenSnapshot::from_salsa_snapshot(&encoded).expect("encoded snapshot must decode");
+        let decoded = decode(&original, &encoded).expect("encoded snapshot must decode");
         assert_eq!(
             *decoded, *original,
             "{label}: round trip lost checkpoint state"
@@ -558,106 +564,82 @@ fn salsa_snapshot_checkpoint_codec_round_trips_non_default_states_and_rejects_in
     // corrupt each field in turn.
     let java_src = format!("{}; int x = 1;", "a;".repeat(70));
     let java_snap = TokenSnapshot::lex(Language::Java, Arc::from(java_src.as_str()));
-    let java_hash = ContentHash::of(&java_src);
-    let java_encoded = java_snap.to_salsa_snapshot(java_hash, java_hash).unwrap();
+    let java_encoded = java_snap.encode_checkpoints().unwrap();
     assert!(java_snap.checkpoint_count() >= 2);
 
     let kt_src = cases[0].2.as_str();
     let kt_snap = TokenSnapshot::lex(Language::Kotlin, Arc::from(kt_src));
-    let kt_hash = ContentHash::of(kt_src);
-    let kt_encoded = kt_snap.to_salsa_snapshot(kt_hash, kt_hash).unwrap();
+    let kt_encoded = kt_snap.encode_checkpoints().unwrap();
     assert!(kt_snap.checkpoint_count() >= 2);
 
     // Wrong format version.
-    let mut bad = java_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = java_encoded.to_vec();
     bytes[0] = 2;
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&java_snap, &bytes).is_none());
 
     // Bad state tag (Kotlin tag in Java snapshot, Java tag in Kotlin snapshot, unknown tag).
-    for (encoded, bad_tag) in [
-        (&java_encoded, 1u8),
-        (&java_encoded, 9u8),
-        (&kt_encoded, 0u8),
+    for (snapshot, encoded, bad_tag) in [
+        (&java_snap, &java_encoded, 1u8),
+        (&java_snap, &java_encoded, 9u8),
+        (&kt_snap, &kt_encoded, 0u8),
     ] {
-        let mut bad = encoded.clone();
-        let mut bytes = bad.checkpoints.to_vec();
+        let mut bytes = encoded.to_vec();
         // Header is 1 version + 4 count; first checkpoint is 4 token_index + 4 byte_offset + 1 tag.
         bytes[13] = bad_tag;
-        bad.checkpoints = bytes.into();
-        assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+        assert!(decode(snapshot, &bytes).is_none());
     }
 
     // Invalid Java state bitfield (reserved upper bits set).
-    let mut bad = java_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = java_encoded.to_vec();
     bytes[14] = 0b1000;
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&java_snap, &bytes).is_none());
 
     // Invalid Kotlin mode tag (tag 3) and invalid `at_file_start` byte (2).
-    let mut bad = kt_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = kt_encoded.to_vec();
     bytes[14] = 3;
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&kt_snap, &bytes).is_none());
 
-    let mut bad = kt_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = kt_encoded.to_vec();
     // Checkpoint 0 has Mode::Normal (1 byte), brace_depth (4 bytes), pending_dollar_count (4 bytes),
     // then `at_file_start` at byte offset 14 + 1 + 4 + 4 = 23.
     bytes[23] = 2;
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&kt_snap, &bytes).is_none());
 
     // Truncated bytes at every prefix shorter than the full encoding.
-    for cut in [0, 1, 4, 5, 13, 14, java_encoded.checkpoints.len() - 1] {
-        let mut bad = java_encoded.clone();
-        bad.checkpoints = Arc::from(&java_encoded.checkpoints[..cut]);
+    for cut in [0, 1, 4, 5, 13, 14, java_encoded.len() - 1] {
         assert!(
-            TokenSnapshot::from_salsa_snapshot(&bad).is_none(),
+            decode(&java_snap, &java_encoded[..cut]).is_none(),
             "Java truncation at {cut} must be rejected"
         );
     }
-    for cut in [0, 14, 24, kt_encoded.checkpoints.len() - 1] {
-        let mut bad = kt_encoded.clone();
-        bad.checkpoints = Arc::from(&kt_encoded.checkpoints[..cut]);
+    for cut in [0, 14, 24, kt_encoded.len() - 1] {
         assert!(
-            TokenSnapshot::from_salsa_snapshot(&bad).is_none(),
+            decode(&kt_snap, &kt_encoded[..cut]).is_none(),
             "Kotlin truncation at {cut} must be rejected"
         );
     }
 
     // Trailing garbage byte.
-    let mut bad = java_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = java_encoded.to_vec();
     bytes.push(0);
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&java_snap, &bytes).is_none());
 
     // Checkpoints out of order (duplicate `(0, 0)` as checkpoint 1).
-    let mut bad = java_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = java_encoded.to_vec();
     // Java checkpoint 0 is bytes 5..15 (10 bytes); checkpoint 1 starts at byte 15.
     bytes[15..19].copy_from_slice(&0u32.to_le_bytes());
     bytes[19..23].copy_from_slice(&0u32.to_le_bytes());
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&java_snap, &bytes).is_none());
 
     // First checkpoint not at `(0, 0)`.
-    let mut bad = java_encoded.clone();
-    let mut bytes = bad.checkpoints.to_vec();
+    let mut bytes = java_encoded.to_vec();
     let tok1_offset = java_snap.offsets()[1];
     bytes[5..9].copy_from_slice(&1u32.to_le_bytes());
     bytes[9..13].copy_from_slice(&tok1_offset.to_le_bytes());
-    bad.checkpoints = bytes.into();
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&java_snap, &bytes).is_none());
 
     // Empty checkpoint list for non-empty token stream.
-    let mut bad = java_encoded;
-    bad.checkpoints = Arc::from([1u8, 0, 0, 0, 0]);
-    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    assert!(decode(&java_snap, &[1u8, 0, 0, 0, 0]).is_none());
 }
 
 #[test]

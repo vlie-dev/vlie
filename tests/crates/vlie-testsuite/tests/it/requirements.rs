@@ -13,11 +13,6 @@
 //! A second test reads the front matter of every specification, which links
 //! the specification to the requirements it states.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "test code: a failed unwrap fails the test"
-)]
-
 use std::collections::BTreeSet;
 
 use vlie_diagnostics::{Counterpart, DiagnosticKind, Severity};

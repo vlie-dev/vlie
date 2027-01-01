@@ -586,14 +586,7 @@ pub fn infer_generic_invocation<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
         .flatten();
     if !diamond {
         vlie_infer_kt_call::call::record_unchecked_inferred_args(
-            ctx,
-            expr_id,
-            owner,
-            &params,
-            arg_types,
-            args,
-            candidate.varargs,
-            &declared_bounds,
+            ctx, expr_id, candidate, arg_types, args,
         );
     }
     // JLS 15.12: a generic method invocation is a poly expression only when

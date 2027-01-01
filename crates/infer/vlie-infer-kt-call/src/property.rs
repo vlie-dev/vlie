@@ -7,8 +7,6 @@ use vlie_salsa::TypeId;
 
 use vlie_infer_ctx::context::InferenceContext;
 
-/// The property whose value or accessor the body under inference is.
-
 /// Whether member `index` of `owner` is a property with an explicit backing
 /// field, which an assignment in its class initializes whatever type the
 /// property declares.

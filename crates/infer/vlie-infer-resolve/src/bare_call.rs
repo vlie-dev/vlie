@@ -10,8 +10,6 @@ use vlie_infer_ctx::context::InferenceContext;
 
 use vlie_infer_ctx::state::Candidate;
 
-/// Declarations of one name in one layer.
-
 /// A property's call candidates at its own level and at the later level of
 /// a top-level extension `invoke`.
 #[derive(Default)]

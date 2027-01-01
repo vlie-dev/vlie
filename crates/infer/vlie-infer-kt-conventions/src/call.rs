@@ -17,8 +17,6 @@ use vlie_infer_kt_call::narrow_places::CalledOn;
 use vlie_infer_kt_call::overload::resolve_call_return_type;
 use vlie_infer_kt_lookup::receivers::Reached;
 
-/// The classes the declared bounds of the type variable `owner`'s `index`-th
-/// name (`declared_bounds::type_param_bound_classes`).
 use vlie_infer_ctx::utils::owner_is_java;
 use vlie_infer_ctx::utils::record_postponed_bindings;
 use vlie_infer_ctx::utils::substitute_type_params;
@@ -462,20 +460,37 @@ pub fn finalize_nested_kotlin_args_against_params<'db, Walk: vlie_infer_ctx::Exp
     }
 }
 
-/// Infer call result.
+/// Receiver information retained through call result attribution.
+pub struct ResultReceiver<'a, 'db> {
+    /// Explicit receiver expression, if the call has one.
+    pub expr: Option<ExprId<'db>>,
+    /// Receiver type as read by the body walk.
+    pub inferred: &'a Option<InferTy<'db>>,
+    /// Concrete receiver used for member substitution and erasure.
+    pub resolved: Option<Type<'db>>,
+}
+
+/// Infer the result of the selected call, retaining its receiver and argument facts.
 pub fn infer_call_result<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    receiver: Option<ExprId<'db>>,
-    receiver_ty: &Option<InferTy<'db>>,
-    receiver_type: Option<Type<'db>>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: ResultReceiver<'_, 'db>,
     best: &ResolvedName<'db>,
     selected_candidate: Option<vlie_infer_ctx::state::Candidate<'db>>,
-    arg_tys: &[InferTy<'db>],
-    args: &[ExprId<'db>],
-    type_args: &[vlie_def::TypeRef],
     applicability: vlie_infer_ctx::state::Applicability,
 ) -> InferTy<'db> {
+    let ReceiverCall {
+        expr_id,
+        args,
+        arg_tys,
+        type_args,
+        ..
+    } = *call;
+    let ResultReceiver {
+        expr: receiver,
+        inferred: receiver_ty,
+        resolved: receiver_type,
+    } = receiver;
     let receiver_ty = receiver_ty.clone();
     let best = best.clone();
     let arg_tys = arg_tys.to_vec();

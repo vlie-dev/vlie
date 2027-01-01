@@ -11,8 +11,6 @@ use vlie_infer_ctx::context::InferenceContext;
 use vlie_infer_ctx::state::{Candidate, Site};
 use vlie_infer_kt_lookup::receivers::Reached;
 
-/// The function a source file declares as `name`, with that file.
-
 /// The extension `name` as a candidate of a call on a value, its receiver
 /// left out of its parameters: a file's facade class and a class file list it
 /// first, as the method Java calls takes it.
