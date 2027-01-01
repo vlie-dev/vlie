@@ -42,15 +42,9 @@ vlie-type-model = { path = "../../frontend/vlie-type-model" }
 zip = { workspace = true }
 
 [dev-dependencies]
-parking_lot = { workspace = true }
 tempfile = "3"
 vlie-class-file = { path = "../../frontend/vlie-class-file" }
-vlie-ide-decorations = { path = "../vlie-ide-decorations" }
-vlie-ide-navigation-targets = { path = "../vlie-ide-navigation-targets" }
-vlie-ide-signature = { path = "../vlie-ide-signature" }
-vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries", features = ["test-utils"] }
 vlie-ide-tests = { path = "../../../tests/crates/vlie-ide-tests" }
 vlie-ide-text-search = { path = "../vlie-ide-text-search" }
-vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

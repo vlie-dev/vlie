@@ -32,6 +32,7 @@ vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-
 vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
 vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries", features = ["test-utils"] }
 vlie-ide-symbol-search = { path = "../../../crates/ide/vlie-ide-symbol-search" }
+vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
 vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
 vlie-source-index = { path = "../../../crates/frontend/vlie-source-index" }
 fst = { version = "0.4.7", features = ["levenshtein"] }
@@ -56,6 +57,7 @@ vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-ind
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-extension-abi = { path = "../../../crates/ext/vlie-extension-abi" }
+vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
 vlie-extension-starlark = { path = "../../../crates/ext/vlie-extension-starlark" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }

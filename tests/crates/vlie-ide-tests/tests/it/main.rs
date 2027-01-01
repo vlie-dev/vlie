@@ -95,3 +95,6 @@ mod core_declaration_hashes;
 mod core_each_declaration;
 mod core_symbol_ids;
 mod workspace_symbols;
+mod view_library_documents;
+mod view_library_sources;
+mod view_library_copies;

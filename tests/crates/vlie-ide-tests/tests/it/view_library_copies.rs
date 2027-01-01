@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use rowan::TextSize;
+use vlie_core::Language;
+use vlie_hir_queries::DefKind;
+use vlie_ide_symbol_queries::navigation::Destination;
+use vlie_ide_declaration_rendering::library::{library_document, library_implementations, library_symbol_at};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -156,10 +160,10 @@ fn navigation_across_library_copies() {
     let type_references = vlie_ide_symbol_queries::find_references(db, &owner, false);
     assert!(type_references.iter().any(|r| r.file == aid));
     assert!(type_references.iter().any(|r| r.file == bid));
-    let id = crate::symbol::SymbolId::of(db, &symbol).unwrap();
+    let id = vlie_ide_symbol_queries::symbol::SymbolId::of(db, &symbol).unwrap();
     assert!(id.resolve(db) == Some(symbol));
     assert_eq!(
-        crate::symbol::SymbolId::of_in(db, crate::navigation::symbol_view(db, a), &symbol),
+        vlie_ide_symbol_queries::symbol::SymbolId::of_in(db, vlie_ide_symbol_queries::navigation::symbol_view(db, a), &symbol),
         Some(id.clone())
     );
     assert_eq!(
@@ -179,16 +183,16 @@ fn navigation_across_library_copies() {
             .collect::<Vec<_>>(),
         ["first", "second"]
     );
-    let view = crate::navigation::symbol_view(db, b);
+    let view = vlie_ide_symbol_queries::navigation::symbol_view(db, b);
     let other = vlie_ide_symbol_queries::symbol_at(db, b, at(kotlin, "hit")).unwrap();
     assert!(other != symbol);
-    let other_id = crate::symbol::SymbolId::of_in(db, view, &other).unwrap();
+    let other_id = vlie_ide_symbol_queries::symbol::SymbolId::of_in(db, view, &other).unwrap();
     assert_eq!(id.key, "p/Lib#hit:(I)I");
     assert_eq!(other_id.key, id.key);
     assert_ne!(other_id.archive, id.archive);
     assert!(other_id.resolve(db) == Some(other));
     assert_eq!(
-        crate::references::find_references_in(db, view, &other, false)
+        vlie_ide_symbol_queries::references::find_references_in(db, view, &other, false)
             .iter()
             .map(|r| (r.file, r.range.start()))
             .collect::<Vec<_>>(),
@@ -207,7 +211,7 @@ fn navigation_across_library_copies() {
     );
     let extra = vlie_ide_symbol_queries::symbol_at(db, b, at(kotlin, "extra")).unwrap();
     assert_eq!(
-        crate::references::find_references_in(db, view, &extra, false)
+        vlie_ide_symbol_queries::references::find_references_in(db, view, &extra, false)
             .iter()
             .map(|r| (r.file, r.range.start()))
             .collect::<Vec<_>>(),
@@ -215,7 +219,7 @@ fn navigation_across_library_copies() {
     );
     let only = vlie_ide_symbol_queries::symbol_at(db, b, at(kotlin, "only")).unwrap();
     assert_eq!(
-        crate::references::find_references_in(db, view, &only, false)
+        vlie_ide_symbol_queries::references::find_references_in(db, view, &only, false)
             .iter()
             .map(|r| (r.file, r.range.start()))
             .collect::<Vec<_>>(),
@@ -223,9 +227,9 @@ fn navigation_across_library_copies() {
     );
     let unrelated = vlie_ide_symbol_queries::symbol_at(db, a, at(java, "only")).unwrap();
     assert_eq!(
-        crate::references::find_references_in(
+        vlie_ide_symbol_queries::references::find_references_in(
             db,
-            crate::navigation::symbol_view(db, a),
+            vlie_ide_symbol_queries::navigation::symbol_view(db, a),
             &unrelated,
             false
         )
@@ -236,7 +240,7 @@ fn navigation_across_library_copies() {
     );
     let document = library_document(db, 1, "p.Lib").unwrap();
     let implementations = library_implementations(db, &document, at(&document.text, "only("));
-    let [crate::Destination::Workspace(implementation)] = implementations.as_slice() else {
+    let [Destination::Workspace(implementation)] = implementations.as_slice() else {
         panic!("{implementations:?}");
     };
     assert_eq!(implementation.file, bid);
@@ -248,22 +252,22 @@ fn assert_copy_lenses<'db>(
     db: &'db VlieDatabase,
     (b, kotlin, bid): (SourceFile, &str, FileId),
     expected: [(FileId, TextSize); 2],
-    [id, other_id]: [crate::symbol::SymbolId; 2],
+    [id, other_id]: [vlie_ide_symbol_queries::symbol::SymbolId; 2],
     other: DefKind<'db>,
 ) {
-    let view = crate::navigation::symbol_view(db, b);
+    let view = vlie_ide_symbol_queries::navigation::symbol_view(db, b);
     let item = vlie_ide_navigation_targets::navigation_ext::callable_item_in(db, view, &other).unwrap();
-    let crate::Destination::Library(location) = item.target else {
+    let Destination::Library(location) = item.target else {
         panic!("library target");
     };
     assert_eq!(location.symbol.as_ref(), Some(&other_id));
     assert_eq!(&location.document.text[location.focus_range], "hit");
     let long_at = at(kotlin, "hit(2L)");
     let long = vlie_ide_symbol_queries::symbol_at(db, b, long_at).unwrap();
-    let long_id = crate::symbol::SymbolId::of_in(db, view, &long).unwrap();
+    let long_id = vlie_ide_symbol_queries::symbol::SymbolId::of_in(db, view, &long).unwrap();
     assert_eq!(long_id.key, "p/Lib#hit:(J)I");
     assert_eq!(
-        crate::references::find_references_in(db, view, &long, false)
+        vlie_ide_symbol_queries::references::find_references_in(db, view, &long, false)
             .iter()
             .map(|r| (r.file, r.range.start()))
             .collect::<Vec<_>>(),
@@ -315,11 +319,11 @@ fn kotlin_copies(root: &Path) -> [JarEntry; 2] {
     [
         (
             "first.jar",
-            &include_bytes!("../../../../../tests/crates/vlie-ide-tests/tests/fixtures/library-copies/first.jar")[..],
+            &include_bytes!("../fixtures/library-copies/first.jar")[..],
         ),
         (
             "second.jar",
-            &include_bytes!("../../../../../tests/crates/vlie-ide-tests/tests/fixtures/library-copies/second.jar")[..],
+            &include_bytes!("../fixtures/library-copies/second.jar")[..],
         ),
     ]
     .map(|(name, bytes)| {
@@ -333,10 +337,10 @@ fn check_uses(db: &VlieDatabase, files: [(SourceFile, &str, &str); 2], expected:
     for (file, text, name) in files {
         let symbol =
             vlie_ide_symbol_queries::symbol_at(db, file, at(text, name)).expect("resolved library member");
-        let view = crate::navigation::symbol_view(db, file);
-        let id = crate::symbol::SymbolId::of_in(db, view, &symbol).unwrap();
+        let view = vlie_ide_symbol_queries::navigation::symbol_view(db, file);
+        let id = vlie_ide_symbol_queries::symbol::SymbolId::of_in(db, view, &symbol).unwrap();
         assert!(id.resolve(db) == Some(symbol), "{id:?}");
-        let refs = crate::references::find_references_in(db, view, &symbol, false);
+        let refs = vlie_ide_symbol_queries::references::find_references_in(db, view, &symbol, false);
         assert_eq!(refs.len(), expected, "{id:?}: {refs:?}");
         assert_eq!(
             vlie_ide_decorations::lenses::lens_targets(db, &id, vlie_ide_decorations::lenses::LensKind::References).len(),
@@ -399,14 +403,14 @@ fn kotlin_library_members_across_copies() {
             "expected metadata property"
         );
         let id =
-            crate::symbol::SymbolId::of_in(db, crate::navigation::symbol_view(db, file), &property)
+            vlie_ide_symbol_queries::symbol::SymbolId::of_in(db, vlie_ide_symbol_queries::navigation::symbol_view(db, file), &property)
                 .unwrap();
         let document = library_document(db, jar, "p.Box").unwrap();
         let lenses = vlie_ide_decorations::lenses::library_code_lenses(db, &document);
         for name in ["nextBytes(", "nextBytes(byteArrayOf"] {
             let overload = vlie_ide_symbol_queries::symbol_at(db, file, at(text, name)).unwrap();
-            let view = crate::navigation::symbol_view(db, file);
-            let overload_id = crate::symbol::SymbolId::of_in(db, view, &overload).unwrap();
+            let view = vlie_ide_symbol_queries::navigation::symbol_view(db, file);
+            let overload_id = vlie_ide_symbol_queries::symbol::SymbolId::of_in(db, view, &overload).unwrap();
             let lens = lenses
                 .iter()
                 .find(|lens| lens.symbol == overload_id)

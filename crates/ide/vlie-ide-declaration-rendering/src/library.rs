@@ -463,8 +463,6 @@ fn symbol_of<'db>(id: vlie_hir_queries::MemberId<'db>, member: &MemberStub) -> D
 }
 
 #[cfg(test)]
-mod copy_tests;
-#[cfg(test)]
 mod name_tests;
 #[cfg(test)]
 mod source_tests;

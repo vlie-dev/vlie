@@ -4,7 +4,8 @@
 //! The names of a rendered document: each as its language spells it, and
 //! found again by the name the class file gives.
 
-use super::tests::{archive_db, class_file, document, jar_of, member, method, stub};
+use super::tests::{document, member, method, stub};
+use vlie_ide_tests::library_jar::{archive_db, class_file, jar_of};
 use super::*;
 use vlie_binary_declarations::TypeRef;
 

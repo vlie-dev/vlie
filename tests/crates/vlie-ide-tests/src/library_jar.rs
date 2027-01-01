@@ -4,7 +4,7 @@
 //! A library jar of one class, for the crate's unit and integration tests.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use vlie_salsa::JarEntry;
 
@@ -69,4 +69,51 @@ pub fn library_jar(dir: &Path, name: &str, methods: &[(&str, &str)]) -> JarEntry
     zip.finish().expect("finish the jar");
     let digest = vlie_runtime::hash_archive(&path).expect("hash the jar");
     JarEntry::new(path, *digest.as_bytes())
+}
+
+/// A class file `name`, `p/Gate`, of major version `major`, extending
+/// `java/lang/Object`, with no members.
+pub fn class_file(name: &str, major: u16) -> Vec<u8> {
+    let mut bytes = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0];
+    bytes.extend_from_slice(&major.to_be_bytes());
+    bytes.extend_from_slice(&5u16.to_be_bytes());
+    for (index, text) in [(2u16, name), (4, "java/lang/Object")] {
+        bytes.push(7);
+        bytes.extend_from_slice(&index.to_be_bytes());
+        bytes.push(1);
+        bytes.extend_from_slice(&(text.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+    }
+    // public super, this #1, super #3, and nothing else.
+    for value in [0x21u16, 1, 3, 0, 0, 0, 0] {
+        bytes.extend_from_slice(&value.to_be_bytes());
+    }
+    bytes
+}
+
+/// An archive at `path` with `entries`, and its classpath entry under its
+/// own content's digest.
+///
+/// # Panics
+/// If the fixture archive cannot be created, written, or hashed.
+pub fn jar_of(path: PathBuf, entries: &[(&str, &[u8])]) -> vlie_salsa::JarEntry {
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).expect("create the jar"));
+    for (name, bytes) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .expect("start the archive entry");
+        zip.write_all(bytes).expect("write the archive entry");
+    }
+    zip.finish().expect("finish the jar");
+    let hash = vlie_runtime::hash_archive(&path).expect("hash the jar");
+    vlie_salsa::JarEntry::new(path, *hash.as_bytes())
+}
+
+/// A database whose classpath is `entry`.
+pub fn archive_db(entry: vlie_salsa::JarEntry) -> vlie_salsa::TestDb {
+    let mut db = vlie_salsa::TestDb::new();
+    db.add_java("class User {}");
+    db.seal_workspace();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+    db.db_mut().set_classpath(classpath);
+    db
 }
