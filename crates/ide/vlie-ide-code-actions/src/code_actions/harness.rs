@@ -25,7 +25,7 @@ mod qualify;
 /// What makes a provider offer its actions on a fixture.
 #[derive(Copy, Clone)]
 enum Trigger {
-    /// A quickfix code action: the diagnostics of the file.
+    /// A `quickfix` code action: the diagnostics of the file.
     Diagnostics,
     /// A source action: the whole file.
     File,
@@ -326,7 +326,7 @@ fn verify(provider: &'static dyn CodeActionProvider, fixture: &Fixture) -> Vec<F
     actions
         .iter()
         .flat_map(|action| {
-            // Only a quickfix code action names a diagnostic, one of those it was offered.
+            // Only a `quickfix` code action names a diagnostic, one of those it was offered.
             let fixed = action.diagnostic.map(|index| &diagnostics[index]);
             verify_action(registry, fixture, action, fixed)
         })
@@ -356,7 +356,7 @@ fn every_registered_provider_has_its_fixtures() {
 }
 
 /// REQ-9802, REQ-9806, REQ-9410: every action of every registered provider
-/// leaves no new error, and a quickfix code action removes its diagnostic.
+/// leaves no new error, and a `quickfix` code action removes its diagnostic.
 #[test]
 fn every_applied_action_survives_reanalysis() {
     let mut failures = Vec::new();
@@ -436,7 +436,7 @@ fn every_provider_keeps_its_identifiers() {
     );
 }
 
-/// A broken quickfix code action that writes `text` over the unresolved name `missing`,
+/// A broken `quickfix` code action that writes `text` over the unresolved name `missing`,
 /// from `from` bytes before it to `to` bytes after it.
 struct Broken {
     from: u32,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Prepare independent quickfix code actions for one compilation file view. The batch
+//! Prepare independent `quickfix` code actions for one compilation file view. The batch
 //! shares syntax validation, while each action still edits only its own site.
 
 use std::borrow::Cow;
@@ -82,7 +82,7 @@ pub(super) fn diagnostic_code_action_choices<'a>(
     Cow::Borrowed(ctx.choices_cache.get(&key).map_or(&[], Vec::as_slice))
 }
 
-/// One validated quickfix code action of a diagnostic.
+/// One validated `quickfix` code action of a diagnostic.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedCodeAction<T> {
     /// Its stable identifier (REQ-0732).
@@ -93,7 +93,7 @@ pub struct ResolvedCodeAction<T> {
     pub edit: T,
 }
 
-/// Resolve quickfix code actions in diagnostic order for one file view. Each returned
+/// Resolve `quickfix` code actions in diagnostic order for one file view. Each returned
 /// group corresponds to one input diagnostic, with the identifier, title and
 /// rendered result for each validated fix. Identical fixes render once. The caller
 /// can return `None` if it cannot represent a transaction in its output.
@@ -153,7 +153,7 @@ pub fn resolve_diagnostic_code_actions<'a, T: Clone>(
     output
 }
 
-/// Resolve a single quickfix code action with the same edit preparation as a batch.
+/// Resolve a single `quickfix` code action with the same edit preparation as a batch.
 pub(super) fn compute(
     db: &dyn Db,
     file: SourceFile,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Coalesce sole quickfix code actions into a validated source action and run the shared
+//! Coalesce sole `quickfix` code actions into a validated source action and run the shared
 //! fixpoint batch loop (`SPC-0370`, `REQ-8881`, `REQ-8882`, `REQ-9802`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -305,7 +305,7 @@ pub(super) fn compute(
     combine(db, file, fixes, options)
 }
 
-/// The transaction of the quickfix code actions `codeActions`: the import changes as one edit,
+/// The transaction of the `quickfix` code actions `codeActions`: the import changes as one edit,
 /// then each edit at a site, with the import it needs, in the order given. A
 /// fix that can't be made or that overlaps an earlier one is left out.
 fn combine(
@@ -334,13 +334,13 @@ fn combine(
     batch.transaction()
 }
 
-/// Apply sole safe quickfix code actions across `targets` in memory until a pass changes
+/// Apply sole safe `quickfix` code actions across `targets` in memory until a pass changes
 /// nothing or `options.max_rounds` is reached (`REQ-8881`, `REQ-8882`, `REQ-9802`).
 ///
 /// - Skips files under generated-source roots (`vlie_salsa::is_generated`),
 ///   files with error-level syntax diagnostics, and files with incomplete analysis.
 /// - On each pass, collects each enabled, non-suppressed diagnostic's sole safe
-///   quickfix code action in source order, drops overlapping edits in source order, applies
+///   `quickfix` code action in source order, drops overlapping edits in source order, applies
 ///   the edits as in-memory overlays in `db`, and re-analyzes each file whose
 ///   text or neighbors changed since its last analysis.
 /// - Drops a file's pass edits (restoring its overlay, halting further passes

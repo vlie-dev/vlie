@@ -211,9 +211,9 @@ impl CodeActionKind {
     }
 }
 
-/// The fix an action applies, as the editor hands it back to resolve.
+/// The data of a code action, as the editor hands it back to resolve.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "fix", rename_all = "camelCase")]
+#[serde(tag = "codeAction", rename_all = "camelCase")]
 pub enum CodeActionData {
     /// Import the type `fqn`.
     AddImport {
@@ -431,11 +431,11 @@ pub struct CodeAction {
     /// Whether it's its diagnostic's only fix, which an editor may apply
     /// from one keystroke (REQ-9933).
     pub preferred: bool,
-    /// The fix, which computes a transaction on resolve.
+    /// The action data, which computes a transaction on resolve.
     pub data: CodeActionData,
 }
 
-/// Lazily shared facts about one compilation view during quickfix code action listing.
+/// Lazily shared facts about one compilation view during `quickfix` code action listing.
 pub struct CodeActionContext<'a> {
     db: &'a dyn Db,
     file: SourceFile,
@@ -447,7 +447,7 @@ pub struct CodeActionContext<'a> {
 }
 
 impl<'a> CodeActionContext<'a> {
-    /// Create a quickfix code action context for `file`.
+    /// Create a `quickfix` code action context for `file`.
     pub fn new(db: &'a dyn Db, file: SourceFile) -> Self {
         Self {
             db,
@@ -489,7 +489,7 @@ impl<'a> CodeActionContext<'a> {
     }
 }
 
-/// One fix: its kind, the diagnostic codes a quickfix code action fixes in the
+/// A code action provider: its kind, the diagnostic codes it repairs in the
 /// languages it serves, the actions it offers, and the transaction it
 /// computes when the editor applies one (SPC-0370, ADR-0459, ADR-0465).
 pub trait CodeActionProvider: Sync {
@@ -500,13 +500,13 @@ pub trait CodeActionProvider: Sync {
         std::any::type_name::<Self>()
     }
 
-    /// Its kind; a quickfix code action offers for one diagnostic, a source action
-    /// for the whole file, and a refactoring for the requested range.
+    /// Its kind: diagnostic repair (`quickfix`), source action for the whole file,
+    /// or refactoring action for the requested range.
     fn kind(&self) -> CodeActionKind {
         CodeActionKind::QuickFix
     }
 
-    /// The codes a quickfix code action fixes.
+    /// The codes a `quickfix` code action fixes.
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[]
     }
@@ -524,8 +524,8 @@ pub trait CodeActionProvider: Sync {
         None
     }
 
-    /// Whether this provider owns the data of a quickfix code action prepared by the
-    /// shared quickfix code action edit engine.
+    /// Whether this provider owns the data of a `quickfix` code action prepared by the
+    /// shared `quickfix` code action edit engine.
     fn handles_diagnostic_code_action(&self, _data: &CodeActionData) -> bool {
         false
     }
@@ -558,7 +558,7 @@ pub trait CodeActionProvider: Sync {
         false
     }
 
-    /// The actions a quickfix code action offers for `diagnostic` in `file`.
+    /// The `quickfix` code actions this provider offers for `diagnostic` in `file`.
     fn offer(
         &self,
         _context: &mut CodeActionContext<'_>,
@@ -567,7 +567,7 @@ pub trait CodeActionProvider: Sync {
         Vec::new()
     }
 
-    /// The actions a source action offers for `file`.
+    /// The source code actions this provider offers for `file`.
     fn offer_file(
         &self,
         _registry: &[&dyn CodeActionProvider],
@@ -579,7 +579,7 @@ pub trait CodeActionProvider: Sync {
         Vec::new()
     }
 
-    /// The actions a refactoring offers for `range` of `file`.
+    /// The refactoring code actions this provider offers for `range` of `file`.
     fn offer_range(
         &self,
         _db: &VlieDatabase,
@@ -642,7 +642,7 @@ pub trait CodeActionProvider: Sync {
     }
 }
 
-/// Resolve a non-quickfix code action provider action from `providers`, validating
+/// Resolve a refactoring or source code action from `providers`, validating
 /// declared options and merging any CLI `refactor_options`.
 pub fn compute_refactoring_with_options(
     providers: &[&dyn CodeActionProvider],

@@ -187,7 +187,7 @@ impl CodeActionProvider for OrganizeImports {
     }
 }
 
-/// Apply sole quickfix code actions together, coalescing import changes before adding site edits.
+/// Apply sole `quickfix` code actions together, coalescing import changes before adding site edits.
 struct FixAll;
 
 impl CodeActionProvider for FixAll {

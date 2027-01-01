@@ -20,7 +20,7 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 pub struct Listing<'a> {
     /// The selection or cursor the refactorings are offered for.
     pub range: Option<TextRange>,
-    /// The diagnostics the quickfix code actions are offered for.
+    /// The diagnostics the `quickfix` code actions are offered for.
     pub diagnostics: &'a [Diagnostic],
     /// Every diagnostic the client was sent for the file.
     pub shown: &'a [Diagnostic],
@@ -180,7 +180,7 @@ pub(super) fn declared_options(
         .unwrap_or_default()
 }
 
-/// The actions `file` offers whose kind `wanted` accepts: the quickfix code actions
+/// The actions `file` offers whose kind `wanted` accepts: the `quickfix` code actions
 /// of `diagnostics`, in their order, each listing its candidates in name
 /// order (REQ-8756, REQ-1465), then the source actions over `shown`, every
 /// diagnostic the client was sent for the file, then the refactorings of

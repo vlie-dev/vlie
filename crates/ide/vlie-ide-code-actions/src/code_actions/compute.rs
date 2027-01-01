@@ -98,7 +98,7 @@ fn compute_with_options(
         .unwrap_or_else(|| Err(stale()))
 }
 
-/// The sole registered owner of quickfix code action data, regardless of eligibility.
+/// The sole registered owner of `quickfix` code action data, regardless of eligibility.
 pub(super) fn quick_owner<'a>(
     providers: &[&'a dyn CodeActionProvider],
     data: &CodeActionData,

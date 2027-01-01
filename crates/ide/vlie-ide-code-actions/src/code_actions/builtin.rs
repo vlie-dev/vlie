@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Built-in quickfix code action providers for imports.
+//! Built-in `quickfix` code action providers for imports.
 
 use std::cell::LazyCell;
 

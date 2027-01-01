@@ -45,7 +45,7 @@ states:
   ]
 ---
 
-# Quick CodeActionMode and Code Actions
+# Code Actions
 
 ## Status
 
@@ -60,6 +60,8 @@ LSP 3.18 wire definitions:
 [code actions](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#textDocument_codeAction),
 [codeAction/resolve](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#codeAction_resolve),
 [workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit).
+
+A code action is the operation offered by the server, including a refactoring. Its kind identifies its purpose: `quickfix` repairs a diagnostic, `refactor.*` offers a refactoring, and `source.*` acts on the source file. Vlie uses these LSP 3.18 terms in its names and text.
 
 This specification defines the code action engine: the
 `CodeActionProvider` registry in `vlie-ide-code-actions`, the shared
@@ -105,7 +107,7 @@ pub enum CodeActionKind {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-#[serde(tag = "fix", rename_all = "camelCase")]
+#[serde(tag = "codeAction", rename_all = "camelCase")]
 pub enum CodeActionData {
  AddImport { fqn: SmolStr },
  QualifyName { fqn: SmolStr, start: u32, end: u32 },

@@ -83,7 +83,7 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 - **Range**: The import directive from `import` to its last token.
 - **Message**: `"Import '{0}' is never used. Remove it."`, where `{0}`
   is the import's dotted path as written, without the alias.
-- **CodeActionMode**: `Remove unused import '<path>'` deletes the declaration,
+- **`quickfix` code action**: `Remove unused import '<path>'` deletes the declaration,
   and organize imports and Fix all remove it too (`SPC-0370`).
 
 ### Conditions

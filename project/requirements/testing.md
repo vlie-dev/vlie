@@ -439,7 +439,7 @@ command, so a regenerated gold that contradicts either has to fail.
 
 A diagnostics gold file MUST record only the fixture's source, its
 diagnostics with line and column ranges, and the source after applying
-each quickfix CodeAction's WorkspaceEdit. The source portion MUST
+each `quickfix` code action's `WorkspaceEdit`. The source portion MUST
 preserve the fixture's line endings.
 
 Excluding token streams and syntax trees from diagnostics gold files
@@ -481,7 +481,7 @@ inaccurate and easy to miss when reviewing raw byte ranges.
 - revised: 2026-12-19
 - verification: static
 
-Every quickfix CodeAction a diagnostic offers MUST have a fixture whose
+Every `quickfix` code action offered for a diagnostic MUST have a fixture whose
 gold file shows the source after applying the CodeAction's
 WorkspaceEdit.
 
@@ -496,11 +496,11 @@ or misaligned TextEdit cannot ship undetected.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-code-actions/src/code_actions/harness.rs]
 
-When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST
+When a fixture applies a `quickfix` code action's `WorkspaceEdit`, Vlie MUST
 NOT report the diagnostic code that offered the CodeAction at the edited
 position in the resulting source.
 
-A quickfix that leaves its own diagnostic in place fixes nothing, and
+A `quickfix` code action that leaves its own diagnostic in place fixes nothing, and
 only analyzing the edited source shows it.
 
 ## REQ-9411
