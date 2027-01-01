@@ -37,6 +37,8 @@ mod view_hover;
 mod view_inline_values;
 mod view_lenses;
 mod view_signature;
+mod view_signature_arguments;
+mod view_library_signature_docs;
 mod view_signature_calls;
 mod completion_callables;
 mod completion_cursor;

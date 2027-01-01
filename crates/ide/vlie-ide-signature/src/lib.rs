@@ -18,16 +18,18 @@ use vlie_salsa::{
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
-use crate::access::Access;
-use crate::navigation::type_decl;
-use crate::render::{TypeArguments, array_element, kotlin_identifier, parameter_text, parameters};
+use vlie_ide_core::access::Access;
+use vlie_ide_core::navigation::type_decl;
+use vlie_ide_view::render::{TypeArguments, array_element, kotlin_identifier, parameter_text};
 
 use arguments::{Arguments, Lambda, Parameters, active_overload};
 use candidates::MemberCall;
 use instantiate::Instantiation;
 
 pub use arguments::call_of;
-pub use candidates::{Call, call_member, call_resolution};
+pub use candidates::{Call, call_resolution};
+pub use vlie_ide_core::callables::call_member;
+pub use vlie_ide_view::render::{call_parameters, take_kotlin_names};
 
 mod annotations;
 mod arguments;
@@ -206,37 +208,11 @@ fn default_constructor<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Overl
     let name = owner.fqn_ref(db).class_path.last()?.as_str();
     let mut signature = render_signature(name, &[], None, true, &TypeArguments::default());
     signature.documentation =
-        crate::hover::source_documentation(db, &DefKind::Type(owner)).map(|doc| doc.to_string());
+        vlie_ide_view::hover::source_documentation(db, &DefKind::Type(owner)).map(|doc| doc.to_string());
     Some(Overload {
         signature,
         parameters: Parameters::new(Vec::new(), Lambda::Refused),
     })
-}
-
-/// The name and the parameters of `member` as a call in Kotlin or in Java
-/// writes them. A Kotlin caller reads a compiled Kotlin declaration's from its
-/// metadata, because its JVM method can have another name and takes an
-/// extension's receiver and a suspending function's continuation too. The
-/// name is `None` where it is the member's own.
-pub fn call_parameters<'db>(
-    db: &'db dyn Db,
-    view: vlie_declaration_index::ClassViewKey<'db>,
-    member: MemberId<'db>,
-    kotlin: bool,
-) -> (Option<String>, Vec<(Option<String>, TypeRef)>) {
-    if kotlin {
-        let decl = type_decl(db, view, member.owner);
-        if let Some(types) = decl.kotlin_value_parameters(member.index)
-            && let Some(names) = decl.kotlin_value_parameter_names(member.index)
-        {
-            let function = decl.kotlin_member(member.index).and_then(|m| m.function());
-            return (
-                function.map(|f| f.name.to_string()),
-                names.into_iter().map(Some).zip(types).collect(),
-            );
-        }
-    }
-    (None, parameters(db, view, member))
 }
 
 /// `params`, those `member` has for a call in Kotlin or in Java, as arguments
@@ -250,13 +226,13 @@ fn declared_parameters<'db>(
 ) -> Vec<KotlinValueParam> {
     let (db, view) = (access.db, access.view);
     let kotlin = is_kotlin(access);
-    let vararg = crate::render::vararg_parameter(db, view, member, kotlin);
+    let vararg = vlie_ide_view::render::vararg_parameter(db, view, member, kotlin);
     let known = match func.filter(|_| kotlin) {
         Some(func) => vlie_inference_bodies::kotlin_value_parameters(db, func, &[member])
             .pop()
             .flatten(),
-        None if kotlin && crate::spelling::declared_in_kotlin(db, member.owner) => {
-            let defaults = crate::render::parameters_with_default(db, view, member);
+        None if kotlin && vlie_ide_core::spelling::declared_in_kotlin(db, member.owner) => {
+            let defaults = vlie_ide_view::render::parameters_with_default(db, view, member);
             Some(named_parameters(params, &defaults))
         }
         None => None,
@@ -268,16 +244,6 @@ fn declared_parameters<'db>(
         param.is_vararg = vararg == Some(index);
     }
     declared
-}
-
-/// Gives `params` the names that arguments in Kotlin can use, those of
-/// `declared`. A Java method has them from the Kotlin function it overrides.
-pub fn take_kotlin_names(params: &mut [(Option<String>, TypeRef)], declared: &[KotlinValueParam]) {
-    for ((name, _), param) in params.iter_mut().zip(declared) {
-        if !param.name.is_empty() {
-            *name = Some(param.name.to_string());
-        }
-    }
 }
 
 /// `params` with the names they have, and a default where `defaults` has one.
@@ -412,7 +378,7 @@ fn overload<'db>(
         _ => false,
     };
     let shared = render_full
-        .then(|| crate::render::member_signature(db, view, member, kotlin, &params, arguments))
+        .then(|| vlie_ide_view::render::member_signature(db, view, member, kotlin, &params, arguments))
         .flatten();
     let mut signature = shared.unwrap_or_else(|| {
         // Java declares the array, Kotlin its element.
@@ -423,9 +389,9 @@ fn overload<'db>(
         render_signature(name, &params, vararg, kotlin, arguments)
     });
     signature.documentation =
-        crate::hover::source_documentation(db, &crate::symbol::declared_symbol(db, view, &symbol))
+        vlie_ide_view::hover::source_documentation(db, &vlie_ide_core::symbol::declared_symbol(db, view, &symbol))
             .map(|doc| doc.to_string())
-            .or_else(|| crate::library::library_documentation(db, view, &symbol));
+            .or_else(|| vlie_ide_view::library::library_documentation(db, view, &symbol));
     Overload {
         signature,
         parameters,
@@ -446,7 +412,7 @@ fn render_signature(
     } else {
         name
     };
-    crate::render::callable(
+    vlie_ide_view::render::callable(
         name,
         params.iter().enumerate().map(|(index, (name, ty))| {
             parameter_text(

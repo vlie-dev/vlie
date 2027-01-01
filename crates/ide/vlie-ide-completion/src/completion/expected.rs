@@ -427,7 +427,7 @@ fn argument_type<'db>(
             continue;
         };
         let inference = vlie_inference_bodies::inference(db, func);
-        let member = crate::signature::call_member(&inference, expr)?;
+        let member = vlie_ide_core::callables::call_member(&inference, expr)?;
         let called = (func, member);
         let ty = crate::signature::argument_type_ref(access, called, arguments.clone(), at)?;
         return resolve(access, Some(member.owner), &ty);

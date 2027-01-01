@@ -18,7 +18,8 @@ use vlie_ide_core::{
     structure, symbol,
 };
 use vlie_ide_edit::{formatting, importable, member_stub};
-use vlie_ide_view::{render, signature};
+use vlie_ide_view::render;
+use vlie_ide_signature as signature;
 use vlie_ide_symbol_search::workspace_symbols;
 
 /// Internal navigation bridge combining core and library-aware destinations.

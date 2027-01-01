@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 vlie-ide-core = { path = "../vlie-ide-core" }
 vlie-ide-view = { path = "../vlie-ide-view" }
+vlie-ide-signature = { path = "../vlie-ide-signature" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-rename = { path = "../vlie-ide-rename" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }

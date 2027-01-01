@@ -35,7 +35,7 @@ pub(crate) mod fixes {
     }
 }
 use vlie_ide_rename::rename;
-use vlie_ide_view::signature;
+use vlie_ide_signature as signature;
 
 /// Internal navigation bridge.
 pub(crate) mod navigation {

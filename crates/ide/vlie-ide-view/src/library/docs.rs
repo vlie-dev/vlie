@@ -131,6 +131,3 @@ fn source_docs<'db>(
         docs,
     }))
 }
-
-#[cfg(test)]
-mod tests;

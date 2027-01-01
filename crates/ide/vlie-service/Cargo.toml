@@ -19,6 +19,7 @@ vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-ide-text-search = { path = "../vlie-ide-text-search" }
 vlie-ide-core = { path = "../vlie-ide-core" }
 vlie-ide-view = { path = "../vlie-ide-view" }
+vlie-ide-signature = { path = "../vlie-ide-signature" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-completion = { path = "../vlie-ide-completion" }
 vlie-ide-rename = { path = "../vlie-ide-rename" }

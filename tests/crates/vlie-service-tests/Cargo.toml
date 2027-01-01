@@ -60,6 +60,7 @@ vlie-ide-change-signature = { path = "../../../crates/ide/vlie-ide-change-signat
 vlie-ide-rename = { path = "../../../crates/ide/vlie-ide-rename" }
 vlie-ide-quick-fixes = { path = "../../../crates/ide/vlie-ide-quick-fixes" }
 vlie-ide-view = { path = "../../../crates/ide/vlie-ide-view" }
+vlie-ide-signature = { path = "../../../crates/ide/vlie-ide-signature" }
 vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }

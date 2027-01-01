@@ -34,7 +34,7 @@ pub fn inherited_type<'db>(
     owner: TypeId<'db>,
 ) -> Option<Type<'db>> {
     let (db, view) = (access.db, access.view);
-    let own = crate::signature::declared_type(db, view, class);
+    let own = vlie_ide_core::type_text::declared_type(db, view, class);
     let supertypes = vlie_inference_bodies::parameterized_supertypes(db, view, own);
     let platform = view.target_platform(db);
     let find = |is_owner: &dyn Fn(TypeId<'db>) -> bool| {

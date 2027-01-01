@@ -10,11 +10,12 @@ use vlie_declaration_types::MemberDeclKind;
 use vlie_item_tree::{MemberItem, Modifiers, TypeRef};
 use vlie_hir_queries::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin};
+use vlie_binary_declarations::KotlinValueParam;
 use vlie_binary_declarations::kotlin_model::{KotlinMemberInfo, KotlinModifiers, KotlinValueParameter};
 use vlie_type_model::Nullability;
 
 use crate::navigation::type_decl;
-use crate::signature::Signature;
+use vlie_ide_core::type_text::Signature;
 
 use vlie_ide_core::type_text::formatted_type;
 pub use vlie_ide_core::type_text::{
@@ -645,6 +646,42 @@ fn inferred_return_text<'db>(
             .with_kotlin_style(kotlin)
             .display_type(ty),
     )
+}
+
+/// The name and the parameters of `member` as a call in Kotlin or in Java
+/// writes them. A Kotlin caller reads a compiled Kotlin declaration's from its
+/// metadata, because its JVM method can have another name and takes an
+/// extension's receiver and a suspending function's continuation too. The
+/// name is `None` where it is the member's own.
+pub fn call_parameters<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+    kotlin: bool,
+) -> (Option<String>, Vec<(Option<String>, TypeRef)>) {
+    if kotlin {
+        let decl = type_decl(db, view, member.owner);
+        if let Some(types) = decl.kotlin_value_parameters(member.index)
+            && let Some(names) = decl.kotlin_value_parameter_names(member.index)
+        {
+            let function = decl.kotlin_member(member.index).and_then(|m| m.function());
+            return (
+                function.map(|f| f.name.to_string()),
+                names.into_iter().map(Some).zip(types).collect(),
+            );
+        }
+    }
+    (None, parameters(db, view, member))
+}
+
+/// Gives `params` the names that arguments in Kotlin can use, those of
+/// `declared`. A Java method has them from the Kotlin function it overrides.
+pub fn take_kotlin_names(params: &mut [(Option<String>, TypeRef)], declared: &[KotlinValueParam]) {
+    for ((name, _), param) in params.iter_mut().zip(declared) {
+        if !param.name.is_empty() {
+            *name = Some(param.name.to_string());
+        }
+    }
 }
 
 /// The type that a source method, field or property of a class writes.

@@ -31,7 +31,7 @@
 //! | Unfinished documentation markup is read to its end and keeps its text. | a pure data structure or algorithm | REQ-8768 | `tests/crates/vlie-service-tests/tests/it/view_documentation.rs::unfinished_markup_ends` |
 //! | The searches for the end of markup read a comment a bounded number of times. | a pure data structure or algorithm | REQ-8768 | `crates/ide/vlie-ide-view/src/hover/documentation/tests.rs::malformed_markup_is_read_a_bounded_number_of_times` |
 //! | An archive's source file is read no further than the limit. | an error path that no source file can reach | REQ-9874 | `crates/ide/vlie-ide-view/src/library/tests.rs::an_endless_source_file_is_not_read` |
-//! | Replacing a library source attachment refreshes the documentation. | incremental recomputation | REQ-8490 | `crates/ide/vlie-ide-view/src/library/docs/tests.rs::kotlin_facade_reads_source_file_and_attachment_changes` |
+//! | Replacing a library source attachment refreshes the documentation. | incremental recomputation | REQ-8490 | `tests/crates/vlie-service-tests/tests/it/view_library_signature_docs.rs::kotlin_facade_reads_source_file_and_attachment_changes` |
 //! | Merged diagnostics retain the winning view's fixes. | a pure data structure or algorithm | REQ-3200 | `diagnostics::tests::merging_preserves_the_most_severe_views_payload` |
 //! | The severity floor applies after rule and origin resolution. | configuration, project-model or command-line parsing | REQ-3200 | `diagnostics::tests::reporting_applies_the_floor_after_the_override` |
 //! | Ordering an import block never drops code or a comment, nor hands a comment to another import. | a pure data structure or algorithm | REQ-9931 | `tests/crates/vlie-service-tests/tests/it/edit_imports.rs::a_comment_after_the_last_import_stops_organize` |
@@ -153,8 +153,9 @@ pub mod refactor {
 }
 pub use vlie_ide_rename::{file_moves, rename};
 pub use vlie_ide_view::{
-    colors, hover, inlay_hints, inline_values, lenses, library, render, signature, target,
+    colors, hover, inlay_hints, inline_values, lenses, library, render, target,
 };
+pub use vlie_ide_signature as signature;
 pub use vlie_ide_symbol_search::workspace_symbols;
 pub use vlie_ide_text_search::text_search;
 

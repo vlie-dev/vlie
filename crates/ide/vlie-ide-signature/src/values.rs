@@ -18,10 +18,10 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Type, TypeKind};
 
-use crate::access::Access;
-use crate::implementation::class_of;
-use crate::navigation::{def_target, header_name, type_decl};
-use crate::render::{
+use vlie_ide_core::access::Access;
+use vlie_ide_core::implementation::class_of;
+use vlie_ide_core::navigation::{def_target, header_name, type_decl};
+use vlie_ide_view::render::{
     TypeArgument, TypeArguments, callable, declaration_text, instantiated_text, kotlin_identifier,
 };
 
@@ -384,7 +384,7 @@ fn value_type<'db>(
         });
         return property_type(access, on, member)
             .or_else(|| vlie_inference_bodies::member_field_type(db, &imports, on, member.owner, member.index))
-            .or_else(|| crate::expression_types::inferred_property_type(db, member));
+            .or_else(|| vlie_ide_core::expression_types::inferred_property_type(db, member));
     }
     let resolved = |imports: &_, ty: &TypeRef| {
         let ty = vlie_inference_bodies::resolve_type_ref_with_owner(db, imports, ty, None);
@@ -406,7 +406,7 @@ fn value_type<'db>(
             let imports = vlie_name_resolution::file_import_map(db, file);
             known_parts(db, file, declared, |ty| resolved(&imports, ty))
         }
-        None => crate::expression_types::inferred_property_type(db, member),
+        None => vlie_ide_core::expression_types::inferred_property_type(db, member),
     }
 }
 
@@ -432,7 +432,7 @@ fn property_type<'db>(
         );
         return (!ty.has_error(db) && !ty.has_type_param(db)).then_some(ty);
     }
-    let written = crate::render::source_return_type(db, view, member)?;
+    let written = vlie_ide_view::render::source_return_type(db, view, member)?;
     let holder = std::iter::once(on)
         .chain(
             vlie_inference_bodies::parameterized_supertypes(db, view, on)

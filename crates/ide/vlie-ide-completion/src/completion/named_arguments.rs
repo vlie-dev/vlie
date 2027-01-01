@@ -59,8 +59,8 @@ pub(super) fn items(
     let mut seen = FxHashSet::default();
     let mut out = Vec::new();
     for ((member, open), named) in members.into_iter().zip(open).zip(named) {
-        let mut params = crate::signature::call_parameters(db, access.view, member, true).1;
-        crate::signature::take_kotlin_names(&mut params, &named.unwrap_or_default());
+        let mut params = vlie_ide_view::render::call_parameters(db, access.view, member, true).1;
+        vlie_ide_view::render::take_kotlin_names(&mut params, &named.unwrap_or_default());
         let texts = parameter_texts(db, access.view, member, &params, true);
         for index in open {
             let (Some((Some(name), _)), Some(declared)) = (params.get(index), texts.get(index))

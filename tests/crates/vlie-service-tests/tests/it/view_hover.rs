@@ -40,7 +40,7 @@ fn kotlin_library_hover_and_signature_help_show_platform_types() {
     let hovered = hover(db.db(), file, TextSize::from(start + 1)).unwrap();
     let expected = "fun put(String!, Int): Unit";
     assert!(hovered.markdown.contains(expected), "{}", hovered.markdown);
-    let help = vlie_ide_view::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
+    let help = vlie_ide_signature::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
     assert_eq!(help.signatures[0].label, expected);
 }
 
@@ -153,7 +153,7 @@ fn kotlin_hover_and_signature_help_preserve_java_void_and_platform_substitution(
         let start = text.find(name).unwrap();
         let result = hover(db.db(), file, TextSize::from(start as u32 + 1)).unwrap();
         assert!(result.markdown.contains(declaration), "{}", result.markdown);
-        let help = vlie_ide_view::signature_help(
+        let help = vlie_ide_signature::signature_help(
             db.db(),
             file,
             TextSize::from((start + name.len() + 1) as u32),

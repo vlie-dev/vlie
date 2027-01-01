@@ -466,7 +466,7 @@ impl<'db> Hinter<'_, 'db> {
             if literals.is_empty() {
                 continue;
             }
-            let Some(member) = crate::signature::call_member(&inference, expr) else {
+            let Some(member) = vlie_ide_core::callables::call_member(&inference, expr) else {
                 continue;
             };
             let decl = crate::navigation::type_decl(self.db, view, member.owner);

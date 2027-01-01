@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Read-only IDE views: library documents, rendering, hover, signature help,
+//! Read-only IDE views: library documents, rendering, hover,
 //! inlay hints, inline values, code lenses, colors,
 //! and navigation targets.
 
@@ -18,13 +18,12 @@ pub mod library;
 pub mod navigation_ext;
 pub mod render;
 pub mod sig_helpers;
-pub mod signature;
 pub mod structure_links;
 pub mod target;
 
 use vlie_ide_core::{
-    access, callables, cursor_scope, declarations, document, expression_types, implementation,
-    range_tree, references, semantic, spelling, symbol, type_text,
+    callables, declarations, document, implementation,
+    range_tree, references, semantic, symbol, type_text,
 };
 
 /// Internal structure bridge combining `vlie_ide_core::structure` with
@@ -58,7 +57,6 @@ pub use navigation_ext::{
     Call, callable_item, declaration, definition, destination, incoming_calls, library_moniker,
     outgoing_calls, type_definition, type_item,
 };
-pub use signature::{Signature, SignatureHelp, signature_help};
 pub use vlie_ide_core::navigation::Destination;
 pub use vlie_ide_core::structure::SymbolKind;
 

@@ -23,7 +23,7 @@ use fix_api as fixes;
 use vlie_ide_core::{
     access, cursor_scope, document, identifier as rename, implementation, references, symbol,
 };
-use vlie_ide_view::{library, render, signature};
+use vlie_ide_view::{library, render};
 use vlie_ide_symbol_search::workspace_symbols;
 
 /// Internal navigation bridge combining core and library-aware destinations.

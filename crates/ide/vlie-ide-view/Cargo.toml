@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Read-only IDE views — library documents, rendering, hover, signature help, inlay hints, inline values, code lenses, colors, navigation targets for the Vlie platform"
+description = "Read-only IDE views — library documents, rendering, hover, inlay hints, inline values, code lenses, colors, navigation targets for the Vlie platform"
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

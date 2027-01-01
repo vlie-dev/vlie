@@ -4,7 +4,11 @@
 use std::io::Write as _;
 use std::path::Path;
 
-use super::*;
+use smol_str::SmolStr;
+use vlie_core::Language;
+use vlie_declaration_index::ClassViewKey;
+use vlie_hir_queries::DefKind;
+use vlie_ide_view::library::{class_stub, library_documentation, type_in_archive};
 use rowan::TextSize;
 use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
@@ -24,11 +28,11 @@ fn archive_entries(path: &Path, entries: &[(&str, &[u8])]) {
 
 fn check(db: &TestDb, file: vlie_salsa::SourceFile, text: &str, name: &str, expected: &str) {
     let offset = text.find(name).unwrap() + 1;
-    let hover = crate::hover::hover(db.db(), file, TextSize::from(offset as u32)).unwrap();
+    let hover = vlie_ide_view::hover::hover(db.db(), file, TextSize::from(offset as u32)).unwrap();
     assert!(hover.markdown.contains(expected), "{hover:?}");
     let offset = text.find(name).unwrap() + name.len() + 1;
     let help =
-        crate::signature::signature_help(db.db(), file, TextSize::from(offset as u32)).unwrap();
+        vlie_ide_signature::signature_help(db.db(), file, TextSize::from(offset as u32)).unwrap();
     assert_eq!(
         help.signatures[help.active_signature]
             .documentation
@@ -47,12 +51,12 @@ fn library_hover_and_signature_share_attached_javadoc() {
     let (db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, Some(&source));
     check(&db, file, text, "put", "Stores the key.");
     let at = TextSize::from((text.find("put").unwrap() + 1) as u32);
-    let destinations = crate::definition(db.db(), file, at);
-    let Some(crate::Destination::Library(location)) = destinations.first() else {
+    let destinations = vlie_ide_view::definition(db.db(), file, at);
+    let Some(vlie_ide_view::Destination::Library(location)) = destinations.first() else {
         panic!("expected a library destination: {destinations:?}");
     };
     let hover =
-        super::super::library_hover(db.db(), &location.document, location.focus_range.start())
+        vlie_ide_view::library::library_hover(db.db(), &location.document, location.focus_range.start())
             .unwrap();
     assert!(hover.markdown.contains("Stores the key."), "{hover:?}");
 }
@@ -70,11 +74,11 @@ fn equal_arity_overloads_get_their_own_docs() {
             "/** String overload. */ public abstract void take(String",
         );
     let (db, file, _dir) = vlie_service_tests::test_jar::nameless_box(text, Some(&source));
-    let document = super::super::library_document(db.db(), 0, "p.Box").unwrap();
+    let document = vlie_ide_view::library::library_document(db.db(), 0, "p.Box").unwrap();
     let at = document.text.find("take(String").unwrap() + 1;
-    let hover = super::super::library_hover(db.db(), &document, TextSize::from(at as u32)).unwrap();
+    let hover = vlie_ide_view::library::library_hover(db.db(), &document, TextSize::from(at as u32)).unwrap();
     assert!(hover.markdown.contains("String overload."), "{hover:?}");
-    let help = crate::signature::signature_help(
+    let help = vlie_ide_signature::signature_help(
         db.db(),
         file,
         TextSize::from((text.find("take(").unwrap() + 5) as u32),
@@ -161,7 +165,7 @@ fn a_jdk_8_src_zip_documents_a_platform_method() {
 fn kotlin_facade_reads_source_file_and_attachment_changes() {
     let dir = tempfile::tempdir().unwrap();
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
+        .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     let text = "fun f() = emptyList<String>()";
     let mut db = TestDb::new();
     let file = db.add_file_lang(text, Language::Kotlin).0;
@@ -179,9 +183,9 @@ fn kotlin_facade_reads_source_file_and_attachment_changes() {
         let entry = JarEntry::new(jar.clone(), [29; 16]).with_sources(Some(sources));
         let cp = ClasspathInput::new(db.db(), vec![entry].into());
         db.db_mut().set_classpath(cp);
-        let hover = crate::hover::hover(db.db(), file, TextSize::from(12)).unwrap();
+        let hover = vlie_ide_view::hover::hover(db.db(), file, TextSize::from(12)).unwrap();
         assert!(hover.markdown.contains(expected), "{hover:?}");
-        let help = crate::signature::signature_help(
+        let help = vlie_ide_signature::signature_help(
             db.db(),
             file,
             TextSize::from((text.len() - 1) as u32),
@@ -198,13 +202,13 @@ fn kotlin_facade_reads_source_file_and_attachment_changes() {
 
 const KOTLIN_SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../tests/crates/vlie-service-tests/tests/fixtures/DocumentedLibrary.kt"
+    "/tests/fixtures/DocumentedLibrary.kt"
 ));
 
 fn kotlin_library_entry(sources: Option<std::path::PathBuf>) -> JarEntry {
     // Compiled from DocumentedLibrary.kt with kotlinc 2.4.20.
     let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-service-tests/tests/fixtures/documented-library.jar");
+        .join("tests/fixtures/documented-library.jar");
     let hash = *vlie_runtime::hash_archive(&jar).unwrap().as_bytes();
     JarEntry::new(jar, hash).with_sources(sources)
 }
@@ -218,7 +222,7 @@ fn kotlin_db(
     let file = db.add_file_lang(text, language).0;
     db.seal_workspace();
     let stdlib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
+        .join("../vlie-binary-library-tests/tests/fixtures/stdlib-slice.jar");
     let hash = *vlie_runtime::hash_archive(&stdlib).unwrap().as_bytes();
     let cp = ClasspathInput::new(
         db.db(),
@@ -234,14 +238,14 @@ fn rendered_kotlin_definition_preserves_jvm_parameters() {
     let (db, file) = kotlin_db(text, Language::Java, None);
     for name in ["pause", "decorate"] {
         let at = TextSize::from((text.find(name).unwrap() + 1) as u32);
-        let found = crate::definition(db.db(), file, at);
-        let Some(crate::Destination::Library(location)) = found.first() else {
+        let found = vlie_ide_view::definition(db.db(), file, at);
+        let Some(vlie_ide_view::Destination::Library(location)) = found.first() else {
             panic!("{name}: {found:?}");
         };
         assert!(!location.document.from_source);
         assert_eq!(&location.document.text[location.focus_range], name);
         let hover =
-            super::super::library_hover(db.db(), &location.document, location.focus_range.start());
+            vlie_ide_view::library::library_hover(db.db(), &location.document, location.focus_range.start());
         assert!(hover.is_some(), "{name}: {hover:?}");
     }
 }
@@ -258,7 +262,7 @@ fn kotlin_constructor_signatures_and_java_accessors_show_kdoc() {
     let text = "import documented.Library\nfun f() = Library(1)";
     let (db, file) = kotlin_db(text, Language::Kotlin, Some(sources.clone()));
     let at = text.rfind("Library(").unwrap() + "Library(".len();
-    let help = crate::signature::signature_help(db.db(), file, TextSize::from(at as u32)).unwrap();
+    let help = vlie_ide_signature::signature_help(db.db(), file, TextSize::from(at as u32)).unwrap();
     assert_eq!(help.signatures.len(), 2);
     for signature in help.signatures {
         let expected = if signature.label.contains("Int") {
@@ -305,9 +309,9 @@ fn kotlin_source_metadata_matches_overloads_constructors_and_properties() {
     );
     let text = "import documented.jvmValue\nfun f() = jvmValue()";
     let at = text.rfind("jvmValue").unwrap();
-    let hover = crate::hover::hover(db.db(), file, TextSize::from((at + 1) as u32)).unwrap();
+    let hover = vlie_ide_view::hover::hover(db.db(), file, TextSize::from((at + 1) as u32)).unwrap();
     assert!(hover.markdown.contains("JVM-root function."), "{hover:?}");
-    let help = crate::signature::signature_help(
+    let help = vlie_ide_signature::signature_help(
         db.db(),
         file,
         TextSize::from((at + "jvmValue(".len()) as u32),
@@ -390,7 +394,7 @@ fn kotlin_source_metadata_matches_overloads_constructors_and_properties() {
         ),
     ] {
         let path: Vec<SmolStr> = class.split('$').map(SmolStr::new).collect();
-        let owner = super::super::type_in_archive(db.db(), 0, "documented", &path).unwrap();
+        let owner = type_in_archive(db.db(), 0, "documented", &path).unwrap();
         let stub = class_stub(
             db.db(),
             0,
@@ -418,7 +422,7 @@ fn kotlin_source_metadata_matches_overloads_constructors_and_properties() {
             Some(expected),
             "{class}.{name}{descriptor}: {member:?}"
         );
-        let completion = crate::hover::symbol_documentation(
+        let completion = vlie_ide_view::hover::symbol_documentation(
             db.db(),
             ClassViewKey::POOL,
             &symbol,

@@ -130,7 +130,7 @@ impl Declared {
         {
             return Some(declared);
         }
-        let types = crate::signature::call_parameters(db, access.view, member, false).1;
+        let types = vlie_ide_view::render::call_parameters(db, access.view, member, false).1;
         // A method kotlinc compiled takes the context parameters and the
         // receiver first. Only the metadata always names the parameters.
         let leading = decl.kotlin_context_parameter_types(member.index).len()

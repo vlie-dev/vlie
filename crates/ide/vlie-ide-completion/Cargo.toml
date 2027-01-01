@@ -20,6 +20,7 @@ vlie-runtime = { path = "../../base/vlie-runtime" }
 tracing = { workspace = true }
 vlie-ide-core = { path = "../vlie-ide-core" }
 vlie-ide-view = { path = "../vlie-ide-view" }
+vlie-ide-signature = { path = "../vlie-ide-signature" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }

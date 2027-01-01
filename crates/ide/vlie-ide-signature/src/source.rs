@@ -23,7 +23,7 @@ use vlie_syntax_kind::SyntaxKind;
 
 use super::arguments::{Arguments, Lambda, Parameters};
 use super::{Overload, SignatureHelp, help, render_signature};
-use crate::render::{TypeArguments, array_element};
+use vlie_ide_view::render::{TypeArguments, array_element};
 
 /// Whom a call names, as far as its syntax tells.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,7 +149,7 @@ fn callee(arguments: &SyntaxNode) -> Option<(SmolStr, Callee)> {
     if name.text().ends_with('>') {
         let type_arguments = name
             .parent_ancestors()
-            .find(|node| crate::navigation::is_type_arguments(node.kind()))?;
+            .find(|node| vlie_ide_core::navigation::is_type_arguments(node.kind()))?;
         name = previous(&type_arguments.first_token()?)?;
     }
     if name.kind() != SyntaxKind::IDENT {
@@ -159,7 +159,7 @@ fn callee(arguments: &SyntaxNode) -> Option<(SmolStr, Callee)> {
     if arguments.parent()?.kind() == SyntaxKind::NEW_EXPR {
         return Some((text.clone(), Callee::Constructor(text)));
     }
-    let enclosing = crate::navigation::enclosing_class_path(&name);
+    let enclosing = vlie_ide_core::navigation::enclosing_class_path(&name);
     let Some(separator) = previous(&name).filter(|t| matches!(t.text(), "." | "?." | "::")) else {
         return Some((text, Callee::Unqualified(enclosing)));
     };
