@@ -32,3 +32,6 @@ mod class_file_reads;
 mod library_index_queries;
 mod library_directory_indexes;
 mod library_prefetch;
+mod kotlin_builtins_public;
+mod kotlin_metadata_public;
+mod kotlin_relocated_classes;

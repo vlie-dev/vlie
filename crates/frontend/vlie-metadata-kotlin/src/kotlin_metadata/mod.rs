@@ -485,16 +485,6 @@ pub(crate) fn class_info_from_decoded(decoded: &mut DecodedClass) -> KotlinClass
 }
 
 /// Read `@Metadata` into `stub`: the class-level Kotlin facts, and each
-/// Kotlin declaration attached to the JVM members it compiles to. Metadata
-/// that fails to decode leaves the members as the class file gave them.
-#[cfg(test)]
-pub(crate) fn enrich_class_stub_with_kotlin_metadata(
-    stub: &mut ClassStub,
-    meta: MetadataAnnotation,
-) {
-    enrich_class_stub_with_kotlin_metadata_with_discarded(stub, meta, &[]);
-}
-
 /// Read `@Metadata` into `stub`, also passing the JVM methods the structural
 /// class-file reader discarded (`ACC_SYNTHETIC` or `ACC_BRIDGE`) so
 /// reconciliation never pairs their metadata onto a visible sibling or
