@@ -318,7 +318,9 @@ jobs:
   build:
     name: Build instrumented tests
     needs: plan
-    if: !inputs.collect-only && needs.plan.outputs.hit != 'true'
+    if: >-
+      ${{ (!inputs.collect-only && needs.plan.outputs.hit != 'true') ||
+          (inputs.fill-cache && github.ref == 'refs/heads/main' && needs.plan.outputs.hit == 'true') }}
     outputs:
       jobs: ${{ steps.build.outputs.jobs }}
       tree: ${{ steps.build.outputs.tree }}
@@ -354,14 +356,21 @@ jobs:
             coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Download the Rust packages
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
+      - name: Warm the instrumented compiler cache for the reused test run
+        if: needs.plan.outputs.hit == 'true' && steps.compiler-cache.outputs.cache-hit != 'true'
+        run: >-
+          mise run ci:coverage build --warm-only --plan "$RUNNER_TEMP/plan.json"
+          --out "$RUNNER_TEMP/coverage-build"
       - name: Build instrumented tests and name the subject jobs
         id: build
+        if: needs.plan.outputs.hit != 'true'
         run: >-
           mise run ci:coverage build --mode "$MODE" --plan "$RUNNER_TEMP/plan.json"
           --out "$RUNNER_TEMP/coverage-build"
         env:
           MODE: ${{ inputs.mode }}
       - name: Upload the exact test plan
+        if: needs.plan.outputs.hit != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-plan
@@ -370,6 +379,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Upload the executable archives of the subject jobs
+        if: needs.plan.outputs.hit != 'true'
         uses: ./.github/actions/upload-files
         with:
           directory: ${{ runner.temp }}/coverage-build

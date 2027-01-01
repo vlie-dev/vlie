@@ -69,6 +69,9 @@ pub struct BuildArgs {
     /// Plan the required test run from the actual archived tests.
     #[arg(long)]
     mode: Option<Mode>,
+    /// Precompile the workspace without archiving or running tests.
+    #[arg(long)]
+    warm_only: bool,
     /// Directory for the instrumented archive and its supporting programs.
     #[arg(long)]
     out: PathBuf,
@@ -90,6 +93,7 @@ pub fn build(args: &BuildArgs) -> Result<()> {
     let mut command = cargo();
     command.args(["test", "--locked", "--workspace", "--no-run", "--message-format=json-render-diagnostics"]);
     let output = captured(command, "building the instrumented workspace")?;
+    if args.warm_only { return Ok(()); }
     let mut built = Built::parse(&output)?;
     let mut list_command = cargo();
     list_command.args(["nextest", "list", "--locked", "--workspace", "--message-format", "json"]);
@@ -234,7 +238,7 @@ fn clean(root: &Path) -> Result<()> {
 fn report(root: &Path, counted: &Counted, scratch: &Path, archive: Option<&Path>, objects: &[PathBuf]) -> Result<Files> {
     for (format, file) in [("--json", "export.json"), ("--lcov", "export.lcov")] {
         let mut command = llvm_cov(root);
-        command.args(["report", "--locked", "--workspace", "--remap-path-prefix", format, "--output-path"]);
+        command.args(["report", "--locked", "--workspace", "--remap-path-prefix", "--no-default-ignore-filename-regex", format, "--output-path"]);
         command.arg(scratch.join(file));
         if let Some(archive) = archive {
             command.arg("--nextest-archive-file").arg(archive);

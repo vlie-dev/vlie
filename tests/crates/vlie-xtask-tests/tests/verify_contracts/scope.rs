@@ -157,7 +157,7 @@ fn maps_grouped_requirements_edit_to_meta_testsuite() {
 #[test]
 fn a_root_dependency_edit_tests_everything_in_every_tier() {
     let graph = sample_graph();
-    for path in ["Cargo.toml", "Cargo.lock"] {
+    for path in ["Cargo.toml", "Cargo.lock", ".config/test-jobs.toml", ".config/coverage.toml"] {
         let mut scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
         assert!(scope.run_all_crates && scope.run_all_diagnostics && scope.run_layers);
         assert_eq!(scope.affected_crates, graph.all_packages);

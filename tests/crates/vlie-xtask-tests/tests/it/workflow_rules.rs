@@ -228,6 +228,7 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             &[
                 "binary-",
                 "coverage-part-",
+                "${{ matrix.part }}",
                 "coverage-plan",
                 "build-info",
                 "debug-binaries",
@@ -296,7 +297,7 @@ fn an_upload_replaces_its_artifact_and_says_how_long_it_is_kept() -> Result<()> 
         }
         problems
     })?;
-    // The action that uploads the test archives, one for each crate.
+    // The action that uploads the instrumented archives of the test subjects.
     let upload = ".github/actions/upload-files/upload.mjs";
     let upload = fs::read_to_string(repo_root()?.join(upload))?;
     assert!(upload.contains("retentionDays: 1 "), "{upload}");
@@ -846,10 +847,10 @@ fn the_run_reports_download_the_coverage_reports_by_name() -> Result<()> {
     Ok(())
 }
 
-/// The coverage jobs run beside the required check, and the instrumented build
-/// stays on the runner: only the plan, the parts and the reports are uploaded.
+/// The report is advisory; the required verdict runs the shared instrumented
+/// archives. Both consume exactly the same test results.
 #[test]
-fn coverage_holds_up_no_merge_and_uploads_no_binary() -> Result<()> {
+fn coverage_report_is_advisory_and_the_verdict_uses_shared_archives() -> Result<()> {
     let definitions = definitions()?;
     let find = |path: &str| {
         definitions
@@ -863,7 +864,23 @@ fn coverage_holds_up_no_merge_and_uploads_no_binary() -> Result<()> {
         !required.iter().any(|job| job == "coverage"),
         "{required:?}"
     );
-    let uploads: BTreeSet<_> = find("workflows/coverage.yml")?
+    assert!(required.iter().any(|job| job == "build-and-test"));
+    let tests = &find("workflows/build-and-test.yml")?.value["jobs"]["instrumented"];
+    assert_eq!(tests["uses"], "./.github/workflows/coverage.yml");
+    assert_eq!(tests["with"]["measure-only"], true);
+    let coverage = find("workflows/coverage.yml")?;
+    let report = &coverage.value["jobs"]["report"];
+    assert_eq!(report["outputs"]["check"], "${{ steps.compare.outputs.coverage_check }}");
+    assert_eq!(report["outputs"]["status"], "${{ steps.compare.outputs.coverage_status }}");
+    let result = &coverage.value["jobs"]["coverage-result"];
+    assert_eq!(result["needs"], "report");
+    assert_eq!(result["name"], "${{ needs.report.outputs.check || 'Coverage: not comparable' }}");
+    assert!(result["if"].as_str().context("coverage result condition")?.contains("!inputs.measure-only"));
+    assert!(coverage.steps().iter().any(|step| {
+        step.text("uses") == "./.github/actions/upload-files"
+            && step.value["with"]["directory"] == "${{ runner.temp }}/coverage-build"
+    }));
+    let uploads: BTreeSet<_> = coverage
         .steps()
         .iter()
         .filter(|step| step.uses("actions/upload-artifact"))

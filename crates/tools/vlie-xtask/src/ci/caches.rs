@@ -28,9 +28,8 @@ pub const MAIN: &str = "refs/heads/main";
 pub const FAMILIES: &[(&str, usize)] = &[
     // The compiler cache of the debug build holds what the ones before did.
     ("debug-sccache-v1-", 1),
-    // The compiler caches of the instrumented builds.
-    ("coverage-sccache-v1-unit-", 1),
-    ("coverage-sccache-v1-gold-", 1),
+    // The one shared instrumented build holds all test packages.
+    ("coverage-sccache-v2-shared-", 1),
     // Each system keeps its own binary. The one of Linux, which every pull
     // request needs, is saved before those that only run at night.
     ("xtask-v1-Linux-ARM64-", 1),

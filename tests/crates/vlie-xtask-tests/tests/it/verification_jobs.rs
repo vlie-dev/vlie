@@ -305,6 +305,7 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
     let mut config = "[[gold]]\nname = 'language'\ndiagnostics = [0, 8]\n".to_owned();
     for name in &graph.all_packages { config.push_str(&format!("[[group]]\nname = {name:?}\npackages = [{name:?}]\n")); }
     write(".config/test-jobs.toml", &config);
+    write(".config/coverage.toml", "exclude = []\n");
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
             .args([
@@ -379,6 +380,8 @@ fn dependency_changes_follow_transitive_test_consumers_and_root_fallback() {
     for (file, text) in [
         ("Cargo.toml", format!("{manifest}\n# changed\n")),
         ("Cargo.lock", "version = 4\n# changed\n".to_owned()),
+        (".config/test-jobs.toml", format!("{config}\n# subject selection changed\n")),
+        (".config/coverage.toml", "exclude = []\n# source counting changed\n".to_owned()),
     ] {
         let (crates, fixtures, layers) = selected(file, &text);
         assert_eq!(crates, graph.all_packages, "{file}");

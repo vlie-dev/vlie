@@ -465,6 +465,8 @@ impl ChangeScope {
                 "Cargo.toml"
                     | "Cargo.lock"
                     | ".config/nextest.toml"
+                    | ".config/test-jobs.toml"
+                    | ".config/coverage.toml"
                     | ".cargo/config.toml"
                     | "rust-toolchain.toml"
             ) {
