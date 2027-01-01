@@ -3,7 +3,7 @@
 
 //! `cargo xtask oracle --kotlin-testdata`: compare `vlie check` with `kotlinc`
 //! on the Kotlin repository's `compiler/testData/diagnostics` suite (REQ-9707,
-//! REQ-9713, ADR-0861).
+//! REQ-6044, ADR-0861).
 //!
 //! Each test file is parsed through [`vlie_fixtures::parse_kotlin_testdata`],
 //! which strips `<!NAME!>` diagnostic markers, splits `// FILE:` and

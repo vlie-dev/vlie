@@ -1,6 +1,6 @@
 # Runs `vlie-oracle` against the upstream compiler diagnostic tests, downloaded on
 # demand: OpenJDK's `javac` examples, and Kotlin's
-# `compiler/testData/diagnostics`, pure Kotlin and mixed with Java (REQ-9713).
+# `compiler/testData/diagnostics`, pure Kotlin and mixed with Java (REQ-6044).
 name: "Test: Compiler oracle"
 
 on:

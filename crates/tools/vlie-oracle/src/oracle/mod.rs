@@ -124,7 +124,7 @@ pub struct OracleArgs {
     /// Treat the inputs as Kotlin compiler diagnostic tests: strip their
     /// `<!NAME!>` markers, split `// FILE:` / `// MODULE:` bundles (including
     /// mixed `.kt` and `.java` tests), and honor compiler directives
-    /// (REQ-9707, REQ-9713).
+    /// (REQ-9707, REQ-6044).
     #[arg(long)]
     kotlin_testdata: bool,
     /// Which subset of `--kotlin-testdata` tests to run: `all`, `kotlin`

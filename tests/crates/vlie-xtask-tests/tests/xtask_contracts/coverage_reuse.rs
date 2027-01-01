@@ -132,6 +132,17 @@ mod cases {
         assert!(!unfinished(ended));
     }
 
+    fn gold_inventory() -> BTreeMap<String, BTreeSet<String>> {
+        ["all", "kind:diagnostics", "language:java"]
+            .into_iter()
+            .map(|division| {
+                (division.to_owned(), BTreeSet::from([
+                    "diagnostics:java:tests/diagnostics/java/Example.java".to_owned(),
+                ]))
+            })
+            .collect()
+    }
+
     /// A checkout with a crate and a tool crate, and whole reports of it.
     fn reports() -> (tempfile::TempDir, Plan, Counted, PathBuf) {
         let checkout = tempfile::tempdir().expect("a folder");
@@ -195,6 +206,10 @@ mod cases {
             };
             BTreeMap::from([(name.to_owned(), report)])
         };
+        let gold_slice = || Slice {
+            total: figures,
+            crates: BTreeMap::from([("a".to_owned(), krate("a"))]),
+        };
         let report = Report {
             schema: vlie_xtask::ci::coverage::combine::SCHEMA,
             commit: "c".to_owned(),
@@ -206,15 +221,14 @@ mod cases {
                 test_crates: unit("t"),
             },
             gold: Some(Gold {
-                all: Slice {
-                    total: figures,
-                    crates: BTreeMap::from([("a".to_owned(), krate("a"))]),
-                },
+                all: gold_slice(),
+                kinds: BTreeMap::from([("diagnostics".to_owned(), gold_slice())]),
+                languages: BTreeMap::from([("java".to_owned(), gold_slice())]),
                 ..Gold::default()
             }),
             integration_tests: BTreeMap::new(),
             comparison_crates: BTreeMap::new(),
-            gold_inputs: BTreeMap::new(),
+            gold_inputs: gold_inventory(),
         };
         let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage.clone())]);
         let merged = Merged {
@@ -230,14 +244,14 @@ mod cases {
     #[test]
     fn whole_reports_of_the_content_are_restored() {
         let (_checkout, mut plan, counted, out) = reports();
-        ensure_restorable(&out, &plan, &counted).expect("whole");
+        ensure_restorable(&out, &plan, &counted, &gold_inventory()).expect("whole");
         assert!(
             render::page(&out)
                 .expect("a page")
                 .contains("## Test coverage")
         );
         plan.tree = "other".to_owned();
-        assert!(ensure_restorable(&out, &plan, &counted).is_err());
+        assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
     }
 
     #[test]
@@ -255,11 +269,11 @@ mod cases {
         ] {
             let (_checkout, plan, counted, out) = reports();
             std::fs::remove_file(out.join(name)).expect(name);
-            assert!(ensure_restorable(&out, &plan, &counted).is_err(), "{name}");
+            assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err(), "{name}");
         }
         let (_checkout, plan, counted, out) = reports();
         std::fs::write(out.join("unit.lcov"), "SF:other.rs\n").expect("a file");
-        assert!(ensure_restorable(&out, &plan, &counted).is_err());
+        assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
         // Reports of the changed crates alone, and without the gold report.
         let partial: [fn(&mut Report); 2] = [
             |report| report.mode = Mode::Changed,
@@ -271,7 +285,7 @@ mod cases {
             change(&mut report);
             let text = serde_json::to_string(&report).expect("JSON");
             std::fs::write(out.join("report.json"), text).expect("a file");
-            let error = ensure_restorable(&out, &plan, &counted).expect_err("a part");
+            let error = ensure_restorable(&out, &plan, &counted, &gold_inventory()).expect_err("a part");
             assert!(error.to_string().contains("of a part"), "{error}");
         }
         let (_checkout, plan, counted, out) = reports();
@@ -280,7 +294,13 @@ mod cases {
         report.gold = Some(Gold::default());
         let text = serde_json::to_string(&report).expect("JSON");
         std::fs::write(out.join("report.json"), text).expect("a file");
-        assert!(ensure_restorable(&out, &plan, &counted).is_err());
+        assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
+
+        let (_checkout, plan, counted, out) = reports();
+        let mut report = read_report(&out).expect("read").expect("a report");
+        report.gold_inputs.clear();
+        std::fs::write(out.join("report.json"), serde_json::to_string(&report).unwrap()).unwrap();
+        assert!(ensure_restorable(&out, &plan, &counted, &gold_inventory()).is_err());
     }
 
     /// An older commit that finished later, and a newer one than the parent,
