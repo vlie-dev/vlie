@@ -434,28 +434,6 @@ mod tests {
         assert_eq!(dacl, "D:P(A;;GA;;;S-1-5-21-1-2-3-1000)");
     }
 
-    /// REQ-0770: the lock and the log lie in a directory no other user can write to, also when it
-    /// is made in a place whose permissions it would inherit.
-    #[test]
-    fn the_run_directory_is_private_and_one_open_to_others_is_refused() {
-        let parent = tempfile::tempdir().unwrap();
-        let address = Address::in_directory("private", parent.path()).unwrap();
-        address.create_run_dir().unwrap();
-        // One that is there already passes too.
-        address.create_run_dir().unwrap();
-        assert!(address.file("lock").starts_with(address.run_dir()));
-
-        // Everyone, by SID, because account names are translated.
-        let opened = std::process::Command::new("icacls")
-            .arg(address.run_dir())
-            .args(["/grant", "*S-1-1-0:(OI)(CI)M"])
-            .output()
-            .unwrap();
-        assert!(opened.status.success(), "{opened:?}");
-        let error = address.create_run_dir().unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-    }
-
     /// REQ-0770: what already lies at the platform's place is held to the same.
     #[test]
     fn the_platforms_run_directory_is_the_profiles_and_private() {

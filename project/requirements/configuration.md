@@ -46,7 +46,7 @@ disabled, no overrides, latest language versions) and report no error.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/counters.rs,
-  crates/base/vlie-config/src/lib.rs,
+  tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   crates/workspace/vlie-project-model/src/config.rs,
   crates/workspace/vlie-project-model/src/config/compiler.rs,
@@ -279,7 +279,7 @@ on a newer version.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-config/src/lib.rs,
+- tests: [tests/crates/vlie-config-tests/tests/it/configuration.rs,
   crates/base/vlie-core/src/user_config_path.rs,
   crates/app/vlie-lsp/src/formatting.rs,
   crates/workspace/vlie-project-model/src/config.rs,

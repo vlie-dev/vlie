@@ -617,7 +617,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/base/vlie-ipc/src/jsonrpc/envelope.rs,
+- tests: [tests/crates/vlie-ipc-tests/tests/it/jsonrpc_envelope.rs,
+  tests/crates/vlie-ipc-tests/tests/it/jsonrpc_frame.rs,
   crates/base/vlie-ipc/src/jsonrpc/frame.rs,
   crates/app/vlie-lsp/src/wire_tests/lifecycle_tests.rs,
   crates/app/vlie-lsp-protocol/src/router/uinteger.rs,

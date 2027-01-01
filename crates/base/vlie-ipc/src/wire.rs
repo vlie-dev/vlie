@@ -324,57 +324,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancellation_has_a_big_endian_length_prefix() {
-        let (local, mut peer) = duplex(16);
-        let mut frames = framed(local);
-        send(&mut frames, &Message::Cancel { id: 8 }).await.unwrap();
-        let mut bytes = [0; 6];
-        peer.read_exact(&mut bytes).await.unwrap();
-        assert_eq!(bytes, [0, 0, 0, 2, 2, 8]);
-    }
-
-    #[tokio::test]
-    async fn hello_limit_is_enforced_before_admission() {
-        let versions = VersionRange { min: 9, max: 9 };
-        let expected = Expected {
-            build_id: None,
-            token: None,
-            versions,
-        };
-        for size in [MAX_HELLO, MAX_HELLO + 1] {
-            let base = Hello::new(&"x".repeat(MAX_HELLO - 16), versions, "");
-            let extra = size - postcard::to_allocvec(&base).unwrap().len();
-            let hello = Hello::new(&"x".repeat(base.build_id.len() + extra), versions, "");
-            assert_eq!(postcard::to_allocvec(&hello).unwrap().len(), size);
-            let (local, peer) = duplex(MAX_HELLO * 3);
-            let following = Message::Response {
-                id: 8,
-                payload: vec![0; MAX_HELLO],
-            };
-            let client = async {
-                let mut frames = framed(peer);
-                send(&mut frames, &hello).await.unwrap();
-                // The following frame may already be buffered before admission.
-                send(&mut frames, &following).await.unwrap();
-                receive::<Handshake, _>(&mut frames).await
-            };
-            let server = async {
-                let mut channel = Channel::accept(Box::new(local), &expected).await?;
-                assert_eq!(channel.receive().await?, Some(following.clone()));
-                Ok::<_, Error>(())
-            };
-            let (client, server) = tokio::join!(client, server);
-            if size == MAX_HELLO {
-                assert_eq!(client.unwrap(), Some(Handshake::Accept(9)));
-                server.unwrap();
-            } else {
-                assert!(matches!(server, Err(Error::Io(_))));
-                assert!(matches!(client, Err(_) | Ok(None)));
-            }
-        }
-    }
-
-    #[tokio::test]
     async fn clients_bound_both_handshake_frames() {
         use futures_util::poll;
         use std::{pin::pin, task::Poll};
@@ -435,25 +384,6 @@ mod tests {
             assert_eq!(channel.receive().await.unwrap(), Some(message.clone()));
         };
         tokio::join!(client, server);
-    }
-
-    #[tokio::test]
-    async fn rejects_oversized_truncated_and_trailing_frames() {
-        let cases: &[(&str, &[u8])] = &[
-            ("oversized", &[0, 128, 0, 1]),
-            ("truncated", &[0, 0, 0, 2, 2]),
-            ("trailing", &[0, 0, 0, 3, 2, 8, 0]),
-        ];
-        for (case, input) in cases {
-            let (local, mut peer) = duplex(16);
-            peer.write_all(input).await.unwrap();
-            drop(peer);
-            let result = receive::<Message, _>(&mut framed(local)).await;
-            match *case {
-                "trailing" => assert!(matches!(result, Err(Error::InvalidFrame)), "{case}"),
-                _ => assert!(matches!(result, Err(Error::Io(_))), "{case}"),
-            }
-        }
     }
 
     /// Any local process may connect, so any bytes at all are messages, then
