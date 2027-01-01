@@ -5038,12 +5038,14 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-inference-bodies",
  "vlie-item-tree",
+ "vlie-library-index",
  "vlie-name-completion",
  "vlie-name-resolution",
  "vlie-parse-queries",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-syntax-kind",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
 ]
@@ -8927,7 +8929,10 @@ dependencies = [
  "url",
  "vlie-test-support",
  "vlie-xtask-core",
+ "vlie-xtask-editor-checks",
+ "vlie-xtask-guide",
  "vlie-xtask-release",
+ "vlie-xtask-test-stores",
  "vlie-xtask-verify",
  "which",
  "zip",
@@ -8945,6 +8950,44 @@ dependencies = [
  "tempfile",
  "url",
  "vlie-test-support",
+]
+
+[[package]]
+name = "vlie-xtask-editor-checks"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "base64",
+ "clap",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "url",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "vlie-xtask-test-stores",
+ "which",
+]
+
+[[package]]
+name = "vlie-xtask-guide"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "oneyaml",
+ "pulldown-cmark",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "vlie-test-support",
+ "vlie-xtask-core",
+ "which",
 ]
 
 [[package]]
@@ -8975,6 +9018,20 @@ dependencies = [
  "vlie-xtask-core",
  "which",
  "zip",
+]
+
+[[package]]
+name = "vlie-xtask-test-stores"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "vlie-test-support",
+ "vlie-xtask-core",
 ]
 
 [[package]]

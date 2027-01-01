@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use super::{copy_tree, read};
+use vlie_xtask_core::filesystem::copy_tree;
 use crate::maven_repository::{Installed, Maven, run_offline, warm_cache};
 
 const MODEL_GOALS: &[&str] = &[
@@ -27,7 +27,7 @@ const GOALS: &[&str] = &[
 const BROKEN: &str = "int broken = \"wrong\";";
 const FIXED: &str = "int broken = 1;";
 
-pub(super) fn run(root: &Path, model_project: Option<&Path>) -> Result<()> {
+pub fn run(root: &Path, model_project: Option<&Path>) -> Result<()> {
     let e2e = root.join("editors/vscode/test/e2e");
     let cache_hit = std::env::var("VLIE_E2E_CACHE_HIT").as_deref() == Ok("true");
     let github_env = std::env::var_os("GITHUB_ENV").map(PathBuf::from);
@@ -52,7 +52,7 @@ fn prepare(
     }
     copy_tree(&e2e.join("maven"), &project)?;
     let source = project.join("src/main/java/example/App.java");
-    std::fs::write(&source, read(&source)?.replace(BROKEN, FIXED))
+    std::fs::write(&source, std::fs::read_to_string(&source).with_context(|| format!("reading {}", source.display()))?.replace(BROKEN, FIXED))
         .with_context(|| format!("writing {}", source.display()))?;
     if !cache_hit {
         warm_cache(maven, &project, GOALS)?;

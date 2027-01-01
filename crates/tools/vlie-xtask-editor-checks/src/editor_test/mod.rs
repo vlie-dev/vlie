@@ -12,7 +12,6 @@ mod emacs;
 mod helix;
 mod input_server;
 mod neovim;
-mod prepare;
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -95,7 +94,7 @@ pub fn run(args: EditorTestArgs) -> Result<ExitCode> {
         EditorTestCommand::Emacs(args) => emacs::run_tests(&workspace_root()?, &args),
         EditorTestCommand::Helix(args) => helix::run_tests(&workspace_root()?, &args),
         EditorTestCommand::PrepareE2e { model_project } => {
-            prepare::run(&workspace_root()?, model_project.as_deref())?;
+            vlie_xtask_test_stores::prepare_e2e::run(&workspace_root()?, model_project.as_deref())?;
             Ok(ExitCode::SUCCESS)
         }
         EditorTestCommand::InputServer { report } => {
@@ -210,52 +209,7 @@ pub(crate) fn missing(required: bool, what: &str) -> Result<Outcome> {
     Ok(Outcome::Skipped(format!("{what} is required")))
 }
 
-/// The executable file `name` names in the directories of `PATH`, as a shell
-/// finds it: a file that isn't executable is passed over.
-pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
-    let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
-    find_in(name, &std::env::var_os("PATH")?, &extensions)
-}
-
-fn find_in(name: &str, path: &std::ffi::OsStr, pathext: &str) -> Option<PathBuf> {
-    // Windows runs only the files whose extension `PATHEXT` lists.
-    let extensions: Vec<&str> = if cfg!(windows) {
-        pathext
-            .split(';')
-            .filter(|extension| !extension.is_empty())
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let has_extension = extensions
-        .iter()
-        .any(|extension| name.to_lowercase().ends_with(&extension.to_lowercase()));
-    std::env::split_paths(path).find_map(|directory| {
-        let bare = directory.join(name);
-        if (!cfg!(windows) || has_extension) && is_executable(&bare) {
-            return Some(bare);
-        }
-        extensions
-            .iter()
-            .map(|extension| directory.join(format!("{name}{extension}")))
-            .find(|candidate| is_executable(candidate))
-    })
-}
-
-pub(crate) fn is_executable(path: &Path) -> bool {
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        metadata.is_file()
-    }
-}
+use vlie_xtask_core::process::find_on_path;
 
 /// `PATH` with `directory` in front.
 pub(crate) fn path_with_first(directory: &Path) -> Result<OsString> {
@@ -329,21 +283,7 @@ fn read_all(file: Option<&mut File>) -> Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Copies the directory `from` to `to`, which must not exist yet.
-pub(crate) fn copy_tree(from: &Path, to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
-    for entry in std::fs::read_dir(from).with_context(|| format!("reading {}", from.display()))? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if std::fs::metadata(entry.path())?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)
-                .with_context(|| format!("copying {}", entry.path().display()))?;
-        }
-    }
-    Ok(())
-}
+use vlie_xtask_core::filesystem::copy_tree;
 
 /// The text of `path`, named in the error when it can't be read.
 pub(crate) fn read(path: &Path) -> Result<String> {
@@ -380,24 +320,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(20));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn lookup_passes_over_a_file_that_is_not_executable() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let (plain, runnable) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        for (directory, mode) in [(&plain, 0o644), (&runnable, 0o755)] {
-            let file = directory.path().join("tool");
-            std::fs::write(&file, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
-        }
-        let both = std::env::join_paths([plain.path(), runnable.path()]).unwrap();
-        assert_eq!(
-            find_in("tool", &both, ""),
-            Some(runnable.path().join("tool"))
-        );
-        assert_eq!(find_in("tool", plain.path().as_os_str(), ""), None);
-        assert_eq!(find_in("absent", &both, ""), None);
-    }
 
     fn selection(tests: &[&str]) -> ClientTestArgs {
         ClientTestArgs {

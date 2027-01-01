@@ -10,7 +10,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::editor_test::find_on_path;
+use vlie_xtask_core::process::find_on_path;
 
 /// Bundled Gradle init script whose compiled form every Gradle sync test needs.
 const INIT_SCRIPT_PATH: &str = "crates/workspace/vlie-sync-gradle/src/vlie-gradle-init.gradle";

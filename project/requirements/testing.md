@@ -1169,7 +1169,8 @@ tasks and documentation already call jobs that way.
 - tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 The `vlie-xtask` crates (`vlie-xtask`, `vlie-xtask-core`,
-`vlie-xtask-verify`, `vlie-xtask-release`) MUST link no compiler or
+`vlie-xtask-verify`, `vlie-xtask-release`, `vlie-xtask-editor-checks`,
+`vlie-xtask-guide`, `vlie-xtask-test-stores`) MUST link no compiler or
 analysis crate.
 
 A dispatcher that links the parser can't run the code generator that

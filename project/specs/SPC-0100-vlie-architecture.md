@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 131 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 45 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 134 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 45 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -286,7 +286,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 131 member crates grouped in ten
+The workspace comprises root `vlie`, 134 member crates grouped in ten
 directories under `crates/<group>/`, and 45 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -470,7 +470,10 @@ together (`default-members`).
 | `vlie-oracle` | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`). |
 | `vlie-xtask` | `cargo xtask` dispatcher forwarding engine jobs while linking no analysis crate (`REQ-9460`, `REQ-9461`). |
 | `vlie-xtask-core` | Shared workspace root, GitHub, reporting, and build-directory helpers for `xtask`. |
-| `vlie-xtask-release` | Release packaging, PGO orchestration, Maven/Gradle test-store setup, user guide, and editor test tasks. |
+| `vlie-xtask-editor-checks` | Editor client verification and input protocol test server. |
+| `vlie-xtask-guide` | User-guide example extraction and executable project verification. |
+| `vlie-xtask-release` | Release packaging and PGO orchestration. |
+| `vlie-xtask-test-stores` | Offline Maven and Gradle stores and editor fixture preparation. |
 | `vlie-xtask-verify` | Code generation (`codegen`) and repository verification (`verify`, lints, contribution, editor protocol) tasks. |
 
 #### `tests/crates/`
@@ -557,7 +560,9 @@ and no Python toolchain. Hot-loop tasks in `mise.toml` invoke
 `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
 `cargo run` overhead while `cargo xtask <job>` remains the single CLI
 entry point forwarding every job. Because `vlie-xtask`,
-`vlie-xtask-core`, `vlie-xtask-verify`, and `vlie-xtask-release` link no
+`vlie-xtask-core`, `vlie-xtask-verify`, `vlie-xtask-release`,
+`vlie-xtask-editor-checks`, `vlie-xtask-guide`, and
+`vlie-xtask-test-stores` link no
 compiler or analysis crate, `cargo xtask codegen` builds and runs even
 when `vlie-parse-queries` or `vlie-core` does not compile, and edits to
 analysis crates leave `vlie-xtask` nothing to recompile (`REQ-9461`).
@@ -778,7 +783,7 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 131 crates grouped
+Every workspace crate (the root `vlie` package, all 134 crates grouped
 under `crates/`, and all 45 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust

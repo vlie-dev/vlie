@@ -8,7 +8,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::editor_test::find_on_path;
+use vlie_xtask_core::process::find_on_path;
 
 /// The project whose plugins the Maven sync tests of `vlie-sync-dispatch` build
 /// with.
@@ -108,7 +108,7 @@ fn fill_sync_tests(maven: &mut impl Maven, root: &Path) -> Result<()> {
         .prefix("vlie-maven-repository-")
         .tempdir()?;
     let project = scratch.path().join("maven");
-    crate::editor_test::copy_tree(&root.join(SYNC_TEST_PROJECT), &project)?;
+    vlie_xtask_core::filesystem::copy_tree(&root.join(SYNC_TEST_PROJECT), &project)?;
     warm_cache(maven, &project, SYNC_TEST_GOALS)?;
     run_offline(maven, &project, SYNC_TEST_GOALS)
 }

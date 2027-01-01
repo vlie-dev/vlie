@@ -29,6 +29,9 @@ test = false
 workspace = true
 
 [dependencies]
+vlie-xtask-editor-checks = { path = "../vlie-xtask-editor-checks" }
+vlie-xtask-guide = { path = "../vlie-xtask-guide" }
+vlie-xtask-test-stores = { path = "../vlie-xtask-test-stores" }
 vlie-xtask-core = { path = "../vlie-xtask-core" }
 vlie-xtask-release = { path = "../vlie-xtask-release" }
 vlie-xtask-verify = { path = "../vlie-xtask-verify" }

@@ -243,7 +243,7 @@ fn an_editor_is_checked_for_its_own_files_alone() {
 fn what_every_client_shares_checks_every_client() {
     for path in [
         "crates/app/vlie-lsp/src/server.rs",
-        "crates/tools/vlie-xtask-release/src/editor_test/mod.rs",
+        "crates/tools/vlie-xtask-editor-checks/src/editor_test/mod.rs",
         "editors/testing/project.json",
         "project/specs/SPC-0880-editor-integrations.md",
         ".github/workflows/editors.yml",

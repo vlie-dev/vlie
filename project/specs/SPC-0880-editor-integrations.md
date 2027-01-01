@@ -656,7 +656,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   such as `SPC-0888` and `Cargo.toml` for Zed. Every editor is checked
   after a change to `crates/app/vlie-lsp/`, to a file under `editors/`
   that no editor owns, to the tests in
-  `crates/tools/vlie-xtask-release/src/editor_test/`, to `mise.toml` or
+  `crates/tools/vlie-xtask-editor-checks/src/editor_test/`, to `mise.toml` or
   its lock file, to a shared action, to `ci.yml`, `binaries.yml` or
   `editors.yml`, and to this specification. Markdown selects an editor
   only under `editors/vscode/`, whose package ships it. The same rules

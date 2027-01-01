@@ -18,7 +18,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::Args;
 use serde_json::{Value, json};
 
-use crate::editor_test::copy_tree;
+use vlie_xtask_core::filesystem::copy_tree;
 use vlie_xtask_core::workspace::workspace_root;
 
 use super::{canonical_path, private_directory, wait_until};

@@ -99,7 +99,7 @@ impl Editor {
     fn reads(self, path: &str) -> bool {
         // Every client speaks to the server, and shares the setup of its jobs.
         if path.starts_with("crates/app/vlie-lsp")
-            || path.starts_with("crates/tools/vlie-xtask-release/src/editor_test/")
+            || path.starts_with("crates/tools/vlie-xtask-editor-checks/src/editor_test/")
             || matches!(
                 path,
                 "mise.toml"

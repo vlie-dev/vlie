@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Release packaging, PGO, user guide, and editor test tasks for Vlie xtask"
+description = "Release packaging and PGO tasks for Vlie xtask"
 
 [package.metadata.vlie]
 test-binaries = ["xtask-test-stub"]
@@ -24,8 +24,6 @@ jiff = "1"
 # The release workflow matrix the supported platforms page is checked against.
 oneyaml = "1.4"
 percent-encoding = "2"
-# The fenced blocks of the user guide, which `guide-test` runs.
-pulldown-cmark = { workspace = true }
 regex = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }

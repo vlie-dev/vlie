@@ -36,8 +36,8 @@ use regex::Regex;
 
 mod support;
 
-use crate::editor_test::{copy_tree, is_executable};
-use crate::release::wait_until;
+use vlie_xtask_core::filesystem::copy_tree;
+use vlie_xtask_core::process::{is_executable, wait_until};
 use vlie_xtask_core::workspace::workspace_root;
 
 /// The scratch projects every page runs in, under `guide/projects/`, each with

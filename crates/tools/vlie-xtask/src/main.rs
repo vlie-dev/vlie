@@ -30,7 +30,10 @@ use std::process::{Command as Process, ExitCode, ExitStatus};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use vlie_xtask_core::{sweep, workspace, worktree};
-use vlie_xtask_release::{editor_test, gradle_store, guide, maven_repository, pgo, release};
+use vlie_xtask_editor_checks::editor_test;
+use vlie_xtask_guide::guide;
+use vlie_xtask_release::{pgo, release};
+use vlie_xtask_test_stores::{gradle_store, maven_repository};
 use vlie_xtask_verify::{
     check_jobs, check_python, check_zed, codegen, contribution, editor_protocol, license_headers,
     server_notices, verify,

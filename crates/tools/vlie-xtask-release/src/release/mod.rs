@@ -30,8 +30,7 @@ mod zip_archive;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{Child, Command, ExitCode, Stdio};
 
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, Subcommand};
@@ -172,21 +171,7 @@ pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
 }
 
 /// Wait for `child` until `deadline`, killing it if the deadline expires.
-pub(crate) fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitStatus> {
-    let mut delay = Duration::from_millis(1);
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
-        }
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            let _ = child.kill();
-            let _ = child.wait();
-            anyhow::bail!("timed out waiting for child process");
-        };
-        std::thread::sleep(remaining.min(delay));
-        delay = (delay * 2).min(Duration::from_millis(20));
-    }
-}
+pub(crate) use vlie_xtask_core::process::wait_until;
 
 pub(crate) use vlie_xtask_core::universal_newlines;
 

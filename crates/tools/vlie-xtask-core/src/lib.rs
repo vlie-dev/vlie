@@ -9,7 +9,9 @@
 use vlie_test_support as _;
 
 pub mod actions;
+pub mod filesystem;
 pub mod github;
+pub mod process;
 pub mod report;
 pub mod slots;
 pub mod sweep;

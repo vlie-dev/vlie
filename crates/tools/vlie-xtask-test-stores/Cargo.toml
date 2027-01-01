@@ -1,0 +1,21 @@
+[package]
+name = "vlie-xtask-test-stores"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Offline Maven and Gradle stores and editor fixture preparation"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-xtask-core = { path = "../vlie-xtask-core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+tempfile = "3"
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

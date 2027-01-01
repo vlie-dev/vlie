@@ -74,7 +74,7 @@ jobs:
         id: repository
         with:
           path: ~/.m2/repository
-          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'crates/tools/vlie-xtask-release/src/editor_test/prepare.rs') }}
+          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'crates/tools/vlie-xtask-test-stores/src/prepare_e2e.rs') }}
       - name: Prepare offline dependency repository
         env:
           VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
