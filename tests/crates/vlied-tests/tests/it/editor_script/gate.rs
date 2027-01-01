@@ -4,14 +4,15 @@
 //! The semantic gate of a transform on the workspaces the daemon retains.
 
 use std::fmt::Write as _;
+use std::panic::AssertUnwindSafe;
 use std::sync::Barrier;
 
 use vlie::cli::OutputFormat;
 use vlie_runtime::evaluation::{EvalMode, Verify};
 
 use super::*;
-use crate::workspace_session::editor::{Restarts, next_wave};
-use crate::{CheckError, CheckReporting, CheckRequest, CheckScope, Measure, QueryError};
+use vlied_engine::workspace_session::editor::{Restarts, next_wave, snapshot_result};
+use vlied_engine::{CheckError, CheckReporting, CheckRequest, CheckScope, Measure, QueryError};
 
 const A: &str = "package p; public class A { public static int value() { return 1; } }";
 

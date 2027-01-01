@@ -17,6 +17,13 @@ workspace = true
 
 [dependencies]
 tempfile = "3"
+serde_json = { workspace = true }
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 
 [dev-dependencies]
 anstream = "1"
@@ -29,10 +36,8 @@ rowan = "0.17"
 rustc-hash = { workspace = true }
 salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
-serde_json = { workspace = true }
 similar = "3"
 thiserror = "2"
-tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
@@ -46,13 +51,10 @@ vlie-formatter = { path = "../../../crates/syntax/vlie-formatter" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
-vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
-vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
 vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
-vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script = { path = "../../../crates/ext/vlie-script" }
 vlie-service = { path = "../../../crates/ide/vlie-service" }

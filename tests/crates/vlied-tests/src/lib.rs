@@ -3,6 +3,8 @@
 
 //! Shared test fixtures for the engine and its public-interface suite.
 
+pub mod editor;
+
 /// A minimal class file with the specified class-file version.
 /// The constant-pool padding ensures different versions have distinct bytes.
 pub fn gate_class(major: u16) -> Vec<u8> {

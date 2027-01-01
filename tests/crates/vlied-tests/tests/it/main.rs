@@ -14,6 +14,7 @@ mod check_engine;
 mod check_fix_engine;
 mod cst_dump_engine;
 mod diagnostics_engine;
+mod editor_script;
 mod fmt_engine;
 mod gitlab_output;
 mod init_output;
