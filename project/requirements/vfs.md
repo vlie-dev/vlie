@@ -326,7 +326,7 @@ checkout cause no redundant work.
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/snapshot_identity.rs,
   crates/app/vlied-engine/src/watch/session.rs,
-  crates/app/vlied-engine/src/watch/tests.rs,
+  tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]

@@ -308,3 +308,4 @@ fn oneshot_reports_usage_errors_as_vlie() {
     assert!(stderr.contains("usage: vlie check"), "{stderr}");
 }
 mod waves_engine;
+mod watch_engine;
