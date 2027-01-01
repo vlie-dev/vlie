@@ -427,7 +427,8 @@ character, not as an escape.
 - revised: 2026-12-23
 - verification: evaluation
 - tests: [tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Kotlin lexer and parser MUST keep every token of every file of the
 Kotlin compiler corpus in the syntax tree, so the tree's text equals the

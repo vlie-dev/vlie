@@ -579,58 +579,6 @@ mod tests {
     }
 
     #[test]
-    fn a_passing_project_writes_no_failure_artifacts() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("failures");
-        let (project, unit) = project_and_unit(Language::Java, "class A { void m() {} }");
-        let project = CorpusProject {
-            units: vec![unit],
-            ..project
-        };
-        let report = check_project(
-            project,
-            &Allowlist::default(),
-            &JavacVerdicts::default(),
-            Some(&target),
-        );
-        assert_eq!(report.units.len(), 1);
-        assert!(report.units[0].roundtrip_failure.is_none());
-        assert!(report.units[0].structural_failures.is_empty());
-        assert!(!target.exists());
-    }
-
-    #[test]
-    fn real_source_with_a_dangling_doc_comment_counts_as_opt_in() {
-        let totals_for = |source: &str| {
-            let (project, unit) = project_and_unit(Language::Java, source);
-            let project = CorpusProject {
-                units: vec![unit],
-                ..project
-            };
-            let report = check_project(
-                project,
-                &Allowlist::default(),
-                &JavacVerdicts::default(),
-                None,
-            );
-            let mut totals = ReportTotals::default();
-            accumulate_totals(&mut totals, &report);
-            totals
-        };
-
-        let opt_in = totals_for("/** one */ /** two */ class Docs {}");
-        assert_eq!(opt_in.opt_in_diagnostic_files, 1);
-        assert!(opt_in.opt_in_diagnostics >= 1);
-        assert_eq!(opt_in.diagnostic_files, 0);
-        assert_eq!(opt_in.diagnostics, 0);
-
-        let both = totals_for("/** one */ /** two */ class Docs { int y = ; }");
-        assert_eq!(both.opt_in_diagnostic_files, 1);
-        assert_eq!(both.diagnostic_files, 1);
-        assert!(both.diagnostics >= 1);
-    }
-
-    #[test]
     fn unit_panics_count_as_panics_and_units() {
         let (project, unit) = project_and_unit(Language::Java, "class A {}");
         let panic = isolate_unit(&project, &unit, || panic!("boom")).unwrap_err();
@@ -768,33 +716,6 @@ mod tests {
         run_check(cache.path(), Some(Path::new("java")), &report).unwrap();
     }
 
-    #[test]
-    fn a_scan_that_checks_no_unit_fails() {
-        let cache = tempfile::tempdir().unwrap();
-        let dir = cache.path().join("kotlin");
-        std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("a.kts"), "println(1)").unwrap();
-        std::fs::write(dir.join("b.kt"), "// FILE: b.kts\nprintln(1)\n").unwrap();
-        for (path, reason) in [
-            ("kotlin/a.kts", "unsupported file extension"),
-            ("kotlin/b.kt", "kts-only-bundle"),
-        ] {
-            let report = cache.path().join("report.json");
-            let err = run_check(cache.path(), Some(Path::new(path)), &report).unwrap_err();
-            assert!(err.to_string().contains(reason), "{err}");
-        }
-    }
-
-    #[test]
-    fn a_run_that_stops_early_leaves_no_earlier_report() {
-        let cache = tempfile::tempdir().unwrap();
-        std::fs::create_dir(cache.path().join("java")).unwrap();
-        let report = cache.path().join("report.json");
-        std::fs::write(&report, "earlier").unwrap();
-        assert!(run_check(cache.path(), Some(Path::new("java")), &report).is_err());
-        assert!(!report.exists());
-    }
-
     fn write_java(dir: &tempfile::TempDir, source: &str) -> CorpusProject {
         let file = dir.path().join("java/A.java");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -827,37 +748,6 @@ mod tests {
     }
 
     #[test]
-    fn a_parse_error_on_a_file_javac_accepts_is_a_false_positive() {
-        let accepted = JavacVerdicts::default();
-        assert_eq!(
-            javac_outcome("class A {}", &accepted, &Allowlist::default()),
-            JavacOutcome::Agree
-        );
-        assert_eq!(
-            javac_outcome("class A { int y = ; }", &accepted, &Allowlist::default()),
-            JavacOutcome::FalsePositive
-        );
-    }
-
-    #[test]
-    fn an_allowlisted_invalid_file_is_not_a_false_positive() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("allowlist.json");
-        std::fs::write(
-            &path,
-            r#"{"schema_version": 1, "entries": [
-                {"match": "java/A.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
-            ]}"#,
-        )
-        .unwrap();
-        let listed = Allowlist::load(&path).unwrap();
-        assert_eq!(
-            javac_outcome("class A { int y = ; }", &JavacVerdicts::default(), &listed),
-            JavacOutcome::AllowlistedFalsePositive
-        );
-    }
-
-    #[test]
     fn javac_rejections_are_false_negatives_or_position_agreements() {
         let source = "class A { int y = ; }";
         let error_at = source.find(';').unwrap() as u32;
@@ -885,23 +775,6 @@ mod tests {
             ),
             JavacOutcome::PositionMismatch
         );
-    }
-
-    #[test]
-    fn a_split_bundle_is_not_compared_with_javac() {
-        let dir = tempfile::tempdir().unwrap();
-        let project = write_java(
-            &dir,
-            "// FILE: A.java\nclass A {}\n// FILE: B.java\nclass B {}\n",
-        );
-        assert!(project.whole_java_file().is_none());
-        let report = check_project(
-            project,
-            &Allowlist::default(),
-            &JavacVerdicts::default(),
-            None,
-        );
-        assert!(report.javac.is_none());
     }
 
     #[test]

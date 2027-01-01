@@ -25,7 +25,8 @@ empty.
 - tests: [tests/crates/vlie-corpus-tests/tests/it/corpus_check.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check_common.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 `corpus check` MUST fail when any unit panics, cannot be read, fails
 round-trip, violates a structural invariant, panics in HIR lowering,
@@ -42,7 +43,8 @@ traversal errors.
 - verification: behavioural
 - tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 Lexer, parser, and syntax-analysis diagnostics found by `corpus check`
 MUST NOT fail the command; they are counted and reported. The one
@@ -56,7 +58,8 @@ command (`REQ-8078`).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/unit.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 Every corpus check MUST choose its language from `SourceUnit.language`,
 never from `CorpusProject.language`, which is reporting metadata only.
@@ -68,7 +71,8 @@ never from `CorpusProject.language`, which is reporting metadata only.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs,
-  tests/crates/vlie-corpus-tests/tests/it/cli.rs]
+  tests/crates/vlie-corpus-tests/tests/it/cli.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The corpus xtask MUST reject, at startup, an allowlist entry whose
 `reason` is missing or empty. Both exact and prefix matches MUST use
@@ -126,7 +130,8 @@ After allowlisting every confirmed intentionally invalid file,
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs]
+- tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/report.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 Every intentional corpus diagnostic suppression, in both languages, MUST
 be recorded in the one file `tests/corpus-allowlist.json`.

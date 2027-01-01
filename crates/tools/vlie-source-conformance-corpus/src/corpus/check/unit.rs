@@ -192,9 +192,6 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
 pub(super) mod tests {
     use super::*;
 
-    /// A Java unit with a lexer fault and a parse error.
-    pub(crate) const JAVA_WITH_ERRORS: &str = "class A { int x = 1 \u{fffd} 2; int y = ; }";
-
     pub(crate) fn project_and_unit(
         language: Language,
         source: &str,
@@ -213,52 +210,12 @@ pub(super) mod tests {
         (project, unit)
     }
 
-    fn allowlist(json: &str) -> Allowlist {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("allowlist.json");
-        std::fs::write(&path, json).unwrap();
-        Allowlist::load(&path).unwrap()
-    }
-
     pub(crate) fn run(
         project: &CorpusProject,
         unit: &SourceUnit,
         allowlist: &Allowlist,
     ) -> UnitReport {
         check_unit(project, unit, allowlist, &FxHashMap::default()).report
-    }
-
-    #[test]
-    fn mixed_bundle_dispatches_diagnostics_and_hir_by_unit_language() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("bundle.java");
-        std::fs::write(
-            &file,
-            "// FILE: A.java\nclass A { void m() {} int x = ; }\n\
-            // FILE: B.kt\nfun f() = return 1\nfun g() {}\n",
-        )
-        .unwrap();
-        let project = crate::corpus::check_common::extract_project(&file, dir.path());
-        let report = super::super::check_project(
-            project,
-            &Allowlist::default(),
-            &super::super::javac::JavacVerdicts::default(),
-            None,
-        );
-        assert_eq!(report.units.len(), 2);
-        assert!(
-            report.units[0]
-                .diagnostics
-                .iter()
-                .any(|d| d.code.starts_with('J'))
-        );
-        assert!(
-            report.units[1]
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "K20002")
-        );
-        assert_eq!(report.hir_functions, 3);
     }
 
     #[test]
@@ -275,18 +232,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_tree_that_keeps_every_byte_round_trips_for_each_language() {
-        for (language, source) in [
-            (Language::Kotlin, "fun a(x: Int) = x >> 2 // end\n"),
-            (Language::Java, "class A { int x = 1 >> 2; /* c */ }"),
-        ] {
-            let (project, unit) = project_and_unit(language, source);
-            let report = run(&project, &unit, &Allowlist::default());
-            assert_eq!(report.roundtrip_failure, None, "{language:?}");
-        }
-    }
-
-    #[test]
     fn unsupported_language_skips_the_whole_unit() {
         let (project, unit) = project_and_unit(Language::KotlinScript, "val x = 1");
         let report = run(&project, &unit, &Allowlist::default());
@@ -300,66 +245,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn diagnostics_are_tagged_by_pass() {
-        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
-        let report = run(&project, &unit, &Allowlist::default());
-        let stages: Vec<_> = report
-            .diagnostics
-            .iter()
-            .map(|d| serde_json::to_value(d.stage).unwrap())
-            .collect();
-        assert!(stages.contains(&serde_json::json!("lexer")), "{stages:?}");
-        assert!(stages.contains(&serde_json::json!("parser")), "{stages:?}");
-    }
-
-    #[test]
-    fn allowlist_suppression_counts_withheld_diagnostics() {
-        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
-        let open = run(&project, &unit, &Allowlist::default());
-        let suppressed = run(
-            &project,
-            &unit,
-            &allowlist(
-                r#"{"schema_version": 1, "entries": [
-                    {"match": "java/a.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
-                ]}"#,
-            ),
-        );
-        assert!(suppressed.diagnostics.is_empty());
-        assert_eq!(suppressed.diagnostics_suppressed, open.diagnostics.len());
-        assert!(suppressed.diagnostics_suppressed > 0);
-    }
-
-    #[test]
-    fn the_first_parse_error_survives_allowlist_suppression() {
-        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
-        let open = run(&project, &unit, &Allowlist::default());
-        let first = open.first_parse_error.expect("the source has parse errors");
-        assert!(!open.parse_errors_allowlisted);
-
-        let listed = run(
-            &project,
-            &unit,
-            &allowlist(
-                r#"{"schema_version": 1, "entries": [
-                    {"match": "java/a.java", "suppress": ["diagnostics"], "reason": "invalid on purpose"}
-                ]}"#,
-            ),
-        );
-        assert!(listed.diagnostics.is_empty());
-        assert_eq!(listed.first_parse_error, Some(first));
-        assert!(listed.parse_errors_allowlisted);
-    }
-
-    #[test]
-    fn a_clean_unit_has_no_parse_error() {
-        let (project, unit) = project_and_unit(Language::Java, "class A {}");
-        let report = run(&project, &unit, &Allowlist::default());
-        assert_eq!(report.first_parse_error, None);
-        assert!(!report.parse_errors_allowlisted);
-    }
-
-    #[test]
     fn an_error_node_without_a_parse_error_is_a_failure_unless_listed() {
         assert!(silent_error_nodes(1, None, false).is_some());
         assert!(silent_error_nodes(1, None, true).is_none());
@@ -367,17 +252,4 @@ pub(super) mod tests {
         assert!(silent_error_nodes(0, None, false).is_none());
     }
 
-    #[test]
-    fn a_unit_with_a_parse_error_counts_its_error_nodes() {
-        let (project, unit) = project_and_unit(Language::Java, JAVA_WITH_ERRORS);
-        let report = run(&project, &unit, &Allowlist::default());
-        assert!(report.first_parse_error.is_some());
-        assert!(report.structural_failures.is_empty());
-        let clean = run(
-            &project,
-            &project_and_unit(Language::Java, "class A {}").1,
-            &Allowlist::default(),
-        );
-        assert_eq!(clean.error_nodes, 0);
-    }
 }

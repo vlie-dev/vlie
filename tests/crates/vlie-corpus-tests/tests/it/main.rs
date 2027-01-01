@@ -12,4 +12,5 @@ mod corpus_check;
 mod project_catalog;
 mod project_report_contract;
 mod project_report_output;
+mod source_check_public;
 mod support;

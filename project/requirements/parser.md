@@ -998,7 +998,8 @@ Kotlin compiler corpora.
 - verification: behavioural
 - tests: [crates/tools/vlie-source-conformance-corpus/src/corpus/check/javac.rs,
   crates/tools/vlie-source-conformance-corpus/src/corpus/check/mod.rs,
-  crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs]
+  crates/tools/vlie-source-conformance-corpus/src/corpus/dump.rs,
+  tests/crates/vlie-corpus-tests/tests/it/source_check_public.rs]
 
 The Java parser conformance check MUST report false positives, false
 negatives, and error-position mismatches greater than 50 bytes against
