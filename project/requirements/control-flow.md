@@ -253,8 +253,7 @@ from calls inside the try misses the first and reports the second.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analyzer MUST classify a type as a checked exception exactly when it
 is a subtype of `java.lang.Throwable` and of neither
@@ -266,8 +265,7 @@ is a subtype of `java.lang.Throwable` and of neither
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When `java.lang.Throwable` does not resolve, the analyzer MUST NOT
 report any checked-exception diagnostic.
@@ -362,8 +360,7 @@ error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
-  tests/crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Checked-exception diagnostics MUST match each thrown type against the
 declared type of each catch clause.

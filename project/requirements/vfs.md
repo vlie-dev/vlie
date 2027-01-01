@@ -205,7 +205,7 @@ persisted reader before removal.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-syntax/src/line_index.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/line_positions.rs]
 
 `LineIndex` MUST count `\n`, a lone `\r`, and `\r\n` each as exactly one
 line break.

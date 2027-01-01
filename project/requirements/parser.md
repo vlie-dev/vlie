@@ -635,7 +635,7 @@ comment.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs,
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/reserved_ranges.rs,
   tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs]
 
 Java composite node kinds MUST lie in the range 0x1000 to 0x1FFF and
@@ -1568,7 +1568,7 @@ diagnostic.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser-kotlin/src/lib.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
   tests/layers/cst/kotlin/RecoverUnclosedHeaders.kt,
   tests/layers/cst/kotlin/it_newline_recovery.kt,
@@ -1707,7 +1707,7 @@ other function bodies and property initializers.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/syntax/vlie-parser-kotlin/src/lib.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/kotlin_declaration_recovery.rs,
   tests/layers/cst/java/unit_diet_open_body_ends_at_the_next_member_01.java,
   tests/layers/cst/java/unit_diet_preserves_class_structure.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_expression_accessor_stops_at_its_sibling_01.kt,
@@ -2136,7 +2136,7 @@ Kotlin compiler corpora.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs,
+- tests: [tests/crates/vlie-syntax-kind-tests/tests/reserved_ranges.rs,
   tests/crates/vlie-syntax-kind-tests/tests/taxonomy.rs,
   crates/syntax/vlie-parse-queries/src/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs]

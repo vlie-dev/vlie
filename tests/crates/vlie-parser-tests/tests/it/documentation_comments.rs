@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
 use vlie_diagnostics::DiagnosticKind;
 use vlie_syntax_kind::SyntaxKind;
 
-use super::{
+use vlie_documentation_comment::{
     AttributeValueKind, BlockTagKind, DeclarationKind, DeclarationKinds, DocNode, DocTag,
     MarkdownCodeKind, STANDARD_TAGS, StandardTag, TagContent, TagForm, attached_comment,
     lookup_tag, parse, parse_markdown,
@@ -562,8 +562,8 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         .text_range()
         .start();
     let doc = match &attached {
-        super::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
-        super::AttachedComment::Block(_) => panic!("expected markdown comment"),
+        vlie_documentation_comment::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
+        vlie_documentation_comment::AttachedComment::Block(_) => panic!("expected markdown comment"),
     };
     assert!(
         doc.problems.is_empty(),
@@ -1178,7 +1178,7 @@ fn markdown_reader_rejects_invalid_token_runs() {
     let lines: Vec<_> = root
         .descendants_with_tokens()
         .filter_map(|element| element.into_token())
-        .filter(super::is_markdown_line)
+        .filter(vlie_documentation_comment::is_markdown_line)
         .collect();
     assert_eq!(lines.len(), 3);
     assert!(parse_markdown(&lines[..2]).is_some());
@@ -1186,7 +1186,7 @@ fn markdown_reader_rejects_invalid_token_runs() {
     assert!(parse_markdown(&[lines[1].clone(), lines[0].clone()]).is_none());
     assert!(parse_markdown(&[lines[0].clone(), lines[0].clone()]).is_none());
     assert!(parse_markdown(&[]).is_none());
-    let empty = super::AttachedComment::Markdown(Vec::new());
+    let empty = vlie_documentation_comment::AttachedComment::Markdown(Vec::new());
     assert!(empty.first_token().is_none());
     assert!(empty.parse().is_none());
 }

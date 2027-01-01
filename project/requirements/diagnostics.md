@@ -233,7 +233,6 @@ names, `"all"`, or other foreign-tool names.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
   crates/app/vlie-lsp-session/src/server/project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,

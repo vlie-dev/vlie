@@ -332,7 +332,7 @@ which the hex-aligned range per language guarantees.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/syntax/vlie-syntax/src/line_index.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/line_positions.rs]
 
 The lexer output MUST convert a byte offset to a line and column and to
 a UTF-16 position for LSP consumers.

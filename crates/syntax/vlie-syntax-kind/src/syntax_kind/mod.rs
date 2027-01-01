@@ -1123,5 +1123,3 @@ pub enum SyntaxKind {
 
 mod kind_impl;
 
-#[cfg(test)]
-mod tests;

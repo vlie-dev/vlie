@@ -1490,7 +1490,6 @@ GitHub into cache directories under the workspace root.
   tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/workspace/vlie-project-model/src/format/editorconfig/tests.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/editorconfig.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The formatter MUST apply `indent_size`, `indent_style`, `tab_width`,

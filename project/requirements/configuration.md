@@ -55,7 +55,6 @@ disabled, no overrides, latest language versions) and report no error.
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/compiler.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
-  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   crates/workspace/vlie-project-model/src/config/rules.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/rules.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,

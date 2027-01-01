@@ -1558,7 +1558,7 @@ declared `import module java.base;`, as JLS 7.3 specifies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/syntax/vlie-ast-java/src/lib.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/typed_java_ast.rs,
   crates/frontend/vlie-declaration-visibility/src/module_imports.rs,
   crates/frontend/vlie-name-resolution/src/import_map.rs,
   tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
