@@ -36,14 +36,20 @@ pub(super) fn prepare(db: &mut VlieDatabase, roots: &[PathBuf]) -> Vec<String> {
     warnings
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static TWIN_CONTENT_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Read and reset the thread-local count of actual text comparisons.
+#[cfg(feature = "test-utils")]
+pub fn take_twin_content_checks() -> usize {
+    TWIN_CONTENT_CHECKS.with(|checks| checks.replace(0))
+}
+
 /// The first lookup of an omitted source indexes the live files by language
 /// and content hash. Each hit still verifies the actual text.
-pub(super) type ContentIndex = FxHashMap<(Language, ContentHash), Vec<FileId>>;
+pub type ContentIndex = FxHashMap<(Language, ContentHash), Vec<FileId>>;
 
 /// The database file that analyzes the target at `path`, whose text is `text`.
 ///
@@ -53,7 +59,7 @@ pub(super) type ContentIndex = FxHashMap<(Language, ContentHash), Vec<FileId>>;
 /// second run changes nothing. Any other file left out joins the database
 /// alone, with no module, so it resolves what its own text and the classpath
 /// declare.
-pub(super) fn analyzed_file(
+pub fn analyzed_file(
     db: &mut VlieDatabase,
     vfs: &mut Vfs,
     twins: &mut Option<ContentIndex>,
@@ -62,7 +68,7 @@ pub(super) fn analyzed_file(
     text: &str,
 ) -> SourceFile {
     let same = |file: &SourceFile| {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         TWIN_CONTENT_CHECKS.with(|checks| checks.set(checks.get() + 1));
         file.language(db) == language && file.content(db).as_ref() == text
     };
@@ -118,21 +124,7 @@ pub(super) struct IncompleteAnalysis;
 /// capped or partial report leaves the file as it is. A panic while
 /// analyzing the file returns `IncompleteAnalysis` after logging the
 /// failure. Cancellation propagates.
-pub(super) fn organized_text(
-    db: &VlieDatabase,
-    file: SourceFile,
-    options: &FormatOptions,
-) -> Result<Option<String>, IncompleteAnalysis> {
-    organized_text_with(db, file, options, || {
-        vlie_analysis::compute_file_diagnostics(
-            db,
-            file,
-            vlie_salsa::AvailabilityLevel::FullSemantic,
-        )
-    })
-}
-
-fn organized_text_with(
+pub(super) fn organized_text_with(
     db: &VlieDatabase,
     file: SourceFile,
     options: &FormatOptions,
@@ -163,123 +155,5 @@ fn organized_text_with(
             tracing::warn!(target: "vlied_engine::fmt::organize", "analysis panicked while organizing imports; the file is left as it is");
             Err(IncompleteAnalysis)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-    use vlie_diagnostics::DiagnosticKind;
-
-    #[test]
-    fn omitted_formatter_copies_check_only_matching_content() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let mut expected = Vec::new();
-        for index in 0..128 {
-            let path = tmp.path().join(format!("File{index}.java"));
-            let text = format!("class A{index} {{}}");
-            let id = vfs.intern_file(&path, FileLanguage::Java);
-            let file = SourceFile::new(
-                &db,
-                id,
-                vlie_salsa::SourceText::from(text.as_str()),
-                ContentHash::of(&text),
-                Language::Java,
-                Default::default(),
-            );
-            db.insert_file(id, file);
-            expected.push((file, text));
-        }
-        TWIN_CONTENT_CHECKS.with(|checks| checks.set(0));
-        let mut twins = None;
-        for (index, (file, text)) in expected.iter().enumerate().rev() {
-            let copy = tmp.path().join(format!("Copy{index}.java"));
-            assert!(
-                analyzed_file(&mut db, &mut vfs, &mut twins, &copy, Language::Java, text) == *file
-            );
-        }
-        let unique = tmp.path().join("Outside.java");
-        let text = "class Outside {}";
-        let outside = analyzed_file(&mut db, &mut vfs, &mut twins, &unique, Language::Java, text);
-        assert!(
-            analyzed_file(
-                &mut db,
-                &mut vfs,
-                &mut twins,
-                &tmp.path().join("OutsideCopy.java"),
-                Language::Java,
-                text
-            ) == outside
-        );
-        TWIN_CONTENT_CHECKS.with(|checks| assert_eq!(checks.get(), 129));
-    }
-
-    #[test]
-    fn formatter_leaves_java_and_kotlin_untouched_on_capped_analysis() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        for (name, text) in [
-            (
-                "A.java",
-                "import java.util.Set;\nimport java.util.List;\nclass A{int x;}\n",
-            ),
-            (
-                "A.kt",
-                "import kotlin.collections.Set\nimport kotlin.collections.List\nclass A{val x=1}\n",
-            ),
-        ] {
-            let path = tmp.path().join(name);
-            std::fs::write(&path, text).unwrap();
-            let options = super::super::FmtOptions {
-                paths: vec![path.clone()],
-                organize_imports: true,
-                ..Default::default()
-            };
-            let report = vlie_analysis::DiagnosticReport {
-                diagnostics: Arc::from([]),
-                partial: false,
-                capped: true,
-            };
-            let outcome =
-                super::super::run_fmt_with(&options, std::io::empty(), |db, file, options| {
-                    organized_text_with(db, file, options, || report.clone())
-                })
-                .unwrap();
-            assert_eq!(outcome.files_checked, 1);
-            assert!(outcome.files_changed.is_empty(), "{name}: {outcome:?}");
-            assert_eq!(std::fs::read_to_string(path).unwrap(), text);
-        }
-    }
-
-    #[test]
-    fn formatter_leaves_file_untouched_on_a_partial_report() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let path = tmp.path().join("A.java");
-        let text = "import java.util.Set;\nimport java.util.List;\n\nclass A{int x;}\n";
-        std::fs::write(&path, text).unwrap();
-        let options = super::super::FmtOptions {
-            paths: vec![path.clone()],
-            organize_imports: true,
-            ..Default::default()
-        };
-        let report = vlie_analysis::DiagnosticReport {
-            diagnostics: Arc::from([vlie_diagnostics::Diagnostic::new(
-                DiagnosticKind::JInternalError,
-                rowan::TextRange::up_to(21.into()),
-            )]),
-            partial: true,
-            capped: false,
-        };
-        let outcome =
-            super::super::run_fmt_with(&options, std::io::empty(), |db, file, options| {
-                organized_text_with(db, file, options, || report.clone())
-            })
-            .unwrap();
-        assert_eq!(outcome.files_checked, 1);
-        assert!(outcome.files_changed.is_empty());
-        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
     }
 }

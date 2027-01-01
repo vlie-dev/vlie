@@ -317,3 +317,10 @@ fn oneshot_reports_usage_errors_as_vlie() {
 }
 mod watch_engine;
 mod waves_engine;
+
+mod format_selection;
+mod format_organization;
+mod transport_listening;
+mod output_limit_property;
+mod output_github_property;
+mod output_agent_index;

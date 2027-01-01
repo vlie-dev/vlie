@@ -74,3 +74,34 @@ fn filter_for_directive(
     }
     (filter, notice)
 }
+
+/// Install the subscriber for a command executed by the thin client.
+pub fn init_local_log(verbose: bool, format: crate::cli::LogFormat) {
+    use std::io::Write as _;
+
+    let (filter, notice) = filter("warn", verbose);
+    let builder = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_env_filter(filter);
+    let result = match format {
+        crate::cli::LogFormat::Human => tracing::subscriber::set_global_default(
+            builder.with_target(false).without_time().finish(),
+        ),
+        crate::cli::LogFormat::Json => tracing::subscriber::set_global_default(
+            builder
+                .json()
+                .with_current_span(true)
+                .with_span_list(true)
+                .finish(),
+        ),
+    };
+    if let Err(error) = result {
+        // Re-initializing an already-installed global subscriber logs once.
+        let _ = writeln!(std::io::stderr(), "The log isn't installed: {error}");
+    }
+    if let Some(notice) = notice {
+        let _ = writeln!(std::io::stderr(), "{notice}");
+    }
+    tracing::info!(target: "vlie", "running command");
+}

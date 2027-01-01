@@ -7,8 +7,8 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vlie::cli::{DaemonCommand, LogFormat, OutputFormat};
-use vlie::daemon::{self, Control, ControlReply};
+use crate::cli::{DaemonCommand, LogFormat, OutputFormat};
+use crate::daemon::{self, Control, ControlReply};
 use vlie_agent_setup::agents::HostEnv;
 use vlie_agent_setup::command::{DaemonEnv, Host, drift_notice};
 use vlie_ipc::{Channel, Message};
@@ -16,10 +16,10 @@ use vlie_ipc::{Channel, Message};
 use super::connect;
 use crate::engine;
 
-mod logs;
+pub mod logs;
 
 /// Execute an explicit administration command and return its CLI exit code.
-pub(crate) fn manage(
+pub fn manage(
     command: DaemonCommand,
     format: OutputFormat,
     elsewhere: bool,
@@ -35,7 +35,7 @@ pub(crate) fn manage(
         }
     );
     if !foreground {
-        crate::init_local_log(verbose, log_format);
+        crate::logging::init_local_log(verbose, log_format);
     }
     let result = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -80,7 +80,7 @@ pub(crate) fn manage(
         Ok(code) => code,
         Err(error) => {
             if foreground {
-                crate::init_local_log(verbose, log_format);
+                crate::logging::init_local_log(verbose, log_format);
             }
             super::report(&error);
             2
@@ -88,7 +88,11 @@ pub(crate) fn manage(
     }
 }
 
-fn check_local_administration(elsewhere: bool) -> Result<(), String> {
+/// Refuse administration when the target is another daemon address.
+///
+/// # Errors
+/// Returns an error when the requested daemon is remote.
+pub fn check_local_administration(elsewhere: bool) -> Result<(), String> {
     if elsewhere {
         return Err("remote daemon administration is unavailable".into());
     }
@@ -123,7 +127,7 @@ fn listen_at(
     // open long after the command ended.
     #[cfg(windows)]
     if !foreground {
-        vlie::handoff::console::withhold_streams();
+        crate::handoff::console::withhold_streams();
     }
     let status = command.status().map_err(|e| e.to_string())?;
     Ok(status.code().unwrap_or(2))
@@ -147,8 +151,8 @@ async fn run(
             let engine = engine::sibling().map_err(|e| e.to_string())?;
             engine::check_build(&engine).map_err(|e| e.to_string())?;
             if foreground {
-                let handoff = vlie::handoff::Handoff {
-                    client_build_id: Some(vlie::BUILD_ID.to_owned()),
+                let handoff = crate::handoff::Handoff {
+                    client_build_id: Some(crate::BUILD_ID.to_owned()),
                     ..Default::default()
                 };
                 let mut command = std::process::Command::new(engine);
@@ -175,7 +179,7 @@ async fn run(
             connect::connect(&engine).await.map_err(|e| e.0)?;
         } else if foreground {
             // No engine handoff occurs when the daemon is already running.
-            crate::init_local_log(verbose, log_format);
+            crate::logging::init_local_log(verbose, log_format);
         }
         return Ok(0);
     }
@@ -247,7 +251,10 @@ async fn run(
 }
 
 /// Sends one administration request and reads its reply.
-pub(super) async fn ask(channel: &mut Channel, request: &Control) -> Result<ControlReply, String> {
+///
+/// # Errors
+/// Returns a request transport, decoding or missing-response failure.
+pub async fn ask(channel: &mut Channel, request: &Control) -> Result<ControlReply, String> {
     let payload = daemon::to_payload(request).map_err(|e| e.to_string())?;
     channel
         .send(&Message::Request {
@@ -267,7 +274,11 @@ pub(super) async fn ask(channel: &mut Channel, request: &Control) -> Result<Cont
     daemon::from_payload(&payload).map_err(|e| e.to_string())
 }
 
-async fn record_trace(
+/// Request a daemon trace and wait for its completion or cancellation.
+///
+/// # Errors
+/// Returns a transport, signal or missing acknowledgement failure.
+pub async fn record_trace(
     mut channel: Channel,
     output: PathBuf,
     seconds: Option<u64>,
@@ -371,7 +382,11 @@ fn trace_stop_signal() -> Result<impl std::future::Future<Output = ()>, String> 
     })
 }
 
-fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
+/// Render a daemon administration reply on standard output.
+///
+/// # Errors
+/// Returns formatting, output or daemon-reported errors.
+pub fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
     let mut out = io::stdout().lock();
     match response {
         ControlReply::Status(status) if format == OutputFormat::Json => {
@@ -430,12 +445,16 @@ fn agent_drift_notice() -> Option<String> {
         env: HostEnv::from_process(),
         project_root,
         daemon: DaemonEnv::default(),
-        build_id: vlie::BUILD_ID,
+        build_id: crate::BUILD_ID,
     };
     drift_notice(&host)
 }
 
-fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> io::Result<()> {
+/// Write the daemon's session status table.
+///
+/// # Errors
+/// Returns any output error.
+pub fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> io::Result<()> {
     for session in sessions {
         let kind = match session.kind {
             daemon::SessionKind::Check => "check",
@@ -477,166 +496,4 @@ fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> 
         )?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn write_sessions_handles_non_ascii_repo_group_without_panicking() {
-        let session = daemon::SessionInfo {
-            root: "/work".to_owned(),
-            kind: daemon::SessionKind::Check,
-            busy: false,
-            hibernated: false,
-            files: Some(12),
-            memory_bytes: None,
-            repo_group: Some("ééééé".to_owned()),
-            shared_entries: None,
-            delta_files: None,
-        };
-        let mut out = Vec::new();
-        write_sessions(&mut out, &[session]).unwrap();
-        let rendered = String::from_utf8(out).unwrap();
-        assert!(rendered.contains("group éééé\t"), "{rendered}");
-    }
-
-    async fn channel_pair() -> (tempfile::TempDir, Channel, Channel) {
-        let directory = tempfile::tempdir().unwrap();
-        #[cfg(unix)]
-        std::fs::set_permissions(
-            directory.path(),
-            std::os::unix::fs::PermissionsExt::from_mode(0o700),
-        )
-        .unwrap();
-        let endpoint = vlie_ipc::Endpoint::in_directory("mgmt-test", directory.path()).unwrap();
-        endpoint.create_run_dir().unwrap();
-        let listener = endpoint.bind().unwrap();
-        let (client, server) = tokio::join!(endpoint.connect(), async {
-            listener.accept().await.unwrap().handshake().await.unwrap()
-        });
-        (directory, client.unwrap(), server)
-    }
-
-    #[test]
-    fn remote_daemon_administration_is_refused() {
-        assert_eq!(
-            check_local_administration(true).unwrap_err(),
-            "remote daemon administration is unavailable"
-        );
-        assert!(check_local_administration(false).is_ok());
-        assert_eq!(
-            manage(
-                DaemonCommand::Status,
-                OutputFormat::Text,
-                true,
-                None,
-                false,
-                LogFormat::Human
-            ),
-            2
-        );
-    }
-
-    #[tokio::test]
-    async fn ask_and_record_trace_report_missing_daemon_replies() {
-        // `ask` fails when the daemon closes without answering.
-        let (_dir, mut client, server) = channel_pair().await;
-        let ((), err) = tokio::join!(
-            async {
-                let mut server = server;
-                let _ = server.receive().await;
-                drop(server);
-            },
-            ask(&mut client, &Control::Status)
-        );
-        assert_eq!(
-            err.unwrap_err(),
-            "daemon did not answer the administration request"
-        );
-
-        // `record_trace` fails when the daemon closes before confirming start.
-        let (_dir, client, server) = channel_pair().await;
-        let ((), err) = tokio::join!(
-            async {
-                let mut server = server;
-                let _ = server.receive().await;
-                drop(server);
-            },
-            record_trace(
-                client,
-                PathBuf::from("trace.json"),
-                Some(1),
-                OutputFormat::Text
-            )
-        );
-        assert_eq!(err.unwrap_err(), "daemon did not start trace recording");
-
-        // `record_trace` fails when the daemon closes mid-recording.
-        let (_dir, client, server) = channel_pair().await;
-        let ((), err) = tokio::join!(
-            async {
-                let mut server = server;
-                let _ = server.receive().await;
-                server
-                    .send(&Message::Progress {
-                        id: daemon::CALL_ID,
-                        payload: Vec::new(),
-                    })
-                    .await
-                    .unwrap();
-                drop(server);
-            },
-            record_trace(
-                client,
-                PathBuf::from("trace.json"),
-                None,
-                OutputFormat::Text
-            )
-        );
-        assert_eq!(
-            err.unwrap_err(),
-            "daemon closed before finishing trace recording"
-        );
-
-        // `record_trace` fails when the daemon does not confirm completion after Cancel.
-        let (_dir, client, server) = channel_pair().await;
-        let ((), err) = tokio::join!(
-            async {
-                let mut server = server;
-                let _ = server.receive().await;
-                server
-                    .send(&Message::Progress {
-                        id: daemon::CALL_ID,
-                        payload: Vec::new(),
-                    })
-                    .await
-                    .unwrap();
-                let _ = server.receive().await; // Cancel
-                drop(server);
-            },
-            record_trace(
-                client,
-                PathBuf::from("trace.json"),
-                Some(0),
-                OutputFormat::Text
-            )
-        );
-        assert_eq!(err.unwrap_err(), "daemon did not confirm trace completion");
-    }
-
-    #[test]
-    fn render_reports_unexpected_buffer_and_error_replies() {
-        let err = render(ControlReply::BufferPaths(Vec::new()), OutputFormat::Text)
-            .expect_err("buffer reply is unexpected for CLI administration");
-        assert!(
-            err.to_string().contains("unexpected editor buffers"),
-            "{err}"
-        );
-
-        let err = render(ControlReply::Error("cannot gc".into()), OutputFormat::Text)
-            .expect_err("daemon error reply must fail");
-        assert!(err.to_string().contains("cannot gc"), "{err}");
-    }
 }

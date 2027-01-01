@@ -11,11 +11,8 @@
 //! `.gitignore`), filters by `--changed-since <REF>` when requested, and runs
 //! per-file formatting outside Salsa (`SPC-0110`) through `vlie-formatter`.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod options;
-mod organize;
+pub mod organize;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -111,17 +108,20 @@ pub fn run_fmt<R: std::io::Read>(
     options: &FmtOptions,
     stdin_reader: R,
 ) -> Result<FmtOutcome, FmtError> {
-    run_fmt_with(options, stdin_reader, organize::organized_text)
+    run_fmt_with_analysis(options, stdin_reader, |db, file| {
+        vlie_analysis::compute_file_diagnostics(db, file, vlie_salsa::AvailabilityLevel::FullSemantic)
+    })
 }
 
-fn run_fmt_with<R: std::io::Read>(
+/// Execute formatting using a caller-provided semantic diagnostic report.
+/// The provider is used only when organizing imports.
+///
+/// # Errors
+/// Returns the same errors as [`run_fmt`].
+pub fn run_fmt_with_analysis<R: std::io::Read>(
     options: &FmtOptions,
     mut stdin_reader: R,
-    organize_imports: impl Fn(
-        &VlieDatabase,
-        vlie_salsa::SourceFile,
-        &vlie_formatter::FormatOptions,
-    ) -> Result<Option<String>, organize::IncompleteAnalysis>,
+    analyze: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> vlie_analysis::DiagnosticReport,
 ) -> Result<FmtOutcome, FmtError> {
     let configs = FormatConfigs::new(options.config.as_deref()).map_err(FmtError::Config)?;
     if options.stdin {
@@ -205,7 +205,7 @@ fn run_fmt_with<R: std::io::Read>(
                 language,
                 &content.text,
             );
-            let Ok(organized) = organize_imports(&db, file, &fmt_opts) else {
+            let Ok(organized) = organize::organized_text_with(&db, file, &fmt_opts, || analyze(&db, file)) else {
                 continue;
             };
             organized
@@ -352,7 +352,12 @@ fn language_from_file_language(lang: FileLanguage) -> Option<Language> {
     }
 }
 
-fn discover_targets(
+/// Discover the selected source files and load their owning project models
+/// into the supplied workspace while retaining diagnostics for the caller.
+///
+/// # Errors
+/// Returns invalid paths, glob patterns and workspace discovery errors.
+pub fn discover_targets(
     raw_paths: &[PathBuf],
     db: &mut VlieDatabase,
     vfs: &mut Vfs,
@@ -510,62 +515,4 @@ pub fn write_unified_diff_headers(
             .context_radius(3)
             .header(old_label, new_label)
     );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn explicit_source_uses_its_projects_encoding_without_rewriting_siblings() {
-        use vlie_salsa::Db;
-
-        let project = tempfile::tempdir().unwrap();
-        let root = project.path();
-        std::fs::create_dir(root.join(".vlie")).unwrap();
-        std::fs::create_dir(root.join("src")).unwrap();
-        std::fs::write(
-            root.join(".vlie/project.json"),
-            r#"{"version":2,"modules":[{"id":"app",
-                "source_roots":[{"path":"src","kind":"source","language":"java"}],
-                "compiler":{"java_compiler_args":["-encoding","UTF-16LE"]}}]}"#,
-        )
-        .unwrap();
-        let file = root.join("src/A.java");
-        let sibling = root.join("src/B.kt");
-        let utf16 = |s: &str| {
-            s.encode_utf16()
-                .flat_map(u16::to_le_bytes)
-                .collect::<Vec<_>>()
-        };
-        std::fs::write(&file, utf16("class A{}")).unwrap();
-        std::fs::write(&sibling, "class B{}").unwrap();
-        let opts = FmtOptions {
-            paths: vec![file.clone()],
-            ..FmtOptions::default()
-        };
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let targets = discover_targets(
-            &opts.paths,
-            &mut db,
-            &mut vfs,
-            &mut Vec::new(),
-            &mut Vec::new(),
-        )
-        .unwrap();
-        assert_eq!(targets, [(file.clone(), Language::Java)]);
-        let id = vfs.lookup(&sibling).unwrap();
-        assert!(db.workspace().unwrap().files(&db).contains(&id));
-        let outcome = run_fmt(&opts, std::io::empty()).unwrap();
-        assert_eq!(outcome.files_checked, 1);
-        assert_eq!(std::fs::read(&file).unwrap(), utf16("class A {}\n"));
-        assert_eq!(std::fs::read_to_string(&sibling).unwrap(), "class B{}");
-        assert!(
-            run_fmt(&opts, std::io::empty())
-                .unwrap()
-                .files_changed
-                .is_empty()
-        );
-    }
 }

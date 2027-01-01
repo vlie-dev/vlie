@@ -8,11 +8,11 @@ repository.workspace = true
 publish.workspace = true
 description = "Daemon formatting and import organization for workspace documents."
 
-[package.metadata.vlie]
-test-tools = ["jdk"]
-
 [lints]
 workspace = true
+
+[features]
+test-utils = []
 
 [dependencies]
 vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
@@ -32,8 +32,3 @@ vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
-
-[dev-dependencies]
-rowan = "0.17"
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

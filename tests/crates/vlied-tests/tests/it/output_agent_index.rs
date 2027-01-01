@@ -6,7 +6,11 @@ use std::sync::Arc;
 
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 
-use super::*;
+use rowan::TextRange;
+use vlie_core::Language;
+use vlie_syntax_kind::SyntaxKind;
+use vlied_output::FileDiagnostic;
+use vlied_output::agent::{RecoveryIndex, format_agent, parse_root, take_agent_work};
 
 fn diag(
     path: &str,
@@ -71,12 +75,10 @@ fn agent_indexes_shared_source_and_recovery_once() {
         .unwrap()
         .descendants()
         .count();
-    AGENT_LINE_INDEX_BUILDS.with(|builds| builds.set(0));
-    RECOVERY_VISITS.with(|count| count.set(0));
+    take_agent_work();
     let out = format_agent(&diagnostics);
     assert_eq!(out.lines().count(), diagnostics.len());
-    AGENT_LINE_INDEX_BUILDS.with(|builds| assert_eq!(builds.get(), 1));
-    RECOVERY_VISITS.with(|count| assert_eq!(count.get(), visits));
+    assert_eq!(take_agent_work(), (1, visits));
 }
 
 #[test]
@@ -94,7 +96,7 @@ fn indexed_recovery_matches_the_preorder_tree_walk() {
         ),
     ] {
         let root = parse_root(name, source, language).unwrap();
-        let ranges = recovery_ranges(&root);
+        let ranges = RecoveryIndex::new(&root);
         assert!(
             root.descendants()
                 .any(|node| node.kind() == SyntaxKind::ERROR)
@@ -108,7 +110,7 @@ fn indexed_recovery_matches_the_preorder_tree_walk() {
                     range.contains(offset.into()) || range.end() == offset.into()
                 })
                 .map(|node| node.text_range());
-            let actual = recovery_span(&ranges, TextRange::empty(offset.into())).map(|value| {
+            let actual = ranges.span(TextRange::empty(offset.into())).map(|value| {
                 let span = value["range"].as_array().unwrap();
                 TextRange::new(
                     (span[0].as_u64().unwrap() as u32).into(),

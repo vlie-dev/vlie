@@ -8,9 +8,6 @@
 //! redirection, `vlie doctor`, `vlie init`, `vlie list-groups`, and shared CLI
 //! reporting helpers for `vlied`.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod agent;
 mod diagnostics_types;
 pub mod doctor;

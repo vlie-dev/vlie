@@ -4,9 +4,6 @@
 //! Daemon listeners, canonical root grants, confined path translation,
 //! pipes, and stream forwarding.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod listen;
 pub mod path_stream;
 pub mod paths;

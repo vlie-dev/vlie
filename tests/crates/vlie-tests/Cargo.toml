@@ -47,6 +47,7 @@ vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-script = { path = "../../../crates/ext/vlie-script" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }

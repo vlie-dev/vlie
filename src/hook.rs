@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-fn edited_paths(event: &Value) -> Vec<PathBuf> {
+/// Select edited Java and Kotlin source paths from an agent hook event.
+pub fn edited_paths(event: &Value) -> Vec<PathBuf> {
     let tool = event["tool_name"]
         .as_str()
         .or_else(|| event["toolName"].as_str())
@@ -96,7 +97,8 @@ fn edited_paths(event: &Value) -> Vec<PathBuf> {
 
 // Reverse a reported replacement only when its new text occurs exactly once.
 // Otherwise no prior buffer is inferred from that event.
-fn prior_text(event: &Value, path: &Path) -> Option<String> {
+/// Recover pre-edit source text from unambiguous reported replacements.
+pub fn prior_text(event: &Value, path: &Path) -> Option<String> {
     let input = if event["tool_input"].is_object() {
         &event["tool_input"]
     } else if event["tool_info"].is_object() {
@@ -215,7 +217,8 @@ fn prepare(event: Value) -> Option<Prepared> {
     })
 }
 
-fn response(agent: Option<&str>, event: &Value, message: &str) -> String {
+/// Render a diagnostic message in the agent adapter's response shape.
+pub fn response(agent: Option<&str>, event: &Value, message: &str) -> String {
     use vlie_agent_setup::agents::{HookShape, find};
     let shape = agent
         .and_then(find)
@@ -237,7 +240,8 @@ fn response(agent: Option<&str>, event: &Value, message: &str) -> String {
     value.to_string()
 }
 
-pub(crate) fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
+/// Run a bounded agent hook on this client's standard streams.
+pub fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
     let start = Instant::now();
     let timeout = Duration::from_millis(timeout_ms);
     let (send, receive) = std::sync::mpsc::channel();
@@ -275,7 +279,7 @@ pub(crate) fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
     // The check may start the daemon, which would hold the agent's pipes for as
     // long as it runs.
     #[cfg(windows)]
-    vlie::handoff::console::withhold_streams();
+    crate::handoff::console::withhold_streams();
     let Ok(mut child) = command.spawn() else {
         return 0;
     };
@@ -308,118 +312,5 @@ pub(crate) fn run(timeout_ms: u64, agent: Option<&str>) -> i32 {
                 return 0;
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extracts_only_source_paths() {
-        let event = serde_json::json!({
-            "tool_input": {"file_path": "A.java"},
-            "paths": ["B.kt", "A.java", "README.md"]
-        });
-        assert_eq!(
-            edited_paths(&event),
-            [PathBuf::from("A.java"), PathBuf::from("B.kt")]
-        );
-    }
-
-    #[test]
-    fn accepts_patch_and_native_event_paths_but_ignores_reads() {
-        let command = concat!(
-            "*** Begin Patch\n",
-            "*** Update File: A.java\n",
-            "*** Add File: B.kt\n",
-            "*** End Patch"
-        );
-        let event =
-            serde_json::json!({"tool_name":"apply_patch", "tool_input":{"command":command}});
-        assert_eq!(
-            edited_paths(&event),
-            [PathBuf::from("A.java"), PathBuf::from("B.kt")]
-        );
-        let event = serde_json::json!({"toolName":"edit", "toolArgs":"{\"path\":\"C.kt\"}"});
-        assert_eq!(edited_paths(&event), [PathBuf::from("C.kt")]);
-        let event = serde_json::json!({"tool_name":"read", "tool_input":{"file_path":"A.java"}});
-        assert!(edited_paths(&event).is_empty());
-    }
-
-    #[test]
-    fn adapter_events_and_responses() {
-        let cases = [
-            (
-                "cursor",
-                serde_json::json!({"tool_name":"Edit", "tool_input":{"file_path":"A.java"}}),
-                "additional_context",
-            ),
-            (
-                "copilot",
-                serde_json::json!({"toolName":"edit", "toolArgs":{"path":"A.java"}}),
-                "additionalContext",
-            ),
-            (
-                "cline",
-                serde_json::json!({"postToolUse": {
-                    "toolName": "write_to_file", "parameters": {"path": "A.java"}
-                }}),
-                "contextModification",
-            ),
-            (
-                "antigravity",
-                serde_json::json!({
-                    "toolCall": {"name": "edit_file", "args": {"TargetFile": "A.java"}},
-                    "result": "previous"
-                }),
-                "overwriteResult",
-            ),
-            (
-                "windsurf",
-                serde_json::json!({"tool_name":"edit", "tool_input":{"path":"A.java"}}),
-                "hookSpecificOutput",
-            ),
-        ];
-        for agent in ["claude-code", "codex", "continue", "kiro"] {
-            let event =
-                serde_json::json!({"tool_name": "Write", "tool_input": {"file_path": "A.java"}});
-            assert_eq!(edited_paths(&event), [PathBuf::from("A.java")]);
-            let value: Value =
-                serde_json::from_str(&response(Some(agent), &event, "diagnostic")).unwrap();
-            assert_eq!(
-                value["hookSpecificOutput"]["additionalContext"],
-                "diagnostic"
-            );
-        }
-        for agent in ["pi", "opencode", "amp"] {
-            let event = serde_json::json!({"tool_input": {"path": "A.java"}});
-            assert_eq!(edited_paths(&event), [PathBuf::from("A.java")]);
-            assert_eq!(response(Some(agent), &event, "diagnostic"), "diagnostic");
-        }
-        let event = serde_json::json!({"tool_info": {"file_path": "A.java"}});
-        assert_eq!(edited_paths(&event), [PathBuf::from("A.java")]);
-        for (agent, event, key) in cases {
-            assert_eq!(edited_paths(&event), [PathBuf::from("A.java")]);
-            let value: Value =
-                serde_json::from_str(&response(Some(agent), &event, "diagnostic")).unwrap();
-            assert!(value[key].to_string().contains("diagnostic"));
-        }
-    }
-
-    #[test]
-    fn prior_text_reverses_edits_and_rejects_ambiguous_replacements() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(), "new first new second").unwrap();
-        let event = serde_json::json!({"tool_info":{"edits":[
-            {"old_string":"old first", "new_string":"new first"},
-            {"old_string":"old second", "new_string":"new second"}
-        ]}});
-        assert_eq!(
-            prior_text(&event, file.path()).as_deref(),
-            Some("old first old second")
-        );
-        let ambiguous = serde_json::json!({"old_string":"old", "new_string":"new"});
-        assert_eq!(prior_text(&ambiguous, file.path()), None);
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{escape_github_data, escape_github_property};
+use vlied_output::output::{escape_github_data, escape_github_property};
 
 #[test]
 fn github_escaping_property_eliminates_control_and_delimiter_characters() {

@@ -134,7 +134,7 @@ fn library_implementations(
 /// the request carries a partial result token, to the client through
 /// `$/progress` one searched file at a time, the result then being empty
 /// (REQ-9827).
-struct ReferenceSink<'a> {
+pub struct ReferenceSink<'a> {
     cx: Converter<'a>,
     partial: Option<Partial>,
     found: Vec<Location>,
@@ -143,7 +143,8 @@ struct ReferenceSink<'a> {
 }
 
 impl<'a> ReferenceSink<'a> {
-    fn new(cx: Converter<'a>, partial: Option<Partial>) -> Self {
+    /// Begin a converted reference result, with an optional shared stream.
+    pub fn new(cx: Converter<'a>, partial: Option<Partial>) -> Self {
         Self {
             cx,
             partial,
@@ -178,7 +179,8 @@ impl<'a> ReferenceSink<'a> {
         }
     }
 
-    fn take(&mut self, locations: Vec<Location>) {
+    /// Add locations that have already been converted.
+    pub fn take(&mut self, locations: Vec<Location>) {
         match &self.partial {
             Some(partial) => {
                 self.current.extend(locations.iter().cloned());
@@ -191,7 +193,7 @@ impl<'a> ReferenceSink<'a> {
     }
 
     /// The request's result: every location, or none once they streamed.
-    fn finish(self) -> Result<Vec<Location>, ResponseError> {
+    pub fn finish(self) -> Result<Vec<Location>, ResponseError> {
         if let Some(partial) = &self.partial
             && !partial.sent.lock().is_subset(&self.current)
         {
@@ -213,13 +215,19 @@ impl<'a> ReferenceSink<'a> {
 /// with the locations sent so far: a search a change cancels runs again on
 /// the newer snapshot, and the rerun sends only what the client hasn't had.
 #[derive(Clone)]
-struct Partial {
+pub struct Partial {
     sender: PartialSender,
     sent: Arc<Mutex<FxHashSet<Location>>>,
 }
 
 impl Partial {
-    fn send(&self, mut locations: Vec<Location>) -> Result<(), ResponseError> {
+    /// A shared partial stream, retaining locations accepted by the client.
+    pub fn new(sender: PartialSender) -> Self {
+        Self { sender, sent: Arc::default() }
+    }
+
+    /// Send locations the client has not received yet.
+    pub fn send(&self, mut locations: Vec<Location>) -> Result<(), ResponseError> {
         {
             let mut sent = self.sent.lock();
             locations.retain(|location| sent.insert(location.clone()));
@@ -301,10 +309,7 @@ pub fn register(router: &mut Router<ServerState>) {
             .partial_result_params
             .partial_result_token
             .and_then(|token| state.client().partial_sender(token))
-            .map(|sender| Partial {
-                sender,
-                sent: Arc::default(),
-            });
+            .map(Partial::new);
         let answered =
             on_snapshot_to_completion::<ReferencesRequest, _, _, _>(state, move |state| {
                 let located = crate::document::locate(state, &at.text_document.uri);
@@ -437,42 +442,4 @@ pub fn register(router: &mut Router<ServerState>) {
         },
         |p| p.text_document_position_params,
     );
-}
-
-#[cfg(test)]
-mod reference_retry_tests {
-    use super::*;
-
-    #[test]
-    fn retry_rejects_locations_absent_from_the_completed_answer() {
-        let state = vlie_lsp_tests::state::closed_state();
-        let db = VlieDatabase::new();
-        let uris = state.uri_mapper();
-        let location = Location {
-            uri: gen_lsp_types::Uri("file:///Target.java".into()),
-            range: Range::default(),
-        };
-        let token = gen_lsp_types::ProgressToken::String("references".into());
-        let _guard = state
-            .client()
-            .partials()
-            .register(token.clone(), "textDocument/references")
-            .unwrap();
-        let partial = Partial {
-            sender: state.client().partial_sender(token).unwrap(),
-            sent: Arc::default(),
-        };
-        partial.sent.lock().insert(location.clone());
-        let sink = || {
-            ReferenceSink::new(
-                Converter::new(&db, &uris, state.encoding),
-                Some(partial.clone()),
-            )
-        };
-        let changed = sink().finish().unwrap_err();
-        assert_eq!(changed.code, async_lsp::ErrorCode::CONTENT_MODIFIED);
-        let mut unchanged = sink();
-        unchanged.current.insert(location);
-        assert_eq!(unchanged.finish().unwrap(), Vec::<Location>::new());
-    }
 }

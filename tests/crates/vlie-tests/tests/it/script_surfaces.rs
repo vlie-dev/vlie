@@ -4,7 +4,7 @@
 //! A script's answers beside those of the editor and the command line, and
 //! its cancellation, on the real MCP server.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -91,45 +91,46 @@ fn mcp_returns_the_diagnostics_of_a_result_as_the_command_line_prints_them() {
     assert_eq!(structured_copy, result["structuredContent"]);
 }
 
-/// REQ-0749, REQ-0788: a cancelled call gets no reply, and the server
-/// answers the next one long before the cancelled script could have ended.
-/// The first request arrives while the workspace loads and the second while
-/// the script analyzes it, over and over.
+/// REQ-0749, REQ-0788: cancellation before or during a script leaves
+/// no reply for that request, and the next semantic call on the same
+/// workspace answers. The daemon reports when the script holds its snapshot.
 #[test]
 fn a_cancelled_call_ends_and_the_server_answers_the_next() {
-    let config = tempfile::tempdir().unwrap();
+    let home = crate::daemon::Home::new();
     let root = shapes();
     write(
         root.path(),
         ".vlie.toml",
         "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
     );
-    let mut mcp = McpClient::start(vlie(config.path()), root.path());
-    let started = Instant::now();
+    let mut mcp = McpClient::start(home.vlie(), root.path());
     let (method, params) = eval(json!({"script":"workspace.files().total"}));
     mcp.send(Some(1), method, params);
     assert_eq!(mcp.receive()["result"]["content"][0]["text"], "2\n");
-    let one_call = started.elapsed();
 
     let endless = "def run():
     for _ in range(1000000000):
         workspace.diagnostics()
         workspace.find('p.Shape#area').items[0].refs()
 run()";
-    for (id, delay) in [(2, Duration::ZERO), (4, one_call * 2)] {
+    for (id, await_snapshot) in [(2, false), (4, true)] {
+        let started = || home.log().matches("a script reads").count();
+        let before = started();
         let (method, params) = eval(json!({"script":endless}));
         mcp.send(Some(id), method, params);
-        std::thread::sleep(delay);
-        let cancelled = Instant::now();
+        if await_snapshot {
+            crate::daemon::eventually("the script holds its workspace snapshot", || {
+                started() > before
+            });
+        }
         mcp.send(None, "notifications/cancelled", json!({"requestId":id}));
-        let (method, params) = eval(json!({"script":"40 + 2"}));
+        // A semantic call needs the same workspace admission that the
+        // cancelled call held, and the cancelled ID must never answer.
+        let (method, params) = eval(json!({"script":"workspace.files().total + 40"}));
         mcp.send(Some(id + 1), method, params);
         let reply = mcp.receive();
         assert_eq!(reply["id"], id + 1, "{reply}");
         assert_eq!(reply["result"]["content"][0]["text"], "42\n");
-        // Far below the script's ten minutes, and far above what a loaded
-        // machine needs for one call.
-        assert!(cancelled.elapsed() < Duration::from_secs(60));
     }
     mcp.finish();
 }

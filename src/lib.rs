@@ -51,29 +51,29 @@
 //! | Engine handoff preserves non-Unicode daemon log paths | pure data structure or algorithm | REQ-0768 | `tests/crates/vlie-tests/tests/it/handoff_public.rs::daemon_log_handoff_preserves_non_unicode_bytes` |
 //! | Engine handoff `to_args` and `take` round-trip arbitrary fields and trailing arguments | generated-input property | REQ-0768 | `tests/crates/vlie-tests/tests/it/handoff_public.rs::handoff_to_args_and_take_round_trip` |
 //! | Engine build mismatch and broken installation reports name path and builds | an error path that no source file can reach | REQ-0768 | `tests/crates/vlie-tests/tests/it/handoff_public.rs::mismatch_and_broken_installation_name_path_and_builds` |
-//! | Broken engine variants format actionable installation guidance | an error path that no source file can reach | REQ-0768 | `engine::tests::broken_display_formats_every_variant_with_installation_guidance` |
-//! | Sibling engine build checks classify missing, unrunnable, empty, mismatched, and matching engines | an error path that no source file can reach | REQ-0768 | `engine::tests::check_build_reports_missing_unrunnable_empty_mismatched_and_matching_engines` |
-//! | `VLIE_PATH_MAP` splits semicolon entries and rejects non-Unicode values | configuration, project-model or command-line parsing | REQ-0762 | `main::tests::parse_env_path_map_splits_entries_and_rejects_non_unicode` |
+//! | Broken engine variants format actionable installation guidance | an error path that no source file can reach | REQ-0768 | `tests/crates/vlie-tests/tests/it/engine_installation.rs::broken_display_formats_every_variant_with_installation_guidance` |
+//! | Sibling engine build checks classify missing, unrunnable, empty, mismatched, and matching engines | an error path that no source file can reach | REQ-0768 | `tests/crates/vlie-tests/tests/it/engine_installation.rs::check_build_reports_missing_unrunnable_empty_mismatched_and_matching_engines` |
+//! | `VLIE_PATH_MAP` splits semicolon entries and rejects non-Unicode values | configuration, project-model or command-line parsing | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_path_map.rs::parse_env_path_map_splits_entries_and_rejects_non_unicode` |
 //! | A call keeps paths and variables that aren't Unicode | pure data structure or algorithm | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_public.rs::a_call_keeps_bytes_that_are_not_unicode` |
-//! | Unicode wire strings have one platform-independent encoding | pure data structure or algorithm | REQ-6222 | `daemon::os_text::tests::unicode_travels_as_text_on_every_platform` |
-//! | Non-Unicode wire strings round-trip on their native platform and are rejected elsewhere | pure data structure or algorithm | REQ-6222 | `daemon::os_text::tests::what_is_not_unicode_stays_on_its_platform` |
-//! | Wire `os_text` encoders round-trip arbitrary Unicode and platform strings | generated-input property | REQ-6222 | `daemon::os_text::tests::os_text_round_trips_unicode_and_platform_strings` |
-//! | Daemon log directory follows platform state conventions and ignores relative paths | configuration, project-model or command-line parsing | REQ-0762 | `daemon::tests::the_log_is_in_the_platform_state_directory` |
+//! | Unicode wire strings have one platform-independent encoding | pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-tests/tests/it/daemon_os_text.rs::unicode_travels_as_text_on_every_platform` |
+//! | Non-Unicode wire strings round-trip on their native platform and are rejected elsewhere | pure data structure or algorithm | REQ-6222 | `tests/crates/vlie-tests/tests/it/daemon_os_text.rs::what_is_not_unicode_stays_on_its_platform` |
+//! | Wire `os_text` encoders round-trip arbitrary Unicode and platform strings | generated-input property | REQ-6222 | `tests/crates/vlie-tests/tests/it/daemon_os_text.rs::os_text_round_trips_unicode_and_platform_strings` |
+//! | Daemon log directory follows platform state conventions and ignores relative paths | configuration, project-model or command-line parsing | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_log_paths.rs::the_log_is_in_the_platform_state_directory` |
 //! | Daemon status payloads preserve non-Unicode log paths and reconnect counts | pure data structure or algorithm | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_public.rs::a_status_keeps_a_log_path_that_is_not_unicode` |
-//! | Build IDs map to safe single-file daemon log names | pure data structure or algorithm | REQ-0762 | `daemon::tests::a_build_id_names_one_file` |
+//! | Build IDs map to safe single-file daemon log names | pure data structure or algorithm | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_log_paths.rs::a_build_id_names_one_file` |
 //! | Daemon payloads with trailing bytes are refused | an error path that no source file can reach | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_public.rs::a_payload_with_trailing_bytes_is_refused` |
 //! | Request identifiers accept only bounded ASCII tokens | pure data structure or algorithm | REQ-0775 | `tests/crates/vlie-tests/tests/it/daemon_public.rs::request_id_validates_ascii_tokens_and_length` |
 //! | Token lookup prefers `--token-file`, then `VLIE_DAEMON_TOKEN_FILE`, then `VLIE_DAEMON_TOKEN` | configuration, project-model or command-line parsing | REQ-0762 | `tests/crates/vlie-tests/tests/it/environment_public.rs::token_precedence_prefers_flag_then_token_file_var_then_token_var` |
 //! | Daemon wire methods, log generations, and input credit round-trip | pure data structure or algorithm | REQ-0762 | `tests/crates/vlie-tests/tests/it/daemon_public.rs::method_names_and_log_generations_round_trip` |
 //! | One process at a time holds the startup lock | concurrency or cancellation | REQ-0761 | `tests/crates/vlie-tests/tests/it/daemon_public.rs::the_startup_lock_admits_one_holder` |
-//! | Only commands that read stdin take client input | configuration, project-model or command-line parsing | REQ-0762 | `client::tests::only_a_command_that_reads_input_takes_it` |
-//! | Commands without analysis start no daemon | configuration, project-model or command-line parsing | REQ-0762 | `client::tests::a_command_without_analysis_starts_no_daemon` |
-//! | A call sent to a daemon address carries no client environment or engine path | configuration, project-model or command-line parsing | REQ-6222 | `client::tests::a_call_to_an_address_carries_no_environment` |
-//! | Remote daemon connection failures report token and address guidance | an error path that no source file can reach | REQ-0762 | `client::tests::remote_connect_errors_surface_token_and_address_guidance` |
-//! | Daemon connection reports unavailability when another client holds the startup lock | concurrency or cancellation | REQ-0761 | `client::connect::tests::connect_reports_when_another_client_holds_the_startup_lock` |
-//! | A completed daemon answer counts even when the connection closes behind it | concurrency or cancellation | REQ-0722 | `client::relay::tests::an_answer_counts_when_the_connection_closed_behind_it` |
-//! | A closed daemon connection is treated as unstarted only before progress arrives | concurrency or cancellation | REQ-0761 | `client::relay::tests::a_closed_connection_is_unstarted_only_before_progress` |
-//! | Relay end classification handles started loss, pre-start interrupt, refusals, and broken pipes | an error path that no source file can reach | REQ-0762 | `client::relay::tests::unstarted_outcome_and_lost_output_classify_every_branch` |
+//! | Only commands that read stdin take client input | configuration, project-model or command-line parsing | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_forwarding.rs::only_a_command_that_reads_input_takes_it` |
+//! | Commands without analysis start no daemon | configuration, project-model or command-line parsing | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_forwarding.rs::a_command_without_analysis_starts_no_daemon` |
+//! | A call sent to a daemon address carries no client environment or engine path | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlie-tests/tests/it/client_forwarding.rs::a_call_to_an_address_carries_no_environment` |
+//! | Remote daemon connection failures report token and address guidance | an error path that no source file can reach | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_forwarding.rs::remote_connect_errors_surface_token_and_address_guidance` |
+//! | Daemon connection reports unavailability when another client holds the startup lock | concurrency or cancellation | REQ-0761 | `tests/crates/vlie-tests/tests/it/client_connect.rs::connect_reports_when_another_client_holds_the_startup_lock` |
+//! | A completed daemon answer counts even when the connection closes behind it | concurrency or cancellation | REQ-0722 | `tests/crates/vlie-tests/tests/it/client_relay.rs::an_answer_counts_when_the_connection_closed_behind_it` |
+//! | A closed daemon connection is treated as unstarted only before progress arrives | concurrency or cancellation | REQ-0761 | `tests/crates/vlie-tests/tests/it/client_relay.rs::a_closed_connection_is_unstarted_only_before_progress` |
+//! | Relay end classification handles started loss, pre-start interrupt, refusals, and broken pipes | an error path that no source file can reach | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_relay.rs::unstarted_outcome_and_lost_output_classify_every_branch` |
 //! | Mirrored LSP edits use the negotiated position encoding and latest document version | pure data structure or algorithm | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::edits_use_negotiated_code_units_and_latest_version` |
 //! | Only outstanding LSP requests are rejected with `-32801` after daemon loss | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::only_outstanding_requests_are_rejected_after_loss` |
 //! | LSP bridge replay keeps workspace folder order, latest configuration, and open documents | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_replay.rs::replay_keeps_folder_order_latest_configuration_and_open_documents` |
@@ -106,32 +106,32 @@
 //! | An invalid answer to the replay loses the replacement and does not reach the editor | an error path that no source file can reach | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::an_invalid_answer_to_the_replay_loses_the_replacement` |
 //! | Input that ends during a replay is not reported as broken | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::input_that_ends_during_a_replay_is_not_reported_as_broken` |
 //! | A server that ends inside a message is lost unless the editor asked it to end | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-tests/tests/it/editor_bridge.rs::a_server_that_ends_inside_a_message_is_lost` |
-//! | Log tail slicing preserves trailing newline boundaries | pure data structure or algorithm | — | `client::management::logs::tests::the_last_lines_keep_their_ends` |
-//! | Daemon log reader follows every retained generation across multiple rotations | concurrency or cancellation | — | `client::management::logs::tests::a_reader_follows_every_retained_generation` |
-//! | Daemon log reader follows rotated generations without repeating records | concurrency or cancellation | — | `client::management::logs::tests::a_reader_beside_a_rotating_writer_repeats_nothing` |
-//! | Zero initial log lines seek to the newest generation without reading history and follow records through rotation | pure data structure or algorithm | — | `client::management::logs::tests::zero_initial_lines_skip_history_and_follow_new_records` |
-//! | Session table formatting truncates non-ASCII repo group labels on UTF-8 boundaries | an error path that no source file can reach | — | `client::management::tests::write_sessions_handles_non_ascii_repo_group_without_panicking` |
-//! | Explicit daemon administration refuses remote addresses with exit code 2 | an error path that no source file can reach | REQ-0762 | `client::management::tests::remote_daemon_administration_is_refused` |
-//! | Administration `ask` and `record_trace` report missing or premature daemon replies | an error path that no source file can reach | REQ-0762 | `client::management::tests::ask_and_record_trace_report_missing_daemon_replies` |
-//! | Administration reply rendering rejects unexpected buffer replies and surfaces daemon errors | an error path that no source file can reach | REQ-0762 | `client::management::tests::render_reports_unexpected_buffer_and_error_replies` |
-//! | Agent hook path extraction keeps only deduplicated Java and Kotlin source files | pure data structure or algorithm | REQ-6225 | `hook::tests::extracts_only_source_paths` |
-//! | Agent hook accepts patch and native edit events while ignoring read-only tools | pure data structure or algorithm | REQ-6225 | `hook::tests::accepts_patch_and_native_event_paths_but_ignores_reads` |
-//! | Agent hook formats post-edit responses for each supported coding agent | pure data structure or algorithm | REQ-6225 | `hook::tests::adapter_events_and_responses` |
-//! | Agent hook reverses unambiguous prior edits and rejects ambiguous replacements | pure data structure or algorithm | REQ-6225 | `hook::tests::prior_text_reverses_edits_and_rejects_ambiguous_replacements` |
+//! | Log tail slicing preserves trailing newline boundaries | pure data structure or algorithm | — | `tests/crates/vlie-tests/tests/it/client_log_reader.rs::the_last_lines_keep_their_ends` |
+//! | Daemon log reader follows every retained generation across multiple rotations | concurrency or cancellation | — | `tests/crates/vlie-tests/tests/it/client_log_reader.rs::a_reader_follows_every_retained_generation` |
+//! | Daemon log reader follows rotated generations without repeating records | concurrency or cancellation | — | `tests/crates/vlie-tests/tests/it/client_log_reader.rs::a_reader_beside_a_rotating_writer_repeats_nothing` |
+//! | Zero initial log lines seek to the newest generation without reading history and follow records through rotation | pure data structure or algorithm | — | `tests/crates/vlie-tests/tests/it/client_log_reader.rs::zero_initial_lines_skip_history_and_follow_new_records` |
+//! | Session table formatting truncates non-ASCII repo group labels on UTF-8 boundaries | an error path that no source file can reach | — | `tests/crates/vlie-tests/tests/it/client_management.rs::write_sessions_handles_non_ascii_repo_group_without_panicking` |
+//! | Explicit daemon administration refuses remote addresses with exit code 2 | an error path that no source file can reach | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_management.rs::remote_daemon_administration_is_refused` |
+//! | Administration `ask` and `record_trace` report missing or premature daemon replies | an error path that no source file can reach | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_management.rs::ask_and_record_trace_report_missing_daemon_replies` |
+//! | Administration reply rendering rejects unexpected buffer replies and surfaces daemon errors | an error path that no source file can reach | REQ-0762 | `tests/crates/vlie-tests/tests/it/client_management.rs::render_reports_unexpected_buffer_and_error_replies` |
+//! | Agent hook path extraction keeps only deduplicated Java and Kotlin source files | pure data structure or algorithm | REQ-6225 | `tests/crates/vlie-tests/tests/it/hook_events.rs::extracts_only_source_paths` |
+//! | Agent hook accepts patch and native edit events while ignoring read-only tools | pure data structure or algorithm | REQ-6225 | `tests/crates/vlie-tests/tests/it/hook_events.rs::accepts_patch_and_native_event_paths_but_ignores_reads` |
+//! | Agent hook formats post-edit responses for each supported coding agent | pure data structure or algorithm | REQ-6225 | `tests/crates/vlie-tests/tests/it/hook_events.rs::adapter_events_and_responses` |
+//! | Agent hook reverses unambiguous prior edits and rejects ambiguous replacements | pure data structure or algorithm | REQ-6225 | `tests/crates/vlie-tests/tests/it/hook_events.rs::prior_text_reverses_edits_and_rejects_ambiguous_replacements` |
 //! | On Windows a build tool that starts during an interrupt ends with its call | concurrency or cancellation | REQ-0768 | `tests/it/daemon/ends.rs::a_tool_that_starts_during_an_interrupt_ends_too` |
 //! | `vlie agent setup` and `update` pass daemon settings into each entry's environment block without writing `VLIE_DAEMON_TOKEN`, `status` checks each entry's `vlied` handshake, and `vlie daemon status` reports outdated agent installs | configuration, project-model or command-line parsing | REQ-6225 | `tests/it/agent_daemon.rs::setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token` |
 //! | The hook deadline includes waiting for input | concurrency or cancellation | REQ-6225 | `tests/it/daemon.rs::agent_hook_deadline_includes_waiting_for_input` |
 //! | Hook checks skip unavailable models and untrusted workspaces, keep only new dependent errors, and bound the output | an error path that no source file can reach | REQ-6225 | `tests/it/daemon.rs::agent_hook_checks_edited_sources_and_new_dependent_errors` |
 //! | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | configuration, project-model or command-line parsing | REQ-6221 | `tests/crates/vlie-tests/tests/it/cli_public.rs::refactor_parses_kind_range_list_and_options` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod cli;
+pub mod client;
 pub mod daemon;
 pub mod editor_bridge;
 pub mod editor_replay;
+pub mod engine;
 pub mod handoff;
+pub mod hook;
 pub mod logging;
 /// Background release worker launch.
 pub mod release_notice;

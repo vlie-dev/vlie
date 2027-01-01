@@ -7,23 +7,18 @@
 //! configuration locally, and runs every other engine command,
 //! or any the caller keeps from the daemon, as its sibling `vlied --oneshot`.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-mod client;
-mod engine;
-mod hook;
 
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 
-use vlie::cli::{Commands, LogFormat, OutputFormat};
+use vlie::cli::{Commands, OutputFormat};
 use vlie::terminal::TerminalState;
+use vlie::{engine, hook};
 use vlie_agent_setup::agents::HostEnv;
 use vlie_agent_setup::cli::AgentCommand;
 use vlie_agent_setup::command::{self, Console, DaemonEnv, Host};
 
-use crate::client::Forwarding;
+use vlie::client::{self, Forwarding};
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().collect();
@@ -86,7 +81,7 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
         let env_path_map;
         let path_map: &[String] = if cli.path_map.is_empty() {
             let raw = std::env::var_os(vlie_ipc::PATH_MAP_VAR);
-            env_path_map = match parse_env_path_map(raw.as_deref()) {
+            env_path_map = match vlie::daemon::parse_env_path_map(raw.as_deref()) {
                 Ok(entries) => entries,
                 Err(message) => return vlie::cli::report_usage_error(args, message),
             };
@@ -123,7 +118,7 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
         }
     }
     if matches!(cli.command, None | Some(Commands::Version { .. })) {
-        init_local_log(cli.verbose, cli.log_format);
+        vlie::logging::init_local_log(cli.verbose, cli.log_format);
     }
     match cli.command {
         // The same line clap prints for `--version`, so a plugin parses one
@@ -177,21 +172,6 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
     0
 }
 
-/// Parses `VLIE_PATH_MAP` into semicolon-separated client:daemon root mappings.
-fn parse_env_path_map(raw: Option<&std::ffi::OsStr>) -> Result<Vec<String>, &'static str> {
-    let Some(raw) = raw else {
-        return Ok(Vec::new());
-    };
-    let Some(value) = raw.to_str() else {
-        return Err("VLIE_PATH_MAP must be Unicode");
-    };
-    if value.is_empty() {
-        Ok(Vec::new())
-    } else {
-        Ok(value.split(';').map(str::to_owned).collect())
-    }
-}
-
 /// Run `vlie agent` on the process's environment and standard streams.
 fn run_agent(
     command: &AgentCommand,
@@ -231,58 +211,4 @@ fn run_agent(
             errors: &mut std::io::stderr(),
         },
     )
-}
-
-/// Install the subscriber for a command executed by the thin client.
-fn init_local_log(verbose: bool, format: LogFormat) {
-    let (filter, notice) = vlie::logging::filter("warn", verbose);
-    let builder = tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_ansi(false)
-        .with_env_filter(filter);
-    let result = match format {
-        LogFormat::Human => tracing::subscriber::set_global_default(
-            builder.with_target(false).without_time().finish(),
-        ),
-        LogFormat::Json => tracing::subscriber::set_global_default(
-            builder
-                .json()
-                .with_current_span(true)
-                .with_span_list(true)
-                .finish(),
-        ),
-    };
-    if let Err(error) = result {
-        // Re-initializing an already-installed global subscriber logs once.
-        let _ = writeln!(std::io::stderr(), "The log isn't installed: {error}");
-    }
-    if let Some(notice) = notice {
-        let _ = writeln!(std::io::stderr(), "{notice}");
-    }
-    tracing::info!("running command");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_env_path_map_splits_entries_and_rejects_non_unicode() {
-        use std::ffi::OsStr;
-
-        assert!(parse_env_path_map(None).unwrap().is_empty());
-        assert!(parse_env_path_map(Some(OsStr::new(""))).unwrap().is_empty());
-        assert_eq!(
-            parse_env_path_map(Some(OsStr::new("/a:/b;/c:/d"))).unwrap(),
-            vec!["/a:/b".to_owned(), "/c:/d".to_owned()]
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt as _;
-            assert_eq!(
-                parse_env_path_map(Some(OsStr::from_bytes(&[0xff]))).unwrap_err(),
-                "VLIE_PATH_MAP must be Unicode"
-            );
-        }
-    }
 }

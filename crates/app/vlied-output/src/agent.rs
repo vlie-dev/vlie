@@ -57,10 +57,19 @@ const SCOPE_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_SECONDARY_CONSTRUCTOR,
 ];
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static AGENT_LINE_INDEX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static RECOVERY_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Read and reset line-index and recovery-walk work done on this thread.
+#[cfg(feature = "test-utils")]
+pub fn take_agent_work() -> (usize, usize) {
+    (
+        AGENT_LINE_INDEX_BUILDS.with(|builds| builds.replace(0)),
+        RECOVERY_VISITS.with(|visits| visits.replace(0)),
+    )
 }
 
 /// Renders diagnostics as one structured JSON object per line (schema version
@@ -92,7 +101,7 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
             (d, start_line, start_char, end_line, end_char, message)
         })
         .collect();
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     AGENT_LINE_INDEX_BUILDS.with(|builds| builds.set(builds.get() + line_indices.len()));
     located.sort_by(|a, b| {
         (
@@ -136,7 +145,7 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
                         .and_then(|n| n.to_str())
                         .unwrap_or_default();
                     parse_root(file_name, &d.source, d.language).map(|root| ParsedSource {
-                        recovery: recovery_ranges(&root),
+                        recovery: RecoveryIndex::new(&root),
                         root,
                     })
                 })
@@ -158,7 +167,7 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
                 (
                     partial_ast(&start),
                     enclosing_scope(start).unwrap_or(serde_json::Value::Null),
-                    recovery_span(&parsed.recovery, range).unwrap_or(serde_json::Value::Null),
+                    parsed.recovery.span(range).unwrap_or(serde_json::Value::Null),
                 )
             }
             _ => (
@@ -196,12 +205,12 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
 
 struct ParsedSource {
     root: SyntaxNode,
-    recovery: Vec<TextRange>,
+    recovery: RecoveryIndex,
 }
 
 /// The syntax tree of the file named `file_name`, read as the parse queries
 /// read it: a `module-info.java` is a module descriptor.
-fn parse_root(file_name: &str, source: &str, language: Language) -> Option<SyntaxNode> {
+pub fn parse_root(file_name: &str, source: &str, language: Language) -> Option<SyntaxNode> {
     match language {
         Language::Java => Some(
             parse_java_at(file_name, source, ParseMode::Full)
@@ -321,13 +330,30 @@ fn is_companion_object(node: &SyntaxNode) -> bool {
         })
 }
 
+/// ERROR ranges in preorder, retaining only those that advance the
+/// furthest end. Finds the first containing recovery range efficiently.
+pub struct RecoveryIndex(Vec<TextRange>);
+
+impl RecoveryIndex {
+    /// Index the recovery nodes of a parsed syntax tree in preorder.
+    pub fn new(root: &SyntaxNode) -> Self {
+        Self(recovery_ranges(root))
+    }
+
+    /// The first ERROR range containing the diagnostic start, including a
+    /// range ending exactly there, in the agent report's JSON shape.
+    pub fn span(&self, range: TextRange) -> Option<serde_json::Value> {
+        recovery_span(&self.0, range)
+    }
+}
+
 /// ERROR ranges in preorder have nondecreasing starts. A range ending at
 /// or before the furthest preceding end cannot be the first containing
 /// match, so retain only the ranges with a new furthest end.
 fn recovery_ranges(root: &SyntaxNode) -> Vec<TextRange> {
     let mut ranges: Vec<TextRange> = Vec::new();
     for node in root.descendants() {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         RECOVERY_VISITS.with(|visits| visits.set(visits.get() + 1));
         if node.kind() == SyntaxKind::ERROR {
             let range = node.text_range();
@@ -355,5 +381,4 @@ fn recovery_span(ranges: &[TextRange], range: TextRange) -> Option<serde_json::V
     }))
 }
 
-#[cfg(test)]
-mod tests;
+

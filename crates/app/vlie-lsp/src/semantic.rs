@@ -95,7 +95,7 @@ fn groups(data: &[u32]) -> Vec<SemanticToken> {
 }
 
 /// The one edit that turns `old` into `new`, by whole five-number groups.
-fn edit(old: &[u32], new: &[u32]) -> Vec<SemanticTokensEdit> {
+pub fn edit(old: &[u32], new: &[u32]) -> Vec<SemanticTokensEdit> {
     let (old_groups, new_groups) = (old.as_chunks::<5>().0, new.as_chunks::<5>().0);
     let common = old_groups
         .iter()
@@ -226,34 +226,4 @@ pub fn register(router: &mut Router<ServerState>) {
             },
         ))
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_delta_replaces_only_the_changed_groups() {
-        let old = [0, 0, 5, 2, 1, 1, 2, 3, 11, 0, 0, 4, 3, 7, 0];
-        let new = [0, 0, 5, 2, 1, 1, 2, 4, 11, 0, 0, 4, 3, 7, 0];
-        assert_eq!(
-            edit(&old, &new),
-            [SemanticTokensEdit {
-                start: 5,
-                delete_count: 5,
-                data: Some(vec![1, 2, 4, 11, 0]),
-            }]
-        );
-        assert!(edit(&old, &old).is_empty());
-        // A group appended at the end deletes nothing.
-        let longer: Vec<u32> = old.iter().copied().chain([1, 0, 2, 7, 0]).collect();
-        assert_eq!(
-            edit(&old, &longer),
-            [SemanticTokensEdit {
-                start: 15,
-                delete_count: 0,
-                data: Some(vec![1, 0, 2, 7, 0]),
-            }]
-        );
-    }
 }

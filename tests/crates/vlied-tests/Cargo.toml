@@ -71,8 +71,8 @@ vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-write
 vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
 vlied = { path = "../../../crates/app/vlied" }
 vlied-engine = { path = "../../../crates/app/vlied-engine" }
-vlied-format = { path = "../../../crates/app/vlied-format" }
-vlied-output = { path = "../../../crates/app/vlied-output" }
+vlied-format = { path = "../../../crates/app/vlied-format", features = ["test-utils"] }
+vlied-output = { path = "../../../crates/app/vlied-output", features = ["test-utils"] }
 vlied-logging = { path = "../../../crates/app/vlied-logging" }
 vlied-transport = { path = "../../../crates/app/vlied-transport", features = ["test-utils"] }
 xxhash-rust = { workspace = true }

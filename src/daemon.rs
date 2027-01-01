@@ -11,7 +11,7 @@
 //! standard input the call took. It sends the call's output as stream chunks,
 //! and one response, an [`Outcome`].
 
-mod os_text;
+pub mod os_text;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -447,7 +447,7 @@ pub fn log_path(endpoint: &Endpoint) -> PathBuf {
 
 /// The log's file name. A character that can't be in a file name everywhere
 /// is replaced, so a build ID never leaves the log directory.
-fn log_name(build_id: &str) -> String {
+pub fn log_name(build_id: &str) -> String {
     let id: String = build_id
         .chars()
         .map(|c| {
@@ -461,10 +461,14 @@ fn log_name(build_id: &str) -> String {
     format!("vlied-{id}.log")
 }
 
+/// Platforms with distinct user state/log directory conventions.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Platform {
+pub enum Platform {
+    /// XDG state directory conventions.
     Linux,
+    /// User Library/Logs conventions.
     MacOs,
+    /// Local application data conventions.
     Windows,
 }
 
@@ -483,7 +487,7 @@ impl Platform {
 /// The directory that holds Vlie's `vlie` log directory. Relative and empty
 /// values name none, because the client and the daemon run in different
 /// directories.
-fn log_directory(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+pub fn log_directory(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |key: &str| {
         var(key)
             .map(PathBuf::from)
@@ -624,57 +628,20 @@ pub fn set_umask(mask: u32) {
     let _ = mask;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_log_is_in_the_platform_state_directory() {
-        let root = if cfg!(windows) { r"C:\" } else { "/" };
-        let at = |path: &str| PathBuf::from(format!("{root}{path}"));
-        let find = |platform, set: &[(&str, &str)]| {
-            log_directory(platform, |key| {
-                set.iter()
-                    .find(|(name, _)| *name == key)
-                    .map(|(_, value)| match *value {
-                        "" | "relative" => OsString::from(*value),
-                        path => at(path).into_os_string(),
-                    })
-            })
-        };
-        let home = [("HOME", "h")];
-        assert_eq!(
-            find(Platform::Linux, &home),
-            Some(at("h").join(".local/state"))
-        );
-        assert_eq!(
-            find(Platform::MacOs, &home),
-            Some(at("h").join("Library/Logs"))
-        );
-        let state = [("HOME", "h"), ("XDG_STATE_HOME", "state")];
-        assert_eq!(find(Platform::Linux, &state), Some(at("state")));
-        let relative = [("HOME", "h"), ("XDG_STATE_HOME", "relative")];
-        assert_eq!(
-            find(Platform::Linux, &relative),
-            Some(at("h").join(".local/state"))
-        );
-        let local = [("LOCALAPPDATA", "local"), ("USERPROFILE", "u")];
-        assert_eq!(find(Platform::Windows, &local), Some(at("local")));
-        assert_eq!(
-            find(Platform::Windows, &local[1..]),
-            Some(at("u").join("AppData/Local"))
-        );
-        let own = [("HOME", "h"), (DIRECTORY_VAR, "own")];
-        assert_eq!(find(Platform::Linux, &own), Some(at("own")));
-        assert_eq!(find(Platform::Linux, &[("HOME", "")]), None);
-    }
-
-    #[test]
-    fn a_build_id_names_one_file() {
-        assert_eq!(
-            log_name("1.0+a-b.dist.store2"),
-            "vlied-1.0+a-b.dist.store2.log"
-        );
-        assert_eq!(log_name("../a\\b"), "vlied-.._a_b.log");
+/// Parses `VLIE_PATH_MAP` into semicolon-separated client:daemon root mappings.
+///
+/// # Errors
+/// Refuses a value that is not Unicode.
+pub fn parse_env_path_map(raw: Option<&std::ffi::OsStr>) -> Result<Vec<String>, &'static str> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let Some(value) = raw.to_str() else {
+        return Err("VLIE_PATH_MAP must be Unicode");
+    };
+    if value.is_empty() {
+        Ok(Vec::new())
+    } else {
+        Ok(value.split(';').map(str::to_owned).collect())
     }
 }

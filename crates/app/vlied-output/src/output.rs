@@ -616,7 +616,8 @@ fn severity_github_level(severity: Severity) -> &'static str {
     }
 }
 
-fn escape_github_property(value: &str) -> String {
+/// Escape delimiters in a GitHub Actions command property.
+pub fn escape_github_property(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {
@@ -631,7 +632,8 @@ fn escape_github_property(value: &str) -> String {
     out
 }
 
-fn escape_github_data(value: &str) -> String {
+/// Escape control characters in a GitHub Actions command message.
+pub fn escape_github_data(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {
@@ -678,5 +680,3 @@ pub fn format_github(diagnostics: &[FileDiagnostic]) -> String {
     out
 }
 
-#[cfg(test)]
-mod tests;

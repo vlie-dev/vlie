@@ -29,7 +29,7 @@ use crate::delivery::{Analyzed, Batch, PARTIAL_CHUNK, Target, log_internal_error
 
 /// The workspace report for one file, or `None` when the file has no
 /// diagnostics and the client holds no earlier result for it.
-pub(super) fn workspace_item(
+pub fn workspace_item(
     uri: Uri,
     version: Option<i32>,
     report: FileReport,
@@ -310,7 +310,7 @@ pub(super) fn workspace_pull(
 /// The items of a workspace pull as its batch delivers them: streamed in
 /// chunks of [`PARTIAL_CHUNK`] when the request carries a partial result
 /// token, and answered at the end otherwise (REQ-9827).
-struct Pulled<'a> {
+pub struct Pulled<'a> {
     client: &'a Client,
     stream: Option<&'a PartialSender>,
     failed: Option<ResponseError>,
@@ -322,7 +322,15 @@ struct Pulled<'a> {
 }
 
 impl<'a> Pulled<'a> {
-    fn new(
+    /// Number of items still waiting in the actual partial chunk buffer.
+    #[cfg(feature = "test-utils")]
+    pub fn pending_len(&self) -> usize {
+        self.items.len()
+    }
+
+
+    /// Begin a workspace pull with the client's previous result IDs.
+    pub fn new(
         client: &'a Client,
         stream: Option<&'a PartialSender>,
         previous: &'a FxHashMap<String, String>,
@@ -338,7 +346,7 @@ impl<'a> Pulled<'a> {
     }
 
     /// Take `uri`'s `report`, at `version` when the client has it open.
-    fn emit(&mut self, uri: Uri, version: Option<i32>, report: FileReport) {
+    pub fn emit(&mut self, uri: Uri, version: Option<i32>, report: FileReport) {
         if self.failed.is_some() {
             return;
         }
@@ -386,138 +394,8 @@ impl<'a> Pulled<'a> {
 
     /// The items the pull answers with: none past the last chunk when it
     /// streams, and every item otherwise.
-    fn finish(mut self) -> Result<Vec<WorkspaceDocumentDiagnosticReport>, ResponseError> {
+    pub fn finish(mut self) -> Result<Vec<WorkspaceDocumentDiagnosticReport>, ResponseError> {
         self.flush();
         self.failed.map_or(Ok(self.items), Err)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::delivery::report;
-    use crate::router::Router;
-
-    #[tokio::test]
-    async fn review_sync_workspace_pull_advances_past_a_missing_source() {
-        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
-        use salsa::Setter as _;
-        use serde_json::{Value, json};
-        use vlie_vfs::FileLanguage;
-
-        enum MissingSource {}
-        impl Request for MissingSource {
-            type Params = Value;
-            type Result = Value;
-            const METHOD: LspRequestMethod<'static> =
-                LspRequestMethod::Custom("test/missingSource");
-            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
-        }
-        let root = tempfile::tempdir().unwrap();
-        let java = root.path().join("Broken.java");
-        let kotlin = root.path().join("Broken.kt");
-        std::fs::write(&java, "class Broken { int f() { return 1 } }").unwrap();
-        std::fs::write(&kotlin, "class Broken { fun f( }").unwrap();
-        let missing = root.path().join("Missing.java");
-        let missing_uri = uri::from_path(&missing);
-        let mut wire = crate::wire_tests::Wire::serve(move |router| {
-            router.request::<MissingSource, _>(move |state, _| {
-                let file = state
-                    .workspace
-                    .vfs
-                    .intern_file(&missing, FileLanguage::Java);
-                state.internal_change();
-                state.before_db_mutation(vlie_lsp_session::guard::Update::Disk);
-                let workspace = state.workspace.db.workspace().unwrap();
-                let mut files = workspace.files(&state.workspace.db).to_vec();
-                files.insert(0, file);
-                workspace
-                    .set_files(&mut state.workspace.db)
-                    .to(files.into());
-                std::future::ready(Ok(Value::Null))
-            });
-        });
-        wire.initialize_ready(json!({
-            "processId": null,
-            "rootUri": uri::from_path(root.path()),
-            "capabilities": {"textDocument": {"diagnostic": {}}},
-            "trace": "messages"
-        }))
-        .await;
-        wire.wait_for_usage_collection().await;
-        wire.send_request(1, "test/missingSource", Value::Null)
-            .await;
-        assert!(wire.response(1).await.get("result").is_some());
-        wire.send_request(
-            2,
-            "workspace/diagnostic",
-            json!({
-                "previousResultIds": [{"uri": missing_uri, "value": "previous"}]
-            }),
-        )
-        .await;
-        let response = wire.response(2).await;
-        let items = response["result"]["items"]
-            .as_array()
-            .expect("full workspace result");
-        assert_eq!(items[0]["uri"], json!(missing_uri));
-        assert_eq!(items[0]["items"], json!([]));
-        for path in [&java, &kotlin] {
-            let uri = json!(uri::from_path(path));
-            assert!(
-                items.iter().any(|item| {
-                    item["uri"] == uri && item["items"].as_array().is_some_and(|d| !d.is_empty())
-                }),
-                "missing later diagnostics for {path:?}: {response}"
-            );
-        }
-    }
-
-    /// REQ-9856: a clean file with no earlier result is left out, a file the
-    /// client holds a result for is always reported.
-    #[test]
-    fn a_workspace_pull_reports_what_the_client_needs() {
-        let uri = Uri::from("file:///A.java");
-        assert!(workspace_item(uri.clone(), None, report(0), None).is_none());
-        assert!(workspace_item(uri.clone(), None, report(0), Some(&"old".to_owned())).is_some());
-        let held = report(2).result_id;
-        assert!(matches!(
-            workspace_item(uri, None, report(2), Some(&held)),
-            Some(WorkspaceDocumentDiagnosticReport::WorkspaceUnchangedDocumentDiagnosticReport(_))
-        ));
-    }
-
-    /// REQ-9827: a pull with a partial result token streams its reports in
-    /// full chunks and the remainder at the end, and answers with none; one
-    /// without a token answers with every report.
-    #[test]
-    fn a_pull_streams_full_chunks_and_answers_the_rest() {
-        let (_server, client) =
-            crate::transport::Session::new(|client| Router::new((), client.filter().clone()));
-        let previous = FxHashMap::default();
-        let uri = |i: usize| Uri(format!("file:///F{i}.java"));
-
-        let mut pulled = Pulled::new(&client, None, &previous);
-        for i in 0..=PARTIAL_CHUNK {
-            pulled.emit(uri(i), None, report(1));
-        }
-        assert_eq!(pulled.finish().unwrap().len(), PARTIAL_CHUNK + 1);
-
-        let token = gen_lsp_types::ProgressToken::Int(1);
-        let _guard = client
-            .partials()
-            .register(token.clone(), "workspace/diagnostic")
-            .unwrap();
-        let stream = client.partial_sender(token).unwrap();
-        let mut pulled = Pulled::new(&client, Some(&stream), &previous);
-        for i in 0..=PARTIAL_CHUNK {
-            pulled.emit(uri(i), None, report(1));
-        }
-        // The first chunk went out, and the last file waits for the next.
-        assert_eq!(pulled.items.len(), 1);
-        assert!(
-            pulled.finish().unwrap().is_empty(),
-            "the last chunk streamed"
-        );
     }
 }

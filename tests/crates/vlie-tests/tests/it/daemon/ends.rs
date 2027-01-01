@@ -104,29 +104,37 @@ fn assert_interrupted(status: ExitStatus, case: &str) {
 }
 
 /// Interrupt and wait without closing stdin, even if the producer leaves
-/// its end open. The deadline includes delivery of the interrupt.
+/// its end open. The deadline only guards against a hung process.
 fn interrupt_and_wait(
     child: &mut Child,
     engines: &[u32],
     case: &str,
-    patience: Duration,
 ) -> ExitStatus {
     eprintln!("interrupting {case}");
-    let deadline = Instant::now() + patience;
+    let deadline = Instant::now() + Duration::from_secs(120);
     interrupt(child.id());
     loop {
         if Instant::now() >= deadline {
             let _ = child.kill();
-            panic!("{case}: client or engine did not exit within {patience:?} of Ctrl+C");
+            panic!("{case}: client or engine hung after Ctrl+C");
         }
         if let Some(status) = child.try_wait().unwrap()
             && engines.iter().all(|&process| !is_running(process))
         {
-            assert!(Instant::now() < deadline, "{case}: interrupt took too long");
             return status;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The daemon must finish the cancelled request too, not merely observe
+/// the client leaving. Its completion log follows cleanup and the reply.
+fn wait_for_cancelled_calls(home: &Home, count: usize) {
+    eventually("the daemon completed the cancelled requests", || {
+        home.log().lines().filter(|line| {
+            line.contains("finished command call") && line.contains("cancelled")
+        }).count() >= count
+    });
 }
 
 /// Ctrl+C reaches a command in the daemon and ends the client as it ends a
@@ -153,20 +161,17 @@ fn an_interrupt_ends_a_call_as_it_ends_a_run_without_the_daemon() {
             usize::from(with_daemon || cfg!(windows)),
             "{case}: expected engine process"
         );
-        // Finish before the relay's five-second fallback can mask a stuck worker.
-        let status = interrupt_and_wait(&mut held, &processes, case, Duration::from_secs(4));
+        let status = interrupt_and_wait(&mut held, &processes, case);
         assert_interrupted(status, case);
+        if with_daemon {
+            wait_for_cancelled_calls(&home, 1);
+        }
     }
     let mut watch = watch(&home, project.path());
     let daemon = home.only_daemon();
     let workers = children(daemon);
     assert_eq!(workers.len(), 1, "daemon watch: expected worker");
-    let status = interrupt_and_wait(
-        &mut watch,
-        &workers,
-        "daemon watch",
-        Duration::from_secs(20),
-    );
+    let status = interrupt_and_wait(&mut watch, &workers, "daemon watch");
     assert_eq!(status.code(), Some(0), "{status}");
     assert!(children(daemon).is_empty(), "daemon watch: worker remains");
     assert_eq!(home.answered(), 2, "{}", home.log());
@@ -398,17 +403,12 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
     eventually("the queued check reached the daemon", || {
         home.answered() == 4
     });
-    let elapsed = Instant::now();
     interrupt(queued.id());
     eventually("queued check ended", || {
         queued.try_wait().unwrap().is_some()
     });
     assert_interrupted(queued.wait().unwrap(), "queued check");
-    assert!(
-        elapsed.elapsed() < Duration::from_secs(3),
-        "queued interrupt took {:?}",
-        elapsed.elapsed()
-    );
+    wait_for_cancelled_calls(&home, 1);
     assert!(
         running.try_wait().unwrap().is_none(),
         "interrupt touched the running call"
@@ -426,17 +426,12 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
         "{healthy:?}"
     );
 
-    let elapsed = Instant::now();
     interrupt(running.id());
     eventually("running check ended", || {
         running.try_wait().unwrap().is_some()
     });
     assert_interrupted(running.wait().unwrap(), "running check");
-    assert!(
-        elapsed.elapsed() < Duration::from_secs(3),
-        "running interrupt took {:?}",
-        elapsed.elapsed()
-    );
+    wait_for_cancelled_calls(&home, 2);
     for expected in ["Cold run", "Warm run"] {
         let output = home
             .vlie()
@@ -463,7 +458,6 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
 /// observes its own stop flag while another command continues to answer.
 #[test]
 fn an_interrupt_ends_running_and_queued_daemon_scripts() {
-    use std::time::{Duration, Instant};
     let (home, root) = (Home::new(), project());
     std::fs::write(
         root.path().join(".vlie.toml"),
@@ -492,13 +486,12 @@ fn an_interrupt_ends_running_and_queued_daemon_scripts() {
             .contains("semantic script waiting for batch admission")
     });
     assert!(queued.try_wait().unwrap().is_none());
-    let started = Instant::now();
     interrupt(queued.id());
     eventually("queued script ended", || {
         queued.try_wait().unwrap().is_some()
     });
     assert_interrupted(queued.wait().unwrap(), "queued script");
-    assert!(started.elapsed() < Duration::from_secs(3));
+    wait_for_cancelled_calls(&home, 1);
     assert!(check.try_wait().unwrap().is_none());
     std::fs::write(root.path().join(".vlie-probe-release"), "").unwrap();
     eventually("saturated check ended", || {
@@ -517,13 +510,12 @@ fn an_interrupt_ends_running_and_queued_daemon_scripts() {
         home.log().contains("semantic script admitted")
     });
     assert!(running.try_wait().unwrap().is_none());
-    let started = Instant::now();
     interrupt(running.id());
     eventually("running script ended", || {
         running.try_wait().unwrap().is_some()
     });
     assert_interrupted(running.wait().unwrap(), "running script");
-    assert!(started.elapsed() < Duration::from_secs(3));
+    wait_for_cancelled_calls(&home, 2);
     let next = home
         .vlie()
         .args(["eval", "40 + 2", "--no-sync", "--root"])

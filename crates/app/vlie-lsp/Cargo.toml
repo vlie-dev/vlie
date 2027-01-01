@@ -14,6 +14,9 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[features]
+test-utils = ["vlie-lsp-scheduling/test-utils", "vlie-lsp-session/test-utils"]
+
 [dependencies]
 vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
@@ -67,13 +70,3 @@ vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 xxhash-rust = { workspace = true }
-
-[dev-dependencies]
-vlie-lsp-tests = { path = "../../../tests/crates/vlie-lsp-tests" }
-vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling", features = ["test-utils"] }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
-vlie-lsp-session = { path = "../vlie-lsp-session", features = ["test-utils"] }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-zip = { workspace = true }

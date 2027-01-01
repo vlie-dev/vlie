@@ -54,7 +54,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
         let boosts = state.recency.boosts();
         let format = crate::formatting::FormatRequest::new(state, &uri, None);
         let ticket = state.completions.begin(&at.text_document.uri);
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         let hold = parking_lot::Mutex::new(state.completions.hold_next.take());
         let completed = on_document_superseding::<CompletionRequest, _, _>(
             state,
@@ -66,8 +66,8 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                 let Some(file) = document.workspace() else {
                     return Ok(None);
                 };
-                #[cfg(test)]
-                super::tests::hold_first_run(&hold, db, cancel);
+                #[cfg(feature = "test-utils")]
+                hold_first_run(&hold, db, cancel);
                 if cancel.is_cancelled() {
                     return Ok(None);
                 }
@@ -229,3 +229,24 @@ pub(super) fn register(router: &mut Router<ServerState>) {
         async move { completed.await? }
     });
 }
+
+/// Hold one completion run until its superseding or Salsa cancellation.
+#[cfg(feature = "test-utils")]
+pub(super) fn hold_first_run(
+    entered: &parking_lot::Mutex<Option<tokio::sync::oneshot::Sender<vlie_lsp_scheduling::superseding::CancelHandle>>>,
+    db: &vlie_salsa::VlieDatabase,
+    cancel: &vlie_lsp_scheduling::superseding::CancelHandle,
+) {
+    use salsa::Database as _;
+
+    // Only take the sender once. Release the lock before Salsa can unwind.
+    let sender = entered.lock().take();
+    let Some(sender) = sender else { return };
+    let _ = sender.send(cancel.clone());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !cancel.is_cancelled() && std::time::Instant::now() < deadline {
+        db.unwind_if_revision_cancelled();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+

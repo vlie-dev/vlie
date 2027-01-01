@@ -42,7 +42,7 @@
 //! | Loss of watch events recovers external configuration, build freshness, and source membership. | concurrency or cancellation | REQ-8633 | `tests/crates/vlie-lsp-tests/tests/it/watch_public.rs::watch_coverage_overflow_rereads_external_configuration` |
 //! | A connection reattaching to an orphaned workspace reestablishes coverage. | concurrency or cancellation | REQ-9862 | `crates/app/vlie-lsp-session/src/server/membership.rs::watch_coverage_reattaches_orphaned_workspace` |
 //! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `crates/app/vlie-lsp-session/src/delivery/push.rs::partial_diagnostic_delivery_marks_published_items` |
-//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `crates/app/vlie-lsp/src/pull_diagnostics.rs::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
+//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
 //! | Precomputed reports respect the severity floor. | configuration, project-model or command-line parsing | REQ-3200 | `tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs::precomputed_findings_respect_the_configured_severity_floor` |
 //! | A partial view marks the combined file report. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs::one_partial_view_marks_the_entire_file_report` |
 //! | The one edit a notification's changes reduce to gives the text they give one by one. | a pure data structure or algorithm | REQ-8019 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::a_batch_of_changes_reduces_to_one_edit` |
@@ -64,7 +64,7 @@
 //! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs::an_event_reaches_only_the_session_of_its_thread` |
 //! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs::a_warning_of_an_analysis_worker_is_its_sessions` |
 //! | A failed client delivery uses the selected stderr log format. | an error path that no source file can reach | REQ-8877 | `tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs::failed_client_deliveries_use_json_stderr` |
-//! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `actions::tests::partial_reports_refuse_import_removal_at_offer_and_resolve` |
+//! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs::partial_reports_refuse_import_removal_at_offer_and_resolve` |
 //! | Cancelled and failed scans preserve workspace folder configuration order. | configuration, project-model or command-line parsing | REQ-9944 | `crates/app/vlie-lsp-session/src/server/tests.rs::an_interrupted_first_scan_preserves_workspace_config_order` |
 //! | A symlinked workspace reads configuration from its client path. | configuration, project-model or command-line parsing | REQ-9950 | `crates/app/vlie-lsp-session/src/workspace.rs::a_symlinked_workspace_uses_the_clients_config_ancestors` |
 //! | A config event updates only folders whose nearest configuration changes. | configuration, project-model or command-line parsing | REQ-9950 | `crates/app/vlie-lsp-session/src/workspace.rs::only_folders_reached_by_a_changed_config_are_updated` |
@@ -73,7 +73,7 @@
 //! | Logging preserves the incremental recomputation of Java and Kotlin requests. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::an_edit_recomputes_nothing_for_another_document` |
 //! | `UriMapper` maps database logical paths and absent create targets under the deepest client workspace root. | a pure data structure or algorithm | REQ-9862 | `tests/crates/vlie-lsp-tests/tests/it/server_public.rs::uri_mapper_maps_database_logical_paths_under_client_roots` |
 //! | Diagnostic `relatedInformation` locations map through the connection's `UriMapper`. | a pure data structure or algorithm | REQ-9862 | `tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs::related_information_maps_locations_through_uri_mapper` |
-//! | Package resolution canonicalizes both candidate source roots and target paths to pick the deepest root. | a pure data structure or algorithm | REQ-9867 | `crates/app/vlie-lsp/src/file_ops.rs::a_new_file_starts_with_its_package_and_class` |
+//! | Package resolution canonicalizes both candidate source roots and target paths to pick the deepest root. | a pure data structure or algorithm | REQ-9867 | `tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs::a_new_file_starts_with_its_package_and_class` |
 //! | Non-increasing document versions preserve the accepted text and revision. | incremental recomputation | REQ-8798 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::stale_document_changes_do_not_replace_newer_text` |
 //! | Creation guards retain pending paths and release only the matching generation. | a pure data structure or algorithm | REQ-9867 | `tests/crates/vlie-lsp-tests/tests/it/protocol_file_ops_guard.rs::creation_guard_preserves_pending_paths_and_generations` |
 //! | A compilation view's edit carries the physical document's version and encoded ranges. | a pure data structure or algorithm | REQ-8761 | `tests/crates/vlie-lsp-tests/tests/it/session_edits_tests.rs::edit_context_versions_every_compilation_view` |
@@ -124,16 +124,13 @@
 //! | Indexing progress percentages clamp even for large counts. | a pure data structure or algorithm | REQ-8808 | `crates/app/vlie-lsp-session/src/server/indexing.rs::indexing_percentage_handles_large_counts_and_clamps` |
 //! | Reloading baseline files in one directory marks one database change. | incremental recomputation | REQ-1269 | `crates/app/vlie-lsp-session/src/server/project_config.rs::reloading_directory_baselines_batches_the_database_change` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod actions;
 pub mod assist;
 pub mod colors;
 pub mod commands;
 pub mod completion;
 pub mod debug;
-mod file_ops;
+pub mod file_ops;
 pub mod formatting;
 pub mod hierarchy;
 pub mod inlay;
@@ -142,15 +139,12 @@ pub mod lenses;
 pub mod library;
 pub mod navigation;
 pub mod notebooks;
-mod pull_diagnostics;
+pub mod pull_diagnostics;
 pub mod refactor_options;
 pub mod rename;
 pub mod semantic;
 pub mod structure;
 pub mod text_search;
-
-#[cfg(test)]
-mod wire_tests;
 
 pub use vlie_lsp_protocol::{
     ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, edits,

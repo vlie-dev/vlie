@@ -39,6 +39,7 @@ vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declarat
 vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
 vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-rename = { path = "../../../crates/ide/vlie-ide-rename" }
 vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
 vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
 vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
@@ -62,7 +63,7 @@ vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
-vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
+vlie-lsp = { path = "../../../crates/app/vlie-lsp", features = ["test-utils"] }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }

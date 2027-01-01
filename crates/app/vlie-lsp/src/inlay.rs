@@ -31,7 +31,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 
 /// The language whose documentation a hint in the document `uri` shows.
-fn language_of(uri: &Uri) -> Option<Language> {
+pub fn language_of(uri: &Uri) -> Option<Language> {
     let path = crate::uri::to_path(uri)?;
     let language = crate::document::language_of(&path);
     (language != Language::Unknown).then_some(language)
@@ -201,27 +201,4 @@ pub fn register(router: &mut Router<ServerState>) {
         });
         futures::future::Either::Right(answered)
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn encoded_file_uri_uses_document_language() {
-        assert_eq!(
-            language_of(&Uri("file:///w/A%2Ekt".into())),
-            Some(Language::Kotlin)
-        );
-        assert_eq!(
-            language_of(&Uri("file:///w/a.kts".into())),
-            Some(Language::KotlinScript)
-        );
-        assert_eq!(
-            language_of(&Uri("file:///w/A.java".into())),
-            Some(Language::Java)
-        );
-        assert_eq!(language_of(&Uri("file:///w/A.txt".into())), None);
-        assert_eq!(language_of(&Uri("vlie-lib:///A.java".into())), None);
-    }
 }

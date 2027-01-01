@@ -8,11 +8,11 @@ repository.workspace = true
 publish.workspace = true
 description = "CLI diagnostic formatters (text, compact, json, sarif, agent, github, gitlab), streams, init, and doctor."
 
-[package.metadata.vlie]
-test-tools = ["jdk"]
-
 [lints]
 workspace = true
+
+[features]
+test-utils = []
 
 [dependencies]
 vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
@@ -45,7 +45,3 @@ vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 xxhash-rust = { workspace = true }
-
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

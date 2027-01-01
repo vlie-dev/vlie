@@ -3,8 +3,6 @@
 
 //! Transforms invoked through `vlie_eval` under `mode`, on the MCP server.
 
-use std::time::{Duration, Instant};
-
 use vlie_testsuite::McpClient;
 
 use super::*;
@@ -245,8 +243,7 @@ fn project_extension(root: &Path, kind: &str, name: &str, entry: &str) {
     write(root, &format!(".vlie/extensions/{name}/main.star"), entry);
 }
 
-/// Writes a project transform that renames `A` to the argument `name`,
-/// after `spin` idle steps.
+/// Writes a project transform that renames `A` to the argument `name`.
 fn rename_transform(root: &Path) {
     write(
         root,
@@ -269,16 +266,12 @@ applies_to = ["**"]
 type = "string"
 description = "The new name."
 
-[transform.args.spin]
-type = "int"
-description = "Idle steps."
 "#,
     );
     write(
         root,
         ".vlie/extensions/rename-a/rename.star",
-        "def main(ctx, args):\n    ctx.edits.rename(ctx.find('A').items[0], args.name)\n    \
-         for _ in range(args.spin):\n        pass\n    return ctx.edits\n",
+        "def main(ctx, args):\n    ctx.edits.rename(ctx.find('A').items[0], args.name)\n    return ctx.edits\n",
     );
 }
 
@@ -306,19 +299,19 @@ fn a_daemon_transform_passes_the_gate_and_reports_a_conflict() {
     assert!(trusted.status.success(), "{}", stderr(&trusted));
     let read = |path| fs::read_to_string(root.path().join(path)).unwrap();
     let mut mcp = McpClient::start(home.vlie(), root.path());
-    let arguments = |name: &str, spin: u32, mode: &str| {
+    let arguments = |name: &str, mode: &str| {
         json!({
-            "name":"rename-a", "args":{"name":name, "spin":spin}, "mode":mode,
+            "name":"rename-a", "args":{"name":name}, "mode":mode,
             "allow_dirty":true, "no_sync":true
         })
     };
 
-    let gated = mcp.eval(&arguments("B", 0, "dry_run"));
+    let gated = mcp.eval(&arguments("B", "dry_run"));
     assert_eq!(
         gated["structuredContent"]["tx"]["status"], "refused",
         "{gated}"
     );
-    let preview = mcp.eval(&arguments("C", 0, "dry_run"));
+    let preview = mcp.eval(&arguments("C", "dry_run"));
     let tx = &preview["structuredContent"]["tx"];
     assert_eq!(tx["status"], "dry_run", "{preview}");
     assert!(
@@ -326,51 +319,39 @@ fn a_daemon_transform_passes_the_gate_and_reports_a_conflict() {
         "{preview}"
     );
 
-    // The daemon logs once the script has its snapshot. The loop keeps the
-    // script running while the target changes.
-    let snapshots = || home.log().matches("a script reads").count();
-    let before = snapshots();
-    mcp.send(
-        Some(100),
-        "tools/call",
-        json!({"name":"vlie_eval","arguments":arguments("C", 20_000_000, "commit")}),
-    );
-    let started = Instant::now();
-    while snapshots() == before {
-        assert!(
-            started.elapsed() < Duration::from_secs(60),
-            "{}",
-            home.log()
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    write(root.path(), "A.java", "class A { int changed; }\n");
-    let reply = mcp.receive();
-    let tx = &reply["result"]["structuredContent"]["tx"];
-    assert_eq!(tx["status"], "conflict", "{reply}");
-
-    // A destination that appears after the snapshot is a conflict too.
-    let before = snapshots();
-    mcp.send(
-        Some(101),
-        "tools/call",
-        json!({"name":"vlie_eval","arguments":arguments("D", 20_000_000, "commit")}),
-    );
-    let started = Instant::now();
-    while snapshots() == before {
-        assert!(
-            started.elapsed() < Duration::from_secs(60),
-            "{}",
-            home.log()
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    write(root.path(), "D.java", "class D {}\n");
-    let reply = mcp.receive();
-    let tx = &reply["result"]["structuredContent"]["tx"];
-    assert_eq!(tx["status"], "conflict", "{reply}");
-    assert_eq!(read("D.java"), "class D {}\n");
     mcp.finish();
+
+    // The daemon uses this retained-session adapter to run each semantic
+    // script. Its on-start callback is invoked after capturing the snapshot,
+    // so the competing edit is ordered exactly instead of racing a spin loop.
+    use std::sync::atomic::AtomicBool;
+    use vlie_runtime::evaluation::{EvalMode, Verify};
+    use vlie_script::{Arguments, Attached, Script};
+    use vlied::script::ScriptCall;
+    let mut session = vlied::WorkspaceSession::retained();
+    let session_root = root.path().canonicalize().unwrap();
+    for (name, changed, text) in [
+        ("C", "A.java", "class A { int changed; }\n"),
+        ("D", "D.java", "class D {}\n"),
+    ] {
+        let body = format!("ctx.edits.rename(ctx.find('A').items[0], '{name}')\nctx.edits");
+        let script = Script::text("rename-a", body)
+            .with_evaluation(EvalMode::Commit, Verify::ParseOk)
+            .with_allow_dirty(true);
+        let cancelled = AtomicBool::new(false);
+        let call = ScriptCall {
+            script: &script,
+            arguments: Arguments::Text(&[]),
+            ticks: None,
+            attached: Attached::Nothing,
+            cancelled: &cancelled,
+        };
+        let result = session.run_script(
+            &session_root, &[], call, &mut |_| {}, &mut |_| write(root.path(), changed, text),
+        ).unwrap().result.unwrap();
+        assert_eq!(result.transaction_report.unwrap().status, "conflict");
+    }
+    assert_eq!(read("D.java"), "class D {}\n");
     assert_eq!(read("A.java"), "class A { int changed; }\n");
     assert!(!root.path().join("C.java").exists());
 }

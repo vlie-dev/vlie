@@ -7,8 +7,8 @@ use std::path::Path;
 
 use tokio::sync::watch;
 use tokio::time::Instant;
-use vlie::daemon::Call;
-use vlie::editor_bridge::{Bridge, BridgeEnd, Conversation, Signals};
+use crate::daemon::Call;
+use crate::editor_bridge::{Bridge, BridgeEnd, Conversation, Signals};
 use vlie_ipc::Channel;
 
 use super::{

@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Full-router wire harness for the private feature-handler tests.
+//! Full-router wire harness for the feature-handler tests.
 
 use std::ops::{Deref, DerefMut};
 
-use crate::bridge::Client;
-use crate::router::Router;
-use crate::server::ServerState;
+use vlie_lsp::bridge::Client;
+use vlie_lsp::router::Router;
+use vlie_lsp::server::ServerState;
 
 /// Full-router wrapper over [`vlie_lsp_tests::wire::Wire`] that
-/// registers [`crate::register_handlers`] in addition to the core runtime.
+/// registers [`vlie_lsp::register_handlers`] in addition to the core runtime.
 pub(crate) struct Wire(vlie_lsp_tests::wire::Wire);
 
 impl Wire {
@@ -21,10 +21,10 @@ impl Wire {
     }
 
     /// Serves the full LSP router on a dedicated thread, registering `extend`
-    /// after [`crate::register_handlers`].
+    /// after [`vlie_lsp::register_handlers`].
     pub(crate) fn serve(extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static) -> Self {
         Self(vlie_lsp_tests::wire::Wire::serve(move |router| {
-            crate::register_handlers(router);
+            vlie_lsp::register_handlers(router);
             extend(router);
         }))
     }

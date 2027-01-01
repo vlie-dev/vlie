@@ -93,7 +93,7 @@ pub fn explain(fixes: CodeActionRegistry, name: &str) -> Option<&'static str> {
 /// Whether `kind` is among `only`, the kinds a request asks for: a kind
 /// asks for itself and every kind below it, `source` for
 /// `source.organizeImports`, and an absent list for every kind.
-fn wanted(only: Option<&[String]>, kind: CodeActionKind) -> bool {
+pub fn wanted(only: Option<&[String]>, kind: CodeActionKind) -> bool {
     let name = kind.as_str();
     only.is_none_or(|kinds| {
         kinds.iter().any(|k| {
@@ -108,7 +108,7 @@ fn wanted(only: Option<&[String]>, kind: CodeActionKind) -> bool {
 
 /// How an action reaches its edit, by what the client supports.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Delivery {
+pub enum Delivery {
     /// The client resolves the edit with `codeAction/resolve`.
     Resolve,
     /// The action runs [`APPLY_ACTION`], which sends the edit.
@@ -118,7 +118,8 @@ enum Delivery {
 }
 
 impl Delivery {
-    fn of(state: &ServerState) -> Option<Self> {
+    /// Select the form the negotiated client can apply.
+    pub fn of(state: &ServerState) -> Option<Self> {
         let negotiated = state.client.filter().negotiated();
         if negotiated.code_action_literals
             && negotiated.code_action_data
@@ -137,7 +138,7 @@ impl Delivery {
 
 /// The metadata of an edit `workspace/applyEdit` sends: a refactoring's
 /// is marked as one for a client that reads edit metadata (REQ-9872).
-fn edit_metadata(refactoring: bool, supported: bool) -> Option<WorkspaceEditMetadata> {
+pub fn edit_metadata(refactoring: bool, supported: bool) -> Option<WorkspaceEditMetadata> {
     (refactoring && supported).then_some(WorkspaceEditMetadata {
         is_refactoring: Some(true),
     })
@@ -229,7 +230,8 @@ pub(crate) async fn send_edit(
 }
 
 #[derive(Clone)]
-pub(crate) struct ActionEdit {
+/// Computed workspace edit and whether it is a refactoring.
+pub struct ActionEdit {
     edit: WorkspaceEdit,
     refactoring: bool,
 }
@@ -251,7 +253,7 @@ pub(crate) fn resolve_edit<R: Request>(
     let fixes = state.fixes;
     let computed = on_document::<R, _, _>(state, &uri, None, move |db, document, _| {
         let file = document.workspace()?;
-        let Some(fix) = current_fix(fixes, db, file, &data, || shown.report(db), &|| {
+        let Some(fix) = current_action(fixes, db, file, &data, || shown.report(db), &|| {
             format.options().imports
         }) else {
             return Some(Err(ResponseError::new(
@@ -324,7 +326,7 @@ fn shown_in(
 
 /// Import removal needs all stages' findings. Organizing also removes
 /// duplicates, so it needs a complete report even with no unused imports.
-fn needs_complete_report(fix: &CodeActionData) -> bool {
+pub fn needs_complete_report(fix: &CodeActionData) -> bool {
     match fix {
         CodeActionData::OrganizeImports { .. } | CodeActionData::RemoveImport { .. } => true,
         CodeActionData::FixAll { fixes } => fixes
@@ -334,7 +336,7 @@ fn needs_complete_report(fix: &CodeActionData) -> bool {
     }
 }
 
-fn permitted_actions(
+pub fn permitted_actions(
     report: &FileReport,
     actions: Vec<OfferedAction>,
 ) -> impl Iterator<Item = OfferedAction> + use<> {
@@ -346,7 +348,7 @@ fn permitted_actions(
 
 /// Re-offer only the anchored quickfix code action or whole-file action. A declaration
 /// rewrite carries a symbol that its provider resolves on the current text.
-pub(crate) fn current_fix(
+pub fn current_action(
     fixes: CodeActionRegistry,
     db: &VlieDatabase,
     file: SourceFile,
@@ -544,187 +546,4 @@ pub fn register(router: &mut Router<ServerState>) {
             Ok(action)
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn action_delivery_requires_a_form_the_client_can_apply() {
-        for (caps, expected) in [
-            (json!({}), None),
-            (
-                json!({"workspace": {"applyEdit": true}, "textDocument": {"codeAction": {
-                    "dataSupport": true, "resolveSupport": {"properties": ["edit"]}
-                }}}),
-                Some(Delivery::Command),
-            ),
-            (
-                json!({"textDocument": {"codeAction": {
-                    "codeActionLiteralSupport": {"codeActionKind": {"valueSet": ["quickfix"]}}
-                }}}),
-                Some(Delivery::Eager),
-            ),
-        ] {
-            let state = vlie_lsp_tests::state::closed_state();
-            state.client.filter().set_client(caps);
-            assert_eq!(Delivery::of(&state), expected);
-        }
-    }
-
-    #[tokio::test]
-    async fn direct_action_commands_require_apply_edit_support() {
-        let mut state = vlie_lsp_tests::state::closed_state();
-        state
-            .workspace
-            .db
-            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-        let data = ResolveData::new(
-            &gen_lsp_types::Uri::from("file:///A.java"),
-            &vlie_core::ContentHash::of("class A {}"),
-            ResolveItem::Action {
-                title: "Import".to_owned(),
-                code_action: CodeActionData::AddImport { fqn: "p.A".into() },
-                anchor: None,
-            },
-        )
-        .to_value()
-        .unwrap();
-        let arguments = [data];
-        let apply_error = apply(&mut state, &arguments).await.unwrap_err();
-        assert_eq!(apply_error.code, ErrorCode::REQUEST_FAILED);
-        let option_error = crate::refactor_options::run(&mut state, &arguments)
-            .await
-            .unwrap_err();
-        assert_eq!(option_error.code, ErrorCode::REQUEST_FAILED);
-    }
-
-    #[test]
-    fn partial_reports_refuse_import_removal_at_offer_and_resolve() {
-        use gen_lsp_types::Uri;
-        use vlie_core::ContentHash;
-        use vlie_diagnostics::DiagnosticKind;
-        use vlie_salsa::TestDb;
-
-        let text = "import java.util.List;\n\nclass A {}\n";
-        let (db, file) = TestDb::single_java(text);
-        let unused = Diagnostic::new(DiagnosticKind::UnusedImport, TextRange::up_to(22.into()));
-        let report = FileReport {
-            sources: vec![unused],
-            ..FileReport::empty()
-        };
-        let layout = || FormatOptions::default().imports;
-        let offer = |report: &FileReport| {
-            let actions = vlie_ide_code_actions::code_actions::code_actions(
-                db.db(),
-                file,
-                None,
-                &report.sources,
-                &report.sources,
-                &|_| true,
-                &layout,
-            );
-            permitted_actions(report, actions).collect::<Vec<_>>()
-        };
-        let complete = offer(&report);
-        assert!(complete.iter().any(|action| matches!(
-            &action.data,
-            CodeActionData::OrganizeImports { remove, .. } if remove.len() == 1
-        )));
-        assert!(
-            complete
-                .iter()
-                .any(|action| matches!(action.data, CodeActionData::RemoveImport { .. }))
-        );
-        assert!(
-            complete
-                .iter()
-                .any(|action| matches!(action.data, CodeActionData::FixAll { .. }))
-        );
-
-        let partial = FileReport {
-            partial: true,
-            ..report.clone()
-        };
-        assert!(offer(&partial).is_empty());
-        for action in complete
-            .iter()
-            .filter(|action| needs_complete_report(&action.data))
-        {
-            for offered_text in [text, "class A {}"] {
-                let data = ResolveData::new(
-                    &Uri::from("file:///A.java"),
-                    &ContentHash::of(offered_text),
-                    ResolveItem::Action {
-                        title: action.title.clone(),
-                        code_action: action.data.clone(),
-                        anchor: action.diagnostic.map(|_| ActionAnchor {
-                            code: DiagnosticKind::UnusedImport.code().into(),
-                            args: Vec::new(),
-                            ordinal: 0,
-                            count: 1,
-                        }),
-                    },
-                );
-                assert_eq!(
-                    current_fix(
-                        CodeActionRegistry::default(),
-                        db.db(),
-                        file,
-                        &data,
-                        || report.clone(),
-                        &layout
-                    ),
-                    Some(action.data.clone())
-                );
-                assert!(
-                    current_fix(
-                        CodeActionRegistry::default(),
-                        db.db(),
-                        file,
-                        &data,
-                        || partial.clone(),
-                        &layout
-                    )
-                    .is_none(),
-                    "{} from {offered_text:?}",
-                    action.title
-                );
-            }
-        }
-    }
-
-    /// REQ-9872: a refactoring's edit is marked for a client that reads edit
-    /// metadata, and no other edit is.
-    #[test]
-    fn only_a_refactoring_is_marked_and_only_where_supported() {
-        assert_eq!(
-            edit_metadata(true, true),
-            Some(WorkspaceEditMetadata {
-                is_refactoring: Some(true)
-            })
-        );
-        assert_eq!(edit_metadata(true, false), None);
-        assert_eq!(edit_metadata(false, true), None);
-    }
-
-    /// `refactor` asks for every refactoring kind and no other.
-    #[test]
-    fn refactor_names_every_refactoring() {
-        let only = ["refactor".to_owned()];
-        for kind in [
-            CodeActionKind::Extract,
-            CodeActionKind::Inline,
-            CodeActionKind::Rewrite,
-            CodeActionKind::Move,
-        ] {
-            assert!(wanted(Some(&only), kind), "{kind:?}");
-        }
-        assert!(!wanted(Some(&only), CodeActionKind::QuickFix));
-        assert!(!wanted(
-            Some(&["refactor.extract".to_owned()]),
-            CodeActionKind::Move
-        ));
-    }
 }

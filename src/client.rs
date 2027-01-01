@@ -4,19 +4,19 @@
 //! Running a command through the user's daemon (`SPC-0755`): which commands
 //! use one, what a call tells it, and what the client reports when it ends.
 
-mod connect;
-mod management;
-pub(crate) use management::manage;
-mod relay;
+pub mod connect;
+pub mod management;
+pub use management::manage;
+pub mod relay;
 
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use vlie::cli::{Cli, Commands, LogFormat};
-use vlie::daemon::{self, Call, Method, RequestId};
-use vlie::terminal::TerminalState;
+use crate::cli::{Cli, Commands, LogFormat};
+use crate::daemon::{self, Call, Method, RequestId};
+use crate::terminal::TerminalState;
 use vlie_ipc::Address;
 
 use self::connect::Unavailable;
@@ -25,7 +25,7 @@ use crate::engine;
 
 /// How the daemon runs a command, and what the client does meanwhile.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Forwarding {
+pub struct Forwarding {
     method: Method,
     /// Whether the command reads standard input. The client reads its own only
     /// then, because it may belong to the script around it.
@@ -37,9 +37,25 @@ pub(crate) struct Forwarding {
 }
 
 impl Forwarding {
+    /// A transport policy for an embedding that already knows its command.
+    pub fn new(
+        method: Method,
+        reads_input: bool,
+        ends_on_interrupt: bool,
+        reports_broken_pipe: bool,
+    ) -> Self {
+        Self { method, reads_input, ends_on_interrupt, reports_broken_pipe }
+    }
+
+    /// Whether this command consumes standard input.
+    pub fn reads_input(&self) -> bool {
+        self.reads_input
+    }
+
+
     /// How `cli` goes through a daemon, or `None` for a command that runs
     /// without one: the caller opted out, or it does too little to need one.
-    pub(crate) fn of(cli: &Cli) -> Option<Self> {
+    pub fn of(cli: &Cli) -> Option<Self> {
         let forwarding = Self::of_command(cli.command.as_ref()?)?;
         if cli.no_daemon || daemon_config().enabled == Some(false) {
             return None;
@@ -47,14 +63,10 @@ impl Forwarding {
         Some(forwarding)
     }
 
-    fn of_command(command: &Commands) -> Option<Self> {
+    /// Transport policy for a command, independent of daemon configuration.
+    pub fn of_command(command: &Commands) -> Option<Self> {
         let forwarding = |method, reads_input, ends_on_interrupt| {
-            Some(Self {
-                method,
-                reads_input,
-                ends_on_interrupt,
-                reports_broken_pipe: false,
-            })
+            Some(Self::new(method, reads_input, ends_on_interrupt, false))
         };
         match command {
             // It reads only the configuration, so no daemon is worth starting.
@@ -65,16 +77,11 @@ impl Forwarding {
                 check.watch,
             ),
             Commands::Bench {
-                scenario: vlie::cli::BenchScenario::Query { .. },
+                scenario: crate::cli::BenchScenario::Query { .. },
             } => forwarding(Method::Command, false, false),
             Commands::Fmt { stdin, .. } => forwarding(Method::Command, *stdin, false),
             Commands::Fix { .. } => forwarding(Method::Command, false, false),
-            Commands::Mcp { .. } => Some(Self {
-                method: Method::Command,
-                reads_input: true,
-                ends_on_interrupt: false,
-                reports_broken_pipe: true,
-            }),
+            Commands::Mcp { .. } => Some(Self::new(Method::Command, true, false, true)),
             Commands::Run { .. }
             | Commands::Eval { .. }
             | Commands::Def(_)
@@ -127,14 +134,14 @@ fn daemon_config() -> &'static vlie_config::DaemonConfig {
 /// The daemon `flag`, the environment or else the user configuration names, in
 /// place of the local one. Set to anything, even nothing, it says that no
 /// daemon is to be started here.
-pub(crate) fn address(flag: Option<&str>) -> Option<String> {
+pub fn address(flag: Option<&str>) -> Option<String> {
     flag.map(str::to_owned)
         .or_else(|| daemon_config().address.clone())
 }
 
 /// Runs the command line `args`, without the program name, in the daemon at
 /// `address`. Nothing is started here, and the command runs nowhere else.
-pub(crate) fn run_at(
+pub fn run_at(
     address: &str,
     token_file: Option<&Path>,
     path_map: &[String],
@@ -151,7 +158,11 @@ pub(crate) fn run_at(
     }
 }
 
-fn at_address(
+/// Run a command against an addressed daemon and return its outcome.
+///
+/// # Errors
+/// Returns a connection, protocol or remote-command failure.
+pub fn at_address(
     address: &str,
     token_file: Option<&Path>,
     path_map: &[String],
@@ -163,13 +174,13 @@ fn at_address(
         .parse()
         .map_err(|e: vlie_ipc::InvalidAddress| format!("vlie: {e}"))?;
     let unreachable = |e: String| format!("vlie: cannot connect to the daemon at {address}: {e}");
-    let token = vlie::daemon::token(token_file).map_err(|e| unreachable(e.to_string()))?;
+    let token = crate::daemon::token(token_file).map_err(|e| unreachable(e.to_string()))?;
     let directory = std::env::current_dir().map_err(|e| unreachable(e.to_string()))?;
     let mut call = call_at(args, path_map, directory.into_os_string(), terminal);
     call.no_release_check = forwarding.method.is_lsp() && !vlie_release_check::enabled();
     let runtime = runtime().map_err(|e| unreachable(e.to_string()))?;
     let end = runtime.block_on(async {
-        let channel = vlie_ipc::connect_at(&address, vlie::BUILD_ID, token.as_ref()).await?;
+        let channel = vlie_ipc::connect_at(&address, crate::BUILD_ID, token.as_ref()).await?;
         let lost = format!(" at {address}");
         Ok(relay::relay(channel, &call, forwarding, &lost).await)
     });
@@ -187,7 +198,8 @@ fn at_address(
 }
 
 /// Formats a remote daemon connection failure with token guidance where relevant.
-fn format_connect_error(address: &Address, error: &vlie_ipc::Error) -> String {
+/// Render an addressed daemon connection failure with client guidance.
+pub fn format_connect_error(address: &Address, error: &vlie_ipc::Error) -> String {
     let detail = match error {
         vlie_ipc::Error::Closed => format!("{error}; is the token right?"),
         vlie_ipc::Error::NoToken => {
@@ -200,7 +212,7 @@ fn format_connect_error(address: &Address, error: &vlie_ipc::Error) -> String {
 
 /// The call a daemon at an address gets: nothing of this process but what
 /// means the same there.
-fn call_at(
+pub fn call_at(
     args: &[OsString],
     path_map: &[String],
     directory: OsString,
@@ -228,7 +240,7 @@ fn call_at(
 ///
 /// Returns the exit code, or `None` when no daemon ran any of it, so the
 /// caller runs it without one. `quiet` keeps the reason to itself.
-pub(crate) fn run(
+pub fn run(
     args: &[OsString],
     path_map: &[String],
     forwarding: Forwarding,
@@ -331,7 +343,7 @@ fn die(signal: i32) -> i32 {
 /// Installs the client's subscriber for forwarded calls without repeating
 /// invalid-filter notices that the engine reports on stderr.
 fn init_client_log(format: LogFormat) {
-    let (filter, _notice) = vlie::logging::filter("warn", false);
+    let (filter, _notice) = crate::logging::filter("warn", false);
     let builder = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
@@ -374,15 +386,15 @@ fn outputs_are_one_file() -> bool {
 
 #[cfg(windows)]
 fn outputs_are_one_file() -> bool {
-    vlie::handoff::console::outputs_are_one()
+    crate::handoff::console::outputs_are_one()
 }
 
 /// Inspect the current build's daemon without starting one.
-pub(crate) fn daemon_state(flag: Option<&str>) -> &'static str {
+pub fn daemon_state(flag: Option<&str>) -> &'static str {
     if address(flag).is_some() {
         return "remote";
     }
-    let Ok(endpoint) = vlie::daemon::endpoint() else {
+    let Ok(endpoint) = crate::daemon::endpoint() else {
         return "unknown";
     };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
@@ -395,116 +407,5 @@ pub(crate) fn daemon_state(flag: Option<&str>) -> &'static str {
         Ok(Some(_)) => "local",
         Ok(None) => "none",
         Err(_) => "unknown",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use clap::Parser as _;
-
-    use super::*;
-
-    fn forwarding(args: &[&str]) -> Option<Forwarding> {
-        let cli = Cli::try_parse_from(args).expect("a valid command line");
-        Forwarding::of_command(cli.command.as_ref().expect("a command"))
-    }
-
-    /// Input that belongs to the surrounding script, as in
-    /// `while read f; do vlie check "$f"; done`, stays unread.
-    #[test]
-    fn only_a_command_that_reads_input_takes_it() {
-        for (args, reads_input) in [
-            (&["vlie", "check"][..], false),
-            (&["vlie", "check", "--stdin", "--language", "java"], true),
-            (&["vlie", "fmt"], false),
-            (&["vlie", "fmt", "--stdin", "--language", "java"], true),
-            (&["vlie", "run", "deprecated-callers"], false),
-            (&["vlie", "eval", "1"], false),
-            (&["vlie", "def", "A"], false),
-            (&["vlie", "type-def", "A"], false),
-            (&["vlie", "impls", "A"], false),
-            (&["vlie", "refs", "A"], false),
-            (&["vlie", "hierarchy", "A", "--type"], false),
-            (&["vlie", "symbols", "A"], false),
-            (&["vlie", "outline", "A.java"], false),
-            (&["vlie", "hover", "A"], false),
-            (&["vlie", "type-at", "A"], false),
-            (&["vlie", "sync"], false),
-            (&["vlie", "trust"], false),
-            (&["vlie", "lsp"], true),
-            (&["vlie", "mcp"], true),
-        ] {
-            let forwarding = forwarding(args).unwrap_or_else(|| panic!("{args:?} is forwarded"));
-            assert_eq!(forwarding.reads_input, reads_input, "{args:?}");
-        }
-    }
-
-    #[test]
-    fn a_command_without_analysis_starts_no_daemon() {
-        for args in [
-            &["vlie", "check", "--list-groups"][..],
-            &["vlie", "init"],
-            &["vlie", "doctor"],
-            &["vlie", "version"],
-            &["vlie", "lsp", "--settings-schema"],
-        ] {
-            assert_eq!(forwarding(args), None, "{args:?}");
-        }
-    }
-
-    /// REQ-6222: a daemon elsewhere gets no environment, and `NO_COLOR`
-    /// turns the terminal off.
-    #[test]
-    fn a_call_to_an_address_carries_no_environment() {
-        for (stdout_tty, stderr_tty, no_color, terminal) in [
-            (true, true, false, true),
-            (true, false, true, false),
-            (false, true, false, false),
-        ] {
-            let state = TerminalState {
-                stdout_tty,
-                stderr_tty,
-                no_color,
-            };
-            let call = call_at(&["check".into()], &[], "/project".into(), state);
-            assert_eq!(call.stdout_terminal, terminal, "{stdout_tty} {no_color}");
-            assert_eq!(call.stderr_terminal, stderr_tty, "{stderr_tty}");
-            assert!(call.environment.is_empty() && call.engine.is_empty());
-            assert_eq!(call.umask, None);
-        }
-    }
-
-    #[test]
-    fn remote_connect_errors_surface_token_and_address_guidance() {
-        let addr: Address = "tcp://127.0.0.1:9999".parse().unwrap();
-        let closed = format_connect_error(&addr, &vlie_ipc::Error::Closed);
-        assert!(closed.contains("is the token right?"), "{closed}");
-
-        let no_token = format_connect_error(&addr, &vlie_ipc::Error::NoToken);
-        assert!(
-            no_token.contains(vlie_ipc::TOKEN_VAR) && no_token.contains("--token-file"),
-            "{no_token}"
-        );
-
-        let invalid = format_connect_error(&addr, &vlie_ipc::Error::InvalidFrame);
-        assert!(
-            invalid.contains("cannot connect to the daemon"),
-            "{invalid}"
-        );
-
-        let bad = at_address(
-            "not-a-scheme://x",
-            None,
-            &[],
-            &["check".into()],
-            Forwarding::of_command(&Commands::Trust {
-                revoke: None,
-                grant: None,
-            })
-            .unwrap(),
-            TerminalState::new(false, None),
-        )
-        .expect_err("invalid address must fail");
-        assert!(bad.starts_with("vlie: "), "{bad}");
     }
 }

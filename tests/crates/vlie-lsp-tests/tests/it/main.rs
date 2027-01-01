@@ -89,3 +89,18 @@ mod protocol_transport;
 
 mod watch_public;
 mod watch_registration_public;
+
+mod handler_wire;
+mod handler_assist;
+mod handler_semantic;
+mod handler_inlay;
+mod handler_text_search;
+mod handler_file_ops;
+mod handler_actions;
+mod handler_completion;
+mod handler_commands;
+mod handler_navigation;
+mod handler_diagnostic_reports;
+mod handler_diagnostic_wire;
+mod handler_workspace_pull;
+mod handler_refactor_options;

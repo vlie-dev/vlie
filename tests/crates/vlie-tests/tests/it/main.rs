@@ -104,3 +104,15 @@ pub(crate) fn without_daemon(path: impl AsRef<std::ffi::OsStr>) -> std::process:
     });
     command
 }
+
+mod engine_installation;
+mod hook_events;
+mod daemon_os_text;
+mod daemon_log_paths;
+mod daemon_path_map;
+
+mod client_forwarding;
+mod client_connect;
+mod client_relay;
+mod client_management;
+mod client_log_reader;
