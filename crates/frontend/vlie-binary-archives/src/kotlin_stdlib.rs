@@ -120,7 +120,7 @@ pub fn inspect_kotlin_stdlib(path: &Path) -> StdlibAvailability {
 
 /// True for a Kotlin stdlib JAR file name we want (the main artifact, not its
 /// `-sources`/`-javadoc` companions or the `-common`/`-js` variants).
-fn is_stdlib_jar(name: &str) -> bool {
+pub fn is_stdlib_jar(name: &str) -> bool {
     if !name.starts_with("kotlin-stdlib") || !name.ends_with(".jar") {
         return false;
     }
@@ -179,19 +179,4 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&path)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recognizes_stdlib_jar_names() {
-        assert!(is_stdlib_jar("kotlin-stdlib.jar"));
-        assert!(is_stdlib_jar("kotlin-stdlib-2.0.21.jar"));
-        assert!(!is_stdlib_jar("kotlin-stdlib-sources.jar"));
-        assert!(!is_stdlib_jar("kotlin-stdlib-common.jar"));
-        assert!(!is_stdlib_jar("kotlin-reflect.jar"));
-        assert!(!is_stdlib_jar("kotlin-stdlib-2.0.21-sources.jar"));
-    }
 }

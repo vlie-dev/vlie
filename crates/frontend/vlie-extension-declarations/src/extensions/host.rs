@@ -4,7 +4,7 @@
 //! Host discovery, annotation-processor filtering, and per-plugin evaluation
 //! for Java declaration extensions.
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use std::cell::Cell;
 use std::panic::AssertUnwindSafe;
 
@@ -23,20 +23,22 @@ use super::config::{extension_config, file_context};
 /// The service a processor provides.
 const PROCESSOR_SERVICE: &str = "javax.annotation.processing.Processor";
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static PREFILTER_FILE_CONTEXT_CALLS: Cell<usize> = const { Cell::new(0) };
     static PREFILTER_CLASS_DECL_CALLS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(super) fn reset_prefilter_counters() {
+#[cfg(feature = "test-utils")]
+/// Reset per-thread prefilter work counters.
+pub fn reset_prefilter_counters() {
     PREFILTER_FILE_CONTEXT_CALLS.with(|c| c.set(0));
     PREFILTER_CLASS_DECL_CALLS.with(|c| c.set(0));
 }
 
-#[cfg(test)]
-pub(super) fn prefilter_counters() -> (usize, usize) {
+#[cfg(feature = "test-utils")]
+/// Number of file contexts and class declarations constructed.
+pub fn prefilter_counters() -> (usize, usize) {
     (
         PREFILTER_FILE_CONTEXT_CALLS.with(Cell::get),
         PREFILTER_CLASS_DECL_CALLS.with(Cell::get),
@@ -222,7 +224,7 @@ pub(super) fn plugin_outputs<'db>(
     if config.is_empty() && !has_import_alias && !tree_may_mention_annotation(base, &simple_names) {
         return PluginOutputs::default();
     }
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     PREFILTER_FILE_CONTEXT_CALLS.with(|c| c.set(c.get() + 1));
     let context = file_context(db, file, base);
     let mut outputs = PluginOutputs::default();
@@ -238,7 +240,7 @@ pub(super) fn plugin_outputs<'db>(
             || has_import_alias
             || class_may_mention_annotation(class, &simple_names)
         {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             PREFILTER_CLASS_DECL_CALLS.with(|c| c.set(c.get() + 1));
             let mut decl = class_decl(class, name.as_str(), &enclosing, &context);
             decl.config.clone_from(&config);

@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Private JVM declaration view and package-name recovery probes.
@@ -9,7 +9,7 @@ use vlie_core::Language;
 use vlie_item_tree::item_tree::Name;
 use vlie_salsa::{DeclOrigin, TestDb};
 
-use super::super::TypeDecl;
+use vlie_declaration_index::TypeDecl;
 
 #[test]
 fn bytecode_jvm_view_excludes_kotlin_only_members() {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Bytecode class-file, JAR archive, and Kotlin metadata tests for
-//! [`super::super::BytecodeTypeDecl`] and [`super::super::TypeDecl`].
+//! bytecode-backed declaration providers.
 
 use std::sync::Arc;
 
@@ -17,8 +17,9 @@ use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
 use vlie_item_tree::item_tree::{Nullability, TypeRef, Visibility};
 
-use super::super::kotlin_types;
-use super::super::{SupertypeTypeArg, TypeDecl};
+use vlie_declaration_index::decl_provider::kotlin_types;
+use vlie_declaration_types::SupertypeTypeArg;
+use vlie_declaration_index::TypeDecl;
 use vlie_declaration_types::kotlin_metadata_type_ref;
 
 #[test]
@@ -141,7 +142,7 @@ fn bytecode_type_param_bound_vars_is_linear_and_cached() {
         },
     ));
 
-    super::super::reset_bound_var_work();
+    vlie_declaration_index::decl_provider::reset_bound_var_work();
     for i in 0..P {
         let vars = decl.type_param_bound_vars(db.db(), i);
         if i == 0 {
@@ -150,14 +151,14 @@ fn bytecode_type_param_bound_vars_is_linear_and_cached() {
             assert_eq!(&*vars, &[(i - 1) as u16]);
         }
     }
-    let first_pass = super::super::bound_var_work();
+    let first_pass = vlie_declaration_index::decl_provider::bound_var_work();
     assert!(
         first_pass > 0 && first_pass <= 4 * P,
         "expected linear O(P + B) work <= {}, got {first_pass}",
         4 * P
     );
 
-    super::super::reset_bound_var_work();
+    vlie_declaration_index::decl_provider::reset_bound_var_work();
     for i in 0..P {
         let vars = decl.type_param_bound_vars(db.db(), i);
         if i == 0 {
@@ -167,7 +168,7 @@ fn bytecode_type_param_bound_vars_is_linear_and_cached() {
         }
     }
     assert_eq!(
-        super::super::bound_var_work(),
+        vlie_declaration_index::decl_provider::bound_var_work(),
         0,
         "second pass must hit the cached table with zero work"
     );
@@ -178,7 +179,7 @@ fn bytecode_type_param_bound_vars_is_linear_and_cached() {
         &*jvm.type_param_bound_vars(db.db(), P - 1),
         &[(P - 2) as u16]
     );
-    assert_eq!(super::super::bound_var_work(), 0);
+    assert_eq!(vlie_declaration_index::decl_provider::bound_var_work(), 0);
 }
 
 #[test]

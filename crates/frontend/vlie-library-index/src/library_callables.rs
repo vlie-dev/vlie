@@ -61,12 +61,12 @@ pub enum LibraryCallableKind {
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
-struct Facade {
+pub struct Facade {
     /// Its binary name, dotted.
-    class: SmolStr,
+    pub class: SmolStr,
     /// The Kotlin package of its declarations, which `@JvmPackageName` can
     /// make another than the class's own.
-    package: SmolStr,
+    pub package: SmolStr,
 }
 
 /// One stored declaration.
@@ -81,19 +81,19 @@ struct Facade {
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
-struct Entry {
+pub struct Entry {
     /// The Kotlin name.
-    name: SmolStr,
+    pub name: SmolStr,
     /// The position of its facade.
-    facade: u32,
+    pub facade: u32,
     /// See [`LibraryCallable::kind`].
-    kind: LibraryCallableKind,
+    pub kind: LibraryCallableKind,
     /// See [`LibraryCallable::index`].
-    index: u32,
+    pub index: u32,
     /// The position of an extension's receiver class.
-    receiver: Option<u32>,
+    pub receiver: Option<u32>,
     /// See [`LibraryCallable::internal`].
-    internal: bool,
+    pub internal: bool,
 }
 
 impl Entry {
@@ -177,6 +177,22 @@ impl std::fmt::Debug for LibraryCallables {
 }
 
 impl LibraryCallables {
+    /// Form a table from the wire fields for validation and recovery tests.
+    #[cfg(feature = "test-utils")]
+    pub fn from_unchecked_parts(facades: Vec<Facade>, receivers: Vec<SmolStr>, entries: Vec<Entry>, extensions: Vec<u32>) -> Self {
+        Self { facades, receivers, entries, extensions }
+    }
+
+    /// Modify wire fields to simulate a damaged archived table.
+    #[cfg(feature = "test-utils")]
+    pub fn unchecked_facades(&mut self) -> &mut Vec<Facade> { &mut self.facades }
+    #[cfg(feature = "test-utils")]
+    pub fn unchecked_receivers(&mut self) -> &mut Vec<SmolStr> { &mut self.receivers }
+    #[cfg(feature = "test-utils")]
+    pub fn unchecked_entries(&mut self) -> &mut Vec<Entry> { &mut self.entries }
+    #[cfg(feature = "test-utils")]
+    pub fn unchecked_extensions(&mut self) -> &mut Vec<u32> { &mut self.extensions }
+
     /// The declarations named `name`, by facade and then in declaration
     /// order.
     pub fn named<'a>(&'a self, name: &str) -> impl Iterator<Item = LibraryCallable<'a>> + use<'a> {
@@ -250,7 +266,7 @@ impl LibraryCallables {
     /// every position names a row, the receivers and the entries are in
     /// order, and `extensions` lists each extension once, by receiver and
     /// then position, and no other entry.
-    pub(crate) fn is_intact(&self) -> bool {
+    pub fn is_intact(&self) -> bool {
         let within = |position: u32, len: usize| (position as usize) < len;
         self.entries.iter().all(|entry| {
             within(entry.facade, self.facades.len())
@@ -287,7 +303,7 @@ impl LibraryCallables {
 /// Collects the declarations of an archive's facades, in any order, into a
 /// [`LibraryCallables`].
 #[derive(Default)]
-pub(crate) struct CallablesBuilder {
+pub struct CallablesBuilder {
     facades: Vec<(Facade, Vec<Declared>)>,
 }
 
@@ -304,7 +320,7 @@ impl CallablesBuilder {
     /// its metadata says it is a file facade, a multi-file part or a
     /// built-ins package. The facade of a multi-file class repeats its
     /// parts' JVM members without their metadata, so the parts alone count.
-    pub(crate) fn add(&mut self, binary: &str, stub: &ClassStub) {
+    pub fn add(&mut self, binary: &str, stub: &ClassStub) {
         let Some(info) = stub.kotlin_info.as_ref().filter(|i| i.is_file_facade) else {
             return;
         };
@@ -380,7 +396,7 @@ impl CallablesBuilder {
         self.facades.push((facade, declared));
     }
 
-    pub(crate) fn finish(mut self) -> LibraryCallables {
+    pub fn finish(mut self) -> LibraryCallables {
         self.facades.sort_by(|(a, _), (b, _)| a.class.cmp(&b.class));
         let mut receivers: Vec<SmolStr> = self
             .facades
@@ -456,239 +472,5 @@ fn erased_receiver(ty: &KotlinType) -> SmolStr {
         receiver_key(&name.replace('$', "."))
     } else {
         receiver_key(name)
-    }
-}
-
-/// A table with every kind of entry, for the test that pins the stored
-/// layout.
-#[cfg(test)]
-pub(crate) fn sample() -> LibraryCallables {
-    let entry = |name: &str, kind, receiver| Entry {
-        name: name.into(),
-        facade: 0,
-        kind,
-        index: 1,
-        receiver,
-        internal: false,
-    };
-    LibraryCallables {
-        facades: vec![Facade {
-            class: "jvm.FooKt".into(),
-            package: "p".into(),
-        }],
-        receivers: vec![ANY_RECEIVER.into()],
-        entries: vec![
-            entry("a", LibraryCallableKind::Function, Some(0)),
-            entry("b", LibraryCallableKind::Property, None),
-            entry("c", LibraryCallableKind::TypeAlias, None),
-        ],
-        extensions: vec![0],
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_binary_declarations::class_stub::{KotlinClassInfo, MemberKind, MemberStub};
-    use vlie_binary_declarations::kotlin_model::{
-        JvmPropertySignature, KotlinMemberKind, KotlinModality, KotlinModifiers, KotlinProperty,
-    };
-
-    fn property(name: &str, receiver: Option<KotlinType>) -> MemberStub {
-        MemberStub {
-            name: name.into(),
-            kind: MemberKind::Property {
-                is_static: true,
-                is_var: false,
-                is_const: false,
-                is_lateinit: false,
-                getter: None,
-                setter: None,
-                backing_field: None,
-            },
-            kotlin_info: Some(KotlinMemberInfo::Property(Box::new(KotlinProperty {
-                name: name.into(),
-                visibility: KotlinVisibility::Public,
-                modality: KotlinModality::Final,
-                member_kind: KotlinMemberKind::Declaration,
-                modifiers: KotlinModifiers::default(),
-                type_parameters: Vec::new(),
-                receiver,
-                context_receivers: Vec::new(),
-                context_parameters: Vec::new(),
-                return_type: KotlinType::class("kotlin.Int"),
-                getter: None,
-                getter_contract: None,
-                setter: None,
-                setter_parameter: None,
-                jvm: JvmPropertySignature::default(),
-                annotations: Vec::new(),
-                hidden_api_since: None,
-            }))),
-            ..MemberStub::default()
-        }
-    }
-
-    fn facade(fqn: &str, package: Option<&str>, members: Vec<MemberStub>) -> ClassStub {
-        let mut stub = ClassStub::new(fqn.into());
-        stub.members = members;
-        stub.kotlin_info = Some(KotlinClassInfo {
-            is_file_facade: true,
-            package_name: package.map(SmolStr::new),
-            ..KotlinClassInfo::default()
-        });
-        stub
-    }
-
-    fn built(stubs: &[ClassStub]) -> LibraryCallables {
-        let mut builder = CallablesBuilder::default();
-        for stub in stubs {
-            builder.add(&stub.fqn, stub);
-        }
-        builder.finish()
-    }
-
-    /// Ambiguously reconciled facade functions remain in the package name
-    /// index. JVM artifacts and private recovery candidates stay absent.
-    #[test]
-    fn ambiguous_facade_methods_stay_visible_in_index() {
-        let method = |name: &str, visibility| MemberStub {
-            name: name.into(),
-            kind: MemberKind::Method {
-                is_static: true,
-                is_default: false,
-                is_vararg: false,
-            },
-            visibility,
-            ..MemberStub::default()
-        };
-        let mut stub = facade(
-            "p.FKt",
-            None,
-            vec![
-                method("call", vlie_binary_declarations::Visibility::Public),
-                method("call", vlie_binary_declarations::Visibility::Public),
-                method("forwarder", vlie_binary_declarations::Visibility::Public),
-                method("private", vlie_binary_declarations::Visibility::Private),
-            ],
-        );
-        stub.ambiguous_kotlin_function_members = vec![0, 1, 3];
-        let table = built(&[stub]);
-        assert_eq!(
-            table
-                .named("call")
-                .map(|entry| entry.index)
-                .collect::<Vec<_>>(),
-            vec![0, 1]
-        );
-        assert_eq!(table.named("forwarder").count(), 0);
-        assert_eq!(table.named("private").count(), 0);
-    }
-
-    /// The table is the same whatever order the archive lists its classes
-    /// in, and a declaration's package is the one its metadata names.
-    #[test]
-    fn a_table_does_not_depend_on_class_order() {
-        let string = || Some(KotlinType::class("kotlin.String"));
-        let a = facade("p.AKt", None, vec![property("x", string())]);
-        let b = facade("jvm.BKt", Some("q"), vec![property("x", string())]);
-        let table = built(&[a.clone(), b.clone()]);
-        assert_eq!(table, built(&[b, a]));
-        let found: Vec<_> = table
-            .named("x")
-            .map(|c| (c.facade, c.package, c.receiver))
-            .collect();
-        assert_eq!(
-            found,
-            [
-                ("jvm.BKt", "q", Some("kotlin.String")),
-                ("p.AKt", "p", Some("kotlin.String")),
-            ]
-        );
-        assert_eq!(table.extensions_on("kotlin.String", None).count(), 2);
-        assert_eq!(table.extensions_on("kotlin.Strin", None).count(), 0);
-        assert_eq!(table.named("").count(), 0);
-    }
-
-    /// A member of a class that is no facade is no top-level declaration.
-    #[test]
-    fn only_a_facade_contributes() {
-        let mut class = facade("p.Box", None, vec![property("size", None)]);
-        if let Some(info) = &mut class.kotlin_info {
-            info.is_file_facade = false;
-        }
-        assert!(built(&[class]).is_empty());
-    }
-
-    /// An extension is found by its receiver and name under the Kotlin key of
-    /// a JVM class its metadata names, and under no other spelling.
-    #[test]
-    fn a_mapped_jvm_receiver_is_filed_under_its_kotlin_key() {
-        let on = |class: &str| Some(KotlinType::class(class));
-        let table = built(&[facade(
-            "p.AKt",
-            None,
-            vec![
-                property("a", on("java.lang.Integer")),
-                property("b", on("kotlin.Int")),
-                property("c", on("java.util.Map$Entry")),
-                property("d", on("kotlin.jvm.functions.Function1")),
-            ],
-        )]);
-        let names = |receiver: &str, name| -> Vec<&str> {
-            table
-                .extensions_on(receiver, name)
-                .map(|c| c.name)
-                .collect()
-        };
-        assert_eq!(names("kotlin.Int", None), ["a", "b"]);
-        assert_eq!(names("kotlin.Int", Some("b")), ["b"]);
-        assert_eq!(names("kotlin.Int", Some("c")), [""; 0]);
-        assert_eq!(names("java.lang.Integer", None), [""; 0]);
-        assert_eq!(names("kotlin.collections.Map.Entry", None), ["c"]);
-        assert_eq!(names("kotlin.Function1", None), ["d"]);
-    }
-
-    /// A stored table that a binary search could misread is not served: one
-    /// whose positions point outside it, whose rows are out of order or
-    /// repeated, or whose extension rows are not its extensions.
-    #[test]
-    fn a_malformed_table_is_not_intact() {
-        let on = |class: &str| Some(KotlinType::class(class));
-        let table = built(&[facade(
-            "p.AKt",
-            None,
-            vec![
-                property("x", on("kotlin.String")),
-                property("y", on("kotlin.Int")),
-                property("z", None),
-            ],
-        )]);
-        assert!(table.is_intact());
-        assert!(LibraryCallables::default().is_intact());
-        assert!(sample().is_intact());
-        for (what, tear) in [
-            (
-                "facades",
-                (|t| t.facades.clear()) as fn(&mut LibraryCallables),
-            ),
-            ("receivers", |t| t.receivers.clear()),
-            ("entries", |t| t.entries.clear()),
-            ("receiver order", |t| t.receivers.reverse()),
-            ("a repeated receiver", |t| {
-                t.receivers[1] = t.receivers[0].clone();
-            }),
-            ("entry order", |t| t.entries.reverse()),
-            ("extension order", |t| t.extensions.reverse()),
-            ("a plain declaration", |t| t.extensions[1] = 2),
-            ("a missing extension", |t| t.extensions.truncate(1)),
-            ("a repeated extension", |t| {
-                t.extensions[1] = t.extensions[0];
-            }),
-        ] {
-            let mut torn = table.clone();
-            tear(&mut torn);
-            assert!(!torn.is_intact(), "{what}: {torn:?}");
-        }
     }
 }

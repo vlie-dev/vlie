@@ -8,52 +8,58 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Source-set keys retain the actual archive index and distinguish equal but separate indexes. | pure data structure or algorithm | REQ-3108 | `queries::tests::source_set_keys_keep_their_archive_index_alive_and_distinct` |
-//! | Generated files use their individual digests. | bytecode decoding | REQ-3108 | `queries::tests::generated_class_hash_skips_directory_snapshot_and_caches_the_stub` |
-//! | Stale directory probes share verification without cache admission. | bytecode decoding | REQ-3108 | `queries::tests::stale_directory_reads_verify_one_tree_without_publishing` |
+//! | Source-set keys retain the actual archive index and distinguish equal but separate indexes. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::source_set_keys_keep_their_archive_index_alive_and_distinct` |
+//! | Generated files use their individual digests. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::generated_class_hash_skips_directory_snapshot_and_caches_the_stub` |
+//! | Stale directory probes share verification without cache admission. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::stale_directory_reads_verify_one_tree_without_publishing` |
 //! | Runtime images bypass archive module and service scans. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::runtime_images_skip_zip_metadata_reads` |
 //! | A verified negative module answer is reusable. | bytecode decoding | REQ-3110 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::proven_absent_module_uses_one_archive_read` |
 //! | An unreadable archive or class adds no wildcard dependencies. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::unreadable_inputs_do_not_invent_external_references` |
 //! | The release selects a unique descriptor matching its module directory. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/jdk_module_queries.rs::module_identity_matches_the_unique_release_directory` |
-//! | A scheduled prefetch uses only admitted shared background workers. | concurrency or cancellation | REQ-3121 | `prefetch::tests::shared_prefetch_uses_only_admitted_workers` |
-//! | Ambiguous facade declarations retain their structural methods in the package name index. | pure data structure or algorithm | REQ-3102 | `library_callables::tests::ambiguous_facade_methods_stay_visible_in_index` |
-//! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `stub_memo::tests::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
-//! | A symbol index build stores its index and no class stub; a lookup stores the stub it asks for. | pure data structure or algorithm | REQ-8624 | `queries::tests::a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it` |
-//! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `stub_memo::tests::a_stored_stub_stays_stored` |
-//! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
-//! | The stub and archive index formats match their versioned wire snapshot. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::wire_snapshot` |
-//! | A cached archive index locates a stub with all class, member and parameter annotations intact. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::an_archive_index_locates_the_complete_annotated_stub` |
-//! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
-//! | A missing first class still exposes an archive replacement before cache admission. | bytecode decoding | REQ-3108 | `queries::tests::replacement_bytes_never_fill_the_stub_cache_for_the_old_archive` |
-//! | Partial module descriptor lists are never admitted to the shared cache. | bytecode decoding | REQ-9779 | `jdk_modules::tests::incomplete_ct_sym_descriptor_list_is_not_cached` |
+//! | A scheduled prefetch uses only admitted shared background workers. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch_workers.rs::shared_prefetch_uses_only_admitted_workers` |
+//! | Ambiguous facade declarations retain their structural methods in the package name index. | pure data structure or algorithm | REQ-3102 | `tests/crates/vlie-binary-library-tests/tests/it/library_callable_table_contract.rs::ambiguous_facade_methods_stay_visible_in_index` |
+//! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `tests/crates/vlie-binary-library-tests/tests/it/library_stub_memo_contract.rs::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
+//! | A symbol index build stores its index and no class stub; a lookup stores the stub it asks for. | pure data structure or algorithm | REQ-8624 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it` |
+//! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `tests/crates/vlie-binary-library-tests/tests/it/library_stub_memo_contract.rs::a_stored_stub_stays_stored` |
+//! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::archive_entry_binary_names_preserve_class_identity` |
+//! | The stub and archive index formats match their versioned wire snapshot. | pure data structure or algorithm | REQ-3526 | `tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs::wire_snapshot` |
+//! | A cached archive index locates a stub with all class, member and parameter annotations intact. | pure data structure or algorithm | REQ-3526 | `tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs::an_archive_index_locates_the_complete_annotated_stub` |
+//! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs::unreadable_class_stubs_round_trip` |
+//! | A missing first class still exposes an archive replacement before cache admission. | bytecode decoding | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::replacement_bytes_never_fill_the_stub_cache_for_the_old_archive` |
+//! | Partial module descriptor lists are never admitted to the shared cache. | bytecode decoding | REQ-9779 | `tests/crates/vlie-binary-library-tests/tests/it/jdk_module_descriptor_cache.rs::incomplete_ct_sym_descriptor_list_is_not_cached` |
 //! | A Kotlin metadata presence result is specific to one release view of an archive. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_index_queries.rs::kotlin_presence_in_a_multi_release_jar_is_keyed_by_release` |
-//! | Failed indexes remain transient while the warning is shared per path and caller context. | error path that no source file can reach | REQ-3108 | `queries::tests::transient_index_failures_share_the_warning_for_one_path` |
+//! | Failed indexes remain transient while the warning is shared per path and caller context. | error path that no source file can reach | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::transient_index_failures_share_the_warning_for_one_path` |
 //! | Service descriptor changes select a new class-directory identity, including restored-mtime replacement. | incremental recomputation | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs::directory_service_changes_select_a_new_jar_identity` |
-//! | Vacated workers count against the cap until completion. | concurrency or cancellation | REQ-3121 | `prefetch::tests::replacement_does_not_stack_workers_that_have_vacated_but_not_exited` |
+//! | Vacated workers count against the cap until completion. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch_workers.rs::replacement_does_not_stack_workers_that_have_vacated_but_not_exited` |
 //! | A saturated joiner runs its own prefetch and checks cancellation between archives. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs::a_scheduler_worker_can_join_when_its_other_workers_are_occupied` |
 //! | A runtime join avoids blocking receives. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs::joining_shared_prefetch_in_runtime_context_does_not_panic` |
 //! | A stopped join abandons unclaimed archives. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs::a_stopped_join_abandons_its_unclaimed_queue` |
-//! | Library cache leases keep the shared store open for readers and retire it when dropped. | concurrency or cancellation | REQ-6214 | `disk_cache::tests::library_cache_lease_retires_when_dropped_and_reopens_cleanly` |
-//! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `cache_writer::tests::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
-//! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `queries::tests::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
-//! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `prefetch::tests::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
+//! | Library cache leases keep the shared store open for readers and retire it when dropped. | concurrency or cancellation | REQ-6214 | `tests/crates/vlie-binary-library-tests/tests/it/library_disk_cache_contract.rs::library_cache_lease_retires_when_dropped_and_reopens_cleanly` |
+//! | Delayed queued publishers keep retired archive stubs rejected and prune markers on commit. | concurrency or cancellation | REQ-1155 | `tests/crates/vlie-binary-library-tests/tests/it/library_cache_writer_contract.rs::delayed_queued_stub_stays_retired_and_prunes_marker_on_commit` |
+//! | A stale `JarId` lookup after archive retirement and marker pruning stores nothing under the old hash. | concurrency or cancellation | REQ-1155, REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_query_cache_identity.rs::stale_jar_id_lookup_after_retirement_and_pruning_stores_nothing_under_old_hash` |
+//! | Prefetch holds a library cache lease only while workers are active and releases it on cancel or unwind. | concurrency or cancellation | REQ-3121 | `tests/crates/vlie-binary-library-tests/tests/it/library_prefetch_workers.rs::prefetch_holds_library_cache_lease_while_active_and_releases_on_cancel_and_unwind` |
 //! | A class directory without a hash is read by each database. | configuration, project-model or command-line parsing | REQ-3108 | `tests/crates/vlie-binary-library-tests/tests/it/library_directory_indexes.rs::a_class_directory_without_a_hash_is_not_remembered` |
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod cache_lifecycle;
-mod cache_writer;
-mod disk_cache;
-mod jdk_modules;
-mod library_callables;
-mod library_symbols;
-mod prefetch;
+/// Cache writer component.
+pub mod cache_writer;
+/// Disk cache component.
+pub mod disk_cache;
+/// Jdk modules component.
+pub mod jdk_modules;
+/// Library callables component.
+pub mod library_callables;
+/// Library symbols component.
+pub mod library_symbols;
+/// Prefetch component.
+pub mod prefetch;
 mod proprietary;
 pub mod queries;
-mod stub_memo;
-mod symbol_cache;
-mod timing;
+/// Stub memo component.
+pub mod stub_memo;
+/// Symbol cache component.
+pub mod symbol_cache;
+/// Timing component.
+pub mod timing;
 
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};
 pub use disk_cache::{

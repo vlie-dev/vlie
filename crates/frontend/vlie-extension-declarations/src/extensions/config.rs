@@ -134,7 +134,7 @@ fn flatten_imports(
 }
 
 /// Whether the directory `dir` is `root` or lies under it.
-pub(super) fn is_within(dir: &str, root: &str) -> bool {
+pub fn is_within(dir: &str, root: &str) -> bool {
     if root.is_empty() {
         return true;
     }
@@ -210,7 +210,7 @@ pub fn extension_stripped_elements(db: &dyn Db, file: SourceFile) -> Box<[(SmolS
 
 /// What a plugin's view of the classes in `tree`, a workspace file's, needs
 /// from the file, its configuration files included.
-pub(super) fn file_context<'a>(
+pub fn file_context<'a>(
     db: &'a dyn Db,
     file: SourceFile,
     tree: &'a ItemTree,

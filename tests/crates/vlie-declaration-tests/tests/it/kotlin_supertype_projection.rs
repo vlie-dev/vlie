@@ -7,7 +7,9 @@
 use vlie_binary_declarations::kotlin_model::{KotlinType, KotlinTypeProjection, KotlinVariance};
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
-use super::*;
+use std::sync::Arc;
+use vlie_declaration_index::{TypeDecl, decl_provider::kotlin_types::*};
+use vlie_declaration_types::SupertypeTypeArg;
 
 #[test]
 fn nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw() {
@@ -91,7 +93,7 @@ fn nested_supertype_arguments_restore_recursively_but_raw_java_types_remain_raw(
 #[test]
 fn compiler_nested_supertype_arguments_differ_by_language_view() {
     let fixture = include_str!(
-        "../../../../../../tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt"
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt")
     );
     let (_, classfile) = fixture
         .split_once("// ===== file: classfiles/binary/Bad.class =====\n")
@@ -119,7 +121,7 @@ fn compiler_nested_supertype_arguments_differ_by_language_view() {
     fixture.add_java("package java.util; public interface List<T> {}");
     fixture.seal_workspace();
     let db = fixture.db();
-    let superclass = crate::resolve_type_id(db, "binary", "NestedResult").expect("superclass");
+    let superclass = vlie_declaration_index::resolve_type_id(db, "binary", "NestedResult").expect("superclass");
     let decl = Arc::new(TypeDecl::bytecode(
         Arc::new(stub),
         DeclOrigin::Bytecode,

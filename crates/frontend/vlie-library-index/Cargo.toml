@@ -14,7 +14,11 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[features]
+test-utils = ["dep:tempfile"]
+
 [dependencies]
+tempfile = { version = "3", optional = true }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }

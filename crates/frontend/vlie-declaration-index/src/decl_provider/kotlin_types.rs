@@ -326,7 +326,7 @@ fn kotlin_constant_value(property: &KotlinProperty, value: Constant) -> Option<C
 }
 
 /// The Kotlin metadata type of the supertype its class file names `base`.
-pub(super) fn declared_supertype<'a>(
+pub fn declared_supertype<'a>(
     stub: &'a vlie_binary_declarations::ClassStub,
     base: &str,
 ) -> Option<&'a KotlinType> {
@@ -366,7 +366,7 @@ pub(super) fn restore_erased_supertype(
     restore_erased_type(written, declared_supertype(stub, base)?)
 }
 
-fn restore_erased_argument(
+pub fn restore_erased_argument(
     written: &vlie_binary_declarations::TypeArg,
     metadata: &KotlinTypeProjection,
 ) -> Option<vlie_binary_declarations::TypeArg> {
@@ -389,7 +389,7 @@ fn restore_erased_argument(
     }
 }
 
-fn restore_erased_type(
+pub fn restore_erased_type(
     written: &vlie_binary_declarations::TypeRef,
     metadata: &KotlinType,
 ) -> Option<vlie_binary_declarations::TypeRef> {
@@ -457,7 +457,7 @@ fn restore_erased_type(
 /// Kotlin function-type shape (`suspend`, `ExtensionFunctionType`) the
 /// Kotlin type `written` states at every depth. A platform type states no
 /// nullness.
-pub(super) fn state_nullness<'db>(
+pub fn state_nullness<'db>(
     db: &'db dyn Db,
     argument: SupertypeTypeArg<'db>,
     written: &KotlinTypeProjection,
@@ -587,6 +587,3 @@ fn is_kotlin_continuation(db: &dyn Db, class: TypeId<'_>) -> bool {
         && fqn.class_path.len() == 1
         && fqn.class_path[0].as_str() == "Continuation"
 }
-
-#[cfg(test)]
-mod tests;

@@ -19,8 +19,6 @@ use vlie_type_model::Nullability;
 
 use crate::declaration_resolver::DirectSupertypes;
 
-#[cfg(test)]
-use super::kotlin_builtins_members::kotlin_type_ref;
 use super::kotlin_builtins_members::{
     build_builtin_members, builtin_member_param_count, builtin_member_param_names,
     builtin_member_param_type_refs, builtin_member_type_ref,
@@ -47,9 +45,9 @@ type Supertype = (&'static str, &'static [Argument]);
 
 /// A builtin's shape.
 #[derive(Debug, PartialEq, Eq)]
-struct Builtin {
-    name: &'static str,
-    kind: DeclKind,
+pub struct Builtin {
+    pub name: &'static str,
+    pub kind: DeclKind,
     modifiers: Modifiers,
     superclass: Option<&'static str>,
     interfaces: &'static [Supertype],
@@ -310,17 +308,21 @@ pub(crate) fn is_kotlin_builtin_named(package: &str, name: &str) -> bool {
     builtin_named(name).is_some_and(|(pkg, _)| pkg == package)
 }
 
+impl Builtin {
+    /// Number of interfaces modeled for this builtin.
+    pub fn interface_count(&self) -> usize { self.interfaces.len() }
+}
+
+/// The builtins of every modeled package, including function classes.
+pub fn builtin_descriptors() -> impl Iterator<Item = (&'static str, &'static Builtin)> {
+    PACKAGES.iter().flat_map(|&(package, builtins)| builtins.iter().map(move |builtin| (package, builtin)))
+        .chain(FUNCTION_CLASSES.iter().flat_map(|&(_, package, builtins)| builtins.iter().map(move |builtin| (package, builtin))))
+}
+
 /// Every `(package, simple_name)` of the Kotlin builtins modeled without a
 /// classpath, function classes included.
 pub(crate) fn kotlin_builtin_entries() -> impl Iterator<Item = (&'static str, &'static str)> {
-    PACKAGES
-        .iter()
-        .flat_map(|&(package, builtins)| builtins.iter().map(move |b| (package, b.name)))
-        .chain(
-            FUNCTION_CLASSES
-                .iter()
-                .flat_map(|&(_, package, classes)| classes.iter().map(move |b| (package, b.name))),
-        )
+    builtin_descriptors().map(|(package, builtin)| (package, builtin.name))
 }
 
 /// Whether the class `fqn` is a Kotlin builtin type modeled without a
@@ -591,93 +593,5 @@ impl DeclProvider for KotlinBuiltinDecl {
     }
     fn origin(&self) -> DeclOrigin {
         DeclOrigin::Error
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    #[test]
-    fn every_builtin_resolves_in_its_own_package_with_known_supertypes() {
-        let db = TestDb::new();
-        let db = db.db();
-        let functions = FUNCTION_CLASSES.iter().map(|(_, p, b)| (p, b));
-        for (package, builtins) in PACKAGES.iter().map(|(p, b)| (p, b)).chain(functions) {
-            for builtin in *builtins {
-                let id = kotlin_builtin_type_id(db, builtin.name).expect("a builtin resolves");
-                assert_eq!(id.fqn(db).package.as_str(), *package, "{}", builtin.name);
-                let decl = crate::type_decl(db, id);
-                assert_eq!(decl.kind(db), builtin.kind, "{}", builtin.name);
-                let supertypes = decl.binary_supertypes(db).unwrap();
-                assert!(supertypes.complete, "{}", builtin.name);
-                assert_eq!(supertypes.superclass.is_none(), builtin.name == "Any");
-                assert_eq!(supertypes.interfaces.len(), builtin.interfaces.len());
-                for supertype in supertypes.interfaces.iter() {
-                    let expected = crate::type_decl(db, *supertype).type_params(db).len();
-                    let given = decl.supertype_type_args(db, *supertype).len();
-                    assert_eq!(given, expected, "{}", builtin.name);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn any_standin_models_its_three_methods_and_open_abstract_modalities() {
-        let db = TestDb::new();
-        let db = db.db();
-
-        let any = kotlin_builtin_type_id(db, "Any").expect("Any resolves");
-        let any_decl = crate::type_decl(db, any);
-        assert!(any_decl.modifiers(db).contains(Modifiers::OPEN));
-        let members = any_decl.members(db);
-        let names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
-        assert_eq!(names, ["equals", "hashCode", "toString"]);
-        assert_eq!(any_decl.member_param_count(db, 0), Some(1));
-        assert_eq!(any_decl.member_param_count(db, 1), Some(0));
-        assert_eq!(any_decl.member_param_count(db, 2), Some(0));
-        assert_eq!(
-            any_decl.member_param_names(0),
-            &[Some(SmolStr::new_static("other"))]
-        );
-        assert_eq!(
-            any_decl.member_param_type_refs(db, 0).as_ref(),
-            &[kotlin_type_ref("Any", Nullability::Nullable)]
-        );
-        assert_eq!(
-            any_decl.member_type_ref(db, 0),
-            Some(kotlin_type_ref("Boolean", Nullability::NotNull))
-        );
-        assert_eq!(
-            any_decl.member_type_ref(db, 1),
-            Some(kotlin_type_ref("Int", Nullability::NotNull))
-        );
-        assert_eq!(
-            any_decl.member_type_ref(db, 2),
-            Some(kotlin_type_ref("String", Nullability::NotNull))
-        );
-
-        let throwable = kotlin_builtin_type_id(db, "Throwable").unwrap();
-        assert!(
-            crate::type_decl(db, throwable)
-                .modifiers(db)
-                .contains(Modifiers::OPEN)
-        );
-        let number = kotlin_builtin_type_id(db, "Number").unwrap();
-        assert!(
-            crate::type_decl(db, number)
-                .modifiers(db)
-                .contains(Modifiers::ABSTRACT)
-        );
-        let enum_cls = kotlin_builtin_type_id(db, "Enum").unwrap();
-        assert!(
-            crate::type_decl(db, enum_cls)
-                .modifiers(db)
-                .contains(Modifiers::ABSTRACT)
-        );
-        let string = kotlin_builtin_type_id(db, "String").unwrap();
-        assert_eq!(crate::type_decl(db, string).modifiers(db), Modifiers::EMPTY);
     }
 }

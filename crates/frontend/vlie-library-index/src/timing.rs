@@ -37,8 +37,11 @@ impl Drop for BackgroundGuard {
     }
 }
 
+/// Whether the current thread is running background decoding.
+pub fn is_background() -> bool { BACKGROUND.get() }
+
 /// Exclude concurrent prefetch work from the analysis-side decode total.
-pub(crate) fn in_background<T>(f: impl FnOnce() -> T) -> T {
+pub fn in_background<T>(f: impl FnOnce() -> T) -> T {
     let _restore = BackgroundGuard(BACKGROUND.replace(true));
     f()
 }
@@ -49,7 +52,7 @@ pub(crate) fn in_background<T>(f: impl FnOnce() -> T) -> T {
 /// points, and nesting them would double-count. `cached_jar_class_index` is
 /// called from `lookup_class_stub` only on the `.kotlin_builtins` path, where
 /// it is the sole cost, so the outer call is not itself timed.
-pub(crate) fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
+pub fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
     if BACKGROUND.get() {
         return f();
     }
@@ -69,22 +72,4 @@ pub(crate) fn measure_decode<T>(f: impl FnOnce() -> T) -> T {
 /// revisiting alongside D4.
 pub fn stub_decode_elapsed() -> Duration {
     Duration::from_nanos(DECODE_NANOS.load(Ordering::Relaxed))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn background_decode_is_not_charged_to_analysis() {
-        assert!(!BACKGROUND.get());
-        in_background(|| {
-            assert!(in_background(|| measure_decode(|| BACKGROUND.get())));
-            assert!(BACKGROUND.get());
-        });
-        assert!(!BACKGROUND.get());
-        let result = std::panic::catch_unwind(|| in_background(|| panic!("cancelled")));
-        assert!(result.is_err());
-        assert!(!BACKGROUND.get());
-    }
 }

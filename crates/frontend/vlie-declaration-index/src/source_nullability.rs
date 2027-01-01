@@ -3,7 +3,8 @@
 
 //! Java source nullability at the declaration boundary.
 
-mod candidates;
+/// Candidate annotation selection for source nullability.
+pub mod candidates;
 
 use std::sync::Arc;
 
@@ -542,6 +543,3 @@ fn apply_declaration_nullability(ty: &mut TypeRef, resolved: ResolvedNullability
         set_nullability(ty, value);
     }
 }
-
-#[cfg(test)]
-mod tests;

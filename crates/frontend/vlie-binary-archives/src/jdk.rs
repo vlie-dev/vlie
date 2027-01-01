@@ -158,7 +158,7 @@ pub fn java_home_macos(runner: &dyn vlie_core::ProcessRunner) -> Option<PathBuf>
     java_home_macos_at(tool, runner)
 }
 
-fn java_home_macos_at(tool: &Path, runner: &dyn vlie_core::ProcessRunner) -> Option<PathBuf> {
+pub fn java_home_macos_at(tool: &Path, runner: &dyn vlie_core::ProcessRunner) -> Option<PathBuf> {
     let output = runner.output(&vlie_core::ProcessRequest::new(tool)).ok()?;
     if !output.success {
         return None;
@@ -381,44 +381,4 @@ pub enum JdkError {
     /// A runtime image, or a class in it, couldn't be read.
     #[error("the JDK's runtime image can't be read")]
     JImage(#[from] JImageError),
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn java_home_macos_at_reads_runner_output() {
-        struct FakeRunner(vlie_core::ProcessOutput);
-        impl vlie_core::ProcessRunner for FakeRunner {
-            fn output(
-                &self,
-                _request: &vlie_core::ProcessRequest,
-            ) -> std::io::Result<vlie_core::ProcessOutput> {
-                Ok(self.0.clone())
-            }
-        }
-        let ok_runner = FakeRunner(vlie_core::ProcessOutput {
-            success: true,
-            code: Some(0),
-            stdout: b"/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home\n".to_vec(),
-            stderr: Vec::new(),
-        });
-        assert_eq!(
-            java_home_macos_at(Path::new("/usr/libexec/java_home"), &ok_runner),
-            Some(PathBuf::from(
-                "/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home"
-            ))
-        );
-        let fail_runner = FakeRunner(vlie_core::ProcessOutput {
-            success: false,
-            code: Some(1),
-            stdout: b"/ignored\n".to_vec(),
-            stderr: Vec::new(),
-        });
-        assert_eq!(
-            java_home_macos_at(Path::new("/usr/libexec/java_home"), &fail_runner),
-            None
-        );
-    }
 }

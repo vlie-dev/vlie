@@ -54,7 +54,7 @@ fn ready_stores() -> &'static Mutex<FxHashMap<PathBuf, Weak<Store>>> {
 /// outside every Salsa query calls it: [`open_stub_cache`],
 /// [`open_stub_cache_at`], prefetch background workers, and cache maintenance
 /// calls (REQ-3114).
-pub(crate) fn open_library_store(cache_dir: &Path) -> Result<LibraryCacheLease, CacheError> {
+pub fn open_library_store(cache_dir: &Path) -> Result<LibraryCacheLease, CacheError> {
     if let Some(lease) = opened_library_session_lease(cache_dir) {
         return Ok(lease);
     }
@@ -98,14 +98,14 @@ fn live_ready_store(cache_dir: &Path) -> Option<Arc<Store>> {
 /// holds a live lease on it, else `None`. A read inside a Salsa query goes
 /// through it, so the read neither opens nor writes the store; a store no
 /// one opened yet reads as empty.
-pub(crate) fn opened_library_store(cache_dir: &Path) -> Option<ReaderLease> {
+pub fn opened_library_store(cache_dir: &Path) -> Option<ReaderLease> {
     live_ready_store(cache_dir).map(|store| store.reader_lease())
 }
 
 /// Upgrade an already-open library store at `cache_dir` to a
 /// [`LibraryCacheLease`] without doing any LMDB open or disk I/O, so callers
 /// on an event loop never block on store initialization.
-pub(crate) fn opened_library_session_lease(cache_dir: &Path) -> Option<LibraryCacheLease> {
+pub fn opened_library_session_lease(cache_dir: &Path) -> Option<LibraryCacheLease> {
     live_ready_store(cache_dir).map(|store| LibraryCacheLease {
         lease: store.lease(LeaseKind::Session),
     })
@@ -116,7 +116,7 @@ pub(crate) fn opened_library_session_lease(cache_dir: &Path) -> Option<LibraryCa
 /// can begin a tracked archive publication before queueing work to the
 /// background cache writer. Returns `None` if the store is not open, is
 /// corrupt, or cannot register a tracked publisher lease.
-pub(crate) fn begin_library_publisher(cache_dir: &Path) -> Option<PublisherLease> {
+pub fn begin_library_publisher(cache_dir: &Path) -> Option<PublisherLease> {
     let reader = opened_library_store(cache_dir)?;
     match reader.store().publisher_lease() {
         Ok(lease) => Some(lease),

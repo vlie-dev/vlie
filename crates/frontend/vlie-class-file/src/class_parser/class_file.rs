@@ -100,7 +100,7 @@ pub fn loaded_strings(bytes: &[u8], code: &[u8]) -> Option<Vec<SmolStr>> {
 /// rejects: a zero byte, a byte from `0xF0`, or a multi-byte sequence cut
 /// short or continued by a byte that isn't `10xxxxxx`. `None` when the
 /// constant pool can't be walked.
-pub(super) fn invalid_utf8_in_pool(bytes: &[u8]) -> Option<bool> {
+pub fn invalid_utf8_in_pool(bytes: &[u8]) -> Option<bool> {
     let mut invalid = false;
     ClassCursor::at_pool(bytes).pool(|entry| {
         invalid |= entry.tag == 1 && !modified_utf8(entry.body);

@@ -23,11 +23,12 @@ use vlie_declaration_types::ItemLoc;
 use vlie_item_tree::item_tree::{ClassKind, FileAstId, Item, ItemTree, MemberItem, TypeRef};
 
 mod apply;
-mod config;
+/// Extension configuration and written names.
+pub mod config;
 mod convert;
 mod host;
-#[cfg(test)]
-mod tests;
+#[cfg(feature = "test-utils")]
+pub use host::{prefilter_counters, reset_prefilter_counters};
 
 pub use config::{
     WrittenNames, extension_config, extension_helpers, extension_local_types,

@@ -59,7 +59,7 @@ pub(super) fn bytecode_all_type_param_bound_vars(
         FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
     for (pos, p) in type_params.iter().enumerate() {
         if let Ok(idx) = u16::try_from(pos) {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             super::record_bound_var_work();
             by_name.entry(p.name.as_str()).or_insert(idx);
         }
@@ -74,7 +74,7 @@ pub(super) fn bytecode_all_type_param_bound_vars(
                     let vlie_binary_declarations::TypeRef::TypeVariable(name) = bound else {
                         return None;
                     };
-                    #[cfg(test)]
+                    #[cfg(feature = "test-utils")]
                     super::record_bound_var_work();
                     by_name.get(name.as_str()).copied()
                 })

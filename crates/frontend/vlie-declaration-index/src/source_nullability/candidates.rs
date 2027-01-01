@@ -24,7 +24,7 @@ enum Position<'a> {
 }
 
 /// Whether a class has a written annotation that might classify a type.
-pub(super) fn contains_candidate(root: &ClassItem) -> bool {
+pub fn contains_candidate(root: &ClassItem) -> bool {
     let mut pending = vec![Position::Class(root)];
     while let Some(position) = pending.pop() {
         match position {

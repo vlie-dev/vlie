@@ -11,17 +11,18 @@ mod bytecode_members;
 mod bytecode_supertypes;
 mod error;
 pub mod kotlin_api;
-mod kotlin_builtins;
-mod kotlin_builtins_members;
-mod kotlin_types;
+/// Kotlin builtins projection.
+pub mod kotlin_builtins;
+/// Kotlin builtins members projection.
+pub mod kotlin_builtins_members;
+/// Kotlin types projection.
+pub mod kotlin_types;
 mod member_index;
 mod method_type_params;
 mod schema;
 mod source;
 mod source_facade;
 mod source_supertypes;
-#[cfg(test)]
-mod tests;
 mod type_decl;
 
 pub use error::ErrorDecl;
@@ -61,23 +62,25 @@ use vlie_item_tree::item_tree::{Annotation, Modifiers, Name, TypeRef, Visibility
 
 use vlie_declaration_types::types::synthetic_enum_entries_type_ref;
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static BOUND_VAR_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 pub(super) fn record_bound_var_work() {
     BOUND_VAR_WORK.with(|work| work.set(work.get() + 1));
 }
 
-#[cfg(test)]
-pub(super) fn reset_bound_var_work() {
+#[cfg(feature = "test-utils")]
+/// Reset the per-thread bound variable work counter.
+pub fn reset_bound_var_work() {
     BOUND_VAR_WORK.with(|work| work.set(0));
 }
 
-#[cfg(test)]
-pub(super) fn bound_var_work() -> usize {
+#[cfg(feature = "test-utils")]
+/// The number of bound variables visited on the current thread.
+pub fn bound_var_work() -> usize {
     BOUND_VAR_WORK.with(std::cell::Cell::get)
 }
 

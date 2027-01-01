@@ -40,8 +40,8 @@ vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-declarations = { path = "../../../crates/frontend/vlie-binary-declarations" }
 vlie-metadata-kotlin = { path = "../../../crates/frontend/vlie-metadata-kotlin", features = ["test-utils"] }
 vlie-class-file = { path = "../../../crates/frontend/vlie-class-file" }
-vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
-vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
+vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives", features = ["test-utils"] }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index", features = ["test-utils"] }
 vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"] }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }

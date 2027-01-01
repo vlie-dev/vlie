@@ -9,14 +9,14 @@ use salsa::Setter;
 use vlie_extension_abi as api;
 use vlie_salsa::{ExtensionConfigFile, ExtensionConfigFiles, TestDb};
 
-use crate::api_model::{api_type, class_decl};
+use vlie_extension_declarations::api_model::{api_type, class_decl};
 use vlie_item_tree::item_tree::{
     ClassItem, ClassKind, Item, ItemTree, MemberItem, Name, Nullability, PrimitiveType, TypeRef,
 };
 use vlie_item_tree::queries::item_tree;
 
-use super::config::{file_context, is_within};
-use super::*;
+use vlie_extension_declarations::extensions::config::{file_context, is_within};
+use vlie_extension_declarations::extensions::*;
 
 fn class<'a>(tree: &'a ItemTree, name: &str) -> &'a ClassItem {
     tree.items
@@ -703,9 +703,9 @@ fn plugin_outputs_prefilter_skips_unannotated_files_and_classes() {
     });
     db.db_mut()
         .set_extension_host(host, Default::default(), Default::default());
-    super::host::reset_prefilter_counters();
+    reset_prefilter_counters();
     let _ = java_declarations(db.db(), plain_file);
-    assert_eq!(super::host::prefilter_counters(), (0, 0));
+    assert_eq!(prefilter_counters(), (0, 0));
 
     // 2. One annotated class + 5 unannotated classes does 1 file_context and 1 class_decl.
     let (mut db, mixed_file) = TestDb::single_java(
@@ -717,9 +717,9 @@ fn plugin_outputs_prefilter_skips_unannotated_files_and_classes() {
     });
     db.db_mut()
         .set_extension_host(host, Default::default(), Default::default());
-    super::host::reset_prefilter_counters();
+    reset_prefilter_counters();
     let _ = java_declarations(db.db(), mixed_file);
-    assert_eq!(super::host::prefilter_counters(), (1, 1));
+    assert_eq!(prefilter_counters(), (1, 1));
 
     // 3. File with matching config builds class_decl for all classes.
     let (mut db, cfg_file) = TestDb::single_java("class A {} class B {} class C {} class D {}");
@@ -744,7 +744,7 @@ fn plugin_outputs_prefilter_skips_unannotated_files_and_classes() {
         Arc::from([]),
     );
     db.db_mut().set_extension_config_files(configs);
-    super::host::reset_prefilter_counters();
+    reset_prefilter_counters();
     let _ = java_declarations(db.db(), cfg_file);
-    assert_eq!(super::host::prefilter_counters(), (1, 4));
+    assert_eq!(prefilter_counters(), (1, 4));
 }

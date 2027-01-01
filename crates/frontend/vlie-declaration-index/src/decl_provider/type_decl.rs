@@ -367,7 +367,7 @@ impl TypeDecl {
 
     /// Read the Java member view of a bytecode class, which excludes
     /// declarations available only through Kotlin metadata.
-    pub(crate) fn with_jvm_view(self: &Arc<Self>) -> Arc<Self> {
+    pub fn with_jvm_view(self: &Arc<Self>) -> Arc<Self> {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {
             return Arc::clone(self);
         };
@@ -622,7 +622,7 @@ impl TypeDecl {
 
     /// The logical name of a package member of a Kotlin facade. An ambiguous
     /// reconciliation leaves the structural overload visible as recovery.
-    pub(crate) fn kotlin_package_member_name<'a>(
+    pub fn kotlin_package_member_name<'a>(
         &'a self,
         member: &'a MemberDecl,
     ) -> Option<&'a str> {

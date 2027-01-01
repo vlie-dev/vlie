@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 //! Private source declaration complexity probes.
@@ -11,9 +11,9 @@ use vlie_item_tree::item_tree::Item;
 use vlie_item_tree::queries::{file_header, item_tree};
 use vlie_salsa::TestDb;
 
-use super::super::kotlin_api;
-use super::super::{SinceKotlinVersion, source_property_api_availability};
-use super::decl_for_in;
+use vlie_declaration_index::decl_provider::kotlin_api;
+use vlie_declaration_index::decl_provider::{SinceKotlinVersion, source_property_api_availability};
+
 
 #[test]
 fn kotlin_api_availability_reads_header_once_for_many_annotations() {
@@ -108,7 +108,7 @@ fn source_type_param_bound_vars_is_linear_and_cached() {
     let db = fixture.db();
     let decl = decl_for_in(db, "p", "Chain");
 
-    super::super::reset_bound_var_work();
+    vlie_declaration_index::decl_provider::reset_bound_var_work();
     for i in 0..P {
         let vars = decl.type_param_bound_vars(db, i);
         if i == 0 {
@@ -117,14 +117,14 @@ fn source_type_param_bound_vars_is_linear_and_cached() {
             assert_eq!(&*vars, &[(i - 1) as u16]);
         }
     }
-    let first_pass = super::super::bound_var_work();
+    let first_pass = vlie_declaration_index::decl_provider::bound_var_work();
     assert!(
         first_pass > 0 && first_pass <= 4 * P,
         "expected linear O(P + B) work <= {}, got {first_pass}",
         4 * P
     );
 
-    super::super::reset_bound_var_work();
+    vlie_declaration_index::decl_provider::reset_bound_var_work();
     for i in 0..P {
         let vars = decl.type_param_bound_vars(db, i);
         if i == 0 {
@@ -134,8 +134,20 @@ fn source_type_param_bound_vars_is_linear_and_cached() {
         }
     }
     assert_eq!(
-        super::super::bound_var_work(),
+        vlie_declaration_index::decl_provider::bound_var_work(),
         0,
         "second pass must hit the cached table with zero work"
     );
+}
+
+/// Looks up the `TypeDecl` for the top-level class named `name` in
+/// `package` via the workspace type index.
+fn decl_for_in(db: &dyn vlie_salsa::Db, package: &str, name: &str) -> Arc<vlie_declaration_index::TypeDecl> {
+    let index = vlie_declaration_index::workspace_type_index(db);
+    let hits = index.types_in_package(package);
+    let (_, type_id) = hits
+        .iter()
+        .find(|(n, _)| n.as_str() == name)
+        .unwrap_or_else(|| panic!("type '{name}' not found in package '{package}'"));
+    vlie_declaration_index::type_decl(db, *type_id)
 }

@@ -21,7 +21,7 @@ use vlie_item_tree::item_tree::{
 
 /// What a plugin's view of a class needs from its file: the package, the
 /// imports, and a way to tell which class a written annotation name means.
-pub(crate) struct FileContext<'a> {
+pub struct FileContext<'a> {
     language: vlie_salsa::Language,
     db: &'a dyn Db,
     key: ClassViewKey<'a>,
@@ -40,7 +40,7 @@ impl<'a> FileContext<'a> {
     /// The context of the declarations in `tree`, a workspace file's or a
     /// library document's, read in the view `key` and without configuration
     /// files.
-    pub(crate) fn of_tree(
+    pub fn of_tree(
         db: &'a dyn Db,
         key: ClassViewKey<'a>,
         language: vlie_salsa::Language,
@@ -110,7 +110,7 @@ impl<'a> FileContext<'a> {
 
     /// Whether a class `package.name` exists in the workspace or on the
     /// class path the file reads.
-    fn class_exists(&self, package: &str, name: &str) -> bool {
+    pub fn class_exists(&self, package: &str, name: &str) -> bool {
         if !workspace_type_index(self.db)
             .lookup(package, name)
             .is_empty()
@@ -126,7 +126,7 @@ impl<'a> FileContext<'a> {
 
     /// The qualified name a written annotation name means, as the file's
     /// declarations and imports give it, or `None` when none does.
-    pub(crate) fn qualify(&self, written: &[&str]) -> Option<SmolStr> {
+    pub fn qualify(&self, written: &[&str]) -> Option<SmolStr> {
         let (first, rest) = written.split_first()?;
         let base: Option<SmolStr> = if let Some(import) = self.single_imports.get(first) {
             Some(import.clone())
@@ -220,7 +220,7 @@ fn primitive_name(p: PrimitiveType) -> &'static str {
 }
 
 /// The API's form of a type the source writes.
-pub(crate) fn api_type(ty: &TypeRef) -> api::Type {
+pub fn api_type(ty: &TypeRef) -> api::Type {
     match ty {
         TypeRef::Named {
             qualifier,
@@ -516,7 +516,7 @@ fn class_name(class: &ClassItem) -> Option<&str> {
 }
 
 /// The extension API's view of `class`, nested in `enclosing`.
-pub(crate) fn class_decl(
+pub fn class_decl(
     class: &ClassItem,
     name: &str,
     enclosing: &[SmolStr],
@@ -650,42 +650,4 @@ pub(crate) fn item_declaration(slot: u32, file: &FileContext<'_>) -> Option<api:
         }
         Item::Class(_) | Item::Module(_) => return None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    #[test]
-    fn default_package_class_exists_and_qualify_uses_preindexed_scope() {
-        let mut db = TestDb::new();
-        db.add_kotlin("annotation class DefaultPkgAnn");
-        let (file, file_id) = db.add_kotlin(
-            "import pkg.ImportedAnn as Aliased\n\
-             annotation class LocalAnn\n\
-             @DefaultPkgAnn @LocalAnn @Aliased class Sample",
-        );
-        db.seal_workspace();
-        let tree = vlie_item_tree::queries::item_tree(db.db(), file);
-        let key = ClassViewKey::of_file(db.db(), file_id);
-        let ctx = FileContext::of_tree(db.db(), key, vlie_salsa::Language::Kotlin, tree);
-
-        assert!(ctx.class_exists("", "DefaultPkgAnn"));
-        assert!(!ctx.class_exists("", "MissingAnn"));
-        assert_eq!(
-            ctx.qualify(&["DefaultPkgAnn"]).as_deref(),
-            Some("DefaultPkgAnn")
-        );
-        assert_eq!(ctx.qualify(&["LocalAnn"]).as_deref(), Some("LocalAnn"));
-        assert_eq!(
-            ctx.qualify(&["Aliased"]).as_deref(),
-            Some("pkg.ImportedAnn")
-        );
-        assert_eq!(
-            ctx.qualify(&["Aliased", "Nested"]).as_deref(),
-            Some("pkg.ImportedAnn.Nested")
-        );
-    }
 }

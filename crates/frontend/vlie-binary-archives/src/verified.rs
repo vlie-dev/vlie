@@ -12,7 +12,7 @@ use xxhash_rust::xxh3::Xxh3;
 
 /// Hash an archive in independently verifiable blocks if its status stamp
 /// cannot certify the bytes. Keep the witness bounded even for large files.
-pub(crate) const IO_CHUNK_BYTES: usize = 64 << 10;
+pub const IO_CHUNK_BYTES: usize = 64 << 10;
 const MAX_BLOCK_HASHES: u64 = 1 << 20;
 
 /// The block hashes come from the same stream as the archive identity.
@@ -20,7 +20,7 @@ const MAX_BLOCK_HASHES: u64 = 1 << 20;
 /// bytes from those very reads, so a write cannot race between verification
 /// and returning the resource.
 #[derive(Debug)]
-pub(crate) struct BlockDigests {
+pub struct BlockDigests {
     start: u64,
     block_bytes: u64,
     file_len: u64,
@@ -28,7 +28,7 @@ pub(crate) struct BlockDigests {
 }
 
 impl BlockDigests {
-    pub(crate) fn capture(
+    pub fn capture(
         file: &File,
         file_len: u64,
         range: Range<u64>,
@@ -74,7 +74,7 @@ impl BlockDigests {
         ))
     }
 
-    pub(crate) fn read(&self, file: &File, start: u64, bytes: &mut [u8]) -> io::Result<()> {
+    pub fn read(&self, file: &File, start: u64, bytes: &mut [u8]) -> io::Result<()> {
         let end = start
             .checked_add(bytes.len() as u64)
             .filter(|&end| start >= self.start && end <= self.file_len)
@@ -156,7 +156,7 @@ pub struct VerifiedFile {
 }
 
 impl VerifiedFile {
-    pub(crate) fn capture(mut file: File) -> io::Result<(Self, ContentHash, Option<u64>)> {
+    pub fn capture(mut file: File) -> io::Result<(Self, ContentHash, Option<u64>)> {
         let file_len = file.metadata()?.len();
         let range = ContentHash::archive_byte_range(&mut file)?;
         let directory = (range.end < file_len).then_some(range.start);

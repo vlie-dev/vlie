@@ -52,7 +52,7 @@ pub(super) fn source_all_type_param_bound_vars(
         FxHashMap::with_capacity_and_hasher(type_params.len(), Default::default());
     for (i, p) in type_params.iter().enumerate() {
         if let Ok(idx) = u16::try_from(i) {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             super::record_bound_var_work();
             by_name.entry(p.name.as_str()).or_insert(idx);
         }
@@ -86,7 +86,7 @@ fn push_bound_var_indices_indexed(
         TypeRef::Named {
             qualifier, name, ..
         } if qualifier.is_empty() => {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             super::record_bound_var_work();
             if let Some(&index) = by_name.get(name.as_str()) {
                 out.push(index);

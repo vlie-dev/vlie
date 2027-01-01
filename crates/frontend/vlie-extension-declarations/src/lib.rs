@@ -8,10 +8,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `crates/frontend/vlie-extension-declarations/src/extensions/tests.rs::host_cancellation_propagates_through_declarations` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `tests/crates/vlie-declaration-tests/tests/it/java_extension_host_contract.rs::host_cancellation_propagates_through_declarations` |
 
 pub(crate) use vlie_declarations_kotlin::{source_alias_item, type_aliases};
 

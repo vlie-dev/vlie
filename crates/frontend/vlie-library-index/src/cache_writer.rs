@@ -36,52 +36,52 @@ use vlie_binary_declarations::class_stub::ClassStub;
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
-const BATCH: usize = 1024;
+pub const BATCH: usize = 1024;
 
 /// Maximum pending writes, in addition to the batch the writer holds.
-const QUEUE_CAPACITY: usize = 4096;
+pub const QUEUE_CAPACITY: usize = 4096;
 
 /// One queued write: `stub`, the class `class` of the archive at `location`
 /// hashed `hash`, together with its mandatory `publisher` lease.
-struct Write {
-    location: Option<[u8; 16]>,
-    hash: [u8; 16],
-    class: SmolStr,
-    stub: Arc<ClassStub>,
-    publisher: PublisherLease,
+pub struct Write {
+    pub location: Option<[u8; 16]>,
+    pub hash: [u8; 16],
+    pub class: SmolStr,
+    pub stub: Arc<ClassStub>,
+    pub publisher: PublisherLease,
 }
 
 /// One queued write of a JDK's module descriptors, under the fingerprint
 /// `jdk_modules` computes for the archive.
-struct JdkModulesWrite {
-    fingerprint: u64,
-    descriptors: Arc<[ModuleDescriptor]>,
-    publisher: PublisherLease,
+pub struct JdkModulesWrite {
+    pub fingerprint: u64,
+    pub descriptors: Arc<[ModuleDescriptor]>,
+    pub publisher: PublisherLease,
 }
 
 /// One queued archive index: `index`, built from the archive at `location`
 /// hashed `hash` as Java release `release` sees it.
-struct IndexWrite {
-    location: Option<[u8; 16]>,
-    hash: [u8; 16],
-    release: Option<u16>,
-    index: Arc<JarClassIndex>,
-    publisher: PublisherLease,
+pub struct IndexWrite {
+    pub location: Option<[u8; 16]>,
+    pub hash: [u8; 16],
+    pub release: Option<u16>,
+    pub index: Arc<JarClassIndex>,
+    pub publisher: PublisherLease,
 }
 
 /// One queued value read out of the classes of the archive at `location`
 /// hashed `hash`, as Java release `release` and source set `source_set` see
 /// it.
-struct ArchiveWrite {
-    location: Option<[u8; 16]>,
-    hash: [u8; 16],
-    release: Option<u16>,
-    source_set: Option<SmolStr>,
-    value: ArchiveValue,
-    publisher: PublisherLease,
+pub struct ArchiveWrite {
+    pub location: Option<[u8; 16]>,
+    pub hash: [u8; 16],
+    pub release: Option<u16>,
+    pub source_set: Option<SmolStr>,
+    pub value: ArchiveValue,
+    pub publisher: PublisherLease,
 }
 
-enum Message {
+pub enum Message {
     Write(Write),
     Archive(ArchiveWrite),
     JdkModules(JdkModulesWrite),
@@ -91,7 +91,7 @@ enum Message {
 /// A bounded queue of best-effort writes. A flush waits on counts of
 /// accepted and completed writes, so it needs no place in the queue.
 #[derive(Default)]
-struct Queue {
+pub struct Queue {
     state: Mutex<QueueState>,
     available: Condvar,
     completed: Condvar,
@@ -106,7 +106,13 @@ struct QueueState {
 }
 
 impl Queue {
-    fn push(&self, message: Message) -> bool {
+    /// Pending queue length and accepted/completed work counters.
+    pub fn counts(&self) -> (usize, u64, u64) {
+        let state = self.state.lock();
+        (state.pending.len(), state.accepted, state.completed)
+    }
+
+    pub fn push(&self, message: Message) -> bool {
         let mut state = self.state.lock();
         if state.closed || state.pending.len() >= QUEUE_CAPACITY {
             return false;
@@ -117,7 +123,7 @@ impl Queue {
         true
     }
 
-    fn take_batch(&self) -> Vec<Message> {
+    pub fn take_batch(&self) -> Vec<Message> {
         let mut state = self.state.lock();
         while state.pending.is_empty() {
             self.available.wait(&mut state);
@@ -126,7 +132,7 @@ impl Queue {
         state.pending.drain(..count).collect()
     }
 
-    fn complete(&self, count: usize) {
+    pub fn complete(&self, count: usize) {
         let mut state = self.state.lock();
         state.completed += count as u64;
         self.completed.notify_all();
@@ -184,7 +190,7 @@ fn writer() -> Option<&'static Queue> {
 /// Queue `stub` for the store owned by `publisher`, carrying `location` so the
 /// commit transaction rejects stale snapshots whose location was updated;
 /// `false` when admission fails.
-pub(crate) fn queue(
+pub fn queue(
     location: Option<[u8; 16]>,
     hash: [u8; 16],
     class: &str,
@@ -280,7 +286,7 @@ const FLUSH_WAIT: Duration = Duration::from_secs(2);
 
 /// Wait until every stub queued so far is in the cache, or until `limit`
 /// passes when one is given.
-pub(crate) fn flush(limit: Option<Duration>) {
+pub fn flush(limit: Option<Duration>) {
     if let Some(writer) = writer() {
         writer.flush(limit);
     }
@@ -423,125 +429,5 @@ fn commit_archives(mut archives: Vec<ArchiveWrite>) {
         if let Err(e) = write_archive_values_with_leases(&entries, publishers) {
             tracing::debug!("archive value cache write error: {e}");
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_full_write_queue_refuses_work_without_waiting() {
-        let dir = tempfile::tempdir().unwrap();
-        let lease = disk_cache::open_library_store(dir.path()).unwrap();
-        let queue = Queue::default();
-        let message = || {
-            Message::Archive(ArchiveWrite {
-                location: None,
-                hash: [0; 16],
-                release: None,
-                source_set: None,
-                value: ArchiveValue::KotlinClasses(true),
-                publisher: lease.publisher().unwrap(),
-            })
-        };
-        for _ in 0..QUEUE_CAPACITY {
-            assert!(queue.push(message()));
-        }
-        assert!(!queue.push(message()));
-        let batch = queue.take_batch();
-        assert_eq!(batch.len(), BATCH);
-        assert!(queue.push(message()));
-        queue.complete(batch.len());
-        let state = queue.state.lock();
-        assert_eq!(state.pending.len(), QUEUE_CAPACITY - BATCH + 1);
-        assert_eq!(state.accepted - state.completed, state.pending.len() as u64);
-    }
-
-    /// REQ-3114: a queued stub reaches the cache once the writer flushes.
-    /// The test waits for the flush itself, because the exit-time deadline
-    /// of [`flush_stub_cache`] can pass first on a loaded machine.
-    #[test]
-    fn a_queued_stub_is_on_disk_after_a_flush() {
-        let dir = tempfile::tempdir().unwrap();
-        let lease = disk_cache::open_library_store(dir.path()).unwrap();
-        let publisher = lease.publisher().unwrap();
-        let stub = Arc::new(ClassStub::new(SmolStr::from("q.Queued")));
-        assert!(queue(None, [7; 16], "q.Queued", stub.clone(), publisher));
-        flush(None);
-        let read = disk_cache::read_class_stub_from_cache([7; 16], "q.Queued", dir.path());
-        assert_eq!(read.unwrap().as_ref(), Some(&*stub));
-    }
-
-    /// A delayed queued stub carrying a publisher lease acquired before
-    /// archive retirement is rejected on commit, and the retirement marker is
-    /// pruned once that lease finishes. After the marker is pruned, a stale
-    /// write carrying the archive's location identity is still rejected when
-    /// `archive:<location>` has moved on, while a write for the current hash
-    /// succeeds.
-    #[test]
-    fn delayed_queued_stub_stays_retired_and_prunes_marker_on_commit() {
-        let dir = tempfile::tempdir().unwrap();
-        let lease = disk_cache::open_library_store(dir.path()).unwrap();
-        let jar_path = dir.path().join("dep.jar");
-        let location = disk_cache::archive_location(&jar_path);
-        let entry = |hash| vlie_salsa::JarEntry::new(jar_path.clone(), [hash; 16]);
-        disk_cache::record_archives(dir.path(), &[entry(1)]).unwrap();
-
-        let publisher = disk_cache::begin_library_publisher(dir.path()).unwrap();
-        disk_cache::record_archives(dir.path(), &[entry(2)]).unwrap();
-        assert!(
-            lease
-                .store()
-                .write(|w| w.archive_retired(&[1; 16]))
-                .unwrap()
-        );
-
-        let stub = Arc::new(ClassStub::new(SmolStr::from("q.Stale")));
-        queue(Some(location), [1; 16], "q.Stale", stub.clone(), publisher);
-        flush(None);
-        assert!(
-            disk_cache::read_class_stub_from_cache([1; 16], "q.Stale", dir.path())
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            !lease
-                .store()
-                .write(|w| w.archive_retired(&[1; 16]))
-                .unwrap()
-        );
-
-        // Even after the marker is pruned, a stale snapshot or reused memo
-        // write carrying `location` for old hash [1; 16] is rejected because
-        // `archive:<location>` is registered to [2; 16].
-        let fresh_stale = disk_cache::begin_library_publisher(dir.path()).unwrap();
-        queue(
-            Some(location),
-            [1; 16],
-            "q.StaleAfterPrune",
-            stub.clone(),
-            fresh_stale,
-        );
-        let fresh_live = disk_cache::begin_library_publisher(dir.path()).unwrap();
-        queue(
-            Some(location),
-            [2; 16],
-            "q.LiveCurrent",
-            stub.clone(),
-            fresh_live,
-        );
-        flush(None);
-        assert!(
-            disk_cache::read_class_stub_from_cache([1; 16], "q.StaleAfterPrune", dir.path())
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            disk_cache::read_class_stub_from_cache([2; 16], "q.LiveCurrent", dir.path())
-                .unwrap()
-                .as_ref(),
-            Some(&*stub)
-        );
     }
 }

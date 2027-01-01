@@ -4,7 +4,7 @@
 use vlie_salsa::TestDb;
 use vlie_type_model::Nullability::{self, Nullable, Unknown};
 
-use crate::source_declarations;
+use vlie_declaration_index::source_declarations;
 use vlie_item_tree::{Item, MemberItem, TypeRef};
 
 fn nullability(ty: &TypeRef) -> Nullability {
@@ -30,7 +30,7 @@ fn enum_constant_bodies_normalize_types_in_their_own_scope() {
     let Item::Class(raw_class) = &raw.items[0] else {
         panic!()
     };
-    assert!(super::candidates::contains_candidate(raw_class));
+    assert!(vlie_declaration_index::source_nullability::candidates::contains_candidate(raw_class));
     let tree = source_declarations(db.db(), file);
     let Item::Class(class) = &tree.items[0] else {
         panic!()
@@ -80,7 +80,7 @@ fn files_without_candidates_share_the_raw_tree() {
     let Item::Class(class) = &raw.items[0] else {
         panic!()
     };
-    assert!(!super::candidates::contains_candidate(class));
+    assert!(!vlie_declaration_index::source_nullability::candidates::contains_candidate(class));
     assert!(std::sync::Arc::ptr_eq(
         raw,
         super::normalized_java_declarations(db.db(), file)

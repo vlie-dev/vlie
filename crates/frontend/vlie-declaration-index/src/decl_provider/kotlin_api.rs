@@ -246,7 +246,7 @@ pub fn binary_classifier_api_availability(
 
 /// API availability of a non-property binary Kotlin callable from its
 /// annotations and any hidden `API_VERSION` `VersionRequirement`.
-pub(super) fn binary_api_availability(
+pub fn binary_api_availability(
     annotations: &[KotlinAnnotation],
     hidden_api_since: Option<(u8, u8, u16)>,
 ) -> KotlinApiAvailability {
@@ -356,18 +356,20 @@ pub fn gives_way(
     )
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static IMPORT_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(super) fn reset_import_visits() {
+#[cfg(feature = "test-utils")]
+/// Reset the per-thread import visit counter.
+pub fn reset_import_visits() {
     IMPORT_VISITS.with(|c| c.set(0));
 }
 
-#[cfg(test)]
-pub(super) fn import_visits() -> usize {
+#[cfg(feature = "test-utils")]
+/// The number of imports visited by the instrumented reader.
+pub fn import_visits() -> usize {
     IMPORT_VISITS.with(std::cell::Cell::get)
 }
 
@@ -408,7 +410,7 @@ fn load_header(db: &dyn Db, file: FileId) -> Option<LoadedHeader> {
     let mut named_imports: FxHashMap<Name, NamedImport> = FxHashMap::default();
     let mut star_packages: SmallVec<[SmolStr; 4]> = SmallVec::new();
     for import in header.imports.iter() {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         IMPORT_VISITS.with(|c| c.set(c.get() + 1));
         match import {
             ImportItem::Named { path, alias } => {
@@ -678,6 +680,3 @@ fn binary_since_from(annotations: &[KotlinAnnotation]) -> Option<SinceKotlinVers
         })
         .max()
 }
-
-#[cfg(test)]
-mod tests;
