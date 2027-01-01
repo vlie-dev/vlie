@@ -46,10 +46,8 @@ smol_str = { workspace = true }
 [dev-dependencies]
 vlie-service-tests = { path = "../../../tests/crates/vlie-service-tests" }
 parking_lot = { workspace = true }
-vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 tempfile = "3"
 vlie-extension-starlark = { path = "../../ext/vlie-extension-starlark" }
-zip = { workspace = true }

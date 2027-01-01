@@ -134,6 +134,3 @@ pub fn override_insertion(
     insertion.text = relative;
     Some(insertion)
 }
-
-#[cfg(test)]
-mod tests;

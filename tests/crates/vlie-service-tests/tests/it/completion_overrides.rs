@@ -6,7 +6,7 @@ use vlie_core::Language;
 use vlie_formatter::FormatOptions;
 use vlie_salsa::{SourceFile, TestDb};
 
-use crate::completion::{
+use vlie_ide_completion::completion::{
     CompletionItem, CompletionKind, Completions, completion, override_insertion,
 };
 

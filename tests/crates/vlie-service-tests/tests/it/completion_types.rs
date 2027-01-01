@@ -4,10 +4,13 @@
 //! The types a list offers, by the names the file can write, and the types
 //! and packages of an import directive (SPC-0300).
 
+use smol_str::SmolStr;
+use vlie_core::Language;
 use vlie_salsa::TestDb;
 
-use super::tests::{classpath_of, end_of, labels};
-use super::*;
+use super::completion_public::{end_of, labels};
+use vlie_service_tests::test_jar::classpath_of;
+use vlie_ide_completion::completion::*;
 
 /// The completions after `needle` in the last of `files`, with a classpath
 /// of `entries`.

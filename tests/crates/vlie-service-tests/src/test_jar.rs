@@ -110,3 +110,30 @@ pub const BOX_SOURCE: &str = "package p;\n\
          public abstract void take(java.util.function.Supplier<String> supplier, Object other);\n\
          public abstract void take(String text, Object value);\n\
      }\n";
+
+/// A classpath of empty class entries named `entries`, for the ranking
+/// of names that need no decoded stub, and the directory holding its jar.
+///
+/// # Panics
+/// If the fixture archive cannot be created, written or hashed.
+pub fn classpath_of(db: &mut TestDb, entries: &[&str]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("create classpath fixture directory");
+    let jar = dir.path().join("lib.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).expect("create classpath fixture"));
+    let options = zip::write::SimpleFileOptions::default();
+    for entry in entries {
+        zip.start_file(format!("{entry}.class"), options)
+            .expect("add classpath fixture entry");
+        zip.write_all(b"").expect("write classpath fixture entry");
+    }
+    zip.finish().expect("finish classpath fixture");
+    let hash = *vlie_runtime::hash_archive(&jar)
+        .expect("hash classpath fixture")
+        .as_bytes();
+    let entry = vlie_salsa::JarEntry::new(jar, hash);
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());
+    db.db_mut().set_classpath(classpath);
+    // The jar is read when a query first asks for it, so the caller keeps
+    // its directory for the test.
+    dir
+}

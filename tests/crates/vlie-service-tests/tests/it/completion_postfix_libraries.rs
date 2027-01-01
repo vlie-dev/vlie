@@ -8,8 +8,8 @@ use vlie_salsa::ClasspathInput;
 use vlie_salsa::JarEntry;
 use vlie_salsa::TestDb;
 
-use super::tests::end_of;
-use super::{CompletionKind, completion};
+use super::completion_public::end_of;
+use vlie_ide_completion::completion::{CompletionKind, completion};
 
 /// Whether `for` is among the postfix templates after each of `values`, an
 /// expression of the function that `head` starts. Checks nothing on a machine
