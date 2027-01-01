@@ -10,8 +10,8 @@ use vlie_lsp::{
 use vlie_lsp_tests::wire::Wire;
 use vlie_salsa::VlieDatabase;
 
-#[test]
-fn retry_rejects_locations_absent_from_the_completed_answer() {
+#[tokio::test]
+async fn retry_rejects_locations_absent_from_the_completed_answer() {
     let (client, _wire) = Wire::capture();
     let state = ServerState::new(client);
     let db = VlieDatabase::new();

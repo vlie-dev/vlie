@@ -9,12 +9,20 @@ fn installed_gradle_versions_match_wrapper_distribution_versions() {
     for (name, expected) in [
         ("8.14.6", Some((GradleRelease::new(8, 14), 6))),
         ("gradle-9.1.0-rc-2", Some((GradleRelease::new(9, 1), 0))),
+        ("9.1.0-rc-2", Some((GradleRelease::new(9, 1), 0))),
+        ("gradle-8.14.6", Some((GradleRelease::new(8, 14), 6))),
+        ("gradle-gradle-9.1.0", None),
         ("gradle-6.0.invalid", None),
         ("gradle-6.0.1.2", None),
         ("gradle-4294967296.0", None),
     ] {
         assert_eq!(GradleRelease::parse_version(name), expected, "{name}");
     }
+    assert_eq!(
+        GradleRelease::from_distribution("gradle-gradle-9.1.0-bin.zip"),
+        None
+    );
+    assert_eq!(GradleRelease::from_distribution("9.1.0-bin.zip"), None);
 }
 
 #[test]

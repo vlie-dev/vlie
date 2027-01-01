@@ -81,7 +81,7 @@ pub fn overview() -> Doc {
         .iter()
         .take_while(|ty| ty.name != "ClassDecl")
         .map(|ty| (ty.name, Doc::text(ty.doc)))
-        .chain([(SCRIPTS, Doc::text("Packaged scripts and their arguments."))]);
+        .chain([(SCRIPTS, Doc::text("Packaged scripts and arguments."))]);
     let types = TYPES
         .iter()
         .skip_while(|ty| ty.name != "ClassDecl")
@@ -90,8 +90,8 @@ pub fn overview() -> Doc {
         (
             "about",
             Doc::text(format!(
-                "Vlie script API {SCRIPT_API_VERSION}. api(name) describes names, \
-                 api(value) types, api(search = \"word\") searches."
+                "Vlie API {SCRIPT_API_VERSION}. api(name): docs; \
+                 api(value): type; api(search=\"word\")."
             )),
         ),
         ("areas", Doc::map(areas)),

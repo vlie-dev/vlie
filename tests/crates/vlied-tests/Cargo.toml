@@ -36,6 +36,7 @@ vlied-watch = { path = "../../../crates/app/vlied-watch" }
 vlied-edit-commands = { path = "../../../crates/app/vlied-edit-commands", features = ["test-utils"] }
 vlied-check = { path = "../../../crates/app/vlied-check", features = ["test-utils"] }
 vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }
+vlie-ide-code-actions = { path = "../../../crates/ide/vlie-ide-code-actions" }
 vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
 vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
 vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }

@@ -73,10 +73,6 @@ pub(super) fn same_binary(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
-fn parse_gradle_version(name: &str) -> Option<(GradleRelease, u32)> {
-    GradleRelease::parse_version(name.strip_prefix("gradle-").unwrap_or(name))
-}
-
 fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleRelease, u32)>)> {
     #[cfg(windows)]
     const BIN_NAME: &str = "gradle.bat";
@@ -88,7 +84,7 @@ fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleReleas
         let ver = install_dir
             .file_name()
             .and_then(|n| n.to_str())
-            .and_then(parse_gradle_version);
+            .and_then(GradleRelease::parse_version);
         return Some((direct, ver));
     }
     let Ok(entries) = std::fs::read_dir(install_dir) else {
@@ -106,12 +102,12 @@ fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleReleas
             let ver = sub
                 .file_name()
                 .and_then(|n| n.to_str())
-                .and_then(parse_gradle_version)
+                .and_then(GradleRelease::parse_version)
                 .or_else(|| {
                     install_dir
                         .file_name()
                         .and_then(|n| n.to_str())
-                        .and_then(parse_gradle_version)
+                        .and_then(GradleRelease::parse_version)
                 });
             return Some((candidate, ver));
         }
@@ -201,5 +197,5 @@ pub fn newest_gradle_8(installed: &[InstalledGradle]) -> Option<&InstalledGradle
 pub(super) fn installed_release(executable: &Path) -> Option<GradleRelease> {
     let executable = executable.canonicalize().ok()?;
     let dir = executable.parent()?.parent()?;
-    parse_gradle_version(dir.file_name()?.to_str()?).map(|(release, _)| release)
+    GradleRelease::parse_version(dir.file_name()?.to_str()?).map(|(release, _)| release)
 }

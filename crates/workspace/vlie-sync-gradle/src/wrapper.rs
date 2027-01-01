@@ -35,14 +35,17 @@ impl GradleRelease {
     /// The release a distribution's file name names, as in
     /// `gradle-6.0.1-bin.zip` or `gradle-9.1.0-rc-2-all.zip`.
     pub fn from_distribution(name: &str) -> Option<Self> {
-        let name = name.strip_prefix("gradle-")?;
+        if !name.starts_with("gradle-") {
+            return None;
+        }
         let name = name.strip_suffix(".zip").unwrap_or(name);
         Self::parse_version(name).map(|(release, _)| release)
     }
 
-    /// Parse the numeric release and patch, allowing Gradle's qualifiers
-    /// after a hyphen and rejecting malformed numeric components.
+    /// Parse the numeric release and patch, with an optional `gradle-`
+    /// prefix and hyphenated qualifiers, rejecting malformed components.
     pub fn parse_version(name: &str) -> Option<(Self, u32)> {
+        let name = name.strip_prefix("gradle-").unwrap_or(name);
         let version = name.split('-').next()?;
         let mut parts = version.split('.');
         let major = parts.next()?.parse().ok()?;

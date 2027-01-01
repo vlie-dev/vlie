@@ -1354,10 +1354,11 @@ speaks version 9 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 
-Every change of a message type takes a new version.
-`tests/it/ipc_protocol.rs` reads the types that travel out of the
-sources and fails when they differ from those recorded for the current
-version.
+Every change of a wire message type takes a new version.
+`tests/crates/vlie-tests/tests/it/ipc_protocol.rs` reads the types that
+travel out of the sources and fails when their wire declarations differ
+from those recorded for the current version. Source moves, documentation
+and Rust visibility do not affect that fingerprint.
 
 The caller owns launch-option compatibility. The client has five seconds
 to connect and finish the handshake, and the server gives each accepted

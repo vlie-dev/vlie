@@ -5,8 +5,12 @@ use vlie_core::ContentHash;
 
 use std::sync::Arc;
 use vlie::cli::OutputFormat;
+use vlie_ide_code_actions::code_actions::{FixpointOptions, FixpointTarget, run_fixpoint};
 use vlie_vfs::Vfs;
-use vlied_check::{CheckReporting, CheckRequest, CheckScope, Measure, Sources, Waves};
+use vlied_check::{
+    CheckReporting, CheckRequest, CheckScope, Measure, RebuildCeiling, Sources, Waves,
+    collect_with_timings_sweeping,
+};
 use vlied_edit_commands::check_fix::*;
 use vlied_engine::WorkspaceSession;
 
@@ -68,12 +72,92 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
     let baseline = Arc::new(vlie_salsa::Baseline::new(root, root));
     session.set_baseline_override(Some(baseline.clone()));
     let prepared = session
-        .prepare(root, None, Some(2), None, Sources::Project, &mut |_| {})
+        .prepare_with_baseline(
+            root,
+            vlied_check::LoadOptions {
+                config_path: None,
+                jobs_flag: Some(2),
+                min_severity: None,
+                baseline_load: session.baseline_load(),
+            },
+            Sources::Project,
+            &mut |_| {},
+        )
         .unwrap();
     let loaded = prepared.loaded;
+    loaded.pending_persist.join();
     loaded.store = None;
     let file = loaded.vfs.lookup(&root.join("C0.java")).unwrap();
-    vlied_check::waves::seed_rebuild_pressure(&loaded.db);
+
+    // The final check runs on the fixpoint's draft. Seed pressure on that
+    // database, since the owner's interned values do not enter a cold draft.
+    let owner_trees: Vec<_> = loaded
+        .files_indexed
+        .iter()
+        .map(|&id| {
+            loaded
+                .db
+                .lookup_file(id)
+                .unwrap()
+                .persisted(&loaded.db)
+                .is_some()
+        })
+        .collect();
+    let mut draft = None;
+    let fixpoint = run_fixpoint(
+        &loaded.db,
+        &mut draft,
+        &[FixpointTarget {
+            views: vec![file],
+            format: vlie_formatter::FormatOptions::default(),
+        }],
+        &FixpointOptions::default(),
+        analyzed_fixpoint_view,
+    );
+    assert_eq!(fixpoint.fixed_count, 1);
+    let mut draft = draft.expect("the accepted fix creates a draft");
+    vlied_check::waves::seed_rebuild_pressure(draft.database());
+    let waves = Waves {
+        formats: vlie_sync_dispatch::FormatConfigs::default(),
+        actions: None,
+        size: Waves::CHECK_SIZE,
+        store: None,
+        costs: None,
+        files: &loaded.files_indexed,
+        memo_budget: loaded.memo_budget,
+        diet_trees: loaded.diet_trees,
+        ceiling: RebuildCeiling::CHECK,
+        text: None,
+        working_set: &loaded.working_set,
+    };
+    let (rebuilt_diagnostics, rebuilt_timings) = collect_with_timings_sweeping(
+        draft.database_mut(),
+        &loaded.vfs,
+        &loaded.project_root,
+        &loaded.files_indexed,
+        loaded.jobs,
+        &waves,
+    )
+    .unwrap();
+    let db = draft.database();
+    assert!(
+        loaded
+            .files_indexed
+            .iter()
+            .filter(|&&id| id != file)
+            .all(|&id| db.lookup_file(id).unwrap().persisted(db).is_some()),
+        "the final check must have carried the unchanged item trees across a draft rebuild"
+    );
+    assert_eq!(
+        db.lookup_file(file).unwrap().content(db),
+        &fixpoint.changed_files[0].final_text,
+        "the rebuild keeps the accepted trial text"
+    );
+    assert_eq!(
+        vlied_check::installed_diagnostics_config(db).baseline(db),
+        Some(baseline.clone())
+    );
+    drop(draft);
 
     let dry = session
         .check_fix(
@@ -103,6 +187,19 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
     assert_eq!(dry.check.baseline, Some(baseline));
     assert_eq!(dry.fixed_count, 1);
     assert!(dry.diff.contains("-import p.Unused;"));
+    assert_eq!(dry.check.file_timings.len(), rebuilt_timings.len());
+    let findings = |diagnostics: &[vlied_output::FileDiagnostic]| {
+        let mut findings: Vec<_> = diagnostics
+            .iter()
+            .map(|d| format!("{:?} {:?} {:?}", d.path, d.diagnostic, d.severity))
+            .collect();
+        findings.sort();
+        findings
+    };
+    assert_eq!(
+        findings(&dry.check.diagnostics),
+        findings(&rebuilt_diagnostics)
+    );
     let loaded = session.loaded().unwrap();
     let source = loaded.db.lookup_file(file).unwrap();
     assert_eq!(source.content(&loaded.db).as_ref(), original);
@@ -111,19 +208,20 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
         std::fs::read_to_string(root.join("C0.java")).unwrap(),
         original,
     );
-    assert!(
+    assert_eq!(
         loaded
             .files_indexed
             .iter()
-            .filter(|&&id| id != file)
-            .all(|&id| {
+            .map(|&id| {
                 loaded
                     .db
                     .lookup_file(id)
                     .unwrap()
                     .persisted(&loaded.db)
                     .is_some()
-            }),
-        "the final check must have carried the unchanged item trees across a rebuild"
+            })
+            .collect::<Vec<_>>(),
+        owner_trees,
+        "the draft rebuild leaves the owner's item-tree inputs intact"
     );
 }

@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use quote::ToTokens as _;
-use syn::{Attribute, Item};
+use syn::{Attribute, Item, Visibility, parse_quote};
 
 /// Every wire version and the digest of its message types, oldest first. A
 /// change of the types appends a row at a new `IPC_PROTOCOL_VERSION`; a row
@@ -62,19 +62,29 @@ fn a_change_of_the_message_types_takes_a_new_protocol_version() {
     );
 }
 
-/// The declarations among `items` that travel, without their documentation.
+/// The declarations among `items` that travel, without documentation or
+/// Rust visibility changes. Keep the visibility spelling of the version 9
+/// fingerprint so that its historical digest continues to identify the
+/// same wire layout after the crates and tests move.
 fn collect(items: Vec<Item>, types: &mut Vec<String>) {
     for item in items {
         match item {
             Item::Struct(mut declared) if travels(&declared.ident, &declared.attrs) => {
                 undocumented(&mut declared.attrs);
+                declared.vis = wire_visibility(&declared.ident);
                 for field in &mut declared.fields {
                     undocumented(&mut field.attrs);
+                    field.vis = if field.ident.is_some() && declared.ident != "Hello" {
+                        parse_quote!(pub)
+                    } else {
+                        Visibility::Inherited
+                    };
                 }
                 types.push(declared.into_token_stream().to_string());
             }
             Item::Enum(mut declared) if travels(&declared.ident, &declared.attrs) => {
                 undocumented(&mut declared.attrs);
+                declared.vis = wire_visibility(&declared.ident);
                 for variant in &mut declared.variants {
                     undocumented(&mut variant.attrs);
                     for field in &mut variant.fields {
@@ -92,6 +102,16 @@ fn collect(items: Vec<Item>, types: &mut Vec<String>) {
             }
             _ => {}
         }
+    }
+}
+
+/// Canonical declaration visibility, retaining the spelling used by the
+/// original history. Every other wire type used `pub` in version 9.
+fn wire_visibility(name: &syn::Ident) -> Visibility {
+    match name.to_string().as_str() {
+        "Hello" | "Handshake" => parse_quote!(pub(crate)),
+        "Text" => Visibility::Inherited,
+        _ => parse_quote!(pub),
     }
 }
 
@@ -121,6 +141,14 @@ fn documentation_does_not_count_and_a_field_does() {
     assert_eq!(
         read("/// Docs.\n#[derive(Serialize)] struct A { /// More.\n b: u32 }"),
         before
+    );
+    assert_eq!(
+        read("#[derive(Serialize)] pub(crate) struct A { pub b: u32 }"),
+        before
+    );
+    assert_eq!(
+        read("#[derive(Serialize)] pub(crate) enum Text { Unicode(String) }"),
+        read("#[derive(Serialize)] pub enum Text { Unicode(String) }")
     );
     assert_ne!(read("#[derive(Serialize)] struct A { b: u64 }"), before);
     assert_ne!(

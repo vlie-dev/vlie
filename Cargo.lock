@@ -10167,6 +10167,7 @@ dependencies = [
  "vlie-diagnostics",
  "vlie-formatter",
  "vlie-hir-queries",
+ "vlie-ide-code-actions",
  "vlie-ide-edit",
  "vlie-ide-symbol-queries",
  "vlie-ide-workspace-indexes",

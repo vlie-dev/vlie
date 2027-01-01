@@ -33,6 +33,7 @@ fn check(
 #[cfg(unix)]
 #[test]
 fn navigation_reads_the_configuration_above_a_linked_folder() {
+    const EDITOR_WARNING: &str = "warning retained by the editor workspace";
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let file = root.join("A.java");
@@ -61,8 +62,6 @@ fn navigation_reads_the_configuration_above_a_linked_folder() {
         assert_eq!(answer.code, 0);
         assert_eq!(answer.rows.len(), 1);
         warnings
-            .iter()
-            .any(|warning| warning.contains("no-such-group"))
     };
 
     // The disk snapshot of a shared workspace puts the unsaved text aside.
@@ -70,18 +69,46 @@ fn navigation_reads_the_configuration_above_a_linked_folder() {
     editor.edit(&file, "class Unsaved {}");
     editor.has_applied(&root, &file, "class Unsaved {}");
     settle(&editor.endpoint, &root);
+    // A warning retained by this editor identifies a response from its
+    // workspace, including when a disk read uses a private revision.
+    editor
+        .endpoint
+        .call(root.clone(), &Arc::default(), |state| {
+            state
+                .workspace
+                .workspace_warnings
+                .push(EDITOR_WARNING.into());
+        })
+        .unwrap();
     let revision = editor.revision(&root);
-    assert!(!inspect(&editor), "no workspace is loaded");
+    let warnings = inspect(&editor);
     assert!(
-        editor.revision(&root) > revision,
+        !warnings
+            .iter()
+            .any(|warning| warning.contains("no-such-group")),
+        "no workspace is loaded"
+    );
+    assert!(
+        warnings.iter().any(|warning| warning == EDITOR_WARNING),
         "the editor's workspace answers"
     );
+    assert_eq!(
+        editor.revision(&root),
+        revision,
+        "the read leaves the revision intact"
+    );
+    editor.has_applied(&root, &file, "class Unsaved {}");
 
     // An editor with another folder can't serve the query.
     let other = tempfile::tempdir().unwrap();
     let editor = Editor::connect(&[&named, other.path()]);
     settle(&editor.endpoint, &root);
-    assert!(inspect(&editor), "the loaded workspace has the setting");
+    assert!(
+        inspect(&editor)
+            .iter()
+            .any(|warning| warning.contains("no-such-group")),
+        "the loaded workspace has the setting"
+    );
 }
 
 /// REQ-6222: an editor's workspace doesn't serve a check of the same folder

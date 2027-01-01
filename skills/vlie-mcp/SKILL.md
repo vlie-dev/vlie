@@ -14,7 +14,7 @@ keywords:
     change signature,
     add parameter,
     transaction,
-    `quickfix` code action,
+    '`quickfix` code action',
     dry run,
     verification,
     callers,
