@@ -15,8 +15,9 @@ use vlie_name_resolution::receivers;
 use vlie_name_resolution::types::{Namespace, ResolvedName, StarImport, StarImportSource};
 
 use crate::completion_types::{CompletionCandidate, CompletionCandidateKind};
+use vlie_declaration_resolution::enclosing_type_ids;
 use vlie_name_resolution::resolve::enclosing::{
-    capture_scope, capture_site, class_layers, enclosing_type_ids,
+    capture_scope, capture_site, class_layers,
 };
 use vlie_name_resolution::resolve::member_closure::{is_inherited_by, supertypes_of};
 use vlie_name_resolution::resolve::member_shape::is_interface_type;

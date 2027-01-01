@@ -15,6 +15,7 @@ workspace = true
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-declaration-resolution = { path = "../vlie-declaration-resolution" }
 vlie-declaration-index = { path = "../vlie-declaration-index" }
 vlie-declaration-types = { path = "../vlie-declaration-types" }
 vlie-item-tree = { path = "../vlie-item-tree" }
