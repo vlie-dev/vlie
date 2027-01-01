@@ -43,6 +43,7 @@ use vlie_xtask_core::workspace::workspace_root;
 
 mod archives;
 mod changes;
+pub mod coverage_plan;
 pub mod graph;
 mod inputs;
 pub mod jobs;

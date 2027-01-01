@@ -23,7 +23,8 @@ mod source;
 use anyhow::{Result, ensure};
 use clap::{Args, Subcommand};
 
-use vlie_xtask_core::workspace::{git, workspace_root};
+use vlie_xtask_core::workspace::workspace_root;
+use vlie_xtask_verify::verify::coverage_plan::{self, Plan};
 
 #[derive(Args)]
 pub(super) struct CoverageArgs {
@@ -62,19 +63,9 @@ pub(super) fn run(args: &CoverageArgs) -> Result<()> {
 }
 
 /// The commit of the checkout, and the tree that is its content.
-fn checked_out() -> Result<(String, String)> {
-    let output = git(&workspace_root()?, ["rev-parse", "HEAD", "HEAD^{tree}"])?;
-    let output = String::from_utf8(output)?;
-    let mut lines = output.lines().map(str::to_owned);
-    match (lines.next(), lines.next()) {
-        (Some(commit), Some(tree)) => Ok((commit, tree)),
-        _ => anyhow::bail!("git can't name the commit"),
-    }
-}
-
 /// Refuses a plan that was made for other content than the checkout.
-fn ensure_checked_out(plan: &plan::Plan) -> Result<()> {
-    let (commit, tree) = checked_out()?;
+fn ensure_checked_out(plan: &Plan) -> Result<()> {
+    let (commit, tree) = coverage_plan::checked_out(&workspace_root()?)?;
     ensure!(
         plan.commit == commit && plan.tree == tree,
         "the plan is of commit {}, and the checkout is {commit}",

@@ -10,6 +10,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 use vlie_xtask_verify::verify::graph::WorkspaceGraph;
+use vlie_xtask_verify::verify::coverage_plan::{self, Mode};
 
 fn write(root: &Path, path: &str, text: &str) {
     let path = root.join(path);
@@ -30,15 +31,8 @@ fn commit(root: &Path) {
 }
 
 fn plan(root: &Path, mode: &str) -> Value {
-    let out = tempfile::tempdir().unwrap();
-    let path = out.path().join("plan.json");
-    let output = Command::new(crate::xtask())
-        .args(["ci", "coverage", "plan", "--mode", mode, "--out"])
-        .arg(&path).current_dir(root)
-        .env_remove("GITHUB_OUTPUT").env_remove("GITHUB_STEP_SUMMARY")
-        .output().unwrap();
-    assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    let mode = if mode == "full" { Mode::Full } else { Mode::Changed };
+    serde_json::to_value(coverage_plan::from_checkout(root, mode).unwrap()).unwrap()
 }
 
 fn unit_packages(plan: &Value) -> BTreeSet<String> {
@@ -74,7 +68,7 @@ fn a_new_crate_and_a_new_test_crate_are_planned_by_themselves() {
     assert_eq!(names, ["unit-1-of-1", "unit-tools", "gold-diagnostics-java-1-of-1", "gold-layers-kotlin-1-of-1", "gold-pipeline-java-1-of-1"]);
     assert_eq!(jobs[0]["kind"], "unit");
     assert_eq!(jobs[0]["crates"], json!(["new", "vlie"]));
-    let saving: Vec<_> = jobs.iter().filter(|job| job["save_cache"] == true).map(|job| job["name"].as_str().unwrap()).collect();
+    let saving: Vec<_> = jobs.iter().filter(|job| job["save-cache"] == true).map(|job| job["name"].as_str().unwrap()).collect();
     assert_eq!(saving, ["gold-diagnostics-java-1-of-1"]);
     write(root, "crates/new/tests/it.rs", "// edit\n");
     commit(root);
@@ -100,6 +94,7 @@ fn many_crates_are_divided_among_a_few_jobs() {
         let root_name = expected.first().map_or("empty", String::as_str);
         write(root, "Cargo.toml", &format!("[package]\nname = {root_name:?}\n[workspace]\nmembers = {}\n", json!(members)));
         for name in expected.iter().skip(1) { write(root, &format!("crates/{name}/Cargo.toml"), &format!("[package]\nname = {name:?}\n")); }
+        for tree in ["tests/diagnostics", "tests/pipeline", "tests/layers"] { fs::create_dir_all(root.join(tree)).unwrap(); }
         git(root, &["init", "-q"]);
         commit(root);
         let planned = if count == 0 { commit(root); plan(root, "changed") } else { plan(root, "full") };

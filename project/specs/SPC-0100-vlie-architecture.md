@@ -492,7 +492,7 @@ together (`default-members`).
 | `vlie-xtask-guide` | User-guide example extraction and executable project verification. |
 | `vlie-xtask-release` | Release packaging and PGO orchestration. |
 | `vlie-xtask-test-stores` | Offline Maven and Gradle stores and editor fixture preparation. |
-| `vlie-xtask-verify` | Code generation (codegen) and repository verification (verify, lints, contribution, editor protocol) tasks. |
+| `vlie-xtask-verify` | Code generation, repository verification, dependency-based CI job selection, and coverage planning. |
 
 #### `tests/crates/`
 

@@ -297,7 +297,7 @@ fn brief(report: &Report, before: Option<&Report>, changed: Option<&Changed>) ->
     if report.unit.crates.is_empty() && report.unit.test_crates.is_empty() {
         let _ = writeln!(out, "\nNo crate changed, so none was measured.");
     } else {
-        let full = report.mode == super::plan::Mode::Full;
+        let full = report.mode == vlie_xtask_verify::verify::coverage_plan::Mode::Full;
         let then = before
             .filter(|b| b.mode == report.mode)
             .map(|b| b.unit.total);
@@ -510,7 +510,7 @@ pub(super) fn write(
 mod tests {
     use super::super::combine::Unit;
     use super::super::model::{Count, FileCoverage};
-    use super::super::plan::Mode;
+    use vlie_xtask_verify::verify::coverage_plan::Mode;
     use super::*;
 
     fn lines(covered: u64, total: u64) -> Figures {

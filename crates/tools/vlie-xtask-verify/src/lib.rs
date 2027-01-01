@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Code generation (codegen) and repository verification (verify,
-//! lints, contribution, editor protocol) tasks.
+//! Code generation, repository verification, dependency-based CI job
+//! selection, and coverage planning.
 
 #[cfg(test)]
 use vlie_test_support as _;

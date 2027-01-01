@@ -14,7 +14,7 @@ use regex::Regex;
 
 use super::export;
 use super::model::{Files, Measured, Part};
-use super::plan::{Job, Plan, Suite, Work, fixtures};
+use vlie_xtask_verify::verify::coverage_plan::{Job, Plan, Suite, Work, fixtures};
 use super::source::Counted;
 use crate::ci::exact_build::build_test_programs;
 use vlie_xtask_core::workspace::workspace_root;

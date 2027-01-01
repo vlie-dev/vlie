@@ -14,14 +14,13 @@ use jiff::{SignedDuration, Timestamp};
 use serde_json::Value;
 
 use super::combine::{Report, read_report};
-use super::plan::{self, Mode, Plan};
+use vlie_xtask_verify::verify::coverage_plan::{self, Mode, Plan};
 use super::render;
 use super::source::Counted;
 use crate::ci::exact_build::{Current, is_fresh, newest_of};
 use vlie_xtask_core::actions;
 use vlie_xtask_core::github::GitHub;
 use vlie_xtask_core::workspace::{git, workspace_root};
-use vlie_xtask_verify::verify::graph::WorkspaceGraph;
 
 /// How long the reports of a commit are kept.
 const OLDEST: SignedDuration = SignedDuration::from_hours(14 * 24);
@@ -68,7 +67,7 @@ pub(super) struct BaselineArgs {
 /// this commit is still going, its reports are waited for: the required check
 /// doesn't wait for them, so a push to `main` is often ahead of its group.
 pub(super) fn find(args: &FindArgs) -> Result<()> {
-    let (_, tree) = super::checked_out()?;
+    let (_, tree) = coverage_plan::checked_out(&workspace_root()?)?;
     let name = format!("coverage-group-{tree}");
     actions::output("name", &name)?;
     let github = GitHub::from_env()?;
@@ -213,8 +212,7 @@ fn ensure_files(directory: &Path, report: &Report) -> Result<()> {
 /// The plan and the sources that a whole report of the checkout answers to.
 fn expected() -> Result<(Plan, Counted)> {
     let root = workspace_root()?;
-    let graph = WorkspaceGraph::load(&root)?;
-    let plan = plan::make(&root, &graph, None, super::checked_out()?)?;
+    let plan = coverage_plan::from_checkout(&root, Mode::Full)?;
     let dirs: Vec<_> = plan.crates.values().map(|info| info.dir.as_str()).collect();
     let counted = Counted::read(&root, &dirs)?;
     Ok((plan, counted))
@@ -486,23 +484,23 @@ mod tests {
             std::fs::write(path, text).expect("a file");
         }
         let counted = Counted::read(root, &["crates/a", "crates/t"]).expect("the sources");
-        let tools = plan::CrateInfo {
+        let tools = coverage_plan::CrateInfo {
             dir: "crates/t".to_owned(),
             test_crate: true,
-            ..plan::CrateInfo::default()
+            ..coverage_plan::CrateInfo::default()
         };
-        let info = plan::CrateInfo {
+        let info = coverage_plan::CrateInfo {
             dir: "crates/a".to_owned(),
-            ..plan::CrateInfo::default()
+            ..coverage_plan::CrateInfo::default()
         };
-        let work = plan::Work::Unit {
+        let work = coverage_plan::Work::Unit {
             crates: vec!["a".to_owned(), "t".to_owned()],
         };
         let plan = Plan {
             commit: "c".to_owned(),
             tree: "t".to_owned(),
             mode: Mode::Full,
-            jobs: vec![plan::Job {
+            jobs: vec![coverage_plan::Job {
                 name: "unit".to_owned(),
                 work,
                 mise: String::new(),
