@@ -1080,13 +1080,23 @@ fn text_format_prints_fix_lines_with_overflow_and_shell_quoting_while_compact_om
     );
 
     // Single quotes in path and `$` in fix id are escaped for POSIX shells and fish.
-    assert_eq!(
-        fix_lines::shell_quote("src/a'b/Foo.java:1:1"),
-        "'src/a'\\''b/Foo.java:1:1'"
+    let mut quoted = diag(
+        "src/a'b/Foo.java",
+        source,
+        DiagnosticKind::UnresolvedTypeRef,
+        (0, 0),
     );
+    quoted.fixes = vec![serde_json::json!({
+        "id": "add-import:pkg.Outer$Inner",
+        "title": "Import pkg.Outer.Inner",
+        "edit": {}
+    })];
     assert_eq!(
-        fix_lines::shell_quote("add-import:pkg.Outer$Inner"),
-        "'add-import:pkg.Outer$Inner'"
+        format_text(std::slice::from_ref(&quoted), false)
+            .lines()
+            .last()
+            .unwrap(),
+        " fix: vlie fix 'src/a'\\''b/Foo.java:1:1' --fix 'add-import:pkg.Outer$Inner'"
     );
 
     // Leading-hyphen relative paths are prefixed with `./` so clap parses them

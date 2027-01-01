@@ -73,13 +73,14 @@ fn the_settings_table_is_what_the_server_reads() {
     expected.sort();
     assert_eq!(keys, expected);
     assert_eq!(schema["properties"]["vlie.telemetry"]["default"], false);
+    let sync = SETTINGS.iter().find(|setting| setting.key == "sync").unwrap();
     assert_eq!(
         schema["properties"]["vlie.sync"],
         json!({
             "type": "string",
             "enum": ["ask", "automatic"],
             "default": "ask",
-            "description": SYNC.description,
+            "description": sync.description,
         })
     );
 }

@@ -253,41 +253,5 @@ pub fn compilation_reports_with_class_files<'a>(
     .collect()
 }
 
-/// Shared collection loop for unit tests that drive [`Reporter::append`]
-/// and [`render_merged_files`] with a stub per-file diagnostic query.
 #[cfg(test)]
-pub fn collect_with(
-    db: &VlieDatabase,
-    vfs: &Vfs,
-    project_root: &Path,
-    file_ids: &[FileId],
-    config: DiagnosticsConfig,
-    query: impl Fn(&VlieDatabase, vlie_salsa::SourceFile) -> vlie_diagnostics::DiagnosticReport,
-) -> Vec<FileDiagnostic> {
-    let reporter = Reporter {
-        fixes: false,
-        db,
-        vfs,
-        project_root,
-        config,
-        formats: &vlie_sync_dispatch::FormatConfigs::default(),
-    };
-    let mut diagnostics = Vec::new();
-    for &file_id in file_ids {
-        let Some(sf) = db.lookup_file(file_id) else {
-            continue;
-        };
-        let report = query(db, sf);
-        reporter.append(
-            &vlie_analysis::UnitReport {
-                unit: sf,
-                diagnostics: report.diagnostics,
-                partial: report.partial,
-                capped: report.capped,
-                elapsed: std::time::Duration::ZERO,
-            },
-            &mut diagnostics,
-        );
-    }
-    render_merged_files(db, vfs, diagnostics)
-}
+mod tests;

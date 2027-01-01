@@ -9,7 +9,7 @@ use vlie_diagnostics::{DiagnosticKind, Severity};
 
 use vlie_vfs::Vfs;
 use vlied_engine::check::*;
-use vlied_engine::{CallCancellation, CheckScope, WorkspaceSession, open_store, version};
+use vlied_engine::{CallCancellation, CheckScope, FileDiagnostic, WorkspaceSession, open_store, version};
 
 fn sample_check_timings(jobs: usize) -> CheckTimings {
     use std::time::Duration;

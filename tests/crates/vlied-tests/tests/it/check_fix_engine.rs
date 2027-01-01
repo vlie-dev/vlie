@@ -53,19 +53,11 @@ fn batch_fix_keeps_literal_backslashes_and_directory_separators_distinct() {
         .unwrap();
     assert_eq!(result.files_changed, 2);
     assert_eq!(result.fixed_count, 2);
-    let loaded = session.loaded().unwrap();
+    let snapshot = session.working_tree_snapshot(root).unwrap();
     for (path, original) in paths.iter().zip(originals) {
         assert_eq!(std::fs::read_to_string(path).unwrap(), original);
-        let file = loaded.vfs.lookup(&Vfs::canonical_path(path)).unwrap();
-        assert_eq!(
-            loaded
-                .db
-                .lookup_file(file)
-                .unwrap()
-                .content(&loaded.db)
-                .as_ref(),
-            original
-        );
+        let file = snapshot.get(&Vfs::canonical_path(path)).unwrap();
+        assert_eq!(file.content.as_ref(), original);
     }
 }
 
@@ -134,14 +126,14 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
         original.lines().count() + unused_src.lines().count(),
         "check --fix stats must reflect the pre-fix source line count, not post-fix timings"
     );
-    let loaded = session.loaded().expect("session remains loaded");
-    let file_id = loaded
-        .vfs
-        .lookup(&Vfs::canonical_path(&target_path))
+    let snapshot = session
+        .working_tree_snapshot(root)
+        .expect("session remains loaded");
+    let file = snapshot
+        .get(&Vfs::canonical_path(&target_path))
         .expect("file indexed");
-    let sf = loaded.db.lookup_file(file_id).unwrap();
-    assert_eq!(sf.content(&loaded.db).as_ref(), original);
-    assert_eq!(sf.content_hash(&loaded.db), ContentHash::of(original));
+    assert_eq!(file.content.as_ref(), original);
+    assert_eq!(file.hash, ContentHash::of(original));
 
     // 2. Write refusal without `--allow-dirty` in non-git dir restores DB overlay.
     let err = session
@@ -158,8 +150,12 @@ fn retained_session_restores_overlays_on_dry_run_and_write_error() {
         .err()
         .expect("expected dirty/non-git write refusal");
     assert!(matches!(err, CheckFixError::Write(_)));
-    let loaded = session.loaded().expect("session remains loaded");
-    let sf = loaded.db.lookup_file(file_id).unwrap();
-    assert_eq!(sf.content(&loaded.db).as_ref(), original);
-    assert_eq!(sf.content_hash(&loaded.db), ContentHash::of(original));
+    let snapshot = session
+        .working_tree_snapshot(root)
+        .expect("session remains loaded");
+    let file = snapshot
+        .get(&Vfs::canonical_path(&target_path))
+        .expect("file indexed");
+    assert_eq!(file.content.as_ref(), original);
+    assert_eq!(file.hash, ContentHash::of(original));
 }
