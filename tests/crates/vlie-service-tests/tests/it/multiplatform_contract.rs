@@ -10,19 +10,19 @@ use rowan::{TextRange, TextSize};
 use vlie_core::{Language, TargetPlatform};
 use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFile, TestDb};
 
-use crate::completion::{CompletionItem, completion};
-use crate::document::SyntaxDocument;
-use crate::fixes::{ActionKind, code_actions, compute_fix};
-use crate::formatting::FormatOptions;
-use crate::hierarchy::declaration;
-use crate::implementation::implementation;
-use crate::lenses::{LensKind, code_lenses, lens_targets};
-use crate::moniker::{MonikerKind, moniker};
-use crate::navigation::{Destination, definition, symbol_at};
-use crate::references::find_references;
-use crate::rename::rename;
-use crate::signature::signature_help;
-use crate::structure::{document_link_destination, document_links, highlights};
+use vlie_service::completion::{CompletionItem, completion};
+use vlie_service::document::SyntaxDocument;
+use vlie_service::fixes::{ActionKind, code_actions, compute_fix};
+use vlie_service::formatting::FormatOptions;
+use vlie_service::hierarchy::declaration;
+use vlie_service::implementation::implementation;
+use vlie_service::lenses::{LensKind, code_lenses, lens_targets};
+use vlie_service::moniker::{MonikerKind, moniker};
+use vlie_service::navigation::{Destination, definition, symbol_at};
+use vlie_service::references::find_references;
+use vlie_service::rename::rename;
+use vlie_service::signature::signature_help;
+use vlie_service::structure::{document_link_destination, document_links, highlights};
 
 const COMMON: &str = "common";
 const THREADED: &str = "threaded";
@@ -387,7 +387,7 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
         .collect();
         assert_eq!(actions.len(), 1, "{set}");
         let fix = compute_fix(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
-        let fixed = crate::transaction::apply(text, &fix.file_edits[0].edits);
+        let fixed = vlie_service::transaction::apply(text, &fix.file_edits[0].edits);
         assert!(
             fixed.contains("@Override\npublic void run() {}"),
             "{set}: {fixed}"
@@ -558,8 +558,8 @@ fn a_type_alias_has_one_identity_in_refining_views() {
             panic!("expected source alias");
         };
         assert_eq!(file, views.view("Shared.kt", COMMON).1);
-        let target = crate::target::canonical_target(db, symbol).unwrap();
-        assert!(crate::target::resolve_target(db, &target).ok() == Some(symbol));
+        let target = vlie_service::target::canonical_target(db, symbol).unwrap();
+        assert!(vlie_service::target::resolve_target(db, &target).ok() == Some(symbol));
     }
 }
 
@@ -579,7 +579,7 @@ fn expect_actual_navigation_deduplicates_shared_source_set_views() {
     let db = views.fixture.db();
     let expect_file = views.view("Time.kt", COMMON).0;
     let expect_at = TextSize::try_from(expect_file.content(db).find("now").unwrap()).unwrap();
-    let impls = crate::implementation::implementation(db, expect_file, expect_at);
+    let impls = vlie_service::implementation::implementation(db, expect_file, expect_at);
     assert_eq!(impls.len(), 1, "{impls:?}");
 
     let actual_file = views.view("Time.threaded.kt", JVM).0;

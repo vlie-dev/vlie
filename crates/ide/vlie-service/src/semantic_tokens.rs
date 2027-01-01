@@ -409,6 +409,3 @@ fn sorted(
     out.retain(|t| overlaps(within, t.range));
     out
 }
-
-#[cfg(test)]
-mod tests;

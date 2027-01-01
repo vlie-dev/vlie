@@ -68,3 +68,10 @@ mod quick_fix_imports;
 mod quick_fix_layout;
 mod quick_fix_options;
 mod quick_fixes_public;
+
+mod diagnostic_cache_contract;
+mod diagnostics_contract;
+mod multiplatform_contract;
+mod semantic_availability;
+mod semantic_tokens_contract;
+mod extract_local;

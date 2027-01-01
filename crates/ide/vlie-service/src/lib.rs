@@ -19,7 +19,7 @@
 //! | Folding preserves exact block, import and comment bounds in Java and Kotlin. | a pure data structure or algorithm | REQ-8802 | `crates/ide/vlie-ide-core/src/structure/folding.rs::folding_covers_bodies_imports_and_comments` |
 //! | Java and Kotlin position targets round-trip CR, CRLF and Unicode scalar coordinates. | a pure data structure or algorithm | REQ-0724 | `tests/crates/vlie-service-tests/tests/it/target.rs::position_targets_follow_cr_and_unicode_boundaries` |
 //! | A declaration is selected by its own name in the outline, never by a type or an annotation spelled the same. | a pure data structure or algorithm | REQ-8752 | `crates/ide/vlie-ide-core/src/structure.rs::a_declaration_is_selected_by_its_own_name` |
-//! | No semantic token spans a declaration or overlaps another, in a malformed file too. | a pure data structure or algorithm | REQ-1382 | `semantic_tokens::tests::a_token_never_spans_a_declaration` |
+//! | No semantic token spans a declaration or overlaps another, in a malformed file too. | a pure data structure or algorithm | REQ-1382 | `tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs::a_token_never_spans_a_declaration` |
 //! | A picked color changes the values alone and keeps names, comments and layout. | a pure data structure or algorithm | REQ-9845 | `tests/crates/vlie-service-tests/tests/it/view_colors.rs::a_presentation_keeps_what_stands_between_the_arguments` |
 //! | Declaration targets uniquely round-trip or list every match | a pure data structure or algorithm | REQ-0723, REQ-0724, REQ-0725 | `tests/crates/vlie-service-tests/tests/it/target.rs::java_targets_round_trip_and_disambiguate` |
 //! | Kotlin top-level declarations resolve through package and facade names | a pure data structure or algorithm | REQ-0726 | `tests/crates/vlie-service-tests/tests/it/target.rs::kotlin_package_and_facade_targets_agree` |
@@ -32,13 +32,13 @@
 //! | The searches for the end of markup read a comment a bounded number of times. | a pure data structure or algorithm | REQ-8768 | `crates/ide/vlie-ide-view/src/hover/documentation/tests.rs::malformed_markup_is_read_a_bounded_number_of_times` |
 //! | An archive's source file is read no further than the limit. | an error path that no source file can reach | REQ-9874 | `crates/ide/vlie-ide-view/src/library/tests.rs::an_endless_source_file_is_not_read` |
 //! | Replacing a library source attachment refreshes the documentation. | incremental recomputation | REQ-8490 | `tests/crates/vlie-service-tests/tests/it/view_library_signature_docs.rs::kotlin_facade_reads_source_file_and_attachment_changes` |
-//! | Merged diagnostics retain the winning view's fixes. | a pure data structure or algorithm | REQ-3200 | `diagnostics::tests::merging_preserves_the_most_severe_views_payload` |
-//! | The severity floor applies after rule and origin resolution. | configuration, project-model or command-line parsing | REQ-3200 | `diagnostics::tests::reporting_applies_the_floor_after_the_override` |
+//! | Merged diagnostics retain the winning view's fixes. | a pure data structure or algorithm | REQ-3200 | `tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs::merging_preserves_the_most_severe_views_payload` |
+//! | The severity floor applies after rule and origin resolution. | configuration, project-model or command-line parsing | REQ-3200 | `tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs::reporting_applies_the_floor_after_the_override` |
 //! | Ordering an import block never drops code or a comment, nor hands a comment to another import. | a pure data structure or algorithm | REQ-9931 | `tests/crates/vlie-service-tests/tests/it/edit_imports.rs::a_comment_after_the_last_import_stops_organize` |
 //! | An import that moves takes the comment on its line along. | a pure data structure or algorithm | REQ-1442 | `tests/crates/vlie-service-tests/tests/it/edit_imports.rs::a_repathed_import_takes_its_comment_along` |
 //! | An added import leaves each comment of the block with its import. | a pure data structure or algorithm | REQ-9934 | `tests/crates/vlie-service-tests/tests/it/edit_import_comments.rs::an_added_import_leaves_each_comment_with_its_import` |
 //! | A batch keeps or adds the import that each of its edits needs. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs::a_batch_keeps_the_import_that_one_of_its_edits_needs` |
-//! | A partial report is never retained, so the next request computes it again. | an error path that no source file can reach | REQ-1228 | `diagnostics::cache::tests::partial_report_is_not_cached_and_evicts_prior_entry` |
+//! | A partial report is never retained, so the next request computes it again. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-service-tests/tests/it/diagnostic_cache_contract.rs::partial_report_is_not_cached_and_evicts_prior_entry` |
 //! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs::every_registered_provider_has_its_fixtures` |
 //! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs::a_range_moves_with_the_edits_around_and_inside_it` |
 //! | A diagnostic that only touches an edit does not stand at it. | a pure data structure or algorithm | REQ-9410 | `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs::a_neighbor_does_not_stand_at_the_edited_position` |
@@ -86,7 +86,7 @@
 //! | Context parameters come before the others in the signature that a method implements. | a pure data structure or algorithm | REQ-8604, REQ-8608 | `crates/ide/vlie-ide-core/src/implementation/compiled_parameter_tests.rs::context_parameters_come_before_the_others` |
 //! | The body of an enum constant implements its enum and the interfaces of that. | a pure data structure or algorithm | REQ-8604, REQ-8608 | `tests/crates/vlie-service-tests/tests/core/implementation_tests.rs::an_enum_constant_body_implements_its_enum` |
 //! | An alias use retains the expanded class for hierarchy, implementation and monikers. | a pure data structure or algorithm | REQ-8608, REQ-9852 | `tests/crates/vlie-service-tests/tests/core/navigation_tests.rs::alias_uses_keep_the_expanded_class_editor_requests` |
-//! | A shared source alias has one declaration in refining views. | a pure data structure or algorithm | REQ-9920 | `multiplatform_tests::a_type_alias_has_one_identity_in_refining_views` |
+//! | A shared source alias has one declaration in refining views. | a pure data structure or algorithm | REQ-9920 | `tests/crates/vlie-service-tests/tests/it/multiplatform_contract.rs::a_type_alias_has_one_identity_in_refining_views` |
 //! | A nested metadata alias has a location, target and deprecation annotation. | bytecode decoding | REQ-9920 | `crates/ide/vlie-ide-view/src/library/tests.rs::a_nested_library_type_alias_has_a_location_and_target` |
 //! | An item of a changed parameter or argument list keeps its comments, and the list its lines. | a pure data structure or algorithm | REQ-1442 | `crates/ide/vlie-ide-change-signature/src/signature/list_text.rs::items_keep_their_comments_and_the_list_its_lines` |
 //! | Transaction target reservation unifies Windows verbatim, ordinary, and drive-case spellings while keeping relative paths distinct. | a pure data structure or algorithm | REQ-9919 | `crates/ide/vlie-ide-edit/src/transaction/targets.rs::validate_targets_handles_windows_verbatim_moves_and_cross_spelling_collisions` |
@@ -118,7 +118,7 @@
 //! | A renamed Java field may hide another field only where no use changes its meaning. | a pure data structure or algorithm | REQ-1452 | `tests/crates/vlie-service-tests/tests/it/rename_public.rs::a_field_hides_an_inherited_one_only_where_no_use_changes` |
 //! | Rename validates primary identifiers before accessor checks, supports Windows path separators, and handles nested scope shadowing. | a pure data structure or algorithm | REQ-1440, REQ-1452 | `tests/crates/vlie-service-tests/tests/it/rename_public.rs::invalid_name_rejected_before_accessor_override_check` |
 //! | Private, internal, nested, and friend Kotlin typealiases narrow reference candidates and keep deterministic reference and usage tie ordering. | a pure data structure or algorithm | REQ-1335 | `tests/crates/vlie-service-tests/tests/core/references_tests.rs::nested_and_friend_type_alias_visibility_narrows_candidates` |
-//! | Expect/actual and definition navigation deduplicate shared targets while preserving order. | a pure data structure or algorithm | REQ-8608, REQ-9834 | `multiplatform_tests::expect_actual_navigation_deduplicates_shared_source_set_views` |
+//! | Expect/actual and definition navigation deduplicate shared targets while preserving order. | a pure data structure or algorithm | REQ-8608, REQ-9834 | `tests/crates/vlie-service-tests/tests/it/multiplatform_contract.rs::expect_actual_navigation_deduplicates_shared_source_set_views` |
 
 #[cfg(test)]
 use vlie_test_support as _;
@@ -281,63 +281,3 @@ pub use workspace_symbols::{
     FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, all_symbol_matches,
     file_symbols, symbol_matches, workspace_symbols,
 };
-
-#[cfg(test)]
-mod multiplatform_tests;
-#[cfg(test)]
-mod tests {
-    use parking_lot::Mutex;
-    use std::sync::Arc;
-
-    use rowan::{TextRange, TextSize};
-    use vlie_salsa::{AvailabilityLevel, TestDb};
-
-    use super::*;
-
-    /// REQ-1227: below `FullSemantic` an entry point that needs inference,
-    /// called directly as any front end calls it, answers its empty value
-    /// and runs no inference, in Java and Kotlin; at `FullSemantic` the
-    /// same calls answer.
-    #[test]
-    fn semantic_entry_points_answer_empty_before_full_semantics() {
-        let java =
-            "class B {}\nclass A { void f() { var b = new B(); b.hashCode(); g(); } void g() {} }";
-        let kotlin = "class B\nclass A { fun f() { val b = B(); b.hashCode(); g() }\n fun g() {} }";
-        for (text, kotlin_file) in [(java, false), (kotlin, true)] {
-            let logs = Arc::new(Mutex::new(None));
-            let mut db = TestDb::with_logs_at(logs.clone(), AvailabilityLevel::FullyParsed);
-            let (file, _) = if kotlin_file {
-                db.add_kotlin(text)
-            } else {
-                db.add_java(text)
-            };
-            db.seal_workspace();
-            let at = |needle: &str, nth: usize| {
-                TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
-            };
-            let all = TextRange::up_to(TextSize::of(text));
-            *logs.lock() = Some(Vec::new());
-            let answers = |db: &TestDb| {
-                let g = symbol_at(db.db(), file, at("g()", 1)).expect("a declaration resolves");
-                let f = symbol_at(db.db(), file, at("f()", 0)).expect("a declaration resolves");
-                (
-                    type_definition(db.db(), file, at("b.", 0)).len(),
-                    inlay_hints::inlay_hints(db.db(), file, all, Default::default()).len(),
-                    find_references(db.db(), &g, true).len(),
-                    lenses::code_lenses(db.db(), file).len(),
-                    hierarchy::outgoing_calls(db.db(), &f).len(),
-                    rename(db.db(), file, at("g()", 1), "h").is_ok(),
-                )
-            };
-            assert_eq!(answers(&db), (0, 0, 0, 0, 0, false), "{text}");
-            let queries = logs.lock().take().unwrap().join("\n");
-            assert!(!queries.contains("inference("), "{text}:\n{queries}");
-            db.set_availability(AvailabilityLevel::FullSemantic);
-            let (types, _, references, _, calls, renamed) = answers(&db);
-            assert!(
-                types > 0 && references == 2 && calls > 0 && renamed,
-                "{text}"
-            );
-        }
-    }
-}

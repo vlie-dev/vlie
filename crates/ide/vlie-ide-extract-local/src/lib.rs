@@ -29,15 +29,6 @@ mod fixes {
 
     const PROVIDERS: &[&dyn FixProvider] = &[&ExtractLocal];
 
-    pub(crate) fn compute_fix(
-        db: &VlieDatabase,
-        file: SourceFile,
-        data: &FixData,
-        options: &FormatOptions,
-    ) -> Result<RefactoringTransaction, TransactionError> {
-        compute_fix_with_options(db, file, data, options, &[])
-    }
-
     pub(crate) fn compute_fix_with_options(
         db: &VlieDatabase,
         file: SourceFile,
