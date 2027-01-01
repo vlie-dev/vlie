@@ -49,7 +49,7 @@ states:
 | Emitting crate             | `vlie-parser` (`lexer/kotlin/{mod.rs,string.rs,number.rs}` for 26 lexer codes and `analysis/kotlin/literals.rs` for `K00016`) |
 
 All 29 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
 `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc` (using
 `SYNTAX` for grammar-recovery rules without a dedicated FIR factory).
 
@@ -74,7 +74,7 @@ identifiers. The whole-catalog contract lives in `SPC-1500`.
   `LexOutput.diagnostics`, surfaced by `lexer_diagnostics` and composed
   into `syntax_diagnostics`.
 - Syntax analysis emits `K00016` `IntegerOverflow` on `KT_LITERAL_EXPR`
-  in `crates/vlie-parser/src/analysis/kotlin/literals.rs`.
+  in `crates/syntax/vlie-syntax-check-kotlin/src/literals.rs`.
 - Kotlin processes `\uXXXX` escapes inside single-line string and
   character literals. Each four-digit escape encodes one UTF-16 code
   unit, including surrogate values (`REQ-5525`). Java (`J`) and Kotlin
@@ -95,7 +95,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   number that is no decimal digit, such as `½` (`REQ-5501`).
 - **Message**: `"unexpected character"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_code` exhausts
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`). `lex_code` exhausts
   every token branch (whitespace, newline, comment, string, char,
   number, backtick, identifier, brace, `lex_operator`, multi-dollar
   prefix) and its fallback classifier's `else` arm (not NUL, not a
@@ -110,7 +110,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   vertical tab and U+0085 are illegal (`REQ-5502`).
 - **Message**: `"illegal character"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_code`'s
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`). `lex_code`'s
   unknown-character classifier returns
   `(SyntaxKind::ERROR, Some(KIllegalChar))`. Non-ASCII spaces are not
   control characters and report `K00001`. Compiler ref: `kotlinc`
@@ -122,7 +122,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   U+0660) where a numeric literal begins (`REQ-5503`).
 - **Message**: `"non-ASCII digit in numeric literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). The character fails
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`). The character fails
   `c.is_ascii_digit`, skips `lex_number_kotlin`, and matches
   `is_kotlin_identifier_part` in `lex_code`'s fallback classifier,
   returning `(SyntaxKind::ERROR, Some(KIllegalNonAsciiDigit))`. Compiler
@@ -135,7 +135,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (triple-quoted strings report `K00030`) (`REQ-5504`).
 - **Message**: `"unterminated string literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`, `string.rs`) on three
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`, `string.rs`) on three
   paths:
 - `lex_string_content` encounters `\n` or `\r` in a single-line string
   and returns
@@ -154,7 +154,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5505`).
 - **Message**: `"unterminated block comment"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). `lex_block_comment`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`). `lex_block_comment`
   with nesting enabled reaches EOF before nesting depth returns to zero
   and returns `false`, emitting `KUnterminatedBlockComment` on the
   `BLOCK_COMMENT` or `DOC_COMMENT` token. Compiler ref: `kotlinc`
@@ -168,7 +168,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   end of its line, which stays outside the literal (`REQ-5506`).
 - **Message**: `"invalid escape sequence"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`).
   `lex_kotlin_escape`'s catch-all arm consumes the character and returns
   `KInvalidEscape`; `lex_string_content` pushes it over the escape's
   sub-token range, and `lex_char_literal` returns it on the
@@ -181,7 +181,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5507`).
 - **Message**: `"invalid unicode escape"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`).
   `lex_kotlin_escape`'s `'u'` arm with `count == 0` returns
   `KInvalidUnicodeEscape` (one to three hex digits report `K00027`).
   Compiler ref: `kotlinc` `ILLEGAL_ESCAPE`.
@@ -191,7 +191,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 - **Trigger**: `''`, a character literal with no content (`REQ-5508`).
 - **Message**: `"empty character literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`). `lex_char_literal`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`). `lex_char_literal`
   sees `'` immediately after the opening `'` and returns
   `(SyntaxKind::CHAR_LITERAL, Some(KEmptyCharLiteral))`. Compiler ref:
   `kotlinc` `EMPTY_CHARACTER_LITERAL`.
@@ -202,7 +202,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   followed by `\n`, `\r`, or `\r\n` and then a closing `'` (`REQ-5509`).
 - **Message**: `"illegal line end in character literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`). `lex_char_literal`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`). `lex_char_literal`
   checks for a closing `'` right after the line terminator and returns
   `(SyntaxKind::CHAR_LITERAL, Some(KIllegalLineEndInCharLit))`. Compiler
   ref: `kotlinc` `INCORRECT_CHARACTER_LITERAL`.
@@ -214,7 +214,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5510`).
 - **Message**: `"multiple surrogate pairs in character literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`). `lex_char_literal`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`). `lex_char_literal`
   returns `(SyntaxKind::CHAR_LITERAL, Some(KMultipleSurrogates))`.
   Compiler ref: `kotlinc` `TOO_MANY_CHARACTERS_IN_CHARACTER_LITERAL`.
 
@@ -227,7 +227,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5511`).
 - **Message**: `"invalid numeric literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_radix` reports
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`). `lex_radix` reports
   `KInvalidNumericLiteral` whenever its scan of binary digits and
   underscores consumes no bytes. Digits `2`–`9` trigger `K00015` and a
   run of underscores alone triggers `K00014`. Only the hex radix checks
@@ -242,7 +242,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   alphanumeric character or `_` (`REQ-5512`).
 - **Message**: `"expected hexadecimal digit"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_radix` returns
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`). `lex_radix` returns
   `KExpectedHexDigit` and leaves the following characters for subsequent
   tokens. Compiler ref: `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 
@@ -253,7 +253,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   exponent (`REQ-5513`).
 - **Message**: `"expected digit"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_float_tail`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`). `lex_float_tail`
   returns `KExpectedDigit` when the exponent holds no digit (for
   example, `1e`, `1.0e`, or `.5e`). Compiler ref: `kotlinc`
   `FLOAT_LITERAL_OUT_OF_RANGE` for an empty exponent or
@@ -270,7 +270,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   within the checked body and is accepted.
 - **Message**: `"illegal underscore sequence in numeric literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`).
   `int_has_illegal_underscore` checks the consumed text. Compiler ref:
   `kotlinc` `ILLEGAL_UNDERSCORE`.
 
@@ -280,7 +280,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5515`).
 - **Message**: `"illegal binary digit"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_radix`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`). `lex_radix`
   consumes digits `2`–`9` and returns `KIllegalBinaryDigit` ahead of
   underscore or suffix diagnostics. Compiler ref: `kotlinc`
   `INT_LITERAL_OUT_OF_RANGE`.
@@ -293,7 +293,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`1.0_5`).
 - **Message**: `"malformed floating-point literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`).
   `float_has_illegal_underscore` checks the consumed text, and
   `KExpectedDigit` takes precedence. Compiler ref: `kotlinc`
   `ILLEGAL_UNDERSCORE`. The descriptor carries the `SYNTAX` counterpart.
@@ -304,7 +304,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   character literal (`REQ-5524`).
 - **Message**: `"unsupported hex escape sequence"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`). `lex_kotlin_escape`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`). `lex_kotlin_escape`
   consumes `x` and any following ASCII hex digits and returns
   `KUnsupportedHexEscape`. Finer split of `kotlinc` `ILLEGAL_ESCAPE`.
 
@@ -316,7 +316,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 - **Message**:
   `"extra hexadecimal digits after Unicode escape in character literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`). In a character
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`). In a character
   literal, `lex_kotlin_escape` consumes the extra ASCII hex digits and
   returns `KLexerInvalidUnicodeOverflow`. Compiler ref: `kotlinc`
   `ILLEGAL_ESCAPE`.
@@ -327,7 +327,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   to 3 ASCII hex digits (`REQ-5527`).
 - **Message**: `"invalid hexadecimal digits in escape"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`).
   `lex_kotlin_escape`'s `'u'` arm returns `KLexerInvalidHexDigits` when
   `0 < count < 4`. Finer split of `kotlinc` `ILLEGAL_ESCAPE`.
 
@@ -337,7 +337,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   before EOF (`REQ-5528`).
 - **Message**: `"unterminated string interpolation"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`, `string.rs`). On `${`,
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`, `string.rs`). On `${`,
   `lex_string_content` pushes `(mode, brace_depth)` onto the
   interpolation stack, switches to `Mode::Normal`, and sets
   `brace_depth = 1`. At EOF, if the stack is non-empty (in
@@ -352,7 +352,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5530`).
 - **Message**: `"unterminated multiline string"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/mod.rs`). At EOF,
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs`). At EOF,
   `LexerState::finish` pushes `KUnterminatedMultilineString` in
   `Mode::MultiLineString` over the 1-byte range at the final byte before
   EOF. Compiler ref: `kotlinc` `SYNTAX`.
@@ -363,7 +363,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   later in the file (`REQ-5531`).
 - **Message**: `"unterminated backtick identifier"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`).
   `lex_backtick_ident` returns
   `(SyntaxKind::ERROR, Some(KUnterminatedBacktickIdentifier))` when
   `close_pos` is `None`. Compiler ref: `kotlinc` `SYNTAX`.
@@ -374,7 +374,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   between them (`REQ-5532`).
 - **Message**: `"empty backtick identifier"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`).
   `lex_backtick_ident` with `close == 0` returns
   `(SyntaxKind::IDENT, Some(KEmptyBacktickIdentifier))`. Compiler ref:
   `kotlinc` `SYNTAX`.
@@ -385,7 +385,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   terminator (`\n` or `\r`) appears before it (`REQ-5533`).
 - **Message**: `"newline inside backtick identifier"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/string.rs`).
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/string.rs`).
   `lex_backtick_ident` returns
   `(SyntaxKind::ERROR, Some(KNewlineInBacktickIdentifier))` when
   `nl < close`. Compiler ref: `kotlinc` `SYNTAX`.
@@ -396,7 +396,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`1l`) or after `u`/`U` (`1ul`); uppercase `L` is valid (`REQ-5534`).
 - **Message**: `"use 'L' instead of 'l' for a long literal suffix"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `lex_int_suffix`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`). `lex_int_suffix`
   (shared by decimal, hex, and binary integer lexing) returns
   `KWrongLongSuffix` at `Error` severity (matching `kotlinc`, and the
   lexer has no warning tier), preserving `LONG_LITERAL` or
@@ -411,7 +411,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   (`REQ-5535`).
 - **Message**: `"leading zeros are not allowed in a decimal literal"`
 - **Emission and detection**: Lexer
-  (`crates/vlie-parser/src/lexer/kotlin/number.rs`). `has_leading_zero`
+  (`crates/syntax/vlie-syntax/src/lexer/kotlin/number.rs`). `has_leading_zero`
   checks the digits, and `KLeadingZeroInDecimalLiteral` precedes the
   underscore and suffix diagnostics. Compiler ref: `kotlinc`
   `INT_LITERAL_WITH_LEADING_ZEROS`.
@@ -428,7 +428,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   `-9223372036854775808L` overflows.
 - **Message**: `"integer number too large"`
 - **Emission and detection**: Syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/literals.rs`),
+  (`crates/syntax/vlie-syntax-check-kotlin/src/literals.rs`),
   `IntegerOverflow` dispatched on `KT_LITERAL_EXPR`. Compiler ref:
   `kotlinc` `INT_LITERAL_OUT_OF_RANGE`.
 

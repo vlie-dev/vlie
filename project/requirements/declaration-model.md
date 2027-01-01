@@ -12,7 +12,7 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs]
+- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs]
 
 The `ItemTree` MUST NOT store function bodies, expression bodies, or
 statement-level details, because it is the per-file declaration summary
@@ -24,8 +24,8 @@ that cross-file queries depend on.
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-def/src/queries.rs,
-  crates/vlie-def/src/decl_syntax.rs]
+- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs,
+  crates/frontend/vlie-def-item-tree/src/decl_syntax.rs]
 
 `ItemTree` extraction MUST record declaration locations as file-local
 `FileAstId` indices, never as `SyntaxNode` handles or source offsets. A
@@ -39,8 +39,8 @@ its `FileAstId`, because an offset moves with every edit above it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs,
-  crates/vlie-def/src/queries.rs]
+- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs,
+  crates/frontend/vlie-def-item-tree/src/queries.rs]
 
 For every source file, including a file with parse errors,
 `extract_item_tree` over the diet CST MUST equal `extract_item_tree`
@@ -52,8 +52,8 @@ over the full CST.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs,
-  crates/vlie-lsp/tests/it/invalidation.rs]
+- tests: [crates/frontend/vlie-def-item-tree/src/queries.rs,
+  tests/crates/vlie-lsp-tests/tests/it/invalidation.rs]
 
 When an edit changes only a function body, the file's `ItemTree` MUST
 NOT change, whether or not the edit changes the body's length, so that
@@ -65,8 +65,8 @@ cross-file queries stay memoized.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-def/src/ast_ids.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/frontend/vlie-def-item-tree/src/ast_ids.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The `FileAstId` allocation order of `ItemTreeCollector` over the diet
 CST MUST match the order of `declaration_nodes` over the full CST for
@@ -128,7 +128,7 @@ definitions by `DefId`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a call or property read follows a bare Kotlin class name, member
 lookup MUST search the class's companion object first, for source and
@@ -141,7 +141,7 @@ bytecode classes alike, so that `Result.success(x)` resolves to
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a source `companion object` has no name, the declaration layer MUST
 record it under the name `Companion`, the name Kotlin gives it and the
@@ -153,10 +153,10 @@ JVM nested class `Outer$Companion` it compiles to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_provider/kotlin_types.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_provider/kotlin_types.rs,
   tests/diagnostics/kotlin/11-call-application/JupyterErasedSupertype_Use.kt,
   tests/diagnostics/java/08-type-compatibility/JupyterErasedSupertype_JavaUse.java,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 For every type in a supertype closure, whether top-level, nested, or
 local, resolving that type's `extends` and `implements` clauses MUST
@@ -171,7 +171,7 @@ Java declaration view MUST retain the JVM signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every type that a resolvable declaration can name, including a member
 type of a local class, MUST have a `TypeId`, because a declared type
@@ -184,7 +184,7 @@ cascades silently.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST NOT resolve a member type of a local class by its
 simple name from the enclosing method body outside that class, because
@@ -196,7 +196,7 @@ JLS 8.1.3 scopes it to the class's own body.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When code calls a compiler-synthesized member of a local record or local
 enum, such as a record component accessor or `values()`, the analyzer
@@ -220,7 +220,7 @@ to the consuming query.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a local class is walked with no argument for one of its type
 parameters, supertype substitution MUST leave that type parameter in
@@ -246,7 +246,7 @@ local-class supertype resolution, rather than as separate copies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/items/java/collector_headers/Declarations.java,
   tests/layers/items/kotlin/decl_where_clause.kt,
   tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt]
@@ -260,7 +260,7 @@ and every type parameter's variance, bounds, and Kotlin `reified` flag.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a declaration changes, such as a field being added, the `item_tree`
 MUST change and the queries downstream of it re-run.
@@ -271,10 +271,10 @@ MUST change and the queries downstream of it re-run.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
-  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/vlie-stubs/src/kotlin_builtins.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-stubs/src/kotlin_builtins.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 A Kotlin property read from a library class file MUST reach the
 declaration model as a property, related to its getter, its setter and

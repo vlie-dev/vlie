@@ -41,7 +41,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                   |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                                                                                                        |
-| Owning crates        | `crates/vlie-vfs` (`src/{vfs,vfs/identity,reader,text_source,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/{text_source,vfs_bridge}.rs` and `vlie-workspace/src/{changes,placement,delta,interner,attach,ref_overlay,text_source}.rs` |
+| Owning crates        | `crates/workspace/vlie-vfs` (`src/{vfs,vfs/identity,reader,text_source,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/{text_source,vfs_bridge}.rs` and `vlie-workspace/src/{changes,placement,delta,interner,attach,ref_overlay,text_source}.rs` |
 
 ## Scope
 
@@ -67,7 +67,7 @@ text, classpaths, or environments and add no Salsa reads.
 | Type                        | Purpose                                                                                                                                                                                                                                                         |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FileId`                    | Opaque `u32` in `0..=FileId::MAX_INDEX` (`0..=2^31 - 1`), with `FileId::RESERVED_BIT` (`0x8000_0000`) reserved (including `FileId::INVALID = u32::MAX`), stable within a session (`REQ-8253`)                                                                   |
-| `SnapshotIdentityNamespace` | Checked snapshot preferred-`FileId` namespace defined in `vlie-common` and re-exported by `vlie-store` and `vlie-vfs`, validating uniqueness, non-reserved status, supported ceiling, and density relative to `file_count` before any VFS allocator advancement |
+| `SnapshotIdentityNamespace` | Checked snapshot preferred-`FileId` namespace defined in `vlie-core` and re-exported by `vlie-store` and `vlie-vfs`, validating uniqueness, non-reserved status, supported ceiling, and density relative to `file_count` before any VFS allocator advancement |
 | `ContentHash`               | xxHash3-128 of decoded UTF-8 content                                                                                                                                                                                                                            |
 | `FileLanguage`              | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                                                                                                                        |
 | `Vfs`                       | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                                                                                                                      |
@@ -85,8 +85,8 @@ text, classpaths, or environments and add no Salsa reads.
 | `DiskStage`                 | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                                                                                                                       |
 | `OverlayEdit`               | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                                                                                                                 |
 
-`vlie-vfs` depends only on `vlie-common` (never `vlie-salsa`). The Salsa
-bridge in `crates/vlie-salsa/src/vfs_bridge.rs` applies batches via:
+`vlie-vfs` depends only on `vlie-core` (never `vlie-salsa`). The Salsa
+bridge in `crates/base/vlie-salsa/src/vfs_bridge.rs` applies batches via:
 
 ```rust
 pub enum VfsChange {
@@ -124,10 +124,10 @@ refuses an existing target. Standalone opens use ordinary path
 resolution and still check the opened type. The watcher operates on the
 native filesystem paths. The VFS stores native canonical paths, while
 `SourceFile::path` uses slash-separated logical paths from
-`vlie_common::logical_path`. Whether one is below a root is decided on
-that text (`vlie_common::below_logical_root`), as a native path reads
+`vlie_core::logical_path`. Whether one is below a root is decided on
+that text (`vlie_core::below_logical_root`), as a native path reads
 `/` after a Windows verbatim prefix as part of a name. Transaction
-boundaries use `vlie_common::path_from_logical` to recover native paths
+boundaries use `vlie_core::path_from_logical` to recover native paths
 before filesystem resolution or VFS interning; on Windows, this restores
 the backslashes required by verbatim paths.
 
@@ -177,7 +177,7 @@ the backslashes required by verbatim paths.
   later allocates in the same database. The allocator guards against
   exhaustion past `FileId::MAX_INDEX` and skips any occupied primary or
   view ID.
-- **Validated snapshot identity namespace**: `vlie-common` owns the
+- **Validated snapshot identity namespace**: `vlie-core` owns the
   `FileId` range (`0..=FileId::MAX_INDEX`, high bit
   `FileId::RESERVED_BIT = 0x8000_0000` reserved,
   `FileId::INVALID = u32::MAX`) and `SnapshotIdentityNamespace`
@@ -307,7 +307,7 @@ no `-encoding` (or an unknown Java charset name, reported as `J33001`),
 a file under no registered root, and every Kotlin file decode as UTF-8
 (`REQ-8270`).
 
-| Java encoding name                                                                                                                                                                                                     | Decoder (`crates/vlie-vfs/src/encoding.rs`)                                                                                                | Undecodable sequences recorded                                                                         |
+| Java encoding name                                                                                                                                                                                                     | Decoder (`crates/workspace/vlie-vfs/src/encoding.rs`)                                                                                                | Undecodable sequences recorded                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `UTF-8`                                                                                                                                                                                                                | Custom UTF-8 decoder matching Java's malformed-sequence grouping; strips leading UTF-8 BOM (`REQ-1093`)                                    | Every malformed sequence                                                                               |
 | `US-ASCII`                                                                                                                                                                                                             | Custom decoder                                                                                                                             | Every byte `> 0x7F`                                                                                    |
@@ -378,7 +378,7 @@ flowchart LR
  Validate --> Apply["apply_disk_changes + reconcile_membership -> Salsa"]
 ```
 
-- **Dual channels (`crates/vlie-vfs/src/channel.rs`)**: Overlay edits
+- **Dual channels (`crates/workspace/vlie-vfs/src/channel.rs`)**: Overlay edits
   enter an unbounded `mpsc::channel` through
   `OverlaySender::send(OverlayEdit)`, and are never debounced
   (`REQ-1088`, `REQ-8255`). The pipeline applies each edit to its `Vfs`
@@ -425,7 +425,7 @@ flowchart LR
   and a steady stream of overlays or of disk events never holds back a
   batch whose deadline has passed. `ChangePipeline::drain` closes the
   open batch at once and never waits.
-- **Debouncing (`crates/vlie-vfs/src/debouncer.rs`)**: `Debouncer::new`
+- **Debouncing (`crates/workspace/vlie-vfs/src/debouncer.rs`)**: `Debouncer::new`
   configures the quiet window, bulk-edit threshold, bulk window, and
   hard deadline (`Default` and `Debouncer::with_defaults` use a 50 ms
   soft window, 50-event bulk threshold extending to 500 ms, and a 2 s
@@ -457,7 +457,7 @@ flowchart LR
   without emitting a partial batch when every sender is gone.
   `ChangePipeline::with_debouncer` accepts a custom `Debouncer`, and
   `ChangePipeline::new` uses `Debouncer::with_defaults`.
-- **Native watcher (`crates/vlie-vfs/src/watcher.rs`)**: Uses
+- **Native watcher (`crates/workspace/vlie-vfs/src/watcher.rs`)**: Uses
   `notify::RecommendedWatcher` and switches to `PollWatcher` (2 s
   interval) if the platform watcher fails to initialize or exhausts OS
   watches (`MaxFilesWatch`, `StorageFull`, or Unix `ENOSPC`), skipping
@@ -479,7 +479,7 @@ flowchart LR
   notify rescan flag, the watcher sends a `Created` event for each
   watched root, watched parent directory, or explicitly watched file, so
   a receiver rescans that directory or rereads that file.
-- **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
+- **Disk validation (`crates/workspace/vlie-vfs/src/validate.rs`)**: The pipeline
   and the language server validate disk events by one rule.
   `Vfs::prepare_disk_stage(events)` captures each canonical event path,
   whether the VFS holds it, and the `DiskReader`. The returned
@@ -539,7 +539,7 @@ flowchart LR
   - Coalescing runs after the expansion, so a rename chain, such as `B`
     to `C` then `A` to `B` in one report, reads each path once and
     reports `B` modified and `C` created.
-- **Background scanner (`crates/vlie-vfs/src/scanner.rs`)**: Runs on a
+- **Background scanner (`crates/workspace/vlie-vfs/src/scanner.rs`)**: Runs on a
   `vlie-scanner` thread, by default one pass every 30 s
   (`with_interval`), or one pass per non-blocking
   `ScanTrigger::scan_now` when built `with_trigger`, so a test runs each
@@ -547,7 +547,7 @@ flowchart LR
   (`Vfs::snapshot_for_scanner`, polling its stop flag in short intervals
   while awaiting the reply and incrementing the discovery cycle counter
   only after a snapshot arrives) and verifies every known file that has
-  no overlay through `vlie_common::filesystem::open_read`: confirmed
+  no overlay through `vlie_runtime::filesystem::open_read`: confirmed
   absence (`NotFound` or `NotADirectory`) is reported `Deleted`, a
   non-regular replacement or permission failure is an error rather than
   `Modified` even if mtime changed, a changed mtime on a regular file is
@@ -597,13 +597,13 @@ walker so bootstrap, scanner, and watcher paths share one boundary and
 excluded files do not leak into Salsa as false diagnostics:
 
 - **Built-in and generated-source exclusions
-  (`crates/vlie-vfs/src/exclusion.rs`)**:
-- `vlie_common::GENERATED_SOURCE_DIRS` (`target/generated-sources/`,
+  (`crates/workspace/vlie-vfs/src/exclusion.rs`)**:
+- `vlie_core::GENERATED_SOURCE_DIRS` (`target/generated-sources/`,
   `target/generated-test-sources/`, `build/generated/`,
   `build/generated-src/`) explicitly win over build-output exclusions so
   generated Java/Kotlin sources (and the generated-source root
   directories themselves) are indexed even without a synced model.
-  `vlie_common::is_generated_source_path` is the shared Salsa provenance
+  `vlie_core::is_generated_source_path` is the shared Salsa provenance
   predicate (`SPC-0150`), and `ExclusionSet` matches the same whole path
   components, so `mytarget/generated-sources/` is not a generated-source
   directory.
@@ -652,8 +652,8 @@ excluded files do not leak into Salsa as false diagnostics:
 
 ### Applying changes in CLI and LSP
 
-- **Salsa bridge (`crates/vlie-salsa/src/vfs_bridge.rs`,
-  `crates/vlie-workspace/src/changes.rs`)**: `Create` registers a new
+- **Salsa bridge (`crates/base/vlie-salsa/src/vfs_bridge.rs`,
+  `crates/workspace/vlie-workspace/src/changes.rs`)**: `Create` registers a new
   `SourceFile` or updates the registered input in place (`REQ-1032`).
   `Modify` updates the existing input for the file and each affected
   compilation view. Both operations apply the change's durability to
@@ -688,7 +688,7 @@ excluded files do not leak into Salsa as false diagnostics:
   never miss one between files decoded alike.
 - **Membership reconciliation
   (`reconcile_membership(db, vfs, discovery, arrived)`,
-  `crates/vlie-workspace/src/placement.rs`)**: A batch with an arrival,
+  `crates/workspace/vlie-workspace/src/placement.rs`)**: A batch with an arrival,
   a removal or a regrouping edit (`ChangeSummary::needs_reconcile`)
   brings the membership into line with a `Discovery` of the roots, which
   discovers each root as bootstrap does (`SPC-0150`), so an indexed file
@@ -730,7 +730,7 @@ excluded files do not leak into Salsa as false diagnostics:
   `apply_watch_changes(db, vfs, roots, changes)` runs both steps in one
   call for a caller with no main loop to keep responsive.
 - **Placement ahead of discovery (`place_arrivals(db, vfs, arrived)`,
-  `crates/vlie-workspace/src/placement.rs`)**: For a caller that
+  `crates/workspace/vlie-workspace/src/placement.rs`)**: For a caller that
   discovers off its main loop but must reflect a new file in every
   result it computes next, each arrival no overlay holds joins the end
   of the workspace's list at once, with the text the VFS holds and the
@@ -771,9 +771,9 @@ excluded files do not leak into Salsa as false diagnostics:
   validated VFS hashes for copy detection. This covers dropped watcher
   events, creations, deletions, and changes that preserve modification
   time (`REQ-0766`).
-- **`vlie check --watch` (`crates/vlied/src/watch.rs`,
-  `crates/vlied/src/watch/session.rs`,
-  `crates/vlied/src/watch/interrupt.rs`)**: Catches Ctrl+C first, then
+- **`vlie check --watch` (`crates/app/vlied-engine/src/watch.rs`,
+  `crates/app/vlied-engine/src/watch/session.rs`,
+  `crates/app/vlied-engine/src/watch/interrupt.rs`)**: Catches Ctrl+C first, then
   loads the workspace, LMDB item-tree cache, classpath, `.vlie.toml`
   configuration, and worker pool through `load`, and runs an initial
   check over the selected scope: by default, working-tree changes
@@ -849,7 +849,7 @@ excluded files do not leak into Salsa as false diagnostics:
   handler on Unix, and a console control handler for Ctrl+C and
   Ctrl+Break on Windows; the watch then stops the scanner and watcher,
   flushes the stub cache once the loop has run, and exits `0`.
-- **`vlie-lsp` (`crates/vlie-lsp/src/{watch,disk_sync}.rs`)**: Handles
+- **`vlie-lsp-runtime` (`crates/app/vlie-lsp-runtime/src/{watch,disk_sync}.rs`)**: Handles
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
   client file watchers (with LSP 3.18 relative patterns when supported)

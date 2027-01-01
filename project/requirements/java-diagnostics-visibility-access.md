@@ -82,8 +82,8 @@ Because an array type's members belong to the scope of its element class
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlied/src/check/toolchain_tests.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/app/vlied-engine/src/check/toolchain_tests.rs,
   tests/diagnostics/java/04-visibility-and-access,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_header.java,
   tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_corrupt_member_class_import.java,
@@ -153,7 +153,7 @@ the class's name as a package.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The analyzer MUST NOT report a member or type that resolves but is
 inaccessible as an unresolved symbol; it keeps the binding and reports
@@ -364,7 +364,7 @@ same import inside the main compilation reports nothing.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-5463]
-- tests: [crates/vlie-stubs/src/automatic_module.rs,
+- tests: [crates/frontend/vlie-stubs/src/automatic_module.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_add_exports_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_exported_to_another_module.java]

@@ -28,14 +28,14 @@ states:
 | Field          | Value                                                                                                                                                                                    |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                              |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-service/src/diagnostics/cache.rs`, `crates/vlie-lsp/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
+| Owning modules | `crates/ide/vlie-service/src/diagnostics.rs`, `crates/ide/vlie-service/src/diagnostics/cache.rs`, `crates/app/vlie-lsp-runtime/src/delivery.rs`, `delivery/`, `diagnostics.rs`, `diagnostics/`, `refresh.rs` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
 `workspace/diagnostic/refresh`), debounced push diagnostics
 (`textDocument/publishDiagnostics`), save-triggered recomputation
 (`willSave`/`didSave`), Markdown code-span messages, multi-compilation
 view merging, and build-descriptor compilation diagnostics are all
-implemented in `crates/vlie-lsp`.
+implemented in `crates/app/vlie-lsp`.
 
 ## Scope
 
@@ -58,7 +58,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 

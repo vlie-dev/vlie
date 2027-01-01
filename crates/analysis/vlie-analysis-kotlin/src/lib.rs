@@ -1,0 +1,60 @@
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Kotlin semantic checks and Kotlin HIR checks for the Vlie platform.
+
+#[cfg(test)]
+use vlie_test_support as _;
+
+pub mod hir;
+pub mod semantic;
+
+use vlie_analysis_nav::{navigation, reference_types};
+
+/// Re-exports of the shared semantic check framework alongside the Kotlin
+/// semantic checks under `crate::semantic::kotlin` paths.
+pub(crate) mod semantic_bridge {
+}
+
+/// Test-only Kotlin diagnostic pipeline combining syntax, resolution, typing,
+/// flow, Kotlin semantic, and Kotlin HIR checks with source suppression.
+#[cfg(test)]
+pub(crate) fn all_diagnostics(
+    db: &dyn vlie_salsa::Db,
+    file: vlie_salsa::SourceFile,
+) -> std::sync::Arc<[vlie_diagnostics::Diagnostic]> {
+    let mut out = Vec::new();
+    out.extend(
+        vlie_parser::queries::syntax_diagnostics(db, file)
+            .iter()
+            .cloned(),
+    );
+    out.extend(
+        vlie_resolve::resolution_diagnostics(db, file)
+            .iter()
+            .cloned(),
+    );
+    out.extend(vlie_infer::type_diagnostics(db, file).iter().cloned());
+    out.extend(vlie_cfg::file_flow_diagnostics(db, file).iter().cloned());
+    out.extend(
+        vlie_analysis_jpms::semantic::run_semantic_checks(db, file, semantic::checks())
+            .iter()
+            .cloned(),
+    );
+    out.extend(
+        vlie_analysis_java_hir::run_hir_checks(db, file, hir::body_checks(), hir::file_checks())
+            .iter()
+            .cloned(),
+    );
+    let suppressions = vlie_analysis_nav::suppression::suppressions(db, file);
+    out.retain(|d| {
+        !vlie_analysis_nav::suppression::silenced_at(
+            &suppressions,
+            d.range.start(),
+            d.kind,
+            d.kind.default_severity(),
+        )
+    });
+    out.sort_by_key(|d| (d.range.start(), d.range.end()));
+    std::sync::Arc::from(out)
+}

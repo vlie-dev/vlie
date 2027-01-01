@@ -24,7 +24,7 @@ companion after the first.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/14-class-kind-semantics,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin companion object is not directly inside the body of a
 class, enum class, interface, or annotation class, the syntax analysis
@@ -91,7 +91,7 @@ DataClassInvalidParameter at that parameter.
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_two.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_reabstracts_default.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
-  crates/vlie-parser/src/analysis/kotlin/class_object.rs]
+  crates/syntax/vlie-syntax-check-kotlin/src/class_object.rs]
 
 When a Kotlin fun interface does not have exactly one effective abstract
 method — either directly in syntax analysis (more than one own abstract
@@ -460,7 +460,7 @@ answers MUST report it too.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/vlie-analysis/src/semantic/kotlin/inheritance/class_kind.rs,
+  [crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance/class_kind.rs,
   tests/diagnostics/kotlin/14-class-kind-semantics/OwnOverloadsKeepInheritedDataClassConflicts.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,

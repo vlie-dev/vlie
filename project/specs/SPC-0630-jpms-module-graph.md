@@ -27,10 +27,10 @@ states:
 
 | Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/vlie-analysis/src/module_graph/{build,availability}.rs`, `crates/vlie-stubs`                                                              |
-| Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/vlie-analysis/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs`                           |
-| `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/vlie-analysis/src/module_graph/{diagnostics,descriptor_diagnostics,placement_checks,services,warnings,exports_leaks,visible_packages}.rs` |
-| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/vlie-analysis/src/semantic/java/modules.rs`                                                                                               |
+| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{build,availability}.rs`, `crates/frontend/vlie-stubs`                                                              |
+| Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs`                           |
+| `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/analysis/vlie-analysis-jpms/src/module_graph/{diagnostics,descriptor_diagnostics,placement_checks,services,warnings,exports_leaks,visible_packages}.rs` |
+| Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/analysis/vlie-analysis-java-meta/src/modules.rs`                                                                                               |
 
 ## Scope
 
@@ -47,7 +47,7 @@ In scope: the `module_graph`, `classpath_module_names`,
 per-module package attribution, the `reads` / `reads_through` closures,
 unnamed-module root resolution, `exports`-leak linting, and cross-module
 visibility diagnostics. Single-unit CST-local `module-info` checks live
-in `crates/vlie-analysis/src/semantic/java/modules.rs`; lower-layer
+in `crates/analysis/vlie-analysis-java-meta/src/modules.rs`; lower-layer
 `import module M;` package closure lookup across workspace, classpath
 archive, and JDK modules lives in `vlie-def::module_imports` and is
 consumed by `vlie-resolve` (`SPC-0600`); `opens` reflection semantics
@@ -59,13 +59,13 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ### Queries and invalidation
 
-The graph API in `crates/vlie-analysis/src/module_graph.rs` reexports
+The graph API in `crates/analysis/vlie-analysis-jpms/src/module_graph.rs` reexports
 queries implemented in `module_graph/build.rs`, `diagnostics.rs`, and
 `availability.rs`:
 
@@ -171,7 +171,7 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   place, which the pool records with a new hash, interns a new key and
   rebuilds the graph's JDK modules.
 - Single-unit `module-info` checks in
-  `crates/vlie-analysis/src/semantic/java/modules.rs` MUST NOT depend on
+  `crates/analysis/vlie-analysis-java-meta/src/modules.rs` MUST NOT depend on
   `module_graph`, so an edit to another module's descriptor cannot
   invalidate one-file checks. Cross-module rules run in per-file
   `module_diagnostics` (re-walking the file's CST against the memoized
@@ -207,7 +207,7 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   default JDK archive.
   `the_module_graph_reruns_only_for_a_package_or_module_info_edit` and
   `compilation_diagnostics_follow_descriptor_changes_only`
-  (`crates/vlie-lsp/tests/it/invalidation.rs`) log query execution to
+  (`tests/crates/vlie-lsp-tests/tests/it/invalidation.rs`) log query execution to
   enforce these boundaries. Ownership lookups (`owning_descriptor`,
   `owning_module`, `owning_module_index`) also read
   `db.file_compilations`, so changes to `FileCompilations` invalidate
@@ -324,7 +324,7 @@ package access at compile time.
    `ModulePlacement::Patch { name }`, or, for a file that no placement,
    descriptor, or `--module-source-path` places, the module
    `compilation_patches` records for its compilation —
-   `CompilationScope` (`crates/vlie-def/src/compilation_scope.rs`),
+   `CompilationScope` (`crates/frontend/vlie-def-item-tree/src/compilation_scope.rs`),
    which assigns each file its recorded `CompilationId`, else its build
    module, else the whole workspace, and backs `same_compilation` across
    `module_graph`, `member_access`, redeclaration checks, and
@@ -527,7 +527,7 @@ closure.
 
 Single-unit `module-info` checks (`J25003`–`J25005`, `J25008`–`J25009`,
 `J25013`, `J25015`, `J25024`–`J25027`) run separately in
-`crates/vlie-analysis/src/semantic/java/modules.rs`.
+`crates/analysis/vlie-analysis-java-meta/src/modules.rs`.
 
 Exported API signature checks in `exports_leaks/type_syntax.rs` traverse
 class qualifiers and nested type arguments, arrays, and wildcard bounds

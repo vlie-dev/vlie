@@ -28,7 +28,7 @@ states:
 | Field                   | Value                                                                                                                                                    |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                          |
-| Owning crates / modules | `crates/vlie-service/src/semantic_tokens.rs`, `crates/vlie-lsp/src/semantic.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/refresh.rs` |
+| Owning crates / modules | `crates/ide/vlie-service/src/semantic_tokens.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-runtime/src/refresh.rs` |
 
 The service returns no tokens at `Lexical`. Full, delta and range
 requests receive lexical classification at `OpenFilesParsed`, outline
@@ -57,7 +57,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -243,7 +243,7 @@ while letting resolved semantic facts refine identifiers after indexing.
 
 ### LSP encoding, delta caching, range splitting, and refresh
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-runtime/src/registration.rs`)**:
   `textDocument/semanticTokens` registers dynamically at
   `OpenFilesParsed` with full, delta, and range support. An explicit
   `textDocument.semanticTokens.formats` list without `relative` leaves
@@ -255,7 +255,7 @@ while letting resolved semantic facts refine identifiers after indexing.
   `semantic tokens <result_id> computed in <n> us` at `debug` under the
   target `vlie_lsp::semantic`. The time covers classification and
   encoding, not the wait for the request or the protocol.
-- **Relative 5-tuple encoding (`crates/vlie-lsp/src/semantic.rs`)**:
+- **Relative 5-tuple encoding (`crates/app/vlie-lsp/src/semantic.rs`)**:
   converts each token into
   `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in
   the negotiated position encoding, each `length` being the code units
@@ -286,7 +286,7 @@ while letting resolved semantic facts refine identifiers after indexing.
   larger single-edit payloads on scattered edits (such as a rename or
   type change reclassifying identifiers across a file). An unknown or
   stale `previous_result_id` returns a full `SemanticTokens` payload.
-- **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-runtime/src/refresh.rs`)**: sends
   `workspace/semanticTokens/refresh` (coalesced over 50 ms) on
   `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares

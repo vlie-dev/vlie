@@ -28,7 +28,7 @@ states:
 
 | Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/vlie-analysis/src/{references,spelling,symbol,navigation,argument_labels,documentation}.rs`, `crates/vlie-service/src/{references,usages,symbol}.rs`, `crates/vlie-resolve/src/word_filter.rs`, `crates/vlie-service/src/{references,usages}/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                            |
+| Owning crates         | `crates/analysis/vlie-analysis-jpms/src/{references,documentation}.rs`, `crates/analysis/vlie-analysis-nav/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-core/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-resolve/src/word_filter.rs`, `crates/ide/vlie-ide-core/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-runtime/src/{usages,registration}.rs` |
 | Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
@@ -79,7 +79,7 @@ pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileRefere
 pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages>;
 ```
 
-In `crates/vlie-lsp`:
+In `crates/app/vlie-lsp`:
 
 - `registration.rs` registers `textDocument/references`
   (`referencesProvider: true`) at `AvailabilityLevel::FullSemantic`.
@@ -232,7 +232,7 @@ current archive or a fresh semantic query.
 
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
-- **`file_references`** (`crates/vlie-analysis/src/references.rs`)
+- **`file_references`** (`crates/analysis/vlie-analysis-jpms/src/references.rs`)
   indexes one file revision by owned declared-view `DefKind` keys. The
   query retains ranges and symbol identities, with no syntax nodes or
   tokens, and uses the inference and declaration dependencies of that
@@ -350,7 +350,7 @@ current archive or a fresh semantic query.
   Java `key = value` element a read of the annotation type's method,
   resolved as `navigation::in_annotation` does for a request at that
   name (`SPC-0280`).
-- **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects
+- **`file_usages`** (`crates/ide/vlie-ide-core/src/usages.rs`) projects
   non-local references in the file's declared class view into
   `FileUsages { stamp, usages }` keyed by `SymbolId::index_key`
   (`SPC-0270`). JVM member keys include the binary owner, raw JVM name

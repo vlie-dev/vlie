@@ -159,7 +159,7 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
 - **Module ownership and graph degradation**: `module_graph` attributes
   each source file to the module whose descriptor its recorded
   compilation compiles, else by longest-prefix match of its
-  `/`-separated logical path (`vlie_common::logical_path`) against each
+  `/`-separated logical path (`vlie_core::logical_path`) against each
   `module-info.java` directory (`SPC-0630`). A `requires` naming a
   module the graph doesn't hold adds no node: readability answers that a
   module without a known descriptor is read, a missing fact

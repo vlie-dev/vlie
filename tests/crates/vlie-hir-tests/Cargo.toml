@@ -1,0 +1,39 @@
+[package]
+name = "vlie-hir-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-hir"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+inventory = "0.3"
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smallvec = "1"
+smol_str = { workspace = true }
+text-size = { workspace = true }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-def = { path = "../../../crates/frontend/vlie-def" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
+vlie-hir-def = { path = "../../../crates/frontend/vlie-hir-def", features = ["test-utils"] }
+vlie-hir-lower-java = { path = "../../../crates/frontend/vlie-hir-lower-java" }
+vlie-hir-lower-kotlin = { path = "../../../crates/frontend/vlie-hir-lower-kotlin" }
+vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-types = { path = "../../../crates/frontend/vlie-types" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

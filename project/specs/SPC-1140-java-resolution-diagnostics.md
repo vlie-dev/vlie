@@ -53,7 +53,7 @@ states:
 
 Theme `06` defines **10 implemented codes** (`J06001`–`J06010`). Every
 code has `Error` severity and no lint category, matching
-`crates/vlie-common/src/diagnostics/kind.rs`. Fixture counts include
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Fixture counts include
 Java sources across `tests/diagnostics/java/` that name the code,
 including negative cases.
 
@@ -70,9 +70,8 @@ including negative cases.
 | `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
 | `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-infer`                 |
 
-- **Emitting stages**: `vlie-parser` (`analysis/java/label.rs`),
-  `vlie-resolve` (`import_map.rs`), `vlie-infer` (`walk/resolve.rs`,
-  `walk/call.rs`, `walk/deprecation.rs`), and `vlie-analysis`
+- **Emitting stages**: `vlie-syntax-check-java` (`label.rs`),
+  `vlie-resolve` (`import_map.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer-checks` (`deprecation.rs`), and `vlie-analysis`
   (`semantic/java/resolution.rs`, `semantic/java/annotations.rs`,
   `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
   `module_graph/services.rs`, and `lib.rs` aggregation).
@@ -321,7 +320,7 @@ misses and breaks the invariant.
 
 Method search covers the receiver type's own methods and those it
 inherits (JLS 15.12.2.1). `CallMembers`
-(`crates/vlie-infer/src/walk/call.rs`) gates `lookup_method_in_type` per
+(`crates/infer/vlie-infer-java-call/src/call.rs`) gates `lookup_method_in_type` per
 declaring class (`contributes`) rather than by membership in
 `members_over_type_closure`'s deduplicated set, because the deduplicated
 set keeps one method per signature and a shallower interface

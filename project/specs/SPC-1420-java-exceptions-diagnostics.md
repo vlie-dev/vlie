@@ -37,13 +37,13 @@ states:
   (`J23001`–`J23005`, `J23007`–`J23009`) and 2 `Warning` diagnostics
   (`J23006` lint `always`, `J23010` lint `try`).
 - **Emitting crates**:
-- `vlie-infer` (`walk/checked.rs`): `J23001`, `J23002`, `J23003`,
+- `vlie-infer-checks` (`checked.rs`): `J23001`, `J23002`, `J23003`,
   `J23005`, `J23006`, `J23007`, `J23008`, and `J23010` (for resource
   variables).
-- `vlie-analysis` (`semantic/java/exceptions.rs`): `J23004`
+- `vlie-analysis-java-decl` (`exceptions.rs`): `J23004`
   (`ExceptionOrderCheck`) and `J23010` (`InterruptibleCloseCheck`, for
   type declarations, anonymous classes, and intersections).
-- `vlie-parser` (`analysis/java/try_catch.rs`): `J23009`
+- `vlie-syntax-check-java` (`try_catch.rs`): `J23009`
   (`InvalidTryResourceExpression`, `stage = Parser`).
 
 ## Scope
@@ -204,7 +204,7 @@ checkedness, so it needs no JDK stubs. Single-type clauses report over
 `catch (T e)` (keyword through `)`); multi-catch alternatives report at
 the covered alternative.
 
-`J23004` stays in `vlie-analysis` (`semantic/java/exceptions.rs`) rather
+`J23004` stays in `vlie-analysis-java-decl` (`exceptions.rs`) rather
 than `vlie-cfg` or `vlie-infer`'s checked-exception walk
 (`walk/checked.rs`) because it depends only on `catch`-clause source
 order and resolved-type subtyping—needing neither a CFG nor the

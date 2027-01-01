@@ -12,7 +12,7 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/edits.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/edits.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to write a Starlark script that transforms Java and
@@ -45,7 +45,7 @@ syntax-validity gates before anything is applied.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/edits.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/edits.rs]
 
 A rename or package move performed by a Starlark script MUST pass the
 same naming-conflict and shadowing checks as an interactive editor
@@ -62,10 +62,10 @@ conflict and shadowing validation.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/semantic.rs,
-  crates/vlied/tests/it/script.rs,
-  crates/vlied/src/workspace_session/script/tests/gate.rs,
-  crates/vlie-lsp/src/session/gate.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
+  tests/crates/vlied-tests/tests/it/script.rs,
+  crates/app/vlied-engine/src/workspace_session/script/tests/gate.rs,
+  crates/app/vlie-lsp-runtime/src/session/gate.rs]
 
 Vlie MUST refuse a Starlark script's edits when applying them would
 introduce any new error-level diagnostic in any file they touch or in a
@@ -82,9 +82,9 @@ edits.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/script_cli/transform_mcp.rs,
-  tests/it/script_cli/transform.rs, crates/vlied/tests/it/script.rs,
-  crates/vlied/src/script_cli.rs]
+- tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
+  tests/crates/vlie-tests/tests/it/script_cli/transform.rs, tests/crates/vlied-tests/tests/it/script.rs,
+  crates/app/vlied/src/script_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to preview a Starlark script's edits as a per-file
@@ -99,7 +99,7 @@ every planned change file by file without mutating the workspace.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/edits.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/edits.rs]
 
 The import block left by a Starlark script's edits MUST match the
 imports and per-language ordering that Vlie's own import-organization
@@ -130,7 +130,7 @@ hand.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/edits.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/edits.rs]
 
 A rename or move performed by a Starlark script MUST update the
 declaration's references across both Java and Kotlin through the JVM
@@ -146,9 +146,9 @@ moves must project cross-language JVM names consistently.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/write.rs,
-  crates/vlie-workspace/tests/confined_writer.rs,
-  crates/vlie-workspace/tests/it/write.rs]
+- tests: [crates/workspace/vlie-workspace/src/write.rs,
+  tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
+  tests/crates/vlie-workspace-tests/tests/it/write.rs]
 
 When any part of applying a Starlark script's edits is refused or fails,
 Vlie MUST leave every file touched by the script unchanged on disk.
@@ -163,9 +163,9 @@ broken, uncompilable state.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/confined_writer.rs,
-  crates/vlie-workspace/tests/it/write.rs,
-  crates/vlied/src/transaction.rs, crates/vlied/tests/it/script.rs]
+- tests: [tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
+  tests/crates/vlie-workspace-tests/tests/it/write.rs,
+  crates/app/vlied-engine/src/transaction.rs, tests/crates/vlied-tests/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
 the Starlark script's edits were computed.
@@ -180,13 +180,13 @@ silently overwritten.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/unsaved_buffers.rs,
-  tests/it/unsaved_buffers/transactions.rs,
-  tests/it/unsaved_buffers/transactions/snapshots.rs,
-  crates/vlie-lsp/src/session/actor.rs,
-  crates/vlie-workspace/tests/it/write.rs,
-  crates/vlied/src/daemon/editors.rs,
-  crates/vlied/src/editor_session.rs]
+- tests: [tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
+  crates/app/vlie-lsp-runtime/src/session/actor.rs,
+  tests/crates/vlie-workspace-tests/tests/it/write.rs,
+  crates/app/vlied/src/daemon/editors.rs,
+  crates/app/vlied-engine/src/editor_session.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an
@@ -211,7 +211,7 @@ the sole safeguard.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/fix_cli.rs, crates/vlie-service/src/transaction.rs]
+- tests: [tests/crates/vlie-tests/tests/it/fix_cli.rs, crates/ide/vlie-ide-edit/src/transaction.rs]
 
 Vlie MUST refuse any Starlark script edit targeting a library,
 decompiled, or generated file, regardless of which operation produced
@@ -226,8 +226,8 @@ and changes to generated source files are overwritten on the next build.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/semantic.rs,
-  crates/vlie-service/src/transaction.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/semantic.rs,
+  crates/ide/vlie-ide-edit/src/transaction.rs]
 
 Vlie MUST refuse any file created by a Starlark script if the created
 file fails any validation check required of an edited file, including
@@ -244,9 +244,9 @@ editing existing ones.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-script/tests/it/answers.rs,
-  crates/vlie-workspace/src/scripts.rs, tests/it/script_cli.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/answers.rs,
+  crates/workspace/vlie-workspace-ext/src/scripts.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A Starlark script MUST be able to declare file-selection preconditions
 specifying which files it applies to so that Vlie skips all non-matching
@@ -293,8 +293,8 @@ transform leaves its own output unchanged on repeated runs.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/write.rs,
-  tests/it/unsaved_buffers/transactions.rs]
+- tests: [tests/crates/vlie-workspace-tests/tests/it/write.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs]
 
 Applying a script's edits from the CLI MUST NOT write to a file that has
 uncommitted changes unless the user explicitly allows it.
@@ -326,8 +326,8 @@ schemas.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/script_cli/transform_mcp.rs,
-  tests/it/script_cli/transform.rs, crates/vlied/tests/it/script.rs]
+- tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
+  tests/crates/vlie-tests/tests/it/script_cli/transform.rs, tests/crates/vlied-tests/tests/it/script.rs]
 
 A script run from the CLI MUST NOT modify any file on disk unless the
 invocation explicitly requests applying its edits.
@@ -342,9 +342,9 @@ preview a proposed change.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-common/src/filesystem.rs,
-  crates/vlie-workspace/tests/confined_writer.rs,
-  crates/vlie-workspace/tests/it/write.rs]
+- tests: [crates/base/vlie-runtime/src/filesystem.rs,
+  tests/crates/vlie-workspace-tests/tests/confined_writer.rs,
+  tests/crates/vlie-workspace-tests/tests/it/write.rs]
 
 Vlie MUST refuse a script or refactoring transaction that attempts to
 create a file at a path that already exists on disk.
@@ -359,7 +359,7 @@ existing user file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 A refactoring MUST return either a complete, conflict-free workspace
 edit or an error, never a partial edit.
@@ -370,7 +370,7 @@ edit or an error, never a partial edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 When two edits of one file in a transaction overlap, validation MUST
 reject the whole transaction with `ValidationError::OverlappingEdits`.
@@ -381,7 +381,7 @@ reject the whole transaction with `ValidationError::OverlappingEdits`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 When a file changed between computing a transaction's edits and
 validating them, validation MUST reject the whole transaction with
@@ -393,8 +393,8 @@ validating them, validation MUST reject the whole transaction with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/transaction.rs,
-  crates/vlie-service/tests/it/sweep.rs]
+- tests: [crates/ide/vlie-ide-edit/src/transaction.rs,
+  tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 When applying a transaction's edits would leave a file with syntax
 errors, validation MUST reject the whole transaction with
@@ -406,7 +406,7 @@ errors, validation MUST reject the whole transaction with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 For an LSP-triggered refactoring, the server MUST NOT mutate its own
 VFS; it returns a `WorkspaceEdit` that the client applies.
@@ -417,26 +417,26 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/fixes/options_tests.rs,
-  crates/vlie-service/src/refactor/change_signature/tests/default_values.rs,
-  crates/vlie-service/src/transaction/placeholder.rs,
-  crates/vlie-service/src/refactor/types/tests.rs,
-  crates/vlie-service/src/refactor/extract/tests.rs,
-  crates/vlie-service/src/refactor/extract/tests/constants.rs,
-  crates/vlie-service/src/refactor/extract/tests/movement.rs,
-  crates/vlie-service/src/refactor/change_signature/tests/refusals.rs,
-  crates/vlie-service/src/refactor/change_signature/tests/defaults.rs,
-  crates/vlie-service/src/refactor/signature/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/callers.rs,
-  crates/vlie-service/src/refactor/signature/tests/defaults.rs,
-  crates/vlie-service/src/refactor/signature/tests/rewrites.rs,
-  crates/vlie-service/src/refactor/signature/tests/thrown.rs,
-  crates/vlie-service/src/refactor/signature/tests/types.rs,
-  crates/vlie-lsp/tests/it/session/refactor_options.rs,
-  tests/it/refactor_cli.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/options_tests.rs,
+  crates/ide/vlie-ide-change-sig/src/change_signature/tests/default_values.rs,
+  crates/ide/vlie-ide-edit/src/transaction/placeholder.rs,
+  crates/ide/vlie-ide-edit/src/types/tests.rs,
+  crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs,
+  crates/ide/vlie-ide-refactor/src/refactor/extract/tests/constants.rs,
+  crates/ide/vlie-ide-refactor/src/refactor/extract/tests/movement.rs,
+  crates/ide/vlie-ide-change-sig/src/change_signature/tests/refusals.rs,
+  crates/ide/vlie-ide-change-sig/src/change_signature/tests/defaults.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/thrown.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/types.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/refactor_options.rs,
+  tests/crates/vlie-tests/tests/it/refactor_cli.rs]
 
 A refactoring MUST detect conflicts before it computes any edit.
 
@@ -446,7 +446,7 @@ A refactoring MUST detect conflicts before it computes any edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 A refactoring MUST produce the same edits given the same semantic state.
 
@@ -456,12 +456,12 @@ A refactoring MUST produce the same edits given the same semantic state.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/imports/comment_tests.rs,
-  crates/vlie-service/tests/it/splice.rs,
-  crates/vlie-service/src/refactor/extract/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/callers.rs,
-  crates/vlie-service/src/refactor/change_signature/tests/layout.rs,
-  crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
+- tests: [crates/ide/vlie-ide-edit/src/imports/comment_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/splice.rs,
+  crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs,
+  crates/ide/vlie-ide-change-sig/src/change_signature/tests/layout.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs]
 
 A code transformation MUST preserve comments and formatting outside the
 region it changes.
@@ -472,8 +472,8 @@ region it changes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion/top_level_tests.rs,
-  crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 When the symbol at the cursor is a JDK or library symbol with no source
 to edit, rename MUST fail with `NotRenamable`.
@@ -484,9 +484,9 @@ to edit, rename MUST fail with `NotRenamable`.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/java_name_tests.rs,
-  crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
+- tests: [crates/ide/vlie-ide-rename/src/rename/java_name_tests.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  crates/ide/vlie-ide-rename/src/rename/kotlin_spelling_tests.rs]
 
 When the new name is not a legal identifier in the declaration's
 language, rename MUST fail with `InvalidName`. A Kotlin declaration may
@@ -498,8 +498,8 @@ take any name Kotlin can write in backticks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/member_identity_tests.rs,
-  crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 When the new name already exists in a scope that contains a reference,
 rename MUST fail with `Conflict` naming the colliding declaration.
@@ -510,7 +510,7 @@ rename MUST fail with `Conflict` naming the colliding declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 Rename MUST refuse a symbol named `main` or `toString`, because such
 names commonly override library contracts.
@@ -521,11 +521,11 @@ names commonly override library contracts.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/java_name_tests.rs,
-  crates/vlie-service/tests/it/sweep.rs,
-  crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/rename/member_identity_tests.rs,
-  crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
+- tests: [crates/ide/vlie-ide-rename/src/rename/java_name_tests.rs,
+  tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  crates/ide/vlie-ide-rename/src/rename/member_identity_tests.rs,
+  crates/ide/vlie-ide-rename/src/rename/kotlin_spelling_tests.rs]
 
 Rename MUST replace the declaration name and every reference that find
 references reports for the symbol. Textual replacements MUST preserve
@@ -538,7 +538,7 @@ references in the declaring callable’s documentation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes/tests.rs]
 
 When one action provider fails or panics, the engine MUST still return
 the other providers' actions without crashing.
@@ -549,8 +549,8 @@ the other providers' actions without crashing.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 An action provider's applicability check MUST complete in under 1 ms.
 
@@ -560,7 +560,7 @@ An action provider's applicability check MUST complete in under 1 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 A quick fix MUST be offered only when its trigger diagnostic overlaps
 the requested cursor or selection.
@@ -571,7 +571,7 @@ the requested cursor or selection.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/actions.rs]
+- tests: [crates/app/vlie-lsp/src/actions.rs]
 
 When the client supports code action literals but neither lazy edit
 resolution nor `workspace/applyEdit`, the server MUST include each
@@ -583,8 +583,8 @@ action's edit in the `textDocument/codeAction` response.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When the client requests only specific code-action kinds, the server
 MUST skip providers whose category does not match.
@@ -595,9 +595,9 @@ MUST skip providers whose category does not match.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When several public types match an unresolved simple name,
 `vlie.add-import` MUST offer one code action per candidate FQN. This
@@ -609,12 +609,12 @@ includes lowercase names from both source files and the classpath.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs,
-  crates/vlie-service/src/fixes/harness/qualify.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/imports/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/harness/qualify.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  crates/ide/vlie-ide-edit/src/imports/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
 
 When a candidate's simple name conflicts with a different explicit type
 import, a Kotlin import alias or a top-level type declared in the file,
@@ -628,7 +628,7 @@ resolves to the candidate at the use.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The server MUST cross-reference the diagnostics a client sends in
 `CodeActionContext` against its own current diagnostics, because the
@@ -651,9 +651,9 @@ missing `@Override`, MUST carry that edit as a fix.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/output.rs, tests/it/smoke.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlied/src/waves/tests.rs]
+- tests: [crates/app/vlied-output/src/output.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  crates/app/vlied-engine/src/waves/tests.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
 diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
@@ -664,20 +664,20 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/batch_import_tests.rs,
-  crates/vlie-service/src/fixes/harness.rs,
-  crates/vlie-service/src/fixes/harness/qualify.rs,
-  crates/vlie-service/src/refactor/signature/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/callers.rs,
-  crates/vlie-service/src/refactor/signature/tests/defaults.rs,
-  crates/vlie-service/src/refactor/signature/tests/imports.rs,
-  crates/vlie-service/src/refactor/signature/tests/names.rs,
-  crates/vlie-service/src/refactor/signature/tests/overloads.rs,
-  crates/vlie-service/src/refactor/signature/tests/own_calls.rs,
-  crates/vlie-testsuite/tests/it/library_call_fixes.rs,
-  crates/vlie-service/src/refactor/signature/tests/types.rs,
-  crates/vlie-service/src/refactor/signature/tests/thrown.rs,
-  crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes/batch_import_tests.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/harness.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/harness/qualify.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/imports.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/names.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/overloads.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/own_calls.rs,
+  tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/types.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/thrown.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
 edited file with no error-level diagnostic it didn't have before.
@@ -688,9 +688,9 @@ edited file with no error-level diagnostic it didn't have before.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/defaults.rs,
-  crates/vlie-service/src/add_override.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs,
+  tests/crates/vlie-service-tests/tests/core/add_override_tests.rs]
 
 A CodeAction, of kind `quickfix` or any other, whose result uses a
 language feature MUST be offered only when the file's project has that
@@ -746,8 +746,8 @@ this baseline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/harness/qualify.rs,
-  crates/vlie-service/src/fixes/harness.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes/harness/qualify.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
 offered for.
@@ -806,8 +806,8 @@ compile errors they must resolve before the code can build.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/spelling/tests.rs]
+- tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
+  tests/crates/vlie-service-tests/tests/core/spelling_tests.rs]
 
 Rename MUST edit each use of a symbol in the other language to the name
 that use spells after the rename: renaming Kotlin `var size` to `count`
@@ -829,7 +829,7 @@ longer emits.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/api_change.rs, crates/vlie-script/tests/it/edits.rs]
+- tests: [tests/crates/vlie-tests/tests/it/api_change.rs, tests/crates/vlie-script-tests/tests/it/edits.rs]
 
 One `vlie_eval` call MUST be able to change the signature of a Java
 method together with its Java and Kotlin overrides, calls, and method
@@ -846,7 +846,7 @@ their text, and leaves the project broken between its edits.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/api_change.rs]
+- tests: [tests/crates/vlie-tests/tests/it/api_change.rs]
 
 When a signature change staged by a script would introduce an error, is
 refused, or conflicts with another staged edit, Vlie MUST leave every

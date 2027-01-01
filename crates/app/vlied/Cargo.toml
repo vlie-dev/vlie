@@ -1,0 +1,90 @@
+[package]
+name = "vlied"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The Vlie engine, which the vlie client runs"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[[bin]]
+name = "vlied"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+anstream = "1"
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+# `mi_collect`, which the language server calls to give freed pages back
+# once it drops memos (ADR-0871).
+libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
+mimalloc = { workspace = true }
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+similar = "3"
+thiserror = "2"
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["json"] }
+# The command line `vlie` and `vlied` share.
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-config = { path = "../../base/vlie-config" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-hir = { path = "../../frontend/vlie-hir" }
+vlie-infer = { path = "../../infer/vlie-infer" }
+vlie-ipc = { path = "../../base/vlie-ipc" }
+vlie-lsp = { path = "../vlie-lsp" }
+vlie-mcp = { path = "../vlie-mcp" }
+vlie-parser = { path = "../../syntax/vlie-parser" }
+vlie-project = { path = "../../workspace/vlie-project" }
+vlie-release-check = { path = "../../base/vlie-release-check" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-script = { path = "../../ext/vlie-script" }
+vlie-service = { path = "../../ide/vlie-service" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlied-engine = { path = "../vlied-engine" }
+vlied-output = { path = "../vlied-output" }
+xxhash-rust = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["process"] }
+
+# `vlie check --watch` ends on the console's Ctrl+C (REQ-8265).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+zip = { workspace = true }
+
+[features]
+## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
+alloc-stats = ["vlie-runtime/alloc-stats"]
+## The instrumented build of the release pipeline (`cargo xtask pgo train`). No
+## shipped binary has it.
+pgo-train = []

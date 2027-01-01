@@ -33,10 +33,10 @@ states:
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implemented codes (`kind.rs`) | **17** descriptors (**16** `Error`, **1** `Warning`): `J02001`–`J02017`                                                                                                                                                                                                                                                                           |
-| Emitting crates               | `vlie-parser` (`analysis/java/var.rs`, `analysis/java/params.rs`, `analysis/java/method.rs`, `analysis/java/modifier.rs`, `analysis/java/structure.rs`, `analysis/java/version_gates.rs`, `parser/java/declarations/04_class_body_and_members.rs`, `parser/java/module_info.rs`), `vlie-analysis` (`semantic/java/lambda_params.rs` for `J02002`) |
+| Emitting crates               | `vlie-syntax-check-java` (`var.rs`, `params.rs`, `method.rs`, `modifier.rs`, `structure.rs`, `version_gates.rs`), `vlie-parser-java` (`declarations/04_class_body_and_members.rs`, `module_info.rs`), `vlie-analysis` (`semantic/java/lambda_params.rs` for `J02002`) |
 
 All 17 descriptors in theme `02` have `Counterpart::Javac` mappings in
-`crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in force, and
 gold fixtures under
 `tests/diagnostics/java/02-modifiers-and-declaration/`.
 
@@ -53,10 +53,10 @@ in `SPC-1000`.
 
 - **CST validator and parser checks**: Most codes in theme `02` are CST
   validator checks over the finished, error-recovered tree in
-  `crates/vlie-parser/src/analysis/java/`. The Java parser stays
+  `crates/syntax/vlie-syntax-check-java/src/`. The Java parser stays
   permissive for well-bracketed illegal declaration forms (such as
   `abstract void f {}` or `var x[] = y;`) and leaves rejection to CST
-  validator checks under `crates/vlie-parser/src/analysis/java/` so the
+  validator checks under `crates/syntax/vlie-syntax-check-java/src/` so the
   intact CST remains usable for navigation, hover, and later checks
   without parser-recovery damage, while keeping CST-decidable rules out
   of `vlie-analysis` so they require neither name resolution nor type
@@ -66,7 +66,7 @@ in `SPC-1000`.
   `InterfaceMethodBodyCheck` (`modifier.rs`) emits `J02016` for bodies
   on implicitly abstract interface methods, and
   `MixedLambdaAttributionCheck`
-  (`crates/vlie-analysis/src/semantic/java/lambda_params.rs`) emits
+  (`crates/analysis/vlie-analysis-java-meta/src/lambda_params.rs`) emits
   `J02002` for a `var` parameter inside a mixed-style lambda parameter
   list.
 - **`var` release gate (JLS §3.9)**: `J02001`, `J02002`, and `J02003`
@@ -133,7 +133,7 @@ in `SPC-1000`.
 
 Every Java modifier and modifier combination the JLS forbids for a
 declaration kind and context is reported (`REQ-9738`). One static table
-in `crates/vlie-parser/src/analysis/java/modifier.rs`
+in `crates/syntax/vlie-syntax-check-java/src/modifier.rs`
 (`allowed_modifiers`) is keyed by declaration kind (class, interface,
 enum, record, annotation interface, constructor, method, field,
 parameter, record component, type pattern, unnamed pattern, record

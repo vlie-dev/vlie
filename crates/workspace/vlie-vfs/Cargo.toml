@@ -1,0 +1,29 @@
+[package]
+name = "vlie-vfs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Virtual file system layer for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+encoding_rs = "0.8"
+ignore = "0.4"
+notify = "8"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+tracing = { workspace = true }
+walkdir = "2"
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+tempfile = "3"
+tracing-subscriber = { workspace = true }

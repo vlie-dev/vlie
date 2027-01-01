@@ -34,11 +34,11 @@ states:
   (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`,
   `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/construction.rs`): `J24002`,
+- `vlie-analysis-java-decl` (`construction.rs`): `J24002`,
   `J24003`–`J24009`, `J24012`–`J24015`.
-- `vlie-analysis` (`module_graph/warnings.rs`): `J24010`.
-- `vlie-analysis` (`hir/java/this_escape/`): `J24011`.
-- `vlie-analysis` (`hir/java/construction.rs`): `J24001` and `J24002`.
+- `vlie-analysis-jpms` (`module_graph/warnings.rs`): `J24010`.
+- `vlie-analysis-java-hir` (`java/this_escape/`): `J24011`.
+- `vlie-analysis-java-hir` (`java/construction.rs`): `J24001` and `J24002`.
 
 ## Scope
 

@@ -33,7 +33,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                       |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Partially implemented                                                                                                                                                                                                                                                                                                                                                       |
-| Owning modules | `crates/vlie-service/src/{navigation,implementation,hierarchy,moniker,library,structure}.rs`, `crates/vlie-analysis/src/navigation/`, `crates/vlie-analysis/src/{body_classes,symbol,spelling,references}.rs`, `crates/vlie-infer/src/subtypes.rs`, `crates/vlie-infer/src/subtypes/workspace.rs`, `crates/vlie-lsp/src/{navigation,hierarchy,library,document,convert}.rs` |
+| Owning modules | `crates/ide/vlie-ide-core/src/{navigation,implementation,hierarchy,moniker,structure}.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/analysis/vlie-analysis-nav/src/navigation/`, `crates/analysis/vlie-analysis-nav/src/{body_classes,symbol,spelling}.rs`, `crates/analysis/vlie-analysis-jpms/src/references.rs`, `crates/infer/vlie-ty-hierarchy/src/subtypes.rs`, `crates/infer/vlie-ty-hierarchy/src/subtypes/workspace.rs`, `crates/app/vlie-lsp/src/{navigation,hierarchy,library}.rs`, `crates/app/vlie-lsp-runtime/src/document.rs`, `crates/app/vlie-lsp-proto/src/convert.rs` |
 
 All ten navigation feature families — go to definition, declaration,
 type definition, and implementation, document and workspace symbols,
@@ -74,7 +74,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 

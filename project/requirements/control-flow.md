@@ -12,10 +12,10 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-cfg/src/flow_body.rs,
-  crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/analysis/vlie-cfg/src/flow_body.rs,
+  tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 CFG construction MUST materialize the shared structural HIR graph and
 its typed flow decisions. The diagnostic builder MUST consume the typed
@@ -28,8 +28,8 @@ without depending on the whole type-inference result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a `while`, `do`/`while` or basic `for` loop has a constant
 condition, the CFG MUST keep only the edge that condition takes.
@@ -40,8 +40,8 @@ condition, the CFG MUST keep only the edge that condition takes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The CFG MUST keep both branches of a source `if` statement reachable
 whenever the `if` itself is reachable, even when its condition is a
@@ -53,8 +53,8 @@ constant.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a label names a block, as in `outer: { for (...)... }`, the CFG
 MUST NOT attach that label to a loop nested in the block.
@@ -65,8 +65,8 @@ MUST NOT attach that label to a loop nested in the block.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A `break label` MUST transfer control to the point after the labeled
 statement it names, whether that statement is a loop or a labeled block.
@@ -77,8 +77,8 @@ statement it names, whether that statement is a loop or a labeled block.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The non-local jump check MUST NOT run on a Java file.
 
@@ -123,7 +123,7 @@ liveness diagnostics `J50002`, `J50003` or `K29001` to `K29004`, or
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/src/dataflow.rs]
+- tests: [crates/analysis/vlie-cfg-core/src/dataflow.rs]
 
 The dataflow solver and the dominator computation MUST stop after at
 most 10,000 fixpoint rounds and return their last state.
@@ -144,8 +144,8 @@ recursion.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every dataflow operation over a CFG MUST be total, with no case that
 panics.
@@ -156,7 +156,7 @@ panics.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/flow.rs]
+- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
 
 CFG construction for one function body SHOULD take less than 1 ms.
 
@@ -166,7 +166,7 @@ CFG construction for one function body SHOULD take less than 1 ms.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/flow.rs]
+- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
 
 Definite-assignment analysis of one function body SHOULD take less than
 0.5 ms.
@@ -177,7 +177,7 @@ Definite-assignment analysis of one function body SHOULD take less than
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/flow.rs]
+- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
 
 Liveness analysis of one function body SHOULD take less than 0.5 ms.
 
@@ -187,7 +187,7 @@ Liveness analysis of one function body SHOULD take less than 0.5 ms.
 - status: approved
 - revised: 2026-12-22
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/flow.rs]
+- tests: [crates/tools/vlie-bench/src/bench/flow.rs]
 
 Reachability analysis of one function body SHOULD take less than 0.1 ms.
 
@@ -197,9 +197,9 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-infer/src/refinements/tests.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-infer-tests/tests/restored/refinements.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Smart casts and local nullability narrowing MUST be computed during type
 inference, not by the CFG analyses.
@@ -210,8 +210,8 @@ inference, not by the CFG analyses.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Flow diagnostics MUST be computed for each function body independently
 of every other body in the file.
@@ -222,7 +222,7 @@ of every other body in the file.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs]
 
 Definite-assignment analysis MUST treat every function parameter as
 definitely assigned at the function's entry.
@@ -233,8 +233,8 @@ definitely assigned at the function's entry.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin flow analysis MUST analyze every catch block and finally block of
 a try expression from the state before the try met with every state
@@ -252,8 +252,8 @@ from calls inside the try misses the first and reports the second.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analyzer MUST classify a type as a checked exception exactly when it
 is a subtype of `java.lang.Throwable` and of neither
@@ -265,8 +265,8 @@ is a subtype of `java.lang.Throwable` and of neither
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When `java.lang.Throwable` does not resolve, the analyzer MUST NOT
 report any checked-exception diagnostic.
@@ -290,8 +290,8 @@ memoization.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The dataflow worklist MUST terminate on every function body, merging
 states at join points so the number of tracked states stays bounded.
@@ -302,7 +302,7 @@ states at join points so the number of tracked states stays bounded.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java,
   tests/diagnostics/java/21-definite-assignment-and-finality,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_jump.kt,
@@ -321,7 +321,7 @@ analyze their successors, so later diagnostics still surface.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs]
 
 The flow analyzer MUST report every flow finding in a function body, not
 stop at the first.
@@ -332,8 +332,8 @@ stop at the first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The analyzer MUST NOT report Kotlin unreachable code as an error, since
 kotlinc treats `UNREACHABLE_CODE` as a warning while javac treats an
@@ -361,8 +361,8 @@ error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Checked-exception diagnostics MUST match each thrown type against the
 declared type of each catch clause.
@@ -373,7 +373,7 @@ declared type of each catch clause.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/crate_layering.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/crate_layering.rs]
 
 Type inference MUST NOT depend on the diagnostic graph of `vlie-cfg`.
 Inference MAY construct and read its own control-flow graph.
@@ -384,10 +384,10 @@ Inference MAY construct and read its own control-flow graph.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-hir/src/flow/tests.rs,
-  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  crates/frontend/vlie-hir/src/flow/tests.rs,
+  tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every Java or Kotlin body MUST materialize as a basic-block control-flow
 graph with a single entry and a single exit.
@@ -398,13 +398,13 @@ graph with a single entry and a single exit.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-hir/src/flow/tests.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  crates/frontend/vlie-hir/src/flow/tests.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_elvis_null_only.kt,
-  crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The control-flow graph MUST give `if`, loops, `break`, `continue`,
 `return`, `throw`, and `try`, `catch`, and `finally` their correct
@@ -419,8 +419,8 @@ routes by duplicating cleanup for normal and abrupt exits.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-cfg/tests/it/liveness.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-cfg-tests/tests/it/liveness.rs,
   tests/diagnostics/java/50-unused-code,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings]
 
@@ -433,8 +433,8 @@ Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Editing one function body MUST recompute only that function's
 control-flow graph.
@@ -445,8 +445,8 @@ control-flow graph.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/liveness.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/liveness.rs,
+  tests/crates/vlie-testsuite/tests/disabled_checks.rs]
 
 The project configuration MUST be able to disable the unused-variable
 and unreachable-code warnings and override their severity per code.
@@ -457,8 +457,8 @@ and unreachable-code warnings and override their severity per code.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A `catch` clause missing its exception type MUST be wired into the
 control-flow graph the same way as a well-typed one.
@@ -469,8 +469,8 @@ control-flow graph the same way as a well-typed one.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A failure in one function's, variable's, or analysis's flow computation
 MUST NOT stop flow diagnostics for the others.
@@ -481,8 +481,8 @@ MUST NOT stop flow diagnostics for the others.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/it/cfg.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-cfg-tests/tests/it/cfg.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/layers/flow/java/StagedJumps.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/YieldRunsFinallyIsClean.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/AssignedAcrossFinallyJumpTargets.java]

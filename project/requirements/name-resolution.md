@@ -12,8 +12,8 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 When a field or method is not declared on the receiver's own class,
 lookup MUST search the receiver's parameterized supertypes, superclass
@@ -25,8 +25,8 @@ first and then interfaces, recursively.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 A same-named member of the wrong arity, or a lone arity match whose
 parameters the arguments do not fit, on the receiver's own class MUST
@@ -38,7 +38,7 @@ NOT shadow an inherited overload that genuinely matches the call.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A simple type name written inside a nested class MUST resolve against
 that class's own nested types, then each lexically enclosing class's
@@ -52,7 +52,7 @@ nested types working outward, before import and package resolution (JLS
 - revised: 2026-12-06
 - verification: behavioural
 - elaborates: REQ-2320
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A Java method call MUST select only among the methods its receiver type
 declares or inherits that the call can access, because javac 25 accepts
@@ -68,7 +68,7 @@ that reaches an interface's static method only through a subtype (JLS
 - revised: 2026-12-06
 - verification: behavioural
 - elaborates: REQ-2324
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A simple type name in a Java class MUST resolve to a member type the
 class inherits only when the class's own code can access that member
@@ -82,7 +82,7 @@ member type of the name is private or package-private in another package
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/resolve/tests.rs,
+- tests: [crates/frontend/vlie-resolve/src/resolve/tests.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
@@ -97,7 +97,7 @@ classes MUST exclude instance fields and methods.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When only a function body in a file changes, the file's
 `file_import_map` MUST NOT be recomputed.
@@ -108,7 +108,7 @@ When only a function body in a file changes, the file's
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Java named import's path matches more than one type, the resolver
 MUST NOT report an ambiguity diagnostic at the import, and binds the
@@ -120,7 +120,7 @@ import to the first match.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every Java file MUST import `java.lang.*` implicitly, searched after the
 file's explicit star imports.
@@ -131,7 +131,7 @@ file's explicit star imports.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Every Kotlin and Kotlin script file MUST import, implicitly and after
 its explicit star imports, `kotlin.*`, `kotlin.collections.*`,
@@ -147,7 +147,7 @@ declarations are available.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an implicit import or a static-star import names a source that does
 not resolve, the resolver MUST NOT report a diagnostic.
@@ -158,9 +158,9 @@ not resolve, the resolver MUST NOT report a diagnostic.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/it/name_lookup.rs,
-  crates/vlie-resolve/tests/scope_lookup.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-resolve-tests/tests/it/name_lookup.rs,
+  tests/crates/vlie-resolve-tests/tests/scope_lookup.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Resolution of a simple name in a function body MUST search, from highest
 to lowest priority, locals and parameters, Kotlin implicit receivers,
@@ -173,7 +173,7 @@ imports and implicit imports.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The implicit-receiver step of simple-name resolution MUST run only for a
 Kotlin file and only for a lookup outside the type namespace.
@@ -184,7 +184,7 @@ Kotlin file and only for a lookup outside the type namespace.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Simple-name resolution MUST return the candidates of the first scope
 step that yields a candidate in the requested namespace, never combining
@@ -196,7 +196,7 @@ candidates across steps.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When every candidate a scope step finds lies outside the requested
 namespace, simple-name resolution MUST continue to the next scope step.
@@ -207,7 +207,7 @@ namespace, simple-name resolution MUST continue to the next scope step.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When several static-import-on-demand declarations each supply methods of
 the invoked name, resolution MUST return the methods from all of them as
@@ -219,7 +219,7 @@ one candidate set.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A named import of a member, `import a.b.C.member`, MUST bring every
 member of `C` named `member` into scope.
@@ -230,9 +230,9 @@ member of `C` named `member` into scope.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
-  crates/vlie-infer/src/lib.rs,
-  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_queries.rs,
+  crates/infer/vlie-infer/src/lib.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfIterableExtremaIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_dependency_module_import.kt,
@@ -249,7 +249,7 @@ member of `C` named `member` into scope.
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_platform_only_function.kt,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_hidden-callable-source-extrema.kt,
   tests/pipeline/kotlin/03-declarations/Lambda.kt,
-  tests/it/kotlin_source_sets.rs]
+  tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs]
 
 Kotlin named, star and implicit imports, and a file's own package, MUST
 make every visible overload of a compiled or source top-level function
@@ -272,7 +272,7 @@ additional Kotlin callables.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The package-member lookup for Kotlin top-level declarations MUST NOT
 return a static member of a classpath class that is not a Kotlin file
@@ -284,7 +284,7 @@ facade.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A simple type name written inside a class MUST resolve against the
 enclosing class scopes, innermost outward, before the compilation unit's
@@ -300,7 +300,7 @@ imports and package.
   [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_qualified_permits_entry_negative.java,
   tests/diagnostics/java/07-context-and-receivers/NonStaticReferenceFromStaticContext_type_variable_before_member.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_member_in_permits.java,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 In Java, a class's `extends`, `implements`, and `permits` clauses MUST
 exclude its own member types from simple-name lookup and search
@@ -315,7 +315,7 @@ member types (JLS 6.3, 8.1.4).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 In a qualified class instance creation `outer.new Inner()`, the name
 `Inner` MUST resolve only as a member type of the compile-time type of
@@ -327,8 +327,8 @@ In a qualified class instance creation `outer.new Inner()`, the name
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/it/name_lookup.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-resolve-tests/tests/it/name_lookup.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 When the same name is visible from several scope layers at a position,
 the completion candidate list MUST contain only the occurrence from the
@@ -340,7 +340,7 @@ highest-priority layer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a completion request carries a name prefix, the visible-names query
 MUST return only candidates whose names start with that prefix.
@@ -351,9 +351,9 @@ MUST return only candidates whose names start with that prefix.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/it/member_closure_erasure.rs,
+- tests: [tests/crates/vlie-resolve-tests/tests/it/member_closure_erasure.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 A member found at a shallower level of a type's supertype closure MUST
 keep every same-shape member at a deeper level out of the candidate set.
@@ -366,7 +366,7 @@ keep every same-shape member at a deeper level out of the candidate set.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-overrides-kotlin-generic-nullability.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 The source item-tree walk and the bytecode stub walk MUST compute the
 same parameter erasure key for the same declared parameter, keying a
@@ -383,7 +383,7 @@ name.
   [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_implicit_receiver_extension_order.kt,
   tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
-  crates/vlie-testsuite/tests/layers.rs]
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin implicit receivers MUST be searched from the innermost outward,
 with a member extension function's extension receiver before its
@@ -397,11 +397,11 @@ receiver outward and before a top-level declaration.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/DslMarkerHidesDispatchReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_hides_outer_receiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_in_nested_literals.kt,
-  crates/vlie-resolve/src/receivers.rs]
+  crates/frontend/vlie-resolve/src/receivers.rs]
 
 When an inner implicit receiver's type carries a `@DslMarker`
 annotation, resolution MUST hide every outer implicit receiver whose
@@ -416,7 +416,7 @@ member extension from it. `this@label` still names the receiver.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When an annotation class on a receiver type is absent from the workspace
 index, the DSL-marker restriction MUST ignore that annotation.
@@ -427,10 +427,10 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests.rs,
-  crates/vlie-resolve/src/import_map.rs,
-  crates/vlie-service/src/access.rs,
-  crates/vlie-service/src/completion/members.rs]
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
+  crates/frontend/vlie-resolve/src/import_map.rs,
+  tests/crates/vlie-service-tests/tests/core/access_tests.rs,
+  crates/ide/vlie-ide-completion/src/completion/members.rs]
 
 Resolution MUST drop a candidate that is not visible from the
 referencing file: a private top-level declaration outside its file, a
@@ -443,7 +443,7 @@ outside its package.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Resolution MUST treat a protected candidate as visible from every source
 root, leaving the subclass check to type inference.
@@ -470,7 +470,7 @@ diagnostic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 An inaccessible type at the leading segment of a dotted name MUST NOT be
 reported more than once.
@@ -481,7 +481,7 @@ reported more than once.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Kotlin file accesses an invisible field or member, the analyzer
 MUST report the Kotlin code `KInvisibleReference`, not the Java
@@ -493,7 +493,7 @@ MUST report the Kotlin code `KInvisibleReference`, not the Java
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 In a file with no `package` declaration, a simple type name MUST resolve
 to another top-level type of the default package.
@@ -504,8 +504,8 @@ to another top-level type of the default package.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-resolve/tests/it/name_lookup.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-resolve-tests/tests/it/name_lookup.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST NOT panic; an unresolved name yields an empty
 candidate list, `ImportTarget::Unresolved` or `ResolvedName::Error`.
@@ -516,7 +516,7 @@ candidate list, `ImportTarget::Unresolved` or `ResolvedName::Error`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A name-resolution type SHOULD NOT store a `&'db dyn Db` reference in a
 struct field.
@@ -527,7 +527,7 @@ struct field.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The `vlie-hir` crate MUST NOT depend on the `vlie-resolve` crate.
 
@@ -537,7 +537,7 @@ The `vlie-hir` crate MUST NOT depend on the `vlie-resolve` crate.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The loop variable of a Java for-each loop or a Kotlin `for` loop,
 including every destructured component, MUST belong to the loop's `For`
@@ -549,7 +549,7 @@ scope and not to the enclosing scope.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A binding declared in the init clause of a classic Java
 `for (init; cond; update)` loop MUST remain in scope for the loop's
@@ -561,13 +561,13 @@ condition, update and body.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_in_members_of_a_nested_class.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_of_the_innermost_lambda.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_parameter.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target_is_the_outer_one.kt,
   tests/layers/types/kotlin/ImplicitIt.kt,
-  crates/vlie-service/src/hover/tests.rs]
+  crates/ide/vlie-ide-view/src/hover/tests.rs]
 
 The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin
 anonymous function and a Kotlin local function MUST belong to that
@@ -579,7 +579,7 @@ construct's `Lambda` scope and not to the enclosing scope.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 The name of a Kotlin local function MUST belong to the enclosing scope,
 visible to sibling statements.
@@ -590,8 +590,8 @@ visible to sibling statements.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/completion/tests.rs,
-  crates/vlie-service/src/completion/unlowered/chain.rs,
+- tests: [crates/frontend/vlie-resolve/src/completion/tests.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_non_exhaustive_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java,
@@ -606,7 +606,7 @@ visible only where its type check is statically known to be true.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a path segment resolves to a local, member or extension value, path
 resolution MUST hand the remaining segments to type inference with the
@@ -618,13 +618,13 @@ resolved prefix.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
+- tests: [crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_from_friends_ancestor.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_through_refined_friend.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_internal_across_compilations.kt,
-  crates/vlie-salsa/src/kotlinc_options.rs]
+  crates/base/vlie-salsa/src/kotlinc_options.rs]
 
 A Kotlin `internal` declaration MUST be visible in its compilation, in
 source sets that refine it, and from a compilation that names it as a
@@ -643,10 +643,10 @@ boundary.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs,
-  crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs,
+- tests: [tests/crates/vlie-tests/tests/it/multiplatform.rs, crates/base/vlie-salsa/src/declaring.rs,
+  crates/base/vlie-salsa/src/refinement.rs, crates/frontend/vlie-def-model/src/actuals.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
-  crates/vlie-service/src/multiplatform_tests.rs]
+  crates/ide/vlie-service/src/multiplatform_tests.rs]
 
 A declaration in a Kotlin multiplatform source set MUST have one
 identity in every compilation that refines the source set. A compilation
@@ -665,7 +665,7 @@ second identity makes an import of a common class ambiguous with itself.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 A member that a Java class inherits from a generic local or anonymous
 class MUST have its type with the type arguments of the class's
@@ -680,8 +680,8 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-infer/src/lib.rs,
-  crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/infer/vlie-infer/src/lib.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryOverloadIsClean.kt,
@@ -733,13 +733,13 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/11-call-application/RecursionInInline_property-not-invoked.kt,
   tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
-  crates/vlie-infer/tests/it/kotlin_constructors.rs,
-  crates/vlie-infer/tests/it/kotlin_multifile_overload.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,
-  crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
+  tests/crates/vlie-infer-tests/tests/it/kotlin_constructors.rs,
+  tests/crates/vlie-infer-tests/tests/it/kotlin_multifile_overload.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs,
+  tests/crates/vlie-testsuite/tests/it/nullable_java_generic_call_chain.rs,
   tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt,
-  crates/vlie-infer/tests/it/java_kotlin_overload.rs]
+  tests/crates/vlie-infer-tests/tests/it/java_kotlin_overload.rs]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that
@@ -785,9 +785,9 @@ language of the file being resolved, Java or Kotlin.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-resolve/src/resolve/tests.rs,
-  crates/vlie-service/src/completion.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
+  crates/frontend/vlie-resolve/src/resolve/tests.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs]
 
 Name resolution MUST list every name visible at a given scope position,
 with the highest-priority layer winning for a repeated name.
@@ -798,10 +798,10 @@ with the highest-priority layer winning for a repeated name.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_name_in_member_delegate.kt,
-  crates/vlie-hir/src/tests.rs, crates/vlie-hir/src/scope_index.rs,
-  crates/vlie-analysis/src/incremental_property.rs]
+  crates/frontend/vlie-hir/src/tests.rs, crates/frontend/vlie-hir-def/src/scope_index.rs,
+  tests/crates/vlie-analysis-tests/tests/incremental_property.rs]
 
 Name resolution MUST read a scope index against the same function body
 that minted it.
@@ -812,7 +812,7 @@ that minted it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 Simple-name resolution MUST NOT depend on an inferred type.
 
@@ -822,7 +822,7 @@ Simple-name resolution MUST NOT depend on an inferred type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
 When a Kotlin field or type name is reachable from several star imports,
 resolution MUST return the candidate of the first star import in search
@@ -860,8 +860,8 @@ imports.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/cursor_token_tests.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/cursor_token_tests.rs]
 
 When the cursor is inside a string literal, a text block, a character
 literal, a line comment, or a non-doc block comment, completion MUST
@@ -878,7 +878,7 @@ code, and showing completion popups obscures what the user is typing.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 When the cursor follows `@` at the start of a line in a doc comment,
 completion MUST offer the standard Javadoc block tags.
@@ -895,7 +895,7 @@ code identifiers instead.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 When the cursor is at the start of a statement, completion MUST include
 every statement keyword matching the typed prefix in the returned list,
@@ -913,7 +913,7 @@ capping them behind classpath types omits the most common completions.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 When the cursor follows `@` in a position where an annotation can
 appear, completion MUST offer annotation types from the classpath and
@@ -932,8 +932,8 @@ project source files.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/types_tests.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/types_tests.rs]
 
 When the cursor follows a type name and `.`, or `new` followed by a
 qualified type name and `.`, completion MUST offer the member types of
@@ -951,7 +951,7 @@ the owner's accessible member types.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 Completion MUST NOT offer a class's static initializer, `<clinit>`, as a
 member.
@@ -967,7 +967,7 @@ as a completion item is always invalid.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 When the receiver of a member access has an array type, completion MUST
 offer the array's members, `length`, `clone()`, and the members of
@@ -984,8 +984,8 @@ type suggests calls that do not compile.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/unclosed_tests.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/unclosed_tests.rs]
 
 Completion of a plain name MUST offer every local variable whose
 declaration ends before the cursor and whose scope holds the cursor.
@@ -1010,8 +1010,8 @@ name the user intends to reference next.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/unlowered.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered.rs]
 
 In a member access, safe access, or method reference position,
 completion MUST return no item when the receiver expression is missing
@@ -1029,7 +1029,7 @@ suggestions.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 Completion after `@` MUST offer every accessible annotation type whose
 name matches the typed prefix, regardless of how many other types the
@@ -1047,8 +1047,8 @@ types.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs]
 
 The import fix and completion MUST offer an accessible member type, such
 as `JsonFormat.Feature`, as an import candidate for its simple name.
@@ -1065,7 +1065,7 @@ the same simple name.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes/tests.rs]
 
 The import fix MUST offer only types on the classpath of the compilation
 the file belongs to.
@@ -1081,7 +1081,7 @@ does not compile.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 Completion in a type position MUST offer the member types that enclosing
 classes declare or inherit.
@@ -1120,10 +1120,10 @@ name to a different declaration than kotlinc does.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/semantic/kotlin/resolution.rs,
-  crates/vlie-def/src/type_aliases/tests.rs,
-  crates/vlie-resolve/tests/it/hierarchy.rs,
-  crates/vlie-resolve/tests/it/type_aliases.rs,
+- tests: [crates/analysis/vlie-analysis-kotlin/src/semantic/resolution.rs,
+  crates/frontend/vlie-def-kotlin/src/type_aliases/tests.rs,
+  tests/crates/vlie-resolve-tests/tests/it/hierarchy.rs,
+  tests/crates/vlie-resolve-tests/tests/it/type_aliases.rs,
   tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasLexicalShadowingIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,

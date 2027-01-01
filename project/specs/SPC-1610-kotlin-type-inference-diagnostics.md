@@ -172,7 +172,7 @@ constraint solver for these builder shapes.
 
 Every descriptor in this theme has severity `Error`, is emitted by
 `vlie-infer`, and carries `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor                                | Level | Counterpart                                                                                                                     | Stage     | Status   |
 | -------- | ----------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------- | --------- | -------- |
@@ -196,7 +196,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 ### K10001 RecursionInImplicitTypes
 
 - Trigger: `implicit_return_type_diagnostics`
-  (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied
+  (`crates/infer/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied
   function with an omitted return type whose `fn_inferred_return_type`
   is `None`, because the function reaches its own implicit return type,
   by calling itself or through a cycle of other implicit-return
@@ -271,7 +271,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
     initializer in a local or anonymous class can report K21001.
 - Message:
   `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR
+- Emission: inference (`crates/infer/vlie-infer/src/lib.rs`); FIR
   `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM`
   (`FirRecursiveProblemChecker`) for functions, and
   `RECURSION_IN_IMPLICIT_TYPES` for delegated properties.
@@ -293,13 +293,13 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   (SPC-0710). (REQ-6052)
 - Message:
   `"Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR
+- Emission: inference (`crates/infer/vlie-infer/src/lib.rs`); FIR
   `IMPLICIT_NOTHING_RETURN_TYPE`.
 
 ### K10003 NoInformationForTypeParameter
 
 - Trigger: `resolve_generic_method`
-  (`crates/vlie-infer/src/walk/call.rs`) finds a type parameter with
+  (`crates/infer/vlie-infer-java-call/src/call.rs`) finds a type parameter with
   `sol.informed[i] == false` (no information from call arguments or the
   expected return type) and no expected-type frame
   (`ctx.current_expected.is_none`). When a nested call completes in
@@ -326,9 +326,9 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   check `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); deferred
+- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`); deferred
   diagnostics emit in expression-ID order from `InferenceContext::fixup`
-  (`crates/vlie-infer/src/context.rs`) after recording partial nested
+  (`crates/infer/vlie-infer-ctx/src/lib.rs`) after recording partial nested
   instantiations. FIR `CANNOT_INFER_PARAMETER_TYPE`.
 
 ### K10004 IncompatibleInferenceBounds
@@ -337,7 +337,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   `sol.inconsistent == true` with `sol.violates_declared_bound == false`
   (conflicting constraints from the call's arguments or target, or an
   occurs-check failure), and `report_inference_failure`
-  (`crates/vlie-infer/src/walk/call.rs`) emits `K10004` at the call
+  (`crates/infer/vlie-infer-java-call/src/call.rs`) emits `K10004` at the call
   range, which for a safe call holds its receiver. Skipped when an
   argument that is not joined into the enclosing solve is itself a
   generic call without written type arguments, as `list("a")` in
@@ -353,9 +353,9 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   (REQ-6054)
 - Message:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
-  `crates/vlie-infer/src/walk/solve.rs` and
-  `crates/vlie-infer/src/infer/kotlin.rs`); FIR `INFERENCE_ERROR`,
+- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`, solved in
+  `crates/infer/vlie-infer-solve/src/lib.rs` and
+  `crates/infer/vlie-infer-solver-kt/src/lib.rs`); FIR `INFERENCE_ERROR`,
   `NEW_INFERENCE_ERROR`.
 
 ### K10005 InferredTypeViolatesBounds
@@ -377,17 +377,17 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   satisfy the bound (SPC-0530, SPC-0570).
 - Message:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
-  `crates/vlie-infer/src/walk/solve.rs`,
-  `crates/vlie-infer/src/infer/kotlin.rs`,
-  `crates/vlie-infer/src/infer/kotlin/bounds_check.rs`, and
-  `crates/vlie-infer/src/infer/kotlin/capture/mod.rs`); FIR
+- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`, solved in
+  `crates/infer/vlie-infer-solve/src/lib.rs`,
+  `crates/infer/vlie-infer-solver-kt/src/lib.rs`,
+  `crates/infer/vlie-infer-solver-kt/src/bounds_check.rs`, and
+  `crates/infer/vlie-infer-solver-kt/src/capture/mod.rs`); FIR
   `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
 ### K10006 CannotInferParameterType
 
 - Trigger: `report_unresolved_deferred_params`
-  (`crates/vlie-infer/src/walk/entry.rs`) inspects each parameter of a
+  (`crates/infer/vlie-infer/src/entry.rs`) inspects each parameter of a
   Kotlin deferred lambda (case C of `schedule_lambda`: no declared
   parameter type and no expected function or SAM type) after Phase 2
   passes and reports when `ctx.table.is_wholly_unconstrained` holds for
@@ -412,7 +412,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   `lower_kt_lambda_param`/`lower_kt_lambda_expr`. (REQ-6056)
 - Message:
   `"Cannot infer a type for parameter '{0}'. Declare it explicitly."`
-- Emission: inference (`crates/vlie-infer/src/walk/entry.rs`); FIR
+- Emission: inference (`crates/infer/vlie-infer/src/entry.rs`); FIR
   `CANNOT_INFER_PARAMETER_TYPE`, `CANNOT_INFER_VALUE_PARAMETER_TYPE`.
 
 ### Builder inference legacy identities

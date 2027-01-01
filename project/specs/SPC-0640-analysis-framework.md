@@ -28,10 +28,10 @@ states:
 
 | Aspect                                                                                                      | State                                                                                                             | Owning crates / modules                                                                                               |
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/vlie-parser/src/analysis/`                                                                                    |
-| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                                     |
-| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/vlie-analysis/src/hir.rs`, `crates/vlie-hir/src/walk.rs`                                                      |
-| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/vlie-analysis/src/{composition,driver,suppression,compilation,class_files,external}.rs`, `driver/schedule.rs` |
+| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/syntax/vlie-syntax/src/analysis/`                                                                                    |
+| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/analysis/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                                     |
+| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/analysis/vlie-analysis/src/hir.rs`, `crates/frontend/vlie-hir-def/src/walk.rs`                                                      |
+| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/analysis/vlie-analysis/src/{composition,driver}.rs`, `crates/analysis/vlie-analysis/src/driver/schedule.rs`, `crates/analysis/vlie-analysis-nav/src/suppression.rs`, `crates/analysis/vlie-analysis-jpms/src/{compilation,class_files,external}.rs` |
 
 ## Scope
 
@@ -79,7 +79,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -144,17 +144,18 @@ package-independent descriptor catalog (see `SPC-0630`).
 | Semantic analysis | CST (`descendants`)                                              | `SemanticCheck`            | `SemanticVisitor`                        | `SemanticContext`                                     | `vlie-analysis` (`semantic_diagnostics`, `lru = 128`)                          |
 | HIR analysis      | HIR (`walk_body` explicit `WalkStep::{Enter, Exit}` stack)       | `HirCheck`, `HirFileCheck` | `HirVisitor` (per body), none (per file) | `HirContext` (per body), `SemanticContext` (per file) | `vlie-analysis` (`hir_diagnostics`, `lru = 128`)                               |
 
-- **Syntax analysis (`crates/vlie-parser/src/analysis/`)**:
-  `walk_iterative` (`crates/vlie-parser/src/analysis/mod.rs`) walks the
+- **Syntax analysis (`crates/syntax/vlie-syntax/src/analysis/`)**:
+  `walk_iterative` (`crates/syntax/vlie-syntax/src/analysis/mod.rs`) walks the
   CST with an explicit
   `WalkEvent::{Enter(SyntaxNode), Exit(TraversalFrame)}` stack (matching
   `SPC-0480`), dispatching by `interested_kinds` to `SyntaxCheck::visit`
   / `visit_with_context` and skipping configurable checks disabled via
   their declared `codes`. `REQ-2913` is enforced at compile time:
-  `crates/vlie-parser/Cargo.toml` depends only on `vlie-common` and
-  `vlie-salsa` (no resolution, declaration, HIR, or inference crates)
-  and `SyntaxCheck::visit`/`visit_with_context` receive no `&dyn Db`.
-- **Semantic analysis (`crates/vlie-analysis/src/semantic.rs`)**:
+  `crates/syntax/vlie-parser/Cargo.toml` depends only on `crates/base/`
+  and `crates/syntax/` crates (no resolution, declaration, HIR, or
+  inference crates) and `SyntaxCheck::visit`/`visit_with_context`
+  receive no `&dyn Db`.
+- **Semantic analysis (`crates/analysis/vlie-analysis/src/semantic.rs`)**:
   Instantiates per-language `builtin_semantic_checks(language)` visitors
   (`java::checks` / `kotlin::checks`). Every registered Kotlin semantic
   diagnostic code has one check owner, verified by
@@ -193,13 +194,13 @@ package-independent descriptor catalog (see `SPC-0630`).
   body edit (defeating the `ItemTree` invalidation firewall in
   `SPC-0120`) and exposes declaration checks to inference error
   cascades. `SemanticContext` has no accessor for inference results, and
-  no file under `crates/vlie-analysis/src/semantic.rs` or
-  `crates/vlie-analysis/src/semantic/` calls `inference` or
+  no file under `crates/analysis/vlie-analysis/src/semantic.rs` or
+  `crates/analysis/vlie-analysis-java-decl/src/` calls `inference` or
   `infer_body`; the static test
-  `crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs`
+  `tests/crates/vlie-testsuite/tests/it/semantic_tier_reads_no_inference.rs`
   fails when one does. A rule that needs an inferred type or a body's
   call and name resolutions is a HIR-tier check.
-- **HIR analysis (`crates/vlie-analysis/src/hir.rs`)**: Enumerates
+- **HIR analysis (`crates/analysis/vlie-analysis/src/hir.rs`)**: Enumerates
   `vlie_hir::file_functions(db, file)` and `file_field_initializers`,
   forwards `bwsm.source_map.diagnostics`, and runs two kinds of check,
   each gated by the codes it reports. A per-body `HirCheck`
@@ -224,7 +225,7 @@ package-independent descriptor catalog (see `SPC-0630`).
   enclosing receivers read once per body), and
   `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
   file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
-  `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
+  `crates/analysis/vlie-analysis-java-hir/src/java/` and `hir/kotlin/`) runs once per
   file with the `SemanticContext` for the declarations it reads and
   calls `vlie_infer::inference` itself; it carries the rules that
   aggregate across bodies or report a file's first use of a feature: the
@@ -261,8 +262,8 @@ per-rule queries) dominates the pass.
 stack), `semantic_diagnostics` (Rowan `descendants` cursor), and
 `hir_diagnostics` (`walk_body` explicit `WalkStep` stack) are
 non-recursive, as are expression typing
-(`crates/vlie-infer/src/walk/drive.rs`) and import-map construction
-(`crates/vlie-resolve/src/import_map.rs`). The Java checked-exception
+(`crates/infer/vlie-infer/src/drive.rs`) and import-map construction
+(`crates/frontend/vlie-resolve/src/import_map.rs`). The Java checked-exception
 diagnostic walk inside inference uses a task stack for HIR traversal and
 for handler, catch, and lambda scopes, and its collection of each `try`
 body's thrown set uses another (`SPC-0650`). The jump-diagnostics walker
@@ -301,7 +302,7 @@ a check that reports any code configuration can't turn off.
 
 ### Non-recursive HIR traversal
 
-`vlie_hir::walk_body` (`crates/vlie-hir/src/walk.rs`) drives an explicit
+`vlie_hir::walk_body` (`crates/frontend/vlie-hir-def/src/walk.rs`) drives an explicit
 stack of `WalkStep::Enter(HirNode)` and `WalkStep::Exit(HirNode)` over
 `HirNode::{Expr, Stmt}`:
 
@@ -331,7 +332,7 @@ flowchart LR
 ```
 
 - **`all_diagnostics(db, file)`
-  (`crates/vlie-analysis/src/composition.rs`)**: Composes the
+  (`crates/analysis/vlie-analysis/src/composition.rs`)**: Composes the
   independently memoized stage queries outside Salsa. It combines all
   seven stage diagnostic streams plus `external::file_diagnostics`,
   skips source-path-only files, trims ranges, applies javac parser-error
@@ -348,7 +349,7 @@ flowchart LR
   `@Deprecated`/`@deprecated`, `// noinspection`, same-line markers,
   Checkstyle ranges, and XML `tools:ignore`), and sorts results by
   source range.
-- **Batch driver (`crates/vlie-analysis/src/driver.rs`,
+- **Batch driver (`crates/analysis/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and
   `Session::diagnostics`), `diagnostics_for_streaming` and

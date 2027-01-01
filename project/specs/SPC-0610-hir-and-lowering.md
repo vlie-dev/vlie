@@ -53,10 +53,10 @@ states:
 
 | Aspect                                                                                                                                                                                 | State           | Owning crates / modules                                                                           |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------- |
-| Overall                                                                                                                                                                                | **Implemented** | `crates/vlie-hir`                                                                                 |
-| Shared arena HIR, `BodySourceMap`, `BodyScopes`, `InferenceResult`                                                                                                                     | Implemented     | `crates/vlie-hir/src/{lib,expr,stmt,pat,binding,def_id,scopes,source_map,inference,walk,flow}.rs` |
-| Java lowering (statements, expressions, patterns, JLS 6.3.1–6.3.3 scopes, switch, TWR, inner/local/anonymous classes, fields, enum constants, default constructors, annotation bodies) | Implemented     | `crates/vlie-hir/src/lower/lower_java/`, `crates/vlie-hir/src/local_anon_lookup.rs`               |
-| Kotlin lowering (expressions, statements, destructuring, `when`, `by` delegates, class initialization bodies)                                                                          | Implemented     | `crates/vlie-hir/src/lower/lower_kotlin/`, `crates/vlie-hir/src/lower/class_init.rs`              |
+| Overall                                                                                                                                                                                | **Implemented** | `crates/frontend/vlie-hir`                                                                                 |
+| Shared arena HIR, `BodySourceMap`, `BodyScopes`, `InferenceResult`                                                                                                                     | Implemented     | `crates/frontend/vlie-hir-def/src/{lib,expr,stmt,pat,binding,def_id,scopes,source_map,walk}.rs`, `crates/frontend/vlie-hir/src/{lib,inference,flow}.rs` |
+| Java lowering (statements, expressions, patterns, JLS 6.3.1–6.3.3 scopes, switch, TWR, inner/local/anonymous classes, fields, enum constants, default constructors, annotation bodies) | Implemented     | `crates/frontend/vlie-hir-lower-java/src/lower/lower_java/`, `crates/frontend/vlie-hir/src/local_anon_lookup.rs`               |
+| Kotlin lowering (expressions, statements, destructuring, `when`, `by` delegates, class initialization bodies)                                                                          | Implemented     | `crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/`, `crates/frontend/vlie-hir-lower-kotlin/src/lower/class_init.rs`              |
 
 ## Scope
 
@@ -84,8 +84,8 @@ constructors, annotation element values, anonymous and local class
 members, Kotlin class initialization sequences, and Kotlin property
 accessors—while declaration structure belongs to `vlie-def`. `vlie-hir`
 also defines `BodySourceMap`, `BodyScopes` (defined in
-`crates/vlie-hir/src/scopes.rs` and re-exported by
-`crates/vlie-resolve/src/scopes.rs` to keep the crate dependency
+`crates/frontend/vlie-hir-def/src/scopes.rs` and re-exported by
+`crates/frontend/vlie-resolve/src/scopes.rs` to keep the crate dependency
 strictly one-way from `vlie-resolve` to `vlie-hir`, `REQ-2539`),
 `DefId`/`MemberId`, the non-recursive traversal primitives (`walk.rs`),
 local and anonymous class signature lookup (`local_anon_lookup.rs`), and
@@ -99,7 +99,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -174,7 +174,7 @@ infeasible context-free `finally` routes.
 
 ### Source Kotlin contracts
 
-`crates/vlie-hir/src/contracts.rs` extracts normalized
+`crates/frontend/vlie-hir/src/contracts.rs` extracts normalized
 `vlie_def::ContractEffect`s from the leading `contract { ... }` block of
 a source Kotlin block-body function or property getter without requiring
 a full parse for files that cannot contain a contract.
@@ -251,8 +251,8 @@ declaration and type-use annotations resolve in the owning file
 ### Salsa queries and `FunctionLoc` addressing
 
 The principal body, anchor, contract, and flow queries in
-`crates/vlie-hir/src/lib.rs`, `crates/vlie-hir/src/bodies.rs`,
-`crates/vlie-hir/src/contracts.rs`, and `crates/vlie-hir/src/flow.rs`
+`crates/frontend/vlie-hir/src/lib.rs`, `crates/frontend/vlie-hir/src/bodies.rs`,
+`crates/frontend/vlie-hir/src/contracts.rs`, and `crates/frontend/vlie-hir/src/flow.rs`
 are:
 
 ```rust
@@ -512,7 +512,7 @@ range (including `9223372036854775808`, which `kotlinc` rejects with
 `K00016` even under unary minus) to `i64::MAX` so no downstream check
 reads an overflowed literal as zero.
 
-Defined in `crates/vlie-hir/src/expr.rs`:
+Defined in `crates/frontend/vlie-hir-def/src/expr.rs`:
 
 | `Expr` variant                                                                                | Description                                                                                                                                                                                                                                                                                |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -571,7 +571,7 @@ distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
 
 ### Statements, patterns, bindings, and `DefId`
 
-- `Stmt<'db>` (`crates/vlie-hir/src/stmt.rs`):
+- `Stmt<'db>` (`crates/frontend/vlie-hir-def/src/stmt.rs`):
 - `Let { pat, type_ref, initializer, delegate, is_mutable }` —
   `delegate` holds Kotlin `by <expr>` property delegates (for both local
   `val x by d` properties and class-member `by` properties lowered in
@@ -591,11 +591,11 @@ distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
   `vlie-cfg` treats `delegate` as evaluating and definitely assigning
   the binding.
 - `Expr(ExprId<'db>)`.
-- `Pat<'db>` (`crates/vlie-hir/src/pat.rs`): `Missing`, `Wild`,
+- `Pat<'db>` (`crates/frontend/vlie-hir-def/src/pat.rs`): `Missing`, `Wild`,
   `Bind { binding, subpat }`, `Literal(ExprId)`,
   `TypeTest { type_ref, binding, negated }` (`negated` for Kotlin
   `!is T`), `Destructure { type_ref, fields }`, `Or(Box<[PatId]>)`.
-- Auxiliary records (`crates/vlie-hir/src/binding.rs`):
+- Auxiliary records (`crates/frontend/vlie-hir-def/src/binding.rs`):
 - `Binding { name, is_mutable, annotations }`
 - `Label { name }`
 - `MatchArm { pat, guard, body, falls_through }` — for Java colon-form
@@ -603,7 +603,7 @@ distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
   `falls_through` is `true` for every group except the last.
 - `CatchClause { binding, exception_types, body }`
 - `AnnotationRef { name, qualifier, arguments }`
-- `DefId<'db>` (`crates/vlie-hir/src/def_id.rs`): Plain struct deriving
+- `DefId<'db>` (`crates/frontend/vlie-hir-def/src/def_id.rs`): Plain struct deriving
   `Clone, PartialEq, Eq, Hash` (not `#[salsa::interned]`, because
   `DefKind<'db>` already wraps Salsa-interned handles `TypeId<'db>` and
   `FunctionLoc<'db>` or small keys `u32`/`u16`/`BindingId`, avoiding a
@@ -622,7 +622,7 @@ distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
 
 ### Source map (`BodySourceMap`)
 
-`CstPtr` (`crates/vlie-hir/src/source_map.rs`) holds an owned range and
+`CstPtr` (`crates/frontend/vlie-hir-def/src/source_map.rs`) holds an owned range and
 syntax kind. Its `kind`, `range_in_body`, `file_range`, and
 `node_in_file` accessors read the position and kind without exposing its
 fields. `node_in_file` resolves the pointer in the current file's CST in
@@ -744,7 +744,7 @@ range.
 
 ### Non-recursive HIR traversal (`walk.rs`)
 
-`crates/vlie-hir/src/walk.rs` provides `HirNode::{Expr, Stmt}`,
+`crates/frontend/vlie-hir-def/src/walk.rs` provides `HirNode::{Expr, Stmt}`,
 `each_child`, `each_pat_expr`, and `walk_body` so analyses traverse
 arbitrarily deep HIR trees (including pattern-embedded expressions)
 using an explicit worklist without risking stack overflow. `each_child`
@@ -756,7 +756,7 @@ walk visits each link of a chain once.
 ### Lowering driver and language lowering
 
 `lower::lower_function_body(db, func)`
-(`crates/vlie-hir/src/lower/entry.rs`) dispatches:
+(`crates/frontend/vlie-hir/src/lower/entry.rs`) dispatches:
 
 1. `func.inner_step(db)` -> `lower_inner_member` (anonymous/local class
    methods, fields, initializers, local default constructors).
@@ -781,7 +781,7 @@ and `function_declaration_node` paths all resolve IDs through the cached
 `declaration_ptrs` table (`declaration_node_in_file`).
 
 Lowering records lexical scopes in `BodyScopes`
-(`crates/vlie-hir/src/scopes.rs`, re-exported by `vlie-resolve::scopes`)
+(`crates/frontend/vlie-hir-def/src/scopes.rs`, re-exported by `vlie-resolve::scopes`)
 for functions, blocks, Java post-declaration regions
 (`ScopeKind::Declaration`), `for` loops, lambdas, `when` subjects,
 `catch` clauses, try-with-resources headers, and Java pattern scopes
@@ -790,7 +790,7 @@ resolved types, `ScopeData` stores unresolved `PatternIntroduction`
 rules evaluated downstream by `vlie-resolve`.
 
 `BodyScopes` is read-only once built and carries an index of its tree
-(`crates/vlie-hir/src/scope_index.rs`) that lowering builds with it,
+(`crates/frontend/vlie-hir-def/src/scope_index.rs`) that lowering builds with it,
 once every binding is lowered. One iterative depth-first walk from the
 parentless scopes numbers each scope as an interval holding exactly the
 intervals of the scopes it encloses, so a scope reparented during
@@ -1169,7 +1169,7 @@ Each Java anonymous class or Kotlin object literal receives a canonical
 
 ### `InferenceResult` side tables
 
-Defined in `crates/vlie-hir/src/inference.rs`:
+Defined in `crates/frontend/vlie-hir/src/inference.rs`:
 
 ```rust
 pub struct InferenceResult<'db> {
@@ -1186,7 +1186,7 @@ pub struct InferenceResult<'db> {
 Because `inference_cyclic` retains body results without an LRU
 (`REQ-1065`), `InferenceResult<'db>` stays compact (`<= 128` bytes
 inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
-`crates/vlie-hir/src/tests.rs`):
+`crates/frontend/vlie-hir/src/tests.rs`):
 
 - `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per
   slot) with trailing `None` entries trimmed and zero heap allocation
@@ -1257,8 +1257,8 @@ and survives arbitrarily deep nesting on a 2 MiB default thread stack
 (`REQ-9889`). `BodySourceMap::diagnostics` remains reserved for internal
 lowering diagnostics and is drained by
 `vlie_analysis::hir::hir_diagnostics`
-(`crates/vlie-analysis/src/hir.rs`, also read by
-`crates/vlie-corpus/src/corpus/check/hir.rs`). Jump-context checks
+(`crates/analysis/vlie-analysis/src/hir.rs`, also read by
+`crates/tools/vlie-corpus/src/corpus/check/hir.rs`). Jump-context checks
 (`J19001`–`J19005`, `K19001`–`K19002`), undefined labels (`J06002`),
 empty `when` (`K22004`), and valueless `yield` (`J01064`) live in
 `vlie-parser` syntax analysis to avoid duplicating CST checks, while
@@ -1271,11 +1271,11 @@ either rejected by syntax or semantic checks or fixed as a lowering bug.
 Lowering also walks the left spine of a left-associative operator chain
 iteratively. The parser builds `a + b + c` as `((a + b) + c)`, so a
 chain of `n` operands nests `n - 1` binary nodes down their first
-children. `left_spine` (`crates/vlie-hir/src/lower/util.rs`) collects
+children. `left_spine` (`crates/frontend/vlie-hir-def/src/lower/util.rs`) collects
 that spine, outermost first, for Java `BINARY_EXPR`
-(`crates/vlie-hir/src/lower/lower_java/driver/expr.rs`) and Kotlin
+(`crates/frontend/vlie-hir-lower-java/src/lower/lower_java/driver/expr.rs`) and Kotlin
 `KT_BINARY_EXPR`
-(`crates/vlie-hir/src/lower/lower_kotlin/driver/expr.rs`), so a chain of
+(`crates/frontend/vlie-hir-lower-kotlin/src/lower/lower_kotlin/driver/expr.rs`), so a chain of
 any length lowers in full (`REQ-9714`, `REQ-9889`) with the exact
 left-to-right arena allocation order: the innermost left operand, then
 each right operand before the `Expr::BinaryOp` node that joins it, with
@@ -1373,7 +1373,7 @@ recognized operator ends the spine and lowers as an ordinary operand, to
   declarations lower with `body_expr: None` (`REQ-2605`).
 - A declaration whose CST node cannot be located yields
   `empty_body_with_source_map` (`body_expr: None`).
-- `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index
+- `validate_body` (`crates/frontend/vlie-hir/src/lib.rs`) checks arena index
   bounds (`REQ-2601`) and that `Body::safe_selector` recognizes every
   `Expr::SafeCall`'s `call` (`REQ-2603`): an `Expr::Call` or
   `Expr::FieldAccess` on the same receiver, or the call named `invoke`
@@ -1382,6 +1382,6 @@ recognized operator ends the spine and lowers as an ordinary operand, to
   or another first argument is a violation; `lower_kt_safe_access_expr`
   always builds a `FieldAccess` on the receiver, so `a?.` with no member
   name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`;
-  corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`)
+  corpus checking (`crates/tools/vlie-corpus/src/corpus/check/hir.rs`)
   additionally verifies that `Expr::Missing` maps to a CST
   `SyntaxKind::ERROR` node.

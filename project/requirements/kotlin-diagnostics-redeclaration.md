@@ -13,7 +13,7 @@ revised: 2026-12-29
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [crates/vlie-analysis/src/semantic/kotlin/redeclaration/package.rs,
+  [crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration/package.rs,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_bounds_alone_differ.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_jdk_parameter_signature.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_private_collides_with_public.kt,
@@ -54,8 +54,8 @@ name and MUST NOT collide.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [crates/vlie-analysis/src/semantic/kotlin/redeclaration/package.rs,
-  crates/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
+  [crates/analysis/vlie-analysis-kotlin/src/semantic/redeclaration/package.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/model/resolution_tests.rs,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_script_top_level_property.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_recovery_after_redeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_expect_actual_pair.kt,

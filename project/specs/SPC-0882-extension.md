@@ -381,7 +381,7 @@ ranked threats:
 3. **Agent-driven self-trust or extension trust escalation:** Granting
    and revoking trust (`vlie sync --trust`, `vlie trust --grant`,
    `vlie trust --revoke`) exist only as CLI verbs; the Starlark
-   extension runtime (`vlie-starlark`) exposes no trust-grant or
+   extension runtime (`vlie-ext-starlark`) exposes no trust-grant or
    trust-mutation capability (`REQ-0758`).
 4. **Repository-controlled trust list location, nested clone, or symlink
    escape:** Any `trust.toml` path resolving inside the workspace (such

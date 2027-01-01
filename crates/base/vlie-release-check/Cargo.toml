@@ -1,0 +1,25 @@
+[package]
+name = "vlie-release-check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "User-scoped release notices with injectable HTTP transport and clock ports"
+
+[lints]
+workspace = true
+
+[dependencies]
+fd-lock = "4"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+tempfile = "3"
+ureq = "3"
+vlie-config = { path = "../vlie-config" }
+vlie-core = { path = "../vlie-core" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

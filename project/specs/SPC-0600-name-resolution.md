@@ -91,13 +91,13 @@ states:
 
 | Aspect                                                                       | State                                                                          | Owning crates / modules                                                                                                           |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Overall                                                                      | **Implemented**                                                                | `crates/vlie-resolve`, `crates/vlie-def`, `crates/vlie-hir`                                                                       |
-| File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/vlie-resolve/src/import_map.rs`                                                                                           |
-| Workspace and module/compilation-scoped type index                           | Implemented (`ScopedTypeIndex`, `ModuleVisibility`, `FileCompilations`)        | `crates/vlie-def/src/decl_queries/{source_index.rs, visibility.rs}`                                                               |
-| Body scope tower, enclosing/inner classes, member closure                    | Implemented (name-indexed scope lookup, per-scope answers)                     | `crates/vlie-resolve/src/resolve/mod.rs`, `crates/vlie-hir/src/scopes.rs`                                                         |
-| Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/vlie-resolve/src/receivers.rs`, `crates/vlie-analysis/src/semantic.rs`                                                    |
-| JLS 14.22 pattern-scope completion; JLS 15.29 and Kotlin constant evaluation | Implemented                                                                    | `crates/vlie-resolve/src/completion.rs`, `crates/vlie-resolve/src/constant/java.rs`, `crates/vlie-resolve/src/constant/kotlin.rs` |
-| Scope-level completion enumeration (`visible_names_at`)                      | Implemented (memoized via `visible_names_in_scope`, `lru = 256`)               | `crates/vlie-resolve/src/resolve/visible_names.rs`                                                                                |
+| Overall                                                                      | **Implemented**                                                                | `crates/frontend/vlie-resolve`, `crates/frontend/vlie-def`, `crates/frontend/vlie-hir`                                                                       |
+| File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/frontend/vlie-resolve/src/import_map.rs`                                                                                           |
+| Workspace and module/compilation-scoped type index                           | Implemented (`ScopedTypeIndex`, `ModuleVisibility`, `FileCompilations`)        | `crates/frontend/vlie-def-model/src/decl_queries/{source_index.rs, visibility.rs}`                                                               |
+| Body scope tower, enclosing/inner classes, member closure                    | Implemented (name-indexed scope lookup, per-scope answers)                     | `crates/frontend/vlie-resolve/src/resolve/mod.rs`, `crates/frontend/vlie-hir-def/src/scopes.rs`                                                         |
+| Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/frontend/vlie-resolve/src/receivers.rs`, `crates/analysis/vlie-analysis/src/semantic.rs`                                                    |
+| JLS 14.22 pattern-scope completion; JLS 15.29 and Kotlin constant evaluation | Implemented                                                                    | `crates/frontend/vlie-resolve/src/completion.rs`, `crates/frontend/vlie-resolve/src/constant/java.rs`, `crates/frontend/vlie-resolve/src/constant/kotlin.rs` |
+| Scope-level completion enumeration (`visible_names_at`)                      | Implemented (memoized via `visible_names_in_scope`, `lru = 256`)               | `crates/frontend/vlie-resolve/src/resolve/visible_names.rs`                                                                                |
 
 ## Scope
 
@@ -123,8 +123,8 @@ suggestions live outside `vlie-resolve` in the service layer, code
 actions, and symbol index (`REQ-1287`, `REQ-3422`; `AddImport` quick
 fixes for Java and Kotlin types and Kotlin top-level functions,
 properties, extensions, and typealiases are implemented in
-`crates/vlie-service/src/fixes.rs` and
-`crates/vlie-service/src/fixes/import.rs`, `SPC-0370`).
+`crates/ide/vlie-ide-refactor/src/fixes.rs` and
+`crates/ide/vlie-ide-refactor/src/fixes/import.rs`, `SPC-0370`).
 
 ## Boundary
 
@@ -132,7 +132,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -145,7 +145,7 @@ inherited through refinement and transitive source-set refinement.
 
 ### Crate layout
 
-`crates/vlie-resolve/src/` is organized into the following modules:
+`crates/frontend/vlie-resolve/src/` is organized into the following modules:
 
 | Module                                                                   | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -316,7 +316,7 @@ avoid recomputing unaffected resolution results. Across `SPC-0110` and
 `CompletionCandidate`, `BodyConstants`, and related values) is owned,
 `Send` data with no `rowan` nodes crossing query boundaries, carries
 derived structural `PartialEq` (enforced by
-`crates/vlie-salsa/tests/it/partial_eq_guard.rs`) so Salsa backdating is
+`tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs`) so Salsa backdating is
 sound, and narrows its inputs as far as practical (including separating
 `resolution_diagnostics` from `file_import_map`). This architecture
 holds while dependency tracking and memo storage cost less than
@@ -337,7 +337,7 @@ outputs.
 
 ### Core data types
 
-Defined in `crates/vlie-resolve/src/types.rs` (`REQ-2501`). Public
+Defined in `crates/frontend/vlie-resolve/src/types.rs` (`REQ-2501`). Public
 name-resolution data types (`ResolvedName`, `PathResolution`,
 `ImportTarget`, `StarImport`, `FileImportMap`, `CompletionCandidate`)
 store no `&'db dyn Db` field; callers pass `db` per call (`REQ-2538`).
@@ -386,12 +386,12 @@ store no `&'db dyn Db` field; callers pass `db` per call (`REQ-2538`).
 ### Layer 1: `FileImportMap` and import resolution
 
 `file_import_map(db, file) -> Arc<FileImportMap<'db>>`
-(`crates/vlie-resolve/src/import_map.rs`) is a
+(`crates/frontend/vlie-resolve/src/import_map.rs`) is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query. `FileImportMap`
 and its element types (`ImportTarget`, `StarImport`, `StarImportSource`)
 use derived structural `PartialEq` rather than a count or length proxy
 (`REQ-9105`, `REQ-1037`), enforced statically by
-`crates/vlie-salsa/tests/it/partial_eq_guard.rs`, because Salsa
+`tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs`, because Salsa
 backdates directly on `PartialEq` and a count proxy would suppress
 invalidation when an import transitions between `Unresolved` and `Type`
 or `Member`. `FileImportMap` and its element types derive `SalsaValue`:
@@ -550,7 +550,7 @@ several imports share a name or one import binds several overloads.
   package; otherwise skips unresolved targets silently (`REQ-2507`).
 - **Java module imports (`ImportItem::Module`, JEP 511)**: Calls
   `vlie_def::module_import_packages(db, from, module)`
-  (`crates/vlie-def/src/module_imports.rs`) and appends exported
+  (`crates/frontend/vlie-def-model/src/module_imports.rs`) and appends exported
   packages to `module_on_demand` (`REQ-9751`). That lower-layer query
   reads workspace `module-info.java` descriptors
   (`workspace_module_descriptors`, extracted from `item_tree` with no
@@ -639,7 +639,7 @@ several imports share a name or one import binds several overloads.
 
 ### Declaration index, module scoping, and cross-language interop (`vlie-def`)
 
-`crates/vlie-def/src/decl_queries/source_index.rs` provides the
+`crates/frontend/vlie-def-model/src/decl_queries/source_index.rs` provides the
 cross-file lookup backbone, with module and compilation ranking in
 `decl_queries/visibility.rs`:
 
@@ -835,8 +835,8 @@ cross-file lookup backbone, with module and compilation ranking in
 
 `BodyScopes<'db>`, `ScopeData`, `ScopeKind`, `ImplicitReceiver`,
 `ImplicitReceiverKind`, `ScopeIdx`, `PatternIntroduction`, and
-`IntroductionRule` are defined in `crates/vlie-hir/src/scopes.rs` and
-re-exported by `crates/vlie-resolve/src/scopes.rs` (`REQ-2539`). Keeping
+`IntroductionRule` are defined in `crates/frontend/vlie-hir-def/src/scopes.rs` and
+re-exported by `crates/frontend/vlie-resolve/src/scopes.rs` (`REQ-2539`). Keeping
 these types in `vlie-hir` avoids a `vlie-hir` <-> `vlie-resolve` crate
 cycle because HIR lowering builds `BodyScopes` using `ExprId`, `StmtId`,
 and `BindingId` from `vlie-hir`, keeping the dependency strictly one-way
@@ -1044,7 +1044,7 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
 
 ### Resolution entry points and the seven-step tower
 
-Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
+Primary entry points in `crates/frontend/vlie-resolve/src/resolve/mod.rs`:
 
 - `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves a simple identifier in a function body, filtering by
@@ -1355,7 +1355,7 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    checks same-package types.
 
    In Kotlin the next scope is the default named imports
-   (`KOTLIN_DEFAULT_NAMED_IMPORTS` in `vlie-common`): kotlinc imports
+   (`KOTLIN_DEFAULT_NAMED_IMPORTS` in `vlie-core`): kotlinc imports
    each built-in classifier of `kotlin`, `kotlin.annotation`,
    `kotlin.collections` and `kotlin.ranges` by name. The scope holds
    everything the package declares under the name, functions such as
@@ -1395,7 +1395,7 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
   inaccessible types and member aliases are passed over. The package and
   star scopes use `KotlinScopes::add_package`, which queries
   `vlie_def::classpath_package_members`
-  (`crates/vlie-def/src/decl_queries/facades.rs`) to resolve compiled
+  (`crates/frontend/vlie-def-model/src/decl_queries/facades.rs`) to resolve compiled
   top-level functions and properties (such as `kotlin.StandardKt`'s
   `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
   and `run`, `REQ-2515`). Lookup accepts single-file facades (`k = 2`),
@@ -1475,7 +1475,7 @@ arms.
   `extends`, `implements`, and `permits` clauses, nor are those of a
   Kotlin class in its annotations. A qualified `permits` entry can name
   a member type through the declaring class's own name
-  (`written_in_header` in `crates/vlie-analysis/src/semantic.rs`).
+  (`written_in_header` in `crates/analysis/vlie-analysis/src/semantic.rs`).
   Checks, navigation and suppression share this rule. Whether a simple
   name denotes a type variable is decided by `type_name_at` there, in
   the order of javac's `Resolve.findType`: in a class body a declared
@@ -1528,7 +1528,7 @@ arms.
   the required enclosing declaration.
 - **`resolve_supertype_ref(db, owner, type_ref)`** and
   **`SemanticContext::resolve_type_ref_at`**
-  (`crates/vlie-analysis/src/semantic.rs`): a class's own member types
+  (`crates/analysis/vlie-analysis/src/semantic.rs`): a class's own member types
   are not in scope in its header, so `class X extends D { class D {} }`
   and the Kotlin `class X : D { class D }` both name the `D` outside
   `X`. `enclosing_class_path` leaves the class out for a name written in
@@ -1561,7 +1561,7 @@ arms.
   non-power-of-two bitsets conservatively by returning `true`.
   `spelled_name` strips backticks, accepts any non-empty Kotlin
   backticked identifier or `IDENT` token, and classifies remaining
-  tokens with `vlie_common::is_java_identifier` so Unicode currency,
+  tokens with `vlie_diagnostics::is_java_identifier` so Unicode currency,
   connector, letter-number, and combining-mark Java identifiers are
   never omitted.
 - **Kotlin typealias classifier lookup, identity, and expansion
@@ -1845,7 +1845,7 @@ arms.
 #### Visibility and resolve-then-flag
 
 `is_visible(db, visibility, decl_file, decl_package, from_file, from_package)`
-(`crates/vlie-resolve/src/resolve/shared.rs`, `REQ-2527`) filters
+(`crates/frontend/vlie-resolve/src/resolve/shared.rs`, `REQ-2527`) filters
 candidates at steps 2–7 and in `resolve_path`:
 
 | Visibility       | `is_visible` result            | Enforcement                                                                                                                                                                                                                                                                       |
@@ -1876,7 +1876,7 @@ candidates at steps 2–7 and in `resolve_path`:
 - **Inaccessible type references (`J04006`/`K04004`,
   `REQ-4305`–`REQ-2533`)**: In dotted qualifier chains,
   `classify_qualifier` and `kotlin_classify_qualifier`
-  (`crates/vlie-infer/src/walk/resolve.rs`) call
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`) call
   `report_inaccessible_type` (`J04006`/`K04004`) only for non-leading
   segments and stop at the first segment resolving to a type (and
   `infer_field_access`'s `qualifier_prefix_package` recovery does not
@@ -1894,7 +1894,7 @@ candidates at steps 2–7 and in `resolve_path`:
 #### Scope-level completion enumeration (`visible_names_at`)
 
 `visible_names_at(db, func, scope, ns, prefix, facts)`
-(`crates/vlie-resolve/src/resolve/visible_names.rs`) delegates to the
+(`crates/frontend/vlie-resolve/src/resolve/visible_names.rs`) delegates to the
 Salsa-tracked query
 `visible_names_in_scope(db, func, scope, ns) -> Arc<[CompletionCandidate<'db>]>`
 (`#[salsa::tracked(lru = 256, returns(clone), unsafe(non_salsa_values))]`,
@@ -1968,7 +1968,7 @@ inside it:
 extension-receiver members at the cursor through `visible_names_at` at
 the scope in force there. `visible_names_in_scope` and the per-scope
 lookups are exercised by the incremental property tests
-(`crates/vlie-analysis/src/incremental_property.rs`): for every scope of
+(`tests/crates/vlie-analysis-tests/tests/incremental_property.rs`): for every scope of
 every function and Kotlin class initialization body, `observe` records
 each visible name with its declaration site and, for every name used or
 visible there in each namespace, the answers of `resolve_name_in_body`,
@@ -1998,7 +1998,7 @@ source.
 - Multi-candidate first segments in `resolve_path` follow only the first
   candidate.
 - Callers below inference (such as the memoized `body_constants` query
-  in `crates/vlie-resolve/src/constant.rs`) read only the tracked
+  in `crates/frontend/vlie-resolve/src/constant.rs`) read only the tracked
   hierarchy queries and pass `WrittenFacts`, and therefore see no
   inherited constants inside a qualified Java anonymous class
   (`outer.new Inner() {}`) and judge `switch` exhaustiveness from case

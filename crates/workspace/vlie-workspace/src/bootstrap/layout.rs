@@ -1,0 +1,527 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The claims each scanned module makes on its source roots, kept after a
+//! scan so a source file created later belongs to the compilations, and
+//! gets the views, versions and placement, the scan would have given it
+//! (ADR-0437, REQ-9906).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use smol_str::SmolStr;
+use vlie_core::TargetVersions;
+use vlie_project_model::SourceFilter;
+use vlie_salsa::{CompilationId, FileId, ModulePlacement};
+use vlie_vfs::{FileLanguage, Vfs};
+
+use super::{
+    ModuleRoot, ModuleRoots, file_placement, root_target_versions, source_path_target_versions,
+};
+
+mod incremental;
+pub(crate) use incremental::place_new_file;
+
+/// How the modules of every scanned root claim a source file, in the order
+/// the scan walks them.
+#[derive(Clone, Debug, Default)]
+pub struct SourceLayout {
+    claims: Vec<RootClaim>,
+    order: crate::layout::SourceOrder,
+    candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
+    unread: BTreeSet<PathBuf>,
+}
+
+/// One root's claim on the files under it.
+#[derive(Clone, Debug)]
+struct RootClaim {
+    /// The root's canonical path, as the VFS names its files.
+    root: PathBuf,
+    /// The files under the root the build's compiler compiles.
+    filter: SourceFilter,
+    /// Whether the root is a module's source path, whose Java files only a
+    /// compiled root's leave unclaimed.
+    source_path: bool,
+    /// Whether the root has no resolved dependency classpath.
+    classpath_incomplete: bool,
+    /// Whether a synced project model names the root as sources.
+    trusted: bool,
+    /// Whether the scan that walked the root read a synced project model,
+    /// so a file no synced module claims is outside the default build.
+    synced_scan: bool,
+    module: Option<SmolStr>,
+    compilation: Option<CompilationId>,
+    /// The root's target versions where they differ from the scan's default.
+    versions: Option<TargetVersions>,
+    placement: RootPlacement,
+}
+
+/// Where the module system places a file under a root.
+#[derive(Clone, Debug)]
+enum RootPlacement {
+    /// The class path, or the unnamed module.
+    None,
+    /// The module the project model places every file of the module in.
+    Module(ModulePlacement),
+    /// The module a `--patch-module` directory of the compilation's javac
+    /// arguments names, if any covers the file.
+    Patched {
+        javac: Arc<vlie_salsa::JavacOptions>,
+        workspace_root: PathBuf,
+    },
+}
+
+/// What one compilation of a file records about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Claimed {
+    module: Option<SmolStr>,
+    compilation: Option<CompilationId>,
+    versions: Option<TargetVersions>,
+    placement: Option<ModulePlacement>,
+    classpath_incomplete: bool,
+}
+
+/// Where a file belongs: its first claim, the further compilations that
+/// compile it as views, and the sets the scan puts its file in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Placement {
+    file: Claimed,
+    views: Vec<Claimed>,
+    trusted: bool,
+    unbuilt: bool,
+    on_source_path: bool,
+}
+
+/// What a scan knows of one module's roots, to build its claims.
+pub(super) struct ScanContext<'a> {
+    pub(super) workspace_root: &'a Path,
+    pub(super) default_versions: TargetVersions,
+    pub(super) synced: bool,
+    pub(super) synced_root_count: usize,
+}
+
+impl SourceLayout {
+    /// Whether every named source root still resolves to its bootstrapped
+    /// location, including a symlink target changed on disk.
+    pub fn roots_match(&self) -> bool {
+        self.order.roots_match()
+    }
+
+    /// Whether a scanner pass found a change that can affect discovery.
+    /// Indexed files have already been checked by the VFS scanner. Check
+    /// omitted copies separately, since they have no VFS entry.
+    pub fn discovery_changed(&self, snapshot: &vlie_vfs::ScanSnapshot) -> bool {
+        if !self.unread.is_empty() {
+            return true;
+        }
+        let mut unread = Vec::new();
+        let paths = self.order.candidate_paths(&snapshot.reader, &mut unread);
+        if unread.iter().any(|path| !snapshot.reader.prunes(path)) {
+            return true;
+        }
+        if paths.len() != self.candidates.len() || !paths.iter().eq(self.candidates.keys()) {
+            return true;
+        }
+        let known: rustc_hash::FxHashMap<_, _> = snapshot
+            .files
+            .iter()
+            .filter_map(|file| {
+                Some((
+                    file.path.as_path(),
+                    crate::layout::SourceFingerprint::from_known(file)?,
+                ))
+            })
+            .collect();
+        self.candidates.iter().any(|(path, fingerprint)| {
+            if let Some(known) = known.get(path.as_path()) {
+                known != fingerprint
+            } else {
+                &crate::layout::SourceFingerprint::read(&snapshot.reader, path) != fingerprint
+            }
+        })
+    }
+
+    /// The claims of `modules`, the last of which is the catch-all, in the
+    /// order discovery walks them: every module's compiled roots, then each
+    /// module's source path, then the catch-all's roots.
+    pub(super) fn new(
+        modules: &[ModuleRoots],
+        scan: &ScanContext<'_>,
+        order: crate::layout::SourceOrder,
+        candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
+    ) -> Self {
+        let catch_all_index = modules.len().saturating_sub(1);
+        let synced_scan = scan.synced;
+        let mut claims = Vec::new();
+        for (idx, module) in modules.iter().enumerate() {
+            if idx == catch_all_index {
+                for module in modules {
+                    let Some(id) = &module.id else {
+                        continue;
+                    };
+                    let versions = source_path_target_versions(module, scan.default_versions);
+                    for entry in module.source_path_entries() {
+                        claims.push(RootClaim {
+                            root: Vfs::canonical_path(entry),
+                            filter: SourceFilter::default(),
+                            source_path: true,
+                            classpath_incomplete: false,
+                            trusted: true,
+                            synced_scan,
+                            module: Some(id.clone()),
+                            compilation: None,
+                            versions,
+                            placement: RootPlacement::None,
+                        });
+                    }
+                }
+            }
+            for root in &module.roots {
+                claims.push(RootClaim::compiled(
+                    module,
+                    root,
+                    idx < scan.synced_root_count,
+                    synced_scan,
+                    scan,
+                ));
+            }
+        }
+        SourceLayout {
+            claims,
+            order,
+            candidates,
+            unread: BTreeSet::new(),
+        }
+    }
+
+    /// Add `other`'s claims after this layout's, as a later workspace
+    /// folder's scan adds its files after an earlier one's.
+    pub fn extend(&mut self, other: SourceLayout) {
+        self.claims.extend(other.claims);
+        self.order.append(other.order);
+        self.candidates.extend(other.candidates);
+        self.unread.extend(other.unread);
+    }
+
+    /// Paths whose contents the scan could not establish.
+    pub fn unread_paths(&self) -> impl Iterator<Item = &Path> {
+        self.unread.iter().map(PathBuf::as_path)
+    }
+
+    /// Record paths whose reads failed while establishing this layout.
+    pub fn record_unread(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.unread.extend(paths);
+    }
+
+    /// Whether a selected source could not be read for a reason other than absence.
+    pub(super) fn unread_candidate(&self, path: &Path) -> bool {
+        matches!(
+            self.candidates.get(path),
+            Some(crate::layout::SourceFingerprint::Unreadable(kind)) if !vlie_vfs::is_confirmed_absent(*kind)
+        )
+    }
+
+    /// Whether a disk file would be admitted by the same scan.
+    pub fn admits(&self, path: &Path, reader: &vlie_vfs::DiskReader) -> bool {
+        self.order.admits(path, reader)
+    }
+
+    /// Whether walking this layout's roots finds any admitted source file not
+    /// present in `known_rels` (relative to `workspace_root`).
+    pub fn has_unlisted_source(
+        &self,
+        workspace_root: &Path,
+        reader: &vlie_vfs::DiskReader,
+        known_rels: &rustc_hash::FxHashSet<&Path>,
+    ) -> bool {
+        self.order
+            .has_unlisted_source(workspace_root, reader, known_rels)
+    }
+
+    /// Number of candidate paths recorded during discovery.
+    pub fn candidate_count(&self) -> usize {
+        self.candidates.len()
+    }
+
+    /// Clone only the root claims and walk order, leaving `candidates` empty
+    /// so callers that only need per-root claims hold no duplicate per-file
+    /// path map.
+    pub fn clone_header(&self) -> Self {
+        Self {
+            claims: self.claims.clone(),
+            order: self.order.clone(),
+            candidates: BTreeMap::new(),
+            unread: BTreeSet::new(),
+        }
+    }
+
+    /// Rebase this layout header (`claims` and `order`) from `from` to `to`
+    /// and attach prebuilt `candidates`. Returns `None` if any root lies
+    /// outside `from`.
+    pub fn rebase_header(
+        &self,
+        from: &Path,
+        to: &Path,
+        candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
+    ) -> Option<Self> {
+        let order = self.order.rebase(from, to)?;
+        let claims = self
+            .claims
+            .iter()
+            .map(|claim| {
+                let rel = claim.root.strip_prefix(from).ok()?;
+                let root = to.join(rel);
+                let placement = match &claim.placement {
+                    RootPlacement::None => RootPlacement::None,
+                    RootPlacement::Module(ModulePlacement::SourcePath { name, .. }) => {
+                        RootPlacement::Module(ModulePlacement::SourcePath {
+                            name: name.clone(),
+                            root: vlie_core::logical_path(&root),
+                        })
+                    }
+                    RootPlacement::Module(module) => RootPlacement::Module(module.clone()),
+                    RootPlacement::Patched {
+                        javac,
+                        workspace_root,
+                    } => {
+                        let rel_ws = workspace_root.strip_prefix(from).ok()?;
+                        RootPlacement::Patched {
+                            javac: Arc::clone(javac),
+                            workspace_root: to.join(rel_ws),
+                        }
+                    }
+                };
+                Some(RootClaim {
+                    root,
+                    filter: claim.filter.clone(),
+                    source_path: claim.source_path,
+                    classpath_incomplete: claim.classpath_incomplete,
+                    trusted: claim.trusted,
+                    synced_scan: claim.synced_scan,
+                    module: claim.module.clone(),
+                    compilation: claim.compilation.clone(),
+                    versions: claim.versions,
+                    placement,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            claims,
+            order,
+            candidates,
+            unread: BTreeSet::new(),
+        })
+    }
+
+    pub fn insert_files(&self, vfs: &Vfs, files: &mut Vec<FileId>, added: &[FileId]) {
+        if added.is_empty() {
+            return;
+        }
+        let mut present: rustc_hash::FxHashSet<FileId> = files.iter().copied().collect();
+        let mut new_entries: Vec<(FileId, Option<_>)> = Vec::new();
+        for &file in added {
+            if present.insert(file) {
+                new_entries.push((file, self.order.order(vfs, file)));
+            }
+        }
+        if new_entries.is_empty() {
+            return;
+        }
+        if new_entries.len() == 1 {
+            let (file, _) = new_entries[0];
+            let at = self.order.position(vfs, files, file);
+            files.insert(at, file);
+            return;
+        }
+        // Sort only the new additions using their precomputed order keys so
+        // existing members (including compilation views and provisional
+        // arrivals) retain their relative order.
+        new_entries.sort_by(|(_, oa), (_, ob)| match (oa, ob) {
+            (Some(a), Some(b)) => a.cmp(b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        let existing_keys: Vec<_> = files.iter().map(|&f| self.order.order(vfs, f)).collect();
+        let mut merged = Vec::with_capacity(files.len() + new_entries.len());
+        let mut new_iter = new_entries.into_iter().peekable();
+        for (&existing, existing_key) in files.iter().zip(existing_keys) {
+            while let Some((_, new_key)) = new_iter.peek() {
+                let insert_before = match (new_key, &existing_key) {
+                    (Some(nk), Some(ek)) => ek > nk,
+                    (Some(_), None) => true,
+                    (None, _) => false,
+                };
+                if insert_before {
+                    if let Some((file, _)) = new_iter.next() {
+                        merged.push(file);
+                    }
+                } else {
+                    break;
+                }
+            }
+            merged.push(existing);
+        }
+        merged.extend(new_iter.map(|(file, _)| file));
+        *files = merged;
+    }
+
+    /// The module this root's layout claims for `path` (a canonical path):
+    /// - `Some(Some(id))` if a named module in this root claims `path`,
+    /// - `Some(None)` if only this root's catch-all claims `path`,
+    /// - `None` if no claim in this root holds `path`.
+    pub fn module_at(&self, path: &Path, language: FileLanguage) -> Option<Option<&str>> {
+        for claim in &self.claims {
+            if !claim.holds(path) || (claim.source_path && language != FileLanguage::Java) {
+                continue;
+            }
+            return Some(claim.module.as_deref());
+        }
+        None
+    }
+
+    /// The deepest source root and target language levels of each compilation
+    /// that would own this canonical path. A file need not exist yet.
+    pub fn source_targets_at(
+        &self,
+        path: &Path,
+        language: FileLanguage,
+        default: TargetVersions,
+    ) -> Vec<(&Path, TargetVersions)> {
+        let Some(placement) = self.place(path, language) else {
+            return Vec::new();
+        };
+        std::iter::once(placement.file)
+            .chain(placement.views)
+            .filter_map(|placed| {
+                let root = self
+                    .claims
+                    .iter()
+                    .filter(|claim| {
+                        claim.module == placed.module
+                            && claim.compilation == placed.compilation
+                            && (!claim.source_path || language == FileLanguage::Java)
+                            && claim.holds(path)
+                    })
+                    .max_by_key(|claim| claim.root.components().count())?;
+                Some((root.root.as_path(), placed.versions.unwrap_or(default)))
+            })
+            .collect()
+    }
+
+    /// Where the file at `path`, a canonical path, belongs, or `None` when
+    /// no scanned root holds it.
+    fn place(&self, path: &Path, language: FileLanguage) -> Option<Placement> {
+        let mut placed: Option<Placement> = None;
+        for claim in &self.claims {
+            if !claim.holds(path) || (claim.source_path && language != FileLanguage::Java) {
+                continue;
+            }
+            let Some(placement) = placed.as_mut() else {
+                placed = Some(Placement {
+                    file: claim.claimed(path),
+                    views: Vec::new(),
+                    trusted: claim.trusted,
+                    unbuilt: claim.synced_scan && !claim.trusted,
+                    on_source_path: claim.source_path,
+                });
+                continue;
+            };
+            // A further compilation of the module that claimed the file, or
+            // of another synced module sharing its root, compiles it as a
+            // view; any other claim loses the file to the first.
+            let Some(compilation) = &claim.compilation else {
+                continue;
+            };
+            let shares = placement.file.module.as_ref() == Some(&compilation.module)
+                || (claim.trusted && placement.trusted);
+            let new = placement.file.compilation.as_ref() != Some(compilation)
+                && !placement
+                    .views
+                    .iter()
+                    .any(|view| view.compilation.as_ref() == Some(compilation));
+            if shares && new {
+                placement.views.push(claim.claimed(path));
+            }
+        }
+        placed
+    }
+}
+
+impl RootClaim {
+    fn compiled(
+        module: &ModuleRoots,
+        root: &ModuleRoot,
+        trusted: bool,
+        synced_scan: bool,
+        scan: &ScanContext<'_>,
+    ) -> Self {
+        let compilation = match (&module.id, &root.compilation) {
+            (Some(id), Some(name)) => Some(CompilationId {
+                module: id.clone(),
+                name: name.clone(),
+            }),
+            _ => None,
+        };
+        let javac = root
+            .compilation
+            .as_deref()
+            .and_then(|name| module.compilation_javac.get(name))
+            .or(module.javac.as_ref());
+        let placement = match (&module.java_module, javac) {
+            (Some(java_module), _) => {
+                RootPlacement::Module(file_placement(java_module, &root.path))
+            }
+            (None, Some(javac)) => RootPlacement::Patched {
+                javac: Arc::clone(javac),
+                workspace_root: scan.workspace_root.to_path_buf(),
+            },
+            (None, None) => RootPlacement::None,
+        };
+        let versions = root_target_versions(module, root, scan.default_versions);
+        RootClaim {
+            root: Vfs::canonical_path(&root.path),
+            filter: root.filter.clone(),
+            source_path: false,
+            classpath_incomplete: module.classpath_incomplete || root.classpath_incomplete,
+            trusted,
+            synced_scan,
+            module: module.id.clone(),
+            compilation,
+            versions,
+            placement,
+        }
+    }
+
+    /// Whether the root holds `path` and its build compiles it.
+    fn holds(&self, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(&self.root) else {
+            return false;
+        };
+        self.filter.is_empty() || self.filter.admits(relative)
+    }
+
+    fn claimed(&self, path: &Path) -> Claimed {
+        let placement = match &self.placement {
+            RootPlacement::None => None,
+            RootPlacement::Module(placement) => Some(placement.clone()),
+            RootPlacement::Patched {
+                javac,
+                workspace_root,
+            } => javac
+                .patched_module_with(path, workspace_root, &vlie_runtime::OsPathProbe)
+                .map(|name| ModulePlacement::Patch { name: name.clone() }),
+        };
+        Claimed {
+            module: self.module.clone(),
+            compilation: self.compilation.clone(),
+            versions: self.versions,
+            placement,
+            classpath_incomplete: self.classpath_incomplete,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,29 @@
+[package]
+name = "vlie-diagnostics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Diagnostic model, descriptor registry, severity rules, globs, and baselines for Vlie"
+
+[lints]
+workspace = true
+
+[dependencies]
+globset = "0.4"
+rustc-hash = { workspace = true }
+serde = { version = "1", optional = true, features = ["derive"] }
+smol_str = { workspace = true }
+text-size = { workspace = true }
+thiserror = "2"
+vlie-core = { path = "../vlie-core" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+
+[features]
+default = ["serde"]
+serde = ["dep:serde", "vlie-core/serde"]
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

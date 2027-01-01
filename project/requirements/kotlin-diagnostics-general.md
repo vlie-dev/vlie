@@ -13,8 +13,8 @@ revised: 2026-12-27
 - revised: 2026-12-26
 - verification: behavioural
 - tests:
-  [crates/vlie-service/src/refactor/change_signature/tests/defaults.rs,
-  crates/vlie-service/src/fixes/harness.rs]
+  [crates/ide/vlie-ide-change-sig/src/change_signature/tests/defaults.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/harness.rs]
 
 Vlie MUST provide Kotlin quick fixes for core compiler errors,
 Kotlin-specific semantic refactorings, and Kotlin advisory inspections
@@ -26,7 +26,7 @@ with deterministic, validated workspace edits.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_over_sam.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_generic_override.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_review.kt,

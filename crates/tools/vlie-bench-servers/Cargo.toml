@@ -1,0 +1,26 @@
+[package]
+name = "vlie-bench-servers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Black-box LSP benchmark and multi-server comparison scenarios"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-bench-harness = { path = "../vlie-bench-harness" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+tempfile = "3"
+walkdir = "2"
+
+[dev-dependencies]
+vlie-bench-harness = { path = "../vlie-bench-harness", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

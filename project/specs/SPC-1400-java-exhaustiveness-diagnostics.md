@@ -41,9 +41,9 @@ states:
 - **Emitting crates**:
 - `vlie-cfg` (`exhaustiveness.rs`, `exhaustiveness/java.rs`,
   `flow_diagnostics.rs`): `J22001`, `J22002`, `J22009`.
-- `vlie-infer` (`walk/switch_labels.rs`): `J22003`, `J22004`,
+- `vlie-infer-checks` (`switch_labels.rs`): `J22003`, `J22004`,
   `J22006`–`J22008`, `J22012`–`J22015`, `J22017`–`J22019`.
-- `vlie-parser` (`analysis/java/switch.rs`): `J22005`, `J22010`,
+- `vlie-syntax-check-java` (`switch.rs`): `J22005`, `J22010`,
   `J22011`, `J22016`.
 
 ## Scope
@@ -207,7 +207,7 @@ unconditionally exact primitive conversions, and boxing plus widening
 reference conversions under preview, REQ-9753), `J22003` fires
 (REQ-5052). Type-pattern names resolve in the body's scope
 (`resolve_type_ref_in_body_scope` in
-`crates/vlie-infer/src/walk/switch_labels.rs`), not only the file's
+`crates/infer/vlie-infer-checks/src/switch_labels.rs`), not only the file's
 import scope; unresolved labels are skipped.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)

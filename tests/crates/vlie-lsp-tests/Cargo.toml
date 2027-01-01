@@ -1,0 +1,62 @@
+[package]
+name = "vlie-lsp-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-lsp"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
+futures = "0.3"
+gen-lsp-types = "0.11.0"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+smol_str = { workspace = true }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+tower = "0.5"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-config = { path = "../../../crates/base/vlie-config" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-def = { path = "../../../crates/frontend/vlie-def" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-hir = { path = "../../../crates/frontend/vlie-hir" }
+vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
+vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
+vlie-lsp-proto = { path = "../../../crates/app/vlie-lsp-proto" }
+vlie-lsp-runtime = { path = "../../../crates/app/vlie-lsp-runtime", features = ["test-utils"] }
+vlie-parser = { path = "../../../crates/syntax/vlie-parser" }
+vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-service = { path = "../../../crates/ide/vlie-service" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+xxhash-rust = { workspace = true }
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

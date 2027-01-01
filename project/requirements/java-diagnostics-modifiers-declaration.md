@@ -168,7 +168,7 @@ CatchParameterWithIllegalModifier.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_concrete_interface_methods.java,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java]
 

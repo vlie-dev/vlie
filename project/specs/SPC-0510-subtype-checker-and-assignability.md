@@ -477,7 +477,7 @@ self-placeholders.
 
 ### Parameterized supertypes and raw types
 
-`parameterized_supertypes` (`crates/vlie-infer/src/supertypes.rs`) walks
+`parameterized_supertypes` (`crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs`) walks
 the superclass and interfaces of an applied type depth first,
 substituting declared supertype arguments and enclosing types. Kotlin
 source interface delegation contributes the declared interface with its
@@ -599,7 +599,7 @@ narrow to `byte`, `short`, or `char` (and box to `Byte`, `Short`, or
 report `LossyConversion` (`J08002`).
 
 **Casting conversion (JLS §5.5, §5.1.6)**: `vlie_infer::castability`
-(`crates/vlie-infer/src/castability.rs`, mirroring `javac`'s
+(`crates/infer/vlie-ty-subtype/src/castability.rs`, mirroring `javac`'s
 `Types.isCastable`) is the single relation returning
 `Castability::{Never, Checked, Unchecked, Unknown}` for `J08007`,
 `J09012`, and `J09020` (`InstanceofReifiableNotSafe`):
@@ -632,7 +632,7 @@ report `LossyConversion` (`J08002`).
 ### Least upper bound
 
 `SubtypeChecker` exposes two LUB entry points in
-`crates/vlie-infer/src/subtype_checker/lub.rs` (with memoization and
+`crates/infer/vlie-ty-subtype/src/subtype_checker/lub.rs` (with memoization and
 recursion bounding keeping probe-set latency regression below 10%):
 
 - **`jls_lub(&mut self, types: &[Type])`** (REQ-9737, `SPC-0570`
@@ -739,7 +739,7 @@ recursion bounding keeping probe-set latency regression below 10%):
 
 ### Capture of multi-bounded type parameters
 
-Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs`
+Wildcard capture lives in `crates/infer/vlie-infer-resolve/src/lib.rs`
 (`capture_java_type`, `capture_receiver`, `star_capture_bound`,
 `meet_wildcard_bounds`, `upward_projection`):
 

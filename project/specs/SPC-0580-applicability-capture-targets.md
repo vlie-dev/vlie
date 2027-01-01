@@ -475,7 +475,7 @@ bounds name, each variable read once: a `D` for
 Capture conversion is implemented using
 `TypeKind::Captured { owner, index, upper, lower, site, siblings }`
 (`vlie-types`, `SPC-0500`) and `capture_java_type`
-(`crates/vlie-infer/src/walk/resolve.rs`,
+(`crates/infer/vlie-infer-resolve/src/lib.rs`,
 `walk/mod.rs::capture_at_expression`):
 
 - `TypeKind::Captured` values are strictly body-local inference
@@ -961,7 +961,7 @@ and `switch` leaves) propagates its `NestedCall` context via
   creation expressions (`new T[n]`) get `Nullability::NotNull`
   (`REQ-2461`), while initialized array creation expressions
   (`new T[]{...}`) receive `Nullability::Unknown` in `Expr::ArrayNew`
-  (`crates/vlie-infer/src/walk/expr.rs`) because `dimensions` is empty
+  (`crates/infer/vlie-infer/src/lib.rs`) because `dimensions` is empty
   after lowering.
 
 ## Failure paths

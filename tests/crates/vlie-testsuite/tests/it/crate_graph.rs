@@ -1,0 +1,920 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The workspace's crate graph keeps its layers (REQ-1000): a crate depends
+//! only on crates in a lower layer, the two inputs of the workspace bridge,
+//! `vlie-vfs` and `vlie-salsa`, never depend on each other, shipped binaries
+//! never depend on test or development tools, and test suites live under
+//! `tests/crates/` rather than `crates/*/tests/`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use vlie_gold::layer::workspace_root;
+
+use crate::sources;
+
+/// Each crate's layer, lowest first. A crate's `[dependencies]` and
+/// `[build-dependencies]` name only crates of a lower layer.
+const LAYERS: &[(&str, i8)] = &[
+    // Layer 0: foundational leaves with zero workspace dependencies.
+    ("vlie-core", 0),
+    ("vlie-ipc", 0),
+    ("vlie-xtask-core", 0),
+    // Layer 1: direct consumers of vlie-core / vlie-xtask-core.
+    ("vlie-config", 1),
+    ("vlie-ext-abi", 1),
+    ("vlie-syntax-kind", 1),
+    ("vlie-xtask-release", 1),
+    // Layer 2: diagnostics, wasm host, release check, xtask-verify.
+    ("vlie-diagnostics", 2),
+    ("vlie-ext-wasm", 2),
+    ("vlie-release-check", 2),
+    ("vlie-xtask-verify", 2),
+    // Layer 3: compiler options, fixtures, CLI client, xtask binary.
+    ("vlie", 3),
+    ("vlie-compiler-options", 3),
+    ("vlie-fixtures", 3),
+    ("vlie-xtask", 3),
+    // Layer 4: runtime ports & OS adapters.
+    ("vlie-runtime", 4),
+    // Layer 5: Salsa DB, VFS, store, syntax tree, project model, MCP, Starlark.
+    ("vlie-ext-starlark", 5),
+    ("vlie-mcp", 5),
+    ("vlie-project-model", 5),
+    ("vlie-salsa", 5),
+    ("vlie-store", 5),
+    ("vlie-syntax", 5),
+    ("vlie-vfs", 5),
+    // Layer 6: parsers, stubs, sync-core, types.
+    ("vlie-parser-java", 6),
+    ("vlie-parser-kotlin", 6),
+    ("vlie-stubs", 6),
+    ("vlie-sync-core", 6),
+    ("vlie-types", 6),
+    // Layer 7: typed ASTs, doc comments, formatter, build-tool syncs, workspace bridge.
+    ("vlie-ast-java", 7),
+    ("vlie-ast-kotlin", 7),
+    ("vlie-doc-comment", 7),
+    ("vlie-formatter", 7),
+    ("vlie-sync-bazel", 7),
+    ("vlie-sync-gradle", 7),
+    ("vlie-sync-maven", 7),
+    ("vlie-workspace", 7),
+    ("vlie-workspace-ext", 7),
+    // Layer 8: project facade, syntax checks, git workspace integration.
+    ("vlie-project", 8),
+    ("vlie-syntax-check-java", 8),
+    ("vlie-syntax-check-kotlin", 8),
+    ("vlie-workspace-git", 8),
+    // Layer 9: parser facade, bench harness, compiler oracle.
+    ("vlie-bench-harness", 9),
+    ("vlie-oracle", 9),
+    ("vlie-parser", 9),
+    // Layer 10: bench servers, item tree.
+    ("vlie-bench-servers", 10),
+    ("vlie-def-item-tree", 10),
+    // Layers 11-14: declaration model crates.
+    ("vlie-def-model", 11),
+    ("vlie-def-kotlin", 12),
+    ("vlie-def-ext", 13),
+    ("vlie-def", 14),
+    // Layers 15-17: HIR definition and lowering.
+    ("vlie-hir-def", 15),
+    ("vlie-hir-lower-java", 16),
+    ("vlie-hir-lower-kotlin", 16),
+    ("vlie-hir", 17),
+    // Layer 18: name resolution and corpus runner.
+    ("vlie-corpus", 18),
+    ("vlie-resolve", 18),
+    // Layers 19-36: CFG core + type system + inference pipeline.
+    ("vlie-cfg-core", 19),
+    ("vlie-ty-base", 19),
+    ("vlie-ty-hierarchy", 20),
+    ("vlie-ty-subtype", 21),
+    ("vlie-infer-solver", 22),
+    ("vlie-ty-members", 22),
+    ("vlie-infer-solver-kt", 23),
+    ("vlie-ty-overrides", 23),
+    ("vlie-infer-ctx", 24),
+    ("vlie-infer-resolve", 25),
+    ("vlie-infer-solve", 26),
+    ("vlie-infer-java-func", 27),
+    ("vlie-infer-java-call", 28),
+    ("vlie-infer-kt-lookup", 29),
+    ("vlie-infer-kt-call", 30),
+    ("vlie-infer-kt-dispatch", 31),
+    ("vlie-infer-kt-plugins", 32),
+    ("vlie-infer-lowering", 32),
+    ("vlie-infer-kt-conventions", 33),
+    ("vlie-infer-flow", 34),
+    ("vlie-infer-checks", 35),
+    ("vlie-infer", 36),
+    // Layers 37-43: CFG and diagnostic analysis crates.
+    ("vlie-analysis-nav", 37),
+    ("vlie-cfg", 37),
+    ("vlie-analysis-jpms", 38),
+    ("vlie-analysis-java-decl", 39),
+    ("vlie-analysis-java-meta", 40),
+    ("vlie-analysis-java-hir", 41),
+    ("vlie-analysis-kotlin", 42),
+    ("vlie-analysis", 43),
+    // Layers 44-51: IDE engine and service facade.
+    ("vlie-ide-core", 44),
+    ("vlie-ide-view", 45),
+    ("vlie-ide-edit", 46),
+    ("vlie-ide-completion", 47),
+    ("vlie-ide-rename", 47),
+    ("vlie-ide-change-sig", 48),
+    ("vlie-ide-refactor-sig", 49),
+    ("vlie-ide-refactor", 50),
+    ("vlie-service", 51),
+    // Layers 52-57: scripting, LSP, daemon, benchmarks.
+    ("vlie-lsp-proto", 52),
+    ("vlie-script", 52),
+    ("vlie-lsp-runtime", 53),
+    ("vlied-output", 53),
+    ("vlie-lsp", 54),
+    ("vlied-engine", 55),
+    ("vlied", 56),
+    ("vlie-bench", 57),
+    // Layers 58-61: test infrastructure and integration-test crates (`tests/crates/`).
+    ("vlie-test-support", 58),
+    ("vlie-gold", 59),
+    ("vlie-test-mocks", 59),
+    ("vlie-testsuite", 60),
+    ("vlie-analysis-tests", 61),
+    ("vlie-bench-harness-tests", 61),
+    ("vlie-cfg-tests", 61),
+    ("vlie-compiler-options-tests", 61),
+    ("vlie-core-tests", 61),
+    ("vlie-corpus-tests", 61),
+    ("vlie-def-tests", 61),
+    ("vlie-ext-abi-tests", 61),
+    ("vlie-ext-wasm-tests", 61),
+    ("vlie-formatter-tests", 61),
+    ("vlie-hir-tests", 61),
+    ("vlie-infer-tests", 61),
+    ("vlie-ipc-tests", 61),
+    ("vlie-lsp-tests", 61),
+    ("vlie-mcp-tests", 61),
+    ("vlie-oracle-tests", 61),
+    ("vlie-parser-tests", 61),
+    ("vlie-project-tests", 61),
+    ("vlie-resolve-tests", 61),
+    ("vlie-runtime-tests", 61),
+    ("vlie-salsa-tests", 61),
+    ("vlie-script-tests", 61),
+    ("vlie-service-tests", 61),
+    ("vlie-store-tests", 61),
+    ("vlie-stubs-tests", 61),
+    ("vlie-tests", 61),
+    ("vlie-types-tests", 61),
+    ("vlie-vfs-tests", 61),
+    ("vlie-workspace-ext-tests", 61),
+    ("vlie-workspace-git-tests", 61),
+    ("vlie-workspace-tests", 61),
+    ("vlie-xtask-tests", 61),
+    ("vlied-tests", 61),
+];
+
+fn layer_of(name: &str) -> i8 {
+    LAYERS
+        .iter()
+        .find_map(|&(krate, layer)| (krate == name).then_some(layer))
+        .unwrap_or_else(|| panic!("{name} has no layer in LAYERS: place the new crate"))
+}
+
+/// Every workspace crate, the root package included, with the workspace crates
+/// it names in `sections`. When `include_optional` is false, optional
+/// dependencies (such as `test-utils`-gated helpers) are excluded.
+fn dependencies(sections: &[&str], include_optional: bool) -> BTreeMap<String, Vec<String>> {
+    let mut graph = BTreeMap::new();
+    for dir in sources::all_package_dirs() {
+        let manifest = dir.join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let table = std::fs::read_to_string(&manifest)
+            .expect("a manifest must be readable")
+            .parse::<toml::Table>()
+            .expect("a manifest must be valid TOML");
+        let name = table["package"]["name"]
+            .as_str()
+            .expect("a package must have a name")
+            .to_string();
+        let mut tables: Vec<&toml::Table> = Vec::new();
+        tables.push(&table);
+        if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+            tables.extend(targets.values().filter_map(toml::Value::as_table));
+        }
+        let mut named = Vec::new();
+        for table in tables {
+            for section in sections {
+                let Some(entries) = table.get(*section).and_then(toml::Value::as_table) else {
+                    continue;
+                };
+                for (key, spec) in entries {
+                    if !include_optional
+                        && spec
+                            .get("optional")
+                            .and_then(toml::Value::as_bool)
+                            .unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    let package = spec
+                        .get("package")
+                        .and_then(toml::Value::as_str)
+                        .unwrap_or(key);
+                    if package.starts_with("vlie-") || package == "vlie" || package == "vlied" {
+                        named.push(package.to_string());
+                    }
+                }
+            }
+        }
+        named.sort();
+        named.dedup();
+        graph.insert(name, named);
+    }
+    graph
+}
+
+/// REQ-1000: no crate depends on a crate of its own layer or a higher one.
+#[test]
+fn dependencies_flow_to_lower_layers_only() {
+    let graph = dependencies(&["dependencies", "build-dependencies"], true);
+    for krate in graph.keys() {
+        layer_of(krate);
+    }
+    for (krate, _) in LAYERS {
+        assert!(graph.contains_key(*krate), "LAYERS names no crate {krate}");
+    }
+    for (krate, named) in &graph {
+        for dependency in named {
+            assert!(
+                layer_of(dependency) < layer_of(krate),
+                "{krate} (layer {}) depends on {dependency} (layer {})",
+                layer_of(krate),
+                layer_of(dependency),
+            );
+        }
+    }
+}
+
+/// Parsed dependency metadata for feature-aware closure resolution.
+struct DepSpec {
+    key: String,
+    package: String,
+    optional: bool,
+    default_features: bool,
+    features: Vec<String>,
+}
+
+/// Parsed manifest metadata for workspace feature-closure checks.
+struct PackageManifest {
+    deps: Vec<DepSpec>,
+    features: BTreeMap<String, Vec<String>>,
+}
+
+fn load_package_manifests() -> BTreeMap<String, PackageManifest> {
+    let mut manifests = BTreeMap::new();
+    for dir in sources::all_package_dirs() {
+        let manifest = dir.join("Cargo.toml");
+        if !manifest.is_file() {
+            continue;
+        }
+        let table = std::fs::read_to_string(&manifest)
+            .expect("a manifest must be readable")
+            .parse::<toml::Table>()
+            .expect("a manifest must be valid TOML");
+        let name = table["package"]["name"]
+            .as_str()
+            .expect("a package must have a name")
+            .to_string();
+
+        let mut features = BTreeMap::new();
+        if let Some(tbl) = table.get("features").and_then(toml::Value::as_table) {
+            for (feat, val) in tbl {
+                let items = val
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(toml::Value::as_str)
+                    .map(ToOwned::to_owned)
+                    .collect();
+                features.insert(feat.clone(), items);
+            }
+        }
+
+        let mut tables: Vec<&toml::Table> = vec![&table];
+        if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+            tables.extend(targets.values().filter_map(toml::Value::as_table));
+        }
+
+        let mut deps = Vec::new();
+        for tbl in tables {
+            for section in ["dependencies", "build-dependencies"] {
+                let Some(entries) = tbl.get(section).and_then(toml::Value::as_table) else {
+                    continue;
+                };
+                for (key, spec) in entries {
+                    let package = spec
+                        .get("package")
+                        .and_then(toml::Value::as_str)
+                        .unwrap_or(key)
+                        .to_owned();
+                    let optional = spec
+                        .get("optional")
+                        .and_then(toml::Value::as_bool)
+                        .unwrap_or(false);
+                    let default_features = spec
+                        .get("default-features")
+                        .and_then(toml::Value::as_bool)
+                        .unwrap_or(true);
+                    let dep_features = spec
+                        .get("features")
+                        .and_then(toml::Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(toml::Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect();
+                    deps.push(DepSpec {
+                        key: key.clone(),
+                        package,
+                        optional,
+                        default_features,
+                        features: dep_features,
+                    });
+                }
+            }
+        }
+        manifests.insert(name, PackageManifest { deps, features });
+    }
+    manifests
+}
+
+/// Resolve the transitive workspace package and feature closure of `root_pkg`
+/// starting with its `default` feature, including optional dependencies
+/// activated by default or transitive features.
+fn resolve_feature_closure(
+    root_pkg: &str,
+    manifests: &BTreeMap<String, PackageManifest>,
+) -> (BTreeSet<String>, BTreeSet<(String, String)>) {
+    let mut visited_pkgs = BTreeSet::new();
+    let mut enabled_deps: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut active_features: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut weak_features: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let mut pkg_queue = vec![root_pkg.to_owned()];
+    let mut feat_queue: Vec<(String, String)> = Vec::new();
+    if manifests
+        .get(root_pkg)
+        .is_some_and(|m| m.features.contains_key("default"))
+    {
+        feat_queue.push((root_pkg.to_owned(), "default".to_owned()));
+    }
+
+    let enable_dep = |pkg: &str,
+                      dep: &DepSpec,
+                      manifests: &BTreeMap<String, PackageManifest>,
+                      enabled_deps: &mut BTreeSet<(String, String)>,
+                      pkg_queue: &mut Vec<String>,
+                      feat_queue: &mut Vec<(String, String)>,
+                      weak_features: &BTreeMap<(String, String), Vec<String>>| {
+        if !enabled_deps.insert((pkg.to_owned(), dep.key.clone())) {
+            return;
+        }
+        if manifests.contains_key(&dep.package) {
+            pkg_queue.push(dep.package.clone());
+            if dep.default_features
+                && manifests
+                    .get(&dep.package)
+                    .is_some_and(|m| m.features.contains_key("default"))
+            {
+                feat_queue.push((dep.package.clone(), "default".to_owned()));
+            }
+            for f in &dep.features {
+                feat_queue.push((dep.package.clone(), f.clone()));
+            }
+            if let Some(weak) = weak_features.get(&(pkg.to_owned(), dep.key.clone())) {
+                for f in weak {
+                    feat_queue.push((dep.package.clone(), f.clone()));
+                }
+            }
+        }
+    };
+
+    while !pkg_queue.is_empty() || !feat_queue.is_empty() {
+        while let Some(pkg) = pkg_queue.pop() {
+            if !visited_pkgs.insert(pkg.clone()) {
+                continue;
+            }
+            if let Some(manifest) = manifests.get(&pkg) {
+                for dep in &manifest.deps {
+                    if !dep.optional {
+                        enable_dep(
+                            &pkg,
+                            dep,
+                            manifests,
+                            &mut enabled_deps,
+                            &mut pkg_queue,
+                            &mut feat_queue,
+                            &weak_features,
+                        );
+                    }
+                }
+            }
+        }
+
+        while let Some((pkg, feat)) = feat_queue.pop() {
+            if !active_features.insert((pkg.clone(), feat.clone())) {
+                continue;
+            }
+            let Some(manifest) = manifests.get(&pkg) else {
+                continue;
+            };
+            // Implicit optional-dependency feature.
+            for dep in manifest.deps.iter().filter(|d| d.optional && d.key == feat) {
+                enable_dep(
+                    &pkg,
+                    dep,
+                    manifests,
+                    &mut enabled_deps,
+                    &mut pkg_queue,
+                    &mut feat_queue,
+                    &weak_features,
+                );
+            }
+            let Some(directives) = manifest.features.get(&feat) else {
+                continue;
+            };
+            for directive in directives {
+                if let Some(dep_key) = directive.strip_prefix("dep:") {
+                    for dep in manifest.deps.iter().filter(|d| d.key == dep_key) {
+                        enable_dep(
+                            &pkg,
+                            dep,
+                            manifests,
+                            &mut enabled_deps,
+                            &mut pkg_queue,
+                            &mut feat_queue,
+                            &weak_features,
+                        );
+                    }
+                } else if let Some((raw_dep, sub_feat)) = directive.split_once('/') {
+                    let (dep_key, is_weak) = raw_dep
+                        .strip_suffix('?')
+                        .map_or((raw_dep, false), |k| (k, true));
+                    if is_weak {
+                        weak_features
+                            .entry((pkg.clone(), dep_key.to_owned()))
+                            .or_default()
+                            .push(sub_feat.to_owned());
+                        if enabled_deps.contains(&(pkg.clone(), dep_key.to_owned())) {
+                            for dep in manifest.deps.iter().filter(|d| d.key == dep_key) {
+                                feat_queue.push((dep.package.clone(), sub_feat.to_owned()));
+                            }
+                        }
+                    } else {
+                        for dep in manifest.deps.iter().filter(|d| d.key == dep_key) {
+                            enable_dep(
+                                &pkg,
+                                dep,
+                                manifests,
+                                &mut enabled_deps,
+                                &mut pkg_queue,
+                                &mut feat_queue,
+                                &weak_features,
+                            );
+                            feat_queue.push((dep.package.clone(), sub_feat.to_owned()));
+                        }
+                    }
+                } else {
+                    feat_queue.push((pkg.clone(), directive.clone()));
+                }
+            }
+        }
+    }
+
+    (visited_pkgs, active_features)
+}
+
+/// Shipped binaries (`vlie`, `vlied`) never depend transitively on any test
+/// crate (`tests/crates/*`), any development tool (`crates/tools/*`), or any
+/// `test-utils` feature — including optional dependencies enabled through
+/// default or transitive features.
+#[test]
+fn shipped_binaries_depend_on_no_test_or_dev_tools() {
+    let root = workspace_root();
+    let manifests = load_package_manifests();
+    let mut forbidden = BTreeSet::new();
+    for dir in sources::workspace_member_dirs() {
+        let rel = dir
+            .strip_prefix(root)
+            .expect("member inside workspace")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.starts_with("tests/crates/") || rel.starts_with("crates/tools/") {
+            let table: toml::Table = sources::read(&dir.join("Cargo.toml"))
+                .parse()
+                .expect("member Cargo.toml");
+            let name = table["package"]["name"].as_str().expect("package name");
+            forbidden.insert(name.to_owned());
+        }
+    }
+    assert!(
+        !forbidden.is_empty(),
+        "expected test/dev crates under tests/crates/ and crates/tools/"
+    );
+
+    for binary in ["vlie", "vlied"] {
+        let (seen, active_features) = resolve_feature_closure(binary, &manifests);
+        let leaked: Vec<&String> = seen.intersection(&forbidden).collect();
+        assert!(
+            leaked.is_empty(),
+            "shipped binary `{binary}` transitively depends on test/dev crates: {leaked:?}"
+        );
+        let test_utils_leaks: Vec<String> = active_features
+            .iter()
+            .filter(|(_, feat)| feat == "test-utils")
+            .map(|(pkg, feat)| format!("{pkg}/{feat}"))
+            .collect();
+        assert!(
+            test_utils_leaks.is_empty(),
+            "shipped binary `{binary}` transitively enables `test-utils`: {test_utils_leaks:?}"
+        );
+    }
+
+    // Also verify no production crate under crates/ (excluding crates/tools/)
+    // enables a `test-utils` feature in its `[dependencies]`.
+    let mut feature_leaks = Vec::new();
+    for dir in sources::all_package_dirs() {
+        let rel = dir
+            .strip_prefix(root)
+            .unwrap_or(&dir)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.starts_with("tests/crates/") || rel.starts_with("crates/tools/") {
+            continue;
+        }
+        let table: toml::Table = sources::read(&dir.join("Cargo.toml"))
+            .parse()
+            .expect("package Cargo.toml");
+        if let Some(deps) = table.get("dependencies").and_then(toml::Value::as_table) {
+            for (dep, spec) in deps {
+                if let Some(features) = spec.get("features").and_then(toml::Value::as_array)
+                    && features
+                        .iter()
+                        .any(|f| f.as_str() == Some("test-utils"))
+                {
+                    feature_leaks.push(format!("{rel}: [dependencies].{dep} enables test-utils"));
+                }
+            }
+        }
+    }
+    assert!(
+        feature_leaks.is_empty(),
+        "production crates must not enable `test-utils`:\n    {}",
+        feature_leaks.join("\n    ")
+    );
+}
+
+/// REQ-0762: the client links only lightweight CLI/transport crates and never
+/// links the analysis engine.
+#[test]
+fn the_client_depends_on_transport_and_configuration() {
+    let graph = dependencies(&["dependencies", "build-dependencies"], false);
+    assert_eq!(
+        graph["vlie"],
+        ["vlie-config", "vlie-ipc", "vlie-release-check"]
+    );
+    assert_eq!(graph["vlie-config"], ["vlie-core"]);
+    assert_eq!(graph["vlie-ipc"], Vec::<String>::new());
+}
+
+/// REQ-1000: the VFS and the Salsa database stay independent of each other,
+/// in every dependency section, because `vlie-workspace` bridges them.
+#[test]
+fn vfs_and_salsa_do_not_depend_on_each_other() {
+    let graph = dependencies(&["dependencies", "build-dependencies", "dev-dependencies"], true);
+    for (krate, other) in [("vlie-vfs", "vlie-salsa"), ("vlie-salsa", "vlie-vfs")] {
+        assert!(
+            !graph[krate].iter().any(|d| d == other),
+            "{krate} must not depend on {other}"
+        );
+    }
+}
+
+/// REQ-1000: the bridge sits above both of its sides.
+#[test]
+fn workspace_bridge_sits_above_both_inputs() {
+    let graph = dependencies(&["dependencies"], false);
+    let bridge = &graph["vlie-workspace"];
+    for side in ["vlie-vfs", "vlie-salsa", "vlie-project-model"] {
+        assert!(
+            bridge.iter().any(|d| d == side),
+            "vlie-workspace must depend on {side}"
+        );
+    }
+}
+
+/// Exact per-crate count of legacy inline `#[test]` / `#[tokio::test]`
+/// attributes in shipped crates (`src/` and `crates/**/src/`). Any new
+/// inline test in any shipped crate — including root `vlie` — fails the
+/// guard, and migrating tests out requires lowering or removing the entry.
+const INLINE_TEST_COUNTS: &[(&str, usize)] = &[
+    ("vlie", 141),
+    ("vlie-analysis", 75),
+    ("vlie-analysis-java-decl", 6),
+    ("vlie-analysis-java-hir", 21),
+    ("vlie-analysis-java-meta", 3),
+    ("vlie-analysis-jpms", 79),
+    ("vlie-analysis-kotlin", 22),
+    ("vlie-analysis-nav", 38),
+    ("vlie-ast-java", 17),
+    ("vlie-ast-kotlin", 14),
+    ("vlie-bench", 96),
+    ("vlie-bench-harness", 177),
+    ("vlie-bench-servers", 148),
+    ("vlie-cfg", 7),
+    ("vlie-cfg-core", 15),
+    ("vlie-config", 16),
+    ("vlie-core", 98),
+    ("vlie-corpus", 254),
+    ("vlie-def-ext", 20),
+    ("vlie-def-item-tree", 105),
+    ("vlie-def-kotlin", 39),
+    ("vlie-def-model", 131),
+    ("vlie-diagnostics", 100),
+    ("vlie-doc-comment", 13),
+    ("vlie-ext-abi", 8),
+    ("vlie-ext-starlark", 67),
+    ("vlie-ext-wasm", 35),
+    ("vlie-fixtures", 49),
+    ("vlie-formatter", 8),
+    ("vlie-hir", 96),
+    ("vlie-hir-def", 16),
+    ("vlie-hir-lower-java", 9),
+    ("vlie-hir-lower-kotlin", 20),
+    ("vlie-ide-change-sig", 81),
+    ("vlie-ide-completion", 175),
+    ("vlie-ide-core", 116),
+    ("vlie-ide-edit", 84),
+    ("vlie-ide-refactor", 130),
+    ("vlie-ide-refactor-sig", 108),
+    ("vlie-ide-rename", 164),
+    ("vlie-ide-view", 234),
+    ("vlie-infer", 205),
+    ("vlie-infer-ctx", 7),
+    ("vlie-infer-solver", 42),
+    ("vlie-infer-solver-kt", 49),
+    ("vlie-ipc", 41),
+    ("vlie-lsp", 134),
+    ("vlie-lsp-proto", 67),
+    ("vlie-lsp-runtime", 244),
+    ("vlie-mcp", 22),
+    ("vlie-oracle", 149),
+    ("vlie-parser", 125),
+    ("vlie-parser-java", 4),
+    ("vlie-parser-kotlin", 5),
+    ("vlie-project", 6),
+    ("vlie-project-model", 186),
+    ("vlie-release-check", 8),
+    ("vlie-resolve", 227),
+    ("vlie-runtime", 62),
+    ("vlie-salsa", 102),
+    ("vlie-script", 15),
+    ("vlie-service", 35),
+    ("vlie-store", 67),
+    ("vlie-stubs", 398),
+    ("vlie-sync-bazel", 32),
+    ("vlie-sync-core", 221),
+    ("vlie-sync-gradle", 152),
+    ("vlie-sync-maven", 122),
+    ("vlie-syntax", 60),
+    ("vlie-syntax-check-java", 2),
+    ("vlie-syntax-check-kotlin", 234),
+    ("vlie-syntax-kind", 12),
+    ("vlie-ty-base", 67),
+    ("vlie-ty-hierarchy", 21),
+    ("vlie-ty-members", 3),
+    ("vlie-ty-overrides", 8),
+    ("vlie-ty-subtype", 20),
+    ("vlie-types", 64),
+    ("vlie-vfs", 126),
+    ("vlie-workspace", 157),
+    ("vlie-workspace-ext", 28),
+    ("vlie-workspace-git", 34),
+    ("vlie-xtask", 97),
+    ("vlie-xtask-core", 66),
+    ("vlie-xtask-release", 180),
+    ("vlie-xtask-verify", 156),
+    ("vlied", 131),
+    ("vlied-engine", 192),
+    ("vlied-output", 105),
+];
+
+/// Counts non-comment `#[test]` and `#[tokio::test]` attributes under `src_dir`.
+fn count_inline_tests(src_dir: &Path) -> usize {
+    let mut total = 0usize;
+    for file in sources::rust_files(src_dir, |_| false) {
+        let text = sources::read(&file);
+        let mut block_depth = 0usize;
+        for line in text.lines() {
+            let bytes = line.as_bytes();
+            let mut out = Vec::with_capacity(bytes.len());
+            let mut i = 0;
+            while i < bytes.len() {
+                if block_depth > 0 {
+                    if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                        block_depth += 1;
+                        i += 2;
+                    } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                        block_depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+                    break;
+                } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    block_depth += 1;
+                    i += 2;
+                } else {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+            }
+            let code = String::from_utf8_lossy(&out);
+            let trimmed = code.trim();
+            if is_test_attr(trimmed) {
+                total += 1;
+            }
+        }
+    }
+    total
+}
+
+fn is_test_attr(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix("#[") else {
+        return false;
+    };
+    let Some(inner) = rest.strip_suffix(']') else {
+        return false;
+    };
+    let inner = inner.trim();
+    if inner == "test" || inner == "core::prelude::v1::test" {
+        return true;
+    }
+    if let Some(after) = inner.strip_prefix("tokio::test") {
+        let after = after.trim();
+        return after.is_empty() || (after.starts_with('(') && after.ends_with(')'));
+    }
+    false
+}
+
+/// No crate under `crates/` or the root package carries a `tests/` directory,
+/// and no shipped crate (including root `vlie`) may add a single new inline
+/// `#[test]` / `#[tokio::test]` beyond its exact recorded count in
+/// `INLINE_TEST_COUNTS`.
+#[test]
+fn no_tests_directories_under_crates_or_root_it() {
+    let root = workspace_root();
+    assert!(
+        !root.join("tests/it").exists(),
+        "root `tests/it/` must not exist; integration tests live under `tests/crates/`"
+    );
+    let expected: BTreeMap<&str, usize> = INLINE_TEST_COUNTS.iter().copied().collect();
+    let mut stray = Vec::new();
+    let mut added_tests = Vec::new();
+    let mut shrunk_tests = Vec::new();
+    let mut observed: BTreeMap<String, usize> = BTreeMap::new();
+
+    for dir in sources::all_package_dirs() {
+        let is_root = dir == root;
+        let is_shipped = is_root || dir.starts_with(root.join("crates"));
+        if !is_shipped {
+            continue;
+        }
+        if !is_root && dir.join("tests").exists() {
+            stray.push(
+                dir.strip_prefix(root)
+                    .unwrap_or(&dir)
+                    .display()
+                    .to_string(),
+            );
+        }
+        let manifest = dir.join("Cargo.toml");
+        let src = dir.join("src");
+        if manifest.is_file() && src.is_dir() {
+            let count = count_inline_tests(&src);
+            if count == 0 {
+                continue;
+            }
+            let table: toml::Table = sources::read(&manifest).parse().expect("crate Cargo.toml");
+            let name = table["package"]["name"]
+                .as_str()
+                .expect("package name")
+                .to_owned();
+            match expected.get(name.as_str()).copied() {
+                None => added_tests.push(format!("{name}: 0 -> {count} (unlisted shipped crate)")),
+                Some(limit) if count > limit => {
+                    added_tests.push(format!("{name}: {limit} -> {count} (+{})", count - limit));
+                }
+                Some(limit) if count < limit => {
+                    shrunk_tests.push(format!("{name}: {limit} -> {count} (update INLINE_TEST_COUNTS)"));
+                }
+                Some(_) => {}
+            }
+            observed.insert(name, count);
+        }
+    }
+    for (&name, &limit) in &expected {
+        if !observed.contains_key(name) {
+            shrunk_tests.push(format!("{name}: {limit} -> 0 (remove from INLINE_TEST_COUNTS)"));
+        }
+    }
+
+    assert!(
+        stray.is_empty(),
+        "crates under `crates/` must not own a `tests/` directory (move to `tests/crates/`):\n    {}",
+        stray.join("\n    ")
+    );
+    assert!(
+        added_tests.is_empty(),
+        "shipped crates added new inline tests (place new tests under `tests/crates/`):\n    {}",
+        added_tests.join("\n    ")
+    );
+    assert!(
+        shrunk_tests.is_empty(),
+        "INLINE_TEST_COUNTS is out of date after migrating inline tests out:\n    {}",
+        shrunk_tests.join("\n    ")
+    );
+}
+
+/// The part of a source file above its test module. Tests write fixtures and
+/// read them back. A `#[cfg(test)]` item before the module, such as a
+/// test-only helper or a test module in a file of its own, doesn't end it.
+fn above_the_tests(text: &str) -> &str {
+    text.split("#[cfg(test)]\nmod tests {")
+        .next()
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_test_module_in_its_own_file_hides_no_code_below_it() {
+    let text = "#[cfg(test)]\nmod tests;\n\nfn read() {}\n\n\
+                #[cfg(test)]\nmod tests {\n    fn fixture() {}\n}\n";
+    let code = above_the_tests(text);
+    assert!(code.contains("fn read()"), "{code}");
+    assert!(!code.contains("fn fixture()"), "{code}");
+}
+
+/// REQ-1008: `vlie-workspace` reads no source file from the filesystem itself:
+/// source text arrives through the VFS `TextLoader` / `DiskReader`.
+#[test]
+fn workspace_reads_source_text_through_the_vfs_only() {
+    let source = workspace_root().join("crates/workspace/vlie-workspace/src");
+    let files = sources::rust_files(&source, |_| false);
+    // Each sentinel must be reached by the production-code scan in its
+    // source-relative stage, even when a test-only item precedes it.
+    let mut stages = [
+        ("bootstrap/model.rs", "fn synced_model(", false),
+        ("bootstrap/discovery.rs", "fn discover_workspace(", false),
+        ("bootstrap/apply.rs", "fn apply_workspace_scan(", false),
+        ("bootstrap/synced.rs", "fn synced_modules(", false),
+        ("bootstrap/walk.rs", "fn walk_source_files(", false),
+    ];
+    for file in files {
+        let relative = file.strip_prefix(&source).expect("a workspace source path");
+        if relative
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "tests.rs" || n.ends_with("_tests.rs"))
+        {
+            continue;
+        }
+        let text = sources::read(&file);
+        let code = above_the_tests(&text);
+        for (stage, sentinel, visited) in &mut stages {
+            if relative == Path::new(*stage) {
+                assert!(
+                    code.contains(*sentinel),
+                    "the scan must reach {sentinel} in {stage}"
+                );
+                *visited = true;
+            }
+        }
+        for call in ["fs::read(", "fs::read_to_string(", "File::open("] {
+            assert!(
+                !code.contains(call),
+                "{} reads a file with {call} instead of vlie_vfs::DiskReader",
+                file.display()
+            );
+        }
+    }
+    for (stage, _, visited) in stages {
+        assert!(visited, "the scan must visit {stage}");
+    }
+}

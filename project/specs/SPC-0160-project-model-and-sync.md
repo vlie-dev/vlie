@@ -186,7 +186,7 @@ Half-succeeded sync runs are not cached as complete models.
 `vlie agent hook` requires both workspace trust and an existing valid
 model, and always skips automatic sync (`SPC-0750`).
 
-`SyncOptions` (`crates/vlie-project/src/sync/options.rs`) carries the
+`SyncOptions` (`crates/workspace/vlie-sync-core/src/options.rs`) carries the
 flags. `--resync` (`SyncOptions::resync`) syncs from scratch: it reuses
 nothing an earlier sync left (REQ-8698). After verifying workspace trust
 and taking the sync lock, `sync` removes the existing
@@ -337,7 +337,7 @@ or `false`, is hidden where it stands as a word of its own.
 Vlie maintains a per-user trust list outside every workspace so a
 repository cannot trust itself (REQ-0756, REQ-0758):
 
-- **Location**: `vlie_common::user_config_dir` resolves
+- **Location**: `vlie_core::user_config_dir` resolves
   `$XDG_CONFIG_HOME/vlie` when `XDG_CONFIG_HOME` is absolute, else
   `$HOME/.config/vlie` (falling back to `%USERPROFILE%\.config\vlie` on
   Windows). Empty or relative home roots count as unset; it returns
@@ -427,7 +427,7 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   `vlie trust --grant [DIR]`, `vlie trust --revoke [DIR]`). The grant
   command records trust without starting a build. Workspace extension
   loading uses the same trust list for CLI analysis and the client trust
-  policy for LSP (SPC-0330); `vlie-starlark` exposes no trust-grant or
+  policy for LSP (SPC-0330); `vlie-ext-starlark` exposes no trust-grant or
   trust-mutation host function.
 
 ### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/input_hash.rs`, `regular_file.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/flight.rs`, `sync/mod.rs`)
@@ -905,7 +905,7 @@ writer release difference alone does not make a model stale.
 ```
 
 The schema mirrors `ProjectConfig` in
-`crates/vlie-project/src/sync/config.rs`. Optional fields are omitted
+`crates/workspace/vlie-project-model/src/config.rs`. Optional fields are omitted
 when absent, and `version` (`PROJECT_CONFIG_VERSION = 4`) versions the
 schema (REQ-1127). Version 2 separates `--release` (`java_release`) from
 `-source` (`java_source`); when loading a version-1 file,
@@ -1035,7 +1035,7 @@ for validation before writing the caller's model, and
 `load_project_config` runs `relativize_sources` on load for both current
 and version 2 models. Model-file paths (`.vlie/project.json`) and
 convention-detected source roots join onto the workspace or module
-directory via `vlie_common::join_path`, preserving native `Path::join`
+directory via `vlie_core::join_path`, preserving native `Path::join`
 semantics on ordinary paths while normalizing relative separators under
 Windows verbatim (`\\?\`) roots. Paths outside the workspace and parent
 traversal are invalid in standalone and published models; nested Gradle
@@ -1239,7 +1239,7 @@ share one archive coordinate map.
 A debug `project_detection` stage span records the root and a zero
 source-file count (SPC-0150, REQ-8875).
 
-`detect_project(root)` (`crates/vlie-project/src/detector.rs`) inspects
+`detect_project(root)` (`crates/workspace/vlie-project-model/src/detector.rs`) inspects
 the filesystem without executing any build tool (REQ-8720):
 
 - Detects Gradle (`build.gradle(.kts)` or `settings.gradle(.kts)`),
@@ -1266,7 +1266,7 @@ the filesystem without executing any build tool (REQ-8720):
 
 ### Sync orchestration, classpath hashing, and capture
 
-`sync(root, options)` (`crates/vlie-project/src/sync/mod.rs`)
+`sync(root, options)` (`crates/workspace/vlie-project/src/sync/mod.rs`)
 orchestrates Tier 2 extraction (REQ-8721):
 
 1. **Build-tool selection**: Uses `--build-system` if supplied,
@@ -1433,7 +1433,7 @@ orchestrates Tier 2 extraction (REQ-8721):
    discarded model into the new one; a resync that fails loses it along
    with the model.
 6. **Classpath resolution and fingerprinting**: `resolve_classpath`
-   (`crates/vlie-project/src/resolve.rs`) reads both
+   (`crates/workspace/vlie-sync-core/src/resolve.rs`) reads both
    `jar_pool`/`dependency_refs` and inline `dependencies` (producing
    identical per-module JAR sets and source roots, REQ-8701),
    deduplicates by resolved path (preserving distinct classifier
@@ -1472,7 +1472,7 @@ root, an output directory or one inside a compiler argument alike,
 counts from the worktree's top directory. The same holds for a
 convention module outside the workspace root. Worktrees synced with one
 model thus have one fingerprint. The match covers a whole path only
-(`vlie_common::replace_root`), and accepts each spelling of a Windows
+(`vlie_core::replace_root`), and accepts each spelling of a Windows
 directory: with or without the verbatim prefix `\\?\`, with either
 separator, and in any case. A path outside the worktree counts as
 written.
@@ -1511,7 +1511,7 @@ prefix.
 
 ### Gradle sync
 
-`gradle::extract` (`crates/vlie-project/src/sync/gradle.rs`) returns the
+`gradle::extract` (`crates/workspace/vlie-sync-gradle/src/lib.rs`) returns the
 build's model in memory by running a bundled Groovy init script written
 to a per-invocation temporary directory (`InitScript`, cleaned up on
 drop). Launcher and release discovery live in `sync/gradle/wrapper.rs`,
@@ -1977,7 +1977,7 @@ and sets `classpath_incomplete: true` on the affected compilations.
 
 ### Maven sync
 
-`maven::extract` (`crates/vlie-project/src/sync/maven.rs`) returns the
+`maven::extract` (`crates/workspace/vlie-sync-maven/src/lib.rs`) returns the
 build's model in memory. When `daemon = true` under `[sync.maven]` in
 `.vlie.toml`, it selects `mvnd` on `PATH` when available (REQ-9524).
 This explicitly overrides a project wrapper and permits Maven Daemon to
@@ -2065,7 +2065,7 @@ packaged or shaded JAR resolves the class directory instead):
   compiled (REQ-9516), and `-proc:only` is avoided because test
   processors see no compiled main classes and emit false errors while
   writing `inputFiles.lst` compile records (only `proc.*` capture keys
-  reach analysis in `crates/vlie-analysis/src/external.rs`). JDK 23+
+  reach analysis in `crates/analysis/vlie-analysis-jpms/src/external.rs`). JDK 23+
   classpath processors without `-proc:full` still trigger a compile, and
   unrecognized custom processor flags require `vlie sync --build` (which
   forces captured `test-compile` across the entire project, REQ-9506).
@@ -2492,7 +2492,7 @@ resolved compiler inputs through the aspect.
 
 ### Nested builds
 
-`nested::merge_nested_builds` (`crates/vlie-project/src/sync/nested.rs`)
+`nested::merge_nested_builds` (`crates/workspace/vlie-sync-core/src/nested.rs`)
 detects nested builds mechanically (avoiding per-project user
 configuration), resolves the outer root, nested build directories,
 referenced build outputs, and absolute outer source roots via longest
@@ -2613,7 +2613,7 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   type and classifier, so a module can narrow its scope.
 - When an outer Gradle build encloses a nested Maven build,
   `wire_nested_maven_to_outer_gradle`
-  (`crates/vlie-project/src/sync/nested/wire.rs`) wires direct and
+  (`crates/workspace/vlie-sync-core/src/nested/wire.rs`) wires direct and
   Maven-reactor-sibling-transitive unresolved snapshot dependencies
   (reconciling POM and model sibling edges so optional, excluded,
   `test`, and `provided` transitive edges never leak) whose coordinates
@@ -2776,7 +2776,7 @@ model, prints the error message and writes no model (REQ-1128); partial
 Gradle or Maven module failures warn and write the successful modules
 when a model is produced, recorded as incomplete (REQ-1129, REQ-8698).
 Every build-tool run goes through `tool::run`
-(`crates/vlie-project/src/sync/tool.rs`), which drains the tool's output
+(`crates/workspace/vlie-sync-core/src/tool.rs`), which drains the tool's output
 on its own threads and polls it against the sync's timeout.
 
 | Failure                               | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

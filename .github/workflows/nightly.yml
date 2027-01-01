@@ -7,8 +7,9 @@
 # them. On `main`, the release builds are packaged and published as the
 # pre-release `nightly-YYYYMMDD`, unless a part failed that has to pass. The
 # comparisons with the compilers, the performance measurements, the coverage
-# reports and the fuzzing may fail, and the text of the release names them. `mise run nightly:decide` holds the list
-# (`crates/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
+# reports and the fuzzing may fail, and the text of the release names them.
+# `mise run nightly:decide` holds the list
+# (`crates/tools/vlie-xtask/src/nightly/parts.rs`). While the run fails, one issue is
 # open.
 name: Nightly
 

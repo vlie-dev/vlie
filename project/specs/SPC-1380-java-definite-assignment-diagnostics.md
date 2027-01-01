@@ -33,7 +33,7 @@ states:
 - **Emitting crates**:
 - `vlie-cfg` (`flow_diagnostics.rs`, `field_init.rs`):
   `J21001`–`J21007`, `J21010`.
-- `vlie-infer` (`walk/final_fields.rs`, `walk/guard_assign.rs`):
+- `vlie-infer-checks` (`final_fields.rs`, `guard_assign.rs`):
   `J21006` (for `final` fields), `J21008` (`stage = Flow`), `J21009`.
 
 ## Scope

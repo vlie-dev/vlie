@@ -14,7 +14,7 @@ states: [REQ-9966]
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory`                 |
 | Implemented codes (`kind.rs`) | `1` (`K50001 KUnusedImport`: `REQ-9966`, fixtures in `tests/diagnostics/kotlin/50-unused-code/`)                                |
-| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/unused_imports.rs`); quick-fix and source-action consumers `vlie-service` |
+| Emitting crates               | `vlie-analysis-java-meta` (`unused_imports.rs`); quick-fix and source-action consumers `vlie-service` |
 
 ## Scope
 

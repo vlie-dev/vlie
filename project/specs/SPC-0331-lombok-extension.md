@@ -12,7 +12,7 @@ states: [REQ-1443, REQ-1446, REQ-1449, REQ-5869, REQ-6218]
 
 | Aspect         | Current state                                                                                                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — Bundled in `vlie-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active.                      |
+| Implementation | **Implemented** — Bundled in `vlie-ext-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active.                      |
 | Owning files   | `extensions/lombok/vlie-extension.toml`, `extensions/lombok/lombok.star`; listed by `StarlarkHost`, installed by `vlie-workspace`, and evaluated through `ExtensionHost` by `vlie-def/src/extensions.rs` |
 
 ## Scope
@@ -31,7 +31,7 @@ query pipeline that execute it live in `SPC-0330`.
 | One Java class's `cls` struct and its `lombok.config` chain (`SPC-0330`) | Synthetic members, `modify` changes, facts, and `report`s | `vlie_def::extensions::java_declarations`, and every Java consumer |
 
 The extension lives in `extensions/lombok/` and is compiled into the
-`vlie` binary via `vlie_starlark::BUNDLED`. Its manifest
+`vlie` binary via `vlie_ext_starlark::BUNDLED`. Its manifest
 (`extensions/lombok/vlie-extension.toml`) declares:
 
 - `id = "lombok"`, `version = "1.5.0"`, `api = ">=1.5, <2.0"`,

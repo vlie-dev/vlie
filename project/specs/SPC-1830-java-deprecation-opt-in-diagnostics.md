@@ -42,13 +42,13 @@ states:
 - `vlie-analysis` (`DeprecatedTypeUseCheck`,
   `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and
   `ProfileImportCheck` in
-  `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`,
+  `crates/analysis/vlie-analysis-java-meta/src/deprecation.rs` for `J30001`,
   `J30002`, `J30003`, and `J30005`;
   `AnonymousConstructorDeprecationCheck` in
-  `crates/vlie-analysis/src/hir/java/anonymous_deprecation.rs` for
+  `crates/analysis/vlie-analysis-java-hir/src/java/anonymous_deprecation.rs` for
   `J30001` and `J30002` at the superclass constructor an anonymous
   class's implicit constructor calls).
-- `vlie-infer` (`crates/vlie-infer/src/walk/deprecation.rs` for
+- `vlie-infer` (`crates/infer/vlie-infer-checks/src/deprecation.rs` for
   `J30001`–`J30005`).
 
 ## Scope

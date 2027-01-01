@@ -298,7 +298,7 @@ run = "{{vars.xtask}} corpus download kotlin"
 description = "Download Kotlin source corpus"
 
 [tasks.fixtures-jar]
-run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file crates/vlie-stubs/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
+run = "rm -rf target/fixtures-jar && javac --release 17 -d target/fixtures-jar $(find tools/test-fixtures/java-lib/src -name '*.java') && jar --create --file tests/crates/vlie-stubs-tests/tests/fixtures/java-fixtures.jar -C target/fixtures-jar ."
 description = "Rebuild the committed Java test library jar from tools/test-fixtures/java-lib"
 
 [tasks.corpus-dump]

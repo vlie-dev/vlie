@@ -61,7 +61,7 @@ value's type nests it.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/UnresolvedLabel_return_label_targets.kt,
-  crates/vlie-parser/src/ast/kotlin/labels.rs]
+  crates/syntax/vlie-ast-kotlin/src/labels.rs]
 
 When a Kotlin labeled return names a label that matches no explicit
 label, no implicit label of a function literal or an anonymous function
@@ -88,10 +88,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
   tests/diagnostics/kotlin/10-type-inference/KotlinRawStarAndFunctionSamNearMissFires.kt,
-  crates/vlie-def/src/decl_provider.rs,
-  crates/vlie-def/src/decl_provider/kotlin_api.rs,
-  crates/vlie-def/src/type_aliases/tests.rs,
-  crates/vlie-resolve/src/resolve/tests.rs,
+  crates/frontend/vlie-def-model/src/decl_provider.rs,
+  crates/frontend/vlie-def-model/src/decl_provider/kotlin_api.rs,
+  crates/frontend/vlie-def-kotlin/src/type_aliases/tests.rs,
+  crates/frontend/vlie-resolve/src/resolve/tests.rs,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverLegacyDefaultForwarders.kt,
   tests/diagnostics/kotlin/06-resolution/AnvilReceiverMiscControls.kt,
   tests/diagnostics/kotlin/06-resolution/ApiVersionBinaryCallablesUnavailable.kt,
@@ -207,8 +207,8 @@ tower, the type inference MUST report K06004 UnresolvedReference.
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_builtin_companion_value.kt,
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_bare_companion_value.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
-  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/vlie-def/src/decl_provider.rs]
+  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-def-model/src/decl_provider.rs]
 
 When a Kotlin name in bare value position resolves only to a classifier
 that is not an object, type inference MUST treat the classifier as a
@@ -258,8 +258,8 @@ type inference MUST report K06007 FunctionExpected.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
-  tests/it/kotlin_source_sets.rs, crates/vlie-infer/src/lib.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
+  tests/crates/vlie-tests/tests/it/kotlin_source_sets.rs, crates/infer/vlie-infer/src/lib.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/ConflictingImport_continues_after_conflict.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
@@ -378,7 +378,7 @@ ExpressionExpectedPackageFound.
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
   tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
   tests/diagnostics/kotlin/11-call-application/StarProjectedReceiverBoundedByTypeParameterIsClean.kt,
-  tests/it/multiplatform.rs]
+  tests/crates/vlie-tests/tests/it/multiplatform.rs]
 
 When an access through a receiver, a property read or write or a call,
 finds no member and no extension in scope that takes the receiver, the
@@ -408,7 +408,7 @@ CallableReferenceLhsNotAClass.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/06-resolution,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a named Kotlin import resolves to a class present in the classpath
 index whose class file fails to parse, the import map MUST report K06013
@@ -421,7 +421,7 @@ DeserializationError.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/06-resolution,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a named Kotlin import resolves to a loadable classpath class whose
 immediate superclass or interface resolves nowhere in source or on the
@@ -498,8 +498,8 @@ type inference MUST report K06017 AmbiguousContextArgument.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_provider.rs,
-  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_provider.rs,
+  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_classifier_in_parentheses_is_a_qualifier.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_static_chain.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_nested_class_via_type_name.kt,
@@ -523,7 +523,7 @@ type inference MUST report K06017 AmbiguousContextArgument.
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_no_companion_same_name_factory_function.kt,
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_no_companion_sibling_recovery.kt,
   tests/diagnostics/kotlin/06-resolution/NoCompanionObject_no_companion_value_class.kt,
-  tests/it/multiplatform.rs]
+  tests/crates/vlie-tests/tests/it/multiplatform.rs]
 
 When a Kotlin expression is a class, interface, or enum class name with
 no companion object standing where a value is expected (such as

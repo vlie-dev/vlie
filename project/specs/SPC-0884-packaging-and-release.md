@@ -38,10 +38,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `crates/vlie-xtask/src/nightly/`, `tools/check-linux-package.sh`, `tools/install-bolt.sh`, `tools/install-musl.sh`, `tools/install-packages.sh`, `tools/verify-macos-release.sh`, `tools/verify-release.sh`, `tools/verify-windows-release.ps1`, `tests/toolchains/release*/`, `install.sh`, `install.ps1`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/actions/release-xtask/action.yml`, `.github/actions/setup-release-toolchain/action.yml`, `.github/workflows/release-prepare.yml`, `.github/workflows/release-acceptance.yml`, `.github/workflows/release-package.yml`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning paths         | `crates/tools/vlie-xtask-release/src/release/`, `crates/tools/vlie-xtask-verify/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `crates/tools/vlie-xtask/src/nightly/`, `tools/check-linux-package.sh`, `tools/install-bolt.sh`, `tools/install-musl.sh`, `tools/install-packages.sh`, `tools/verify-macos-release.sh`, `tools/verify-release.sh`, `tools/verify-windows-release.ps1`, `tests/toolchains/release*/`, `install.sh`, `install.ps1`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/actions/release-xtask/action.yml`, `.github/actions/setup-release-toolchain/action.yml`, `.github/workflows/release-prepare.yml`, `.github/workflows/release-acceptance.yml`, `.github/workflows/release-package.yml`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/tools/vlie-xtask-release/src/guide.rs`, `crates/tools/vlie-xtask-release/src/guide/` |
 
 ## Scope
 
@@ -64,7 +64,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -267,12 +267,12 @@ compiled (`REQ-0967`).
 A package records the release version, with a stage after `~` and its
 `-` written `.` (`0.0.2~pre.alpha`). The command fails when a binary
 needs a glibc newer than the floor of the packages and the container
-check (2.35, a constant in `crates/vlie-xtask/src/release/linux.rs`), or
-a shared library outside glibc and the GCC runtime, so the declared
-dependencies cover what the binaries load. The packages carry no package
-signature: `SHA256SUMS` and the attestations verify them. No apt or dnf
-repository is hosted, so a user upgrades by installing the newer
-release's package.
+check (2.35, a constant in
+`crates/tools/vlie-xtask-release/src/release/linux.rs`), or a shared
+library outside glibc and the GCC runtime, so the declared dependencies
+cover what the binaries load. The packages carry no package signature:
+`SHA256SUMS` and the attestations verify them. No apt or dnf repository
+is hosted, so a user upgrades by installing the newer release's package.
 
 In both stages, the `linux-packages` jobs of `release-acceptance.yml`,
 one on each architecture, run
@@ -422,13 +422,14 @@ packaging, when every part passed that has to. A night without new
 commits publishes nothing.
 
 - `decide` runs `mise run nightly:decide`
-  (`crates/vlie-xtask/src/nightly/decide.rs`) after every part and the
-  report. The parts `corpora`, `oracle`, `lsp-budgets`, `kotlin-probes`,
-  `first-use`, `memory`, `fuzz` and `coverage` may fail, be cancelled or
-  time out. Every other part has to pass. `MAY_FAIL` in
-  `crates/vlie-xtask/src/nightly/parts.rs` is the only list of these
-  parts, and without an entry every part has to pass. The memory budgets
-  are a workflow of their own, `memory.yml`, so a failed test in
+  (`crates/tools/vlie-xtask/src/nightly/decide.rs`) after every part and
+  the report. The parts `corpora`, `oracle`, `lsp-budgets`,
+  `kotlin-probes`, `first-use`, `memory`, `fuzz` and `coverage` may
+  fail, be cancelled or time out. Every other part has to pass.
+  `MAY_FAIL` in `crates/tools/vlie-xtask/src/nightly/parts.rs` is the
+  only list of these parts, and without an entry every part has to pass.
+  The memory budgets are a workflow of their own, `memory.yml`, so a
+  failed test in
   `build-and-test.yml` still stops the publication. A failed night runs
   again on the same commit, and a commit that is published already isn't
   published a second time.
@@ -441,8 +442,8 @@ commits publishes nothing.
   passed, malformed cache statistics, or a report that was cancelled or
   broke before it was written.
 - `package-nightly` runs `mise run nightly:package`
-  (`crates/vlie-xtask/src/nightly/package.rs`). It packages the builds
-  of `binaries.yml` for `linux-x64-glibc`, `darwin-arm64` and
+  (`crates/tools/vlie-xtask/src/nightly/package.rs`). It packages the
+  builds of `binaries.yml` for `linux-x64-glibc`, `darwin-arm64` and
   `win32-x64`, and those of `platforms.yml` for `linux-arm64-glibc`,
   `darwin-x64` and `win32-arm64`, with the code that packages a release.
   A build has the archives and the SBOMs of these six platforms,
@@ -931,7 +932,7 @@ difference; a unit test of `vlie-xtask` runs the same comparison.
 | Table                               | Sources                                                                                                                                                               |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Operating systems and architectures | The `build` job of `release-build.yml`: every matrix entry, whose `target` must match its `platform`, its Linux runner's glibc and `MACOSX_DEPLOYMENT_TARGET`         |
-| Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-common`                                                                                              |
+| Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-core`                                                                                                |
 | JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK of `tests/toolchains/sync/mise.toml`                                              |
 | Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; the clients with a `README.md` under `editors/` must be exactly those with a row |
 | How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                                                        |

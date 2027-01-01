@@ -1,0 +1,21 @@
+[package]
+name = "vlie-compiler-options-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Isolated public-API unit tests for vlie-compiler-options"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+smol_str = { workspace = true }
+vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
+vlie-test-support = { path = "../vlie-test-support" }

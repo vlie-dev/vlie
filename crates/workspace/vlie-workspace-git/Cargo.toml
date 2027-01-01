@@ -1,0 +1,39 @@
+[package]
+name = "vlie-workspace-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Git worktree delta, Git scope, read-only ref overlays, and sibling worktree attach for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+filetime = "0.2"
+gix-index = { version = "0.59", default-features = false, features = ["sha1"] }
+ignore = "0.4"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-project-model = { path = "../vlie-project-model" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-sync-core = { path = "../vlie-sync-core" }
+vlie-vfs = { path = "../vlie-vfs" }
+vlie-workspace = { path = "../vlie-workspace" }
+vlie-workspace-ext = { path = "../vlie-workspace-ext" }
+
+[dev-dependencies]
+vlie-def = { path = "../../frontend/vlie-def" }
+serde_json = { workspace = true }
+tempfile = "3"
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+zip = { workspace = true }

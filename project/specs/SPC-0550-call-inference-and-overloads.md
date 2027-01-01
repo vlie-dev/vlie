@@ -216,8 +216,8 @@ All HIR- and syntax-shaped call preparation—candidate lookup,
 argument-to-parameter pairing, Kotlin trailing-lambda alignment,
 extension receiver checks, diamond candidates, deferred-lambda
 scheduling, and method-reference shaping—stays in
-`crates/vlie-infer/src/walk/` before entering `walk/solve.rs` and
-`crates/vlie-infer/src/infer/`. Shaping is not pushed into
+`crates/infer/vlie-infer/src/` before entering `walk/solve.rs` and
+`crates/infer/vlie-infer-solver/src/`. Shaping is not pushed into
 `InferencePolicy` because policies govern bound reduction, scheduling,
 and resolution without viewing HIR, keeping `infer/` free of
 syntax-shaped cases. Method references are not desugared to lambdas
@@ -1258,7 +1258,7 @@ compatibility (JLS §15.12.2.1):
 ### Java single-pass `CallSelection` and diamond creations
 
 Every Java invocation computes overload resolution once as a
-`CallSelection` (`crates/vlie-infer/src/walk/overload/selection.rs`)
+`CallSelection` (`crates/infer/vlie-infer-java-call/src/overload.rs`)
 consumed by both typing and diagnosis:
 
 - **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):**
@@ -1601,7 +1601,7 @@ exercise Kotlin library metadata for generic factory, companion builder,
 overloaded extension, and inherited member callbacks. They cover nested
 and labeled receiver scopes, suspend function types with ordinary
 parameters, and calls through the declared receivers (REQ-7341,
-REQ-9716). `crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs` also
+REQ-9716). `tests/crates/vlie-testsuite/tests/it/ktor_dsl_receivers.rs` also
 checks the inferred receiver types and labels, and that every call
 resolves. It exercises the common compilation view with a standalone
 metadata klib and a composite metadata archive, where hidden-deprecated

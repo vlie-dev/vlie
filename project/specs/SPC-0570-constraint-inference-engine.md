@@ -73,14 +73,14 @@ relation.
 
 ## Boundary
 
-The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
+The core engine lives in `crates/infer/vlie-infer-solver/src/` (`mod.rs`,
 `bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`, `forks.rs`,
 `java.rs`, `kotlin.rs`, `kotlin/bounds_check.rs`,
 `kotlin/capture/mod.rs`, `kotlin/capture/step.rs`,
 `kotlin/capture/contradiction.rs`, `kotlin/readiness.rs`,
 `kotlin/direction.rs`, `kotlin/glb.rs`, `kotlin/literal.rs`,
 `kotlin/completion.rs`, `substitution.rs`) and is entered from body
-inference exclusively through `crates/vlie-infer/src/walk/solve.rs`
+inference exclusively through `crates/infer/vlie-infer-solve/src/lib.rs`
 (with Java's multi-round check phase orchestrated by
 `walk/java_call.rs`). Vlie uses a custom bound-set engine rather than an
 external unification solver (such as Chalk) because JLS §18 requires
@@ -590,7 +590,7 @@ nested in either side unchanged.
   types at every depth); Java reduction (`reduce_ground`),
   `upper_bounds_compatible`, and Java conversion and subtyping strip
   nullness at comparison time via `Type::with_nullability_stripped`
-  (`crates/vlie-types/src/kind/nullability.rs`, `REQ-5850`).
+  (`crates/frontend/vlie-types/src/kind/nullability.rs`, `REQ-5850`).
   `with_nullability_stripped` resets nullness to
   `Nullability::Unknown`—never `NotNull`, which would manufacture false
   mismatches such as `String(Unknown)[] <: String(NotNull)[]` on exact

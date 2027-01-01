@@ -12,7 +12,7 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 | Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/structure/selection.rs`, `crates/vlie-service/src/structure/labels.rs`, `crates/vlie-service/src/structure/links.rs`, `crates/vlie-analysis/src/documentation.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
+| Owning crates     | `crates/ide/vlie-ide-core/src/structure.rs`, `crates/ide/vlie-ide-core/src/structure/selection.rs`, `crates/ide/vlie-ide-core/src/structure/labels.rs`, `crates/ide/vlie-ide-view/src/structure_links.rs`, `crates/analysis/vlie-analysis-jpms/src/documentation.rs`, `crates/ide/vlie-ide-core/src/document.rs`, `crates/app/vlie-lsp/src/structure.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-runtime/src/document.rs` |
 | Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                   |
 
 ## Scope
@@ -41,14 +41,14 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 ### Registration and document resolution
 
 All three provider capabilities register at `AvailabilityLevel::Lexical`
-in `crates/vlie-lsp/src/registration.rs`, so the server always
+in `crates/app/vlie-lsp-runtime/src/registration.rs`, so the server always
 advertises them in the `initialize` result rather than waiting for
 workspace indexing:
 

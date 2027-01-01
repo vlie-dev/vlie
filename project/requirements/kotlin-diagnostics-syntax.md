@@ -890,7 +890,7 @@ preserves the assignment's statement or value context.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
 
@@ -957,7 +957,7 @@ declaration, the parser MUST report K01071 ExpressionBodyIsDeclaration.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/01-syntax/SpaceBeforeReturnLabel.kt,
   tests/diagnostics/kotlin/01-syntax/LabelOnNextLineIsAnnotation.kt]
 

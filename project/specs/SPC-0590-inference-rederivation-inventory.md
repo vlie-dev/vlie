@@ -31,13 +31,13 @@ states:
 | Property                 | Value                                                                                                                            |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)           |
-| Owning crate and modules | `vlie-infer` (`infer/`, `walk/solve.rs`, `walk/overload.rs`, `walk/resolve.rs`, `supertypes.rs`), `vlie-salsa` (`core_types.rs`) |
+| Owning crate and modules | `vlie-infer-solver` (`src/`), `vlie-infer-kt-lookup` (`solve/mod.rs`), `vlie-infer-java-call` (`overload.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-ty-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
 
 All 29 inventory behaviors are implemented in the constraint engine
 (`SPC-0570`, `SPC-0580`), covering capture conversion, `throws`
 inference, target-contradiction attribution, and
 `parameterized_supertypes` memoization, with every call site entering
-through `crates/vlie-infer/src/walk/solve.rs`.
+through `crates/infer/vlie-infer-solve/src/lib.rs`.
 
 ## Scope
 
@@ -101,7 +101,7 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
 ### Key implementation mechanisms
 
 - **Single-entry-point solving
-  (`crates/vlie-infer/src/walk/solve.rs`)**: `walk/solve.rs` is the sole
+  (`crates/infer/vlie-infer-solve/src/lib.rs`)**: `walk/solve.rs` is the sole
   entry point to constraint inference for call sites, with no
   side-by-side shadow matcher or structural fallback path. Inventory
   rows 25–28 reflect call-site input modeling handled directly in the
@@ -110,8 +110,8 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   `Solution::target_irreducible` vs. `Solution::target_contradicted`,
   `REQ-2464`) are resolved inside `walk/solve.rs`.
 - **Row 26 — location-keyed method type-parameter owners
-  (`crates/vlie-salsa/src/core_types.rs`,
-  `crates/vlie-infer/src/declared_bounds.rs`)**: Method, constructor,
+  (`crates/base/vlie-salsa/src/core_types.rs`,
+  `crates/infer/vlie-ty-hierarchy/src/declared_bounds.rs`)**: Method, constructor,
   function, and generic property type parameters use
   `DeclOrigin::MethodTypeParams`,
   `DeclOrigin::BytecodeMethodTypeParams`, and
@@ -147,9 +147,9 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   resolution (`resolve_type_ref_in_body_scope` and
   `collect_rigid_type_param_owners`) covers inner methods, constructors,
   and generic properties/accessors through the full enclosing chain.
-  Unit tests in `crates/vlie-def/src/decl_queries/tests.rs`,
-  `crates/vlie-def/src/decl_queries/tests/classpath.rs`, and
-  `crates/vlie-infer/src/walk/tests.rs` verify `PropertyWriter`'s
+  Unit tests in `crates/frontend/vlie-def-model/src/decl_queries/tests.rs`,
+  `crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs`, and
+  `crates/infer/vlie-infer-solver-kt/src/tests.rs` verify `PropertyWriter`'s
   `getAnnotation(acls)` body-bound check (`REQ-2425`), self-recursive
   bounded calls (`REQ-2442`), inner-class shadowing, local-class
   primary-constructor property slot alignment, `@JvmName` and generic
@@ -163,7 +163,7 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   `InferredTypeViolatesBounds_object-expression-generic-method-bound.kt`,
   and `InapplicableCandidate_generic_overloaded_index_get.kt` provide
   compiler-backed coverage. The `incremental_property` cases in
-  `crates/vlie-analysis/src/incremental_property/generics.rs` check this
+  `crates/analysis/vlie-analysis-java-decl/src/generics.rs` check this
   identity against Salsa backdating for a method shifted by a sibling
   insert or removal, a method renamed in place, a method whose
   `(member_index, name)` slot a same-named overload takes over, a bound
@@ -179,7 +179,7 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
 - **`throws` inference**: `InferVar::throws`, `Problem::exceptions`, the
   `THROWS` resolution step, and `walk/checked.rs` handle exception-bound
   variables (`SPC-0570`).
-- **Supertype memoization** in `crates/vlie-infer/src/supertypes.rs`
+- **Supertype memoization** in `crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs`
   uses one class view for the whole walk. `parameterized_supertypes`
   keeps the caller's view if `view_matters` holds for the applied class
   or any applied component of an intersection. Otherwise it pools the
@@ -204,7 +204,7 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
    regression exceeding 10% on `elasticsearch` under `VLIE_TIMINGS=1`
    requires redesigning incorporation.
 4. **Single-entry-point discipline**: Every call site solves through
-   `crates/vlie-infer/src/walk/solve.rs` with no parallel structural
+   `crates/infer/vlie-infer-solve/src/lib.rs` with no parallel structural
    fallback or shadow matcher; this design holds unless a confirmed
    deterministic corpus pass reveals a regression on a stable project
    (such as `vavr` or `rxjava`) that cannot be expressed inside the

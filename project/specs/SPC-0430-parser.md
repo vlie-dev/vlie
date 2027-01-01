@@ -85,7 +85,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation | Java 27 and Kotlin 2.5 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin_script` under `KT_SOURCE_FILE`, and `queries::parse_text` routes `Language::Java` files to `parse_java_at`  |
-| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
+| Owning crate   | `vlie-parser` (`crates/syntax/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
 
 ## Scope
@@ -100,7 +100,7 @@ to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
 
 Both the Java and Kotlin parsers are hand-written recursive-descent
 parsers with Pratt expression parsing sharing one `Parser` core
-(`crates/vlie-parser/src/parser/core.rs` and the modules in `core/`).
+(`crates/syntax/vlie-syntax/src/parser/core.rs` and the modules in `core/`).
 Expression, statement, annotation, type, Java pattern, and declaration
 parsing run on one unified explicit heap-backed task stack per language
 (`java/driver/` and `kotlin/driver/`) that holds one `DepthGuard` per
@@ -123,7 +123,7 @@ maintenance cost is mitigated by shared event, marker, and token-set
 infrastructure and reference-compiler corpus conformance tests.
 
 Deterministic CI work-count gating lives in
-`crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and
+`tests/crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and
 keystroke measurements run via `cargo xtask bench parse`,
 `cargo xtask bench keystroke`, and `cargo xtask bench compare`
 (`SPC-0830`, targeting 100 MB/s parser throughput). Nightly CI also
@@ -132,7 +132,7 @@ both tree modes and languages.
 
 ## Boundary
 
-Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
+Public entry points in `crates/syntax/vlie-syntax/src/parser/mod.rs`:
 
 | Function                                                                                                          | Purpose                                                                                                                       |
 | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -144,7 +144,7 @@ Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
 | `parse_kotlin_script(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                           | Parse a Kotlin script (`.kts`), with top-level statements and expressions beside declarations                                 |
 | `parse_java_type`; in tests `parse_java_expr`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Fragment entry points, returning `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`                         |
 
-In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`),
+In `queries::parse_text` (`crates/syntax/vlie-parser/src/queries.rs`),
 `Language::KotlinScript` routes to `parse_kotlin_script` (producing
 `KT_SOURCE_FILE` with statements beside declarations) and
 `Language::Java` routes to `parse_java_at` with the file's `path`, so a
@@ -182,7 +182,7 @@ and exposes `tree -> T`, `green -> &GreenNode`,
 
 ### Token source
 
-`TokenSource<'t>` (`crates/vlie-parser/src/parser/token_source.rs`)
+`TokenSource<'t>` (`crates/syntax/vlie-syntax/src/parser/token_source.rs`)
 holds the cumulative byte start offset of each raw token (with no end
 sentinel), computed from the raw lexer tokens or borrowed from a
 finished lex (`SPC-0470`), while `raw_offset` derives the end offset
@@ -206,7 +206,7 @@ tokens remain accessible for trivia attachment by `TreeSink`.
 
 ### Parser core
 
-`Parser<'t>` (`crates/vlie-parser/src/parser/core.rs`) holds the state
+`Parser<'t>` (`crates/syntax/vlie-syntax/src/parser/core.rs`) holds the state
 below and the cursor operations. The modules in `core/` add the rest:
 `errors.rs` the emitters and duplicate suppression, `recovery.rs` the
 skips and the depth budgets, `diet.rs` the elided bodies,
@@ -261,7 +261,7 @@ Core operations:
 
 `rollback` counts itself in `rollbacks` and the events it takes back in
 `events_discarded`, next to the `parse_events` of finished parses
-(`SPC-0830`). `crates/vlie-testsuite/tests/counts.rs` pins all three on
+(`SPC-0830`). `tests/crates/vlie-testsuite/tests/counts.rs` pins all three on
 the counting fixture (`REQ-8077`) and keeps the discarded events of its
 Kotlin sources under 5% of the events emitted (`REQ-8127`).
 
@@ -283,7 +283,7 @@ until most of the shared API becomes language-specific.
 
 ### Events and markers
 
-`Event` (`crates/vlie-parser/src/parser/event.rs`):
+`Event` (`crates/syntax/vlie-syntax/src/parser/event.rs`):
 
 | Variant       | Fields                                                                                                      | Meaning                                                                                                                 |
 | ------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -294,7 +294,7 @@ until most of the shared API becomes language-specific.
 | `Error`       | `offset: Option<u32>`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>` | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
 
 `Marker` and `CompletedMarker`
-(`crates/vlie-parser/src/parser/marker.rs`):
+(`crates/syntax/vlie-syntax/src/parser/marker.rs`):
 
 - `p.start` returns a `#[must_use]` `Marker`.
 - `complete(p, kind)` overwrites the `Placeholder` with `Start`, pushes
@@ -376,7 +376,7 @@ annotated type without a class literal or method reference use `ERROR`
 recovery so lowering can map a missing expression to the fault.
 
 Entry point `java::declarations::parse_compilation_unit(p)` under
-`crates/vlie-parser/src/parser/java/`:
+`crates/syntax/vlie-parser-java/src/`:
 
 - Modules: `driver/annotation.rs`–`types.rs`,
   `declarations/01_modifiers_and_annotations.rs`–`08_helpers.rs`,
@@ -569,7 +569,7 @@ Java infix binding powers (`java/expressions/01_binding_powers.rs`):
 ### Kotlin grammar
 
 Entry point `kotlin::declarations::parse_source_file(p)` under
-`crates/vlie-parser/src/parser/kotlin/`:
+`crates/syntax/vlie-parser-kotlin/src/`:
 
 - Modules: `newlines.rs`, `lists.rs`, `driver/decl.rs`–`types_fn.rs`,
   `declarations/01_source_file.rs`–`08_typealias.rs`,
@@ -797,7 +797,7 @@ diagnostics come from `full_cst`, which parses every initializer.
 
 ### Incremental reparse
 
-`crates/vlie-parser/src/parser/reparse.rs` implements body-level CST
+`crates/syntax/vlie-syntax/src/parser/reparse.rs` implements body-level CST
 reparsing for single open-document edits (`REQ-1693`):
 
 1. `find_reparse_boundary` locates the innermost reparse-boundary

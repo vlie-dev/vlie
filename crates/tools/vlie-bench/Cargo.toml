@@ -1,0 +1,58 @@
+[package]
+name = "vlie-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Measures Vlie's time and memory locally"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[[bin]]
+name = "vlie-bench"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+vlie-bench-harness = { path = "../vlie-bench-harness" }
+vlie-bench-servers = { path = "../vlie-bench-servers" }
+vlied = { path = "../../app/vlied" }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-cfg = { path = "../../analysis/vlie-cfg" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-corpus = { path = "../vlie-corpus" }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-fixtures = { path = "../vlie-fixtures" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-hir = { path = "../../frontend/vlie-hir" }
+vlie-infer = { path = "../../infer/vlie-infer" }
+vlie-lsp = { path = "../../app/vlie-lsp" }
+vlie-parser = { path = "../../syntax/vlie-parser" }
+vlie-project = { path = "../../workspace/vlie-project" }
+vlie-resolve = { path = "../../frontend/vlie-resolve" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-service = { path = "../../ide/vlie-service" }
+vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+parking_lot = { workspace = true }
+rowan = "0.17"
+serde_json = { workspace = true }
+tempfile = "3"
+walkdir = "2"
+
+[dev-dependencies]
+vlie-bench-harness = { path = "../vlie-bench-harness", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+salsa = "0.28"

@@ -50,7 +50,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28                                                                                 |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,db/rebuild,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,kotlinc_options,baseline,cancellation,parse_observations,text_source,vfs_bridge,well_known,test_db}.rs`) |
+| Owning crate         | `crates/base/vlie-salsa` (`src/{lib,db,db/rebuild,inputs,interned,declaring,refinement,rule_params,core_types,cancellation,parse_observations,text_source,vfs_bridge,well_known,test_db}.rs`); compiler options in `crates/base/vlie-compiler-options`; diagnostic baselines in `crates/base/vlie-diagnostics` |
 
 ## Scope
 
@@ -78,7 +78,7 @@ multi-file parallel scheduling lives in `SPC-0130`.
 | Revision      | Global monotonic counter bumped on every write; older snapshots cancel on demand                                   |
 
 Every tracked query in the workspace takes `&dyn Db`, the single
-database trait defined in `crates/vlie-salsa/src/lib.rs` and implemented
+database trait defined in `crates/base/vlie-salsa/src/lib.rs` and implemented
 by `VlieDatabase` (`REQ-1030`). Using one `Db` trait rather than one
 Salsa database trait per domain or separate database types lets every
 tracked query compose across crates without trait-object adapters,
@@ -94,9 +94,9 @@ implements `Deref` and `DerefMut` to it for tests.
 
 ### Dependencies
 
-`vlie-salsa` depends only on `salsa` (`0.28`), `vlie-common`,
+`vlie-salsa` depends only on `salsa` (`0.28`), `vlie-core`,
 `vlie-ext-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
-`smol_str`, and `tracing` (`crates/vlie-salsa/Cargo.toml`). It depends
+`smol_str`, and `tracing` (`crates/base/vlie-salsa/Cargo.toml`). It depends
 on no parser, HIR, or semantic crate (`REQ-9101`). Domain tracked
 queries (`lexed`, `diet_cst`, `full_cst` in `vlie-parser`, `item_tree`
 in `vlie-def`, and later-stage queries in their owning crates) live
@@ -112,7 +112,7 @@ depend on `vlie-parser` rather than `vlie-salsa` alone.
 `Arc<DashMap<FileId, SourceFile>>`, availability in an `Arc<AtomicU8>`,
 observational `Arc<FullParseObservations>`, and all singleton input
 handles inside a private `HIGH`-durability
-`#[salsa::input] struct Handles` (`crates/vlie-salsa/src/db.rs`).
+`#[salsa::input] struct Handles` (`crates/base/vlie-salsa/src/db.rs`).
 Storing singleton handles inside `Handles` guarantees that any query
 reading a singleton — including observing `None` before workspace
 bootstrap — records a Salsa dependency and re-runs when the handle is
@@ -123,8 +123,8 @@ logical source paths, so text-only edits retain it. It records only
 paths with more than one compilation view. Physical edit planning and
 the declaring-file query both use it (SPC-0700).
 
-- **Per-file input (`crates/vlie-salsa/src/inputs.rs`,
-  `crates/vlie-salsa/src/text_source.rs`)**: `SourceFile` (`file_id`,
+- **Per-file input (`crates/base/vlie-salsa/src/inputs.rs`,
+  `crates/base/vlie-salsa/src/text_source.rs`)**: `SourceFile` (`file_id`,
   `text: SourceText`, `content_hash`, `language`, `path`, plus defaulted
   `reparse_base: Option<Arc<ReparseBase>>`,
   `persisted: Option<Persisted>`,
@@ -163,7 +163,7 @@ the declaring-file query both use it (SPC-0700).
   and `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the
   updated token snapshot as owned, parser-independent data
   (`base_content_hash`, `content_hash`, `language`, `source`,
-  `tokens: Arc<[vlie_common::Token]>`, `offsets`, `diagnostics`, and
+  `tokens: Arc<[vlie_diagnostics::Token]>`, `offsets`, `diagnostics`, and
   opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
   `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parser`
   (`REQ-9101`, `REQ-6215`). `VlieDatabase::rebuild_into` preserves
@@ -200,7 +200,7 @@ the declaring-file query both use it (SPC-0700).
   `DiagnosticsConfig::rule_params` (defaulted empty) stores per-rule
   parameters as `BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`.
   `vlie_salsa::rule_params` and `rule_params_for_code`
-  (`crates/vlie-salsa/src/rule_params.rs`) resolve the folder index
+  (`crates/base/vlie-salsa/src/rule_params.rs`) resolve the folder index
   through `source_diagnostics_config_index` and read one rule's
   `RuleParams` through the tracked
   `folder_rule_params(db, code, folder_index)` query. On live reload, a
@@ -247,7 +247,7 @@ the declaring-file query both use it (SPC-0700).
   archive releases. `VlieDatabase::rebuild_into` copies both inputs,
   including these fields, so `gc_sweep` preserves option checks and
   archive selection across analysis waves.
-- **Interned handles (`crates/vlie-salsa/src/interned.rs`)**: `Name`,
+- **Interned handles (`crates/base/vlie-salsa/src/interned.rs`)**: `Name`,
   `InternedPath`, `JarId`, and `TypeId`. `TypeId::new` names the
   declaring file of a shared Kotlin multiplatform source in the origin
   it interns (`SPC-0700`), and `clippy.toml` bans the generated
@@ -261,7 +261,7 @@ the declaring-file query both use it (SPC-0700).
 - **Thread-safe handles**: The handle of every `#[salsa::input]` struct,
   `SourceText`, `LazyText`, `ReparseBase`, `TokenCacheSnapshot`, and
   `FileId` are `Send + Sync`, verified by compile-time assertions in
-  `crates/vlie-salsa/src/db.rs` (`REQ-1044`). A guard test reads the
+  `crates/base/vlie-salsa/src/db.rs` (`REQ-1044`). A guard test reads the
   sources of the crate and fails for an input that no assertion names.
 
 ## Behaviour
@@ -318,7 +318,7 @@ Only the LSP main loop or the CLI main thread mutates inputs via
 bootstrap, and project reloads); read-only request handlers clone
 `VlieDatabase` directly rather than using a `Snapshot<T>` wrapper
 (`REQ-1031`, `REQ-8302`). LSP request handlers
-(`crates/vlie-lsp/src/executor/requests.rs::on_snapshot` taking
+(`crates/app/vlie-lsp-runtime/src/executor/requests.rs::on_snapshot` taking
 `Fn(&VlieDatabase)`) and service functions (`vlie-service` taking
 `&VlieDatabase` where the answer depends on the availability level, and
 `&dyn Db` elsewhere) receive immutable references, enforcing `REQ-1031`
@@ -339,7 +339,7 @@ worker inside a scoped thread pool and join all workers before
 returning.
 
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
-`crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
+`crates/base/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
 `VfsChange::CreateLazy` register a fresh input or update the registered
 input in place. `VfsChange::CreateLazy` carries a `LazyText` directly
 and installs `SourceText::Lazy` with its known `content_hash` without
@@ -450,7 +450,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `VlieDatabase::availability: Arc<AtomicU8>`, outside Salsa storage,
   because availability describes service readiness rather than source
   facts. Advancing it via `set_availability`
-  (`crates/vlie-salsa/src/db.rs`) uses a monotonic
+  (`crates/base/vlie-salsa/src/db.rs`) uses a monotonic
   `compare_exchange_weak` (`Release`/`Relaxed`) loop that only raises
   the level and silently ignores values `<= current`, paired with
   `Ordering::Acquire` loads in `availability`, so request handlers can
@@ -488,7 +488,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   re-execution. `PartialEq` is therefore derived and structural, never a
   lossy summary (`REQ-1037`), and a non-derivable field is a signal to
   reshape the type rather than write a proxy impl.
-  `crates/vlie-salsa/tests/it/partial_eq_guard.rs` enforces this across
+  `tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs` enforces this across
   all workspace crates, failing on any hand-written `impl PartialEq`
   missing from its `REVIEWED` table (`REQ-1038`) or any stale entry
   (`REQ-1048`). It reads each `impl` header whole, over however many
@@ -513,14 +513,14 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   to a superclass, an interface, or a method's type-parameter bounds
   invalidate `type_decl` (`REQ-7927`). The test
   `editing_a_supertype_invalidates_the_memo` in
-  `crates/vlie-infer/src/supertypes.rs` verifies that
+  `crates/infer/vlie-ty-hierarchy/src/supertypes/mod.rs` verifies that
   `parameterized_supertypes` reflects an edited hierarchy (`REQ-7404`).
 - **Pointer-identity fallback.** `Persisted` holds a type-erased item
   tree. It compares the content hash and `Arc::ptr_eq`, so a new
   allocation can trigger recomputation while a changed tree cannot
   backdate (`REQ-8307`).
 - **Incremental equivalence testing**: Incremental property tests
-  (`crates/vlie-analysis/src/incremental_property.rs`) verify that
+  (`tests/crates/vlie-analysis-tests/tests/incremental_property.rs`) verify that
   mutating inputs and re-querying matches a fresh database (`REQ-1039`).
   `assert_incremental_matches_fresh` takes a workspace of Java and
   Kotlin files and a sequence of steps, each an edit, a create or a
@@ -630,17 +630,17 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   above its attribute, past doc comments and other attributes, that
   names the blocking type in backticks without leaning on another
   opt-out's comment, and says why the value still holds no borrow
-  (`REQ-1040`). `vlie-common` declares no `salsa` dependency in any
+  (`REQ-1040`). `vlie-core` declares no `salsa` dependency in any
   dependency table (`REQ-1047`), so `Diagnostic` and the other common
   types reach Salsa values as `'static` owned data.
-  `crates/vlie-salsa/tests/it/salsa_value_guard.rs` enforces both rules:
+  `tests/crates/vlie-salsa-tests/tests/it/salsa_value_guard.rs` enforces both rules:
   it scans every Rust source under `crates/` with comments and string
   literals masked, fails on an `unsafe(non_salsa_values)`,
   `unsafe(prove(...))` or `unsafe(prove_safe_to_retain_manually)`
   opt-out whose comment is missing, empty, a cross-reference (a phrase
   such as "as on" or "like" before a backticked name that is not a
   type), or names no type, reporting file, line and item, and fails when
-  `crates/vlie-common/Cargo.toml` names a Salsa package directly,
+  `crates/base/vlie-core/Cargo.toml` names a Salsa package directly,
   renamed, inherited from the workspace, or under a target-specific
   table. It pins no opt-out count.
 - **In-memory only**: The Salsa query graph stays in memory and is never
@@ -678,8 +678,8 @@ state to the worker.
   unwind-safe (see `CODING_GUIDELINES.md`). Cargo's profile setting
   prevents Rust panics from aborting, though it does not prevent
   native/FFI dependencies from aborting directly.
-- **LSP handling (`crates/vlie-lsp/src/cancellation.rs`,
-  `crates/vlie-lsp/src/executor/reruns.rs`, `SPC-0260`)**: The request
+- **LSP handling (`crates/app/vlie-lsp-proto/src/cancellation.rs`,
+  `crates/app/vlie-lsp-runtime/src/executor/reruns.rs`, `SPC-0260`)**: The request
   executor classifies revision cancellations by request kind and change
   source (`Reruns`). Server-cancellable requests
   (`textDocument/diagnostic`, `workspace/diagnostic`, and
@@ -705,7 +705,7 @@ state to the worker.
   affected file's partial diagnostic report (`SPC-0130`, `SPC-0240`). A
   propagated panic reaching the request executor without a pending write
   or stale lazy load maps to `-32603 InternalError`.
-- **Cancelling one call (`crates/vlie-salsa/src/cancellation.rs`)**: A
+- **Cancelling one call (`crates/base/vlie-salsa/src/cancellation.rs`)**: A
   finite daemon call, a script run, and the workspace load before it
   each have a `CallCancellation`. `CallCancellation::cancel` unwinds the
   queries of the call on every thread that works on it with
@@ -742,7 +742,7 @@ state to the worker.
   blocking is the primary source of potential parallel/serial result
   divergence, monitored via `vlie_infer::cycle_initials`
   (`counters::CYCLE_SEEDS`, which must remain invariant across worker
-  counts) and `crates/vlie-analysis/tests/it/jobs_invariance.rs`. The
+  counts) and `tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`. The
   declaration hierarchy in `vlie-resolve` also uses the uncapped
   fixed-point query `source_supertypes`. A supertype name whose lookup
   returns to the class it is written on starts from no supertypes, and
@@ -773,7 +773,7 @@ unwinds never poison locks (`REQ-1013`). Parallel APIs bound the
 database on `D: Db + Clone + Send + 'static` and never `+ Sync`
 (`REQ-1042`). Callers clone one handle per worker on the spawning thread
 before entering the worker scope and move each clone onto its worker
-(`REQ-1043`), as `fan_out` in `crates/vlie-analysis/src/driver.rs` does
+(`REQ-1043`), as `fan_out` in `crates/analysis/vlie-analysis/src/driver.rs` does
 (`SPC-0130`). Rayon's `map_init(|| db.clone, ...)` cannot compile
 because its closure captures `&D` across threads (requiring `D: Sync`),
 and cloning per work item is forbidden because it allocates a
@@ -782,7 +782,7 @@ per worker; `StorageHandle<Db>` with `into_storage` is the supported
 counterpart when spawning workers without an existing database to clone.
 Each per-worker clone allocates its own `ZalsaLocal` query stack and
 page cache, so baseline worker memory scales with worker count.
-Compile-time assertions in `crates/vlie-salsa/src/db.rs` guarantee that
+Compile-time assertions in `crates/base/vlie-salsa/src/db.rs` guarantee that
 any change causing `VlieDatabase` to lose `Send` or `Clone` fails to
 compile in `vlie-salsa` (`REQ-7390`).
 
@@ -796,7 +796,7 @@ assert!(parse.errors.is_empty);
 
 `TestDb::new` and `TestDb::with_logs` (using a `parking_lot` mutex)
 initialize `VlieDatabase` at `AvailabilityLevel::FullSemantic`
-(`crates/vlie-salsa/src/test_db.rs`), provide helpers for adding
+(`crates/base/vlie-salsa/src/test_db.rs`), provide helpers for adding
 Java/Kotlin files (`add_java`, `add_kotlin`, `add_file_at`,
 `load_fixture`, `seal_workspace`, `set_file_text`), and expose
 `&VlieDatabase` / `&mut VlieDatabase` via `db` / `db_mut` and `Deref` /

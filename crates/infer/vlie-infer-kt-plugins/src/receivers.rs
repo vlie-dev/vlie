@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Slice of `receivers` in `vlie-infer-kt-plugins`.
+
+
+use vlie_hir::{ExprId, PropertyReceiver};
+
+use vlie_infer_ctx::context::InferenceContext;
+
+
+
+/// An extension binds bare `this` and `this@name` to its receiver, in its
+/// body or, for a property, in its accessors'. In a member of a class the
+/// extension's body declares, only the label reaches the receiver.
+use vlie_infer_kt_dispatch::receivers::extension_functions_of;
+use vlie_infer_kt_lookup::receivers::Reached;
+
+/// The extension functions named `name` that a receiver a function literal,
+/// an extension, or a smart cast gives at `expr` has as members, as a DSL's
+/// `operator fun String.unaryPlus()` is one of its builder: those `accepts`
+/// takes of the nearest receiver with one.
+pub fn member_extensions<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    accepts: &dyn Fn(&Reached<'db>) -> bool,
+) -> smallvec::SmallVec<[Reached<'db>; 1]> {
+    let receivers = vlie_infer_resolve::receivers_tower::lexical_receivers(ctx, expr);
+    let smart_cast_end = receivers
+        .iter()
+        .rposition(|receiver| receiver.smart_cast)
+        .map_or(0, |outermost| outermost + 1);
+    receivers
+        .into_iter()
+        .enumerate()
+        .filter(|(index, receiver)| {
+            *index < smart_cast_end
+                || receiver.resolves_members
+                || matches!(receiver.id, PropertyReceiver::Extension(_))
+        })
+        .map(|(_, receiver)| extension_functions_of(ctx, receiver.ty, name, accepts))
+        .find(|functions| !functions.is_empty())
+        .unwrap_or_default()
+}
+

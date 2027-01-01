@@ -43,7 +43,7 @@ states:
 
 Theme `10` defines **8 implemented codes** (`J10001`–`J10008`) and **0
 reserved codes**. Every code has `Error` severity and no lint category,
-matching `crates/vlie-common/src/diagnostics/kind.rs`.
+matching `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                                   | Level | Emitting crates               |
 | -------- | ----------------------------------------- | ----- | ----------------------------- |
@@ -56,8 +56,8 @@ matching `crates/vlie-common/src/diagnostics/kind.rs`.
 | `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-infer`                  |
 | `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-infer`                  |
 
-- **Emitting stages**: `vlie-parser` (`analysis/java/poly_context.rs`),
-  `vlie-analysis` (`semantic/java/generics.rs`), and `vlie-infer`
+- **Emitting stages**: `vlie-syntax-check-java` (`poly_context.rs`),
+  `vlie-analysis-java-decl` (`generics.rs`), and `vlie-infer`
   (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/func.rs`,
   `walk/overload.rs`, and the constraint inference engine).
 
@@ -81,7 +81,7 @@ or `Object`, while inference bound conflicts are covered by
 ## Boundary
 
 - Emission spans three stages:
-- `vlie-parser` (`analysis/java/poly_context.rs`) emits `J10005` and
+- `vlie-syntax-check-java` (`poly_context.rs`) emits `J10005` and
   `J10006`.
 - `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`)
   emits `J10001` for diamond creations that also write explicit
@@ -105,8 +105,8 @@ or `Object`, while inference bound conflicts are covered by
 - **Message**:
   `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
 
-Emitted by `vlie-infer` (`walk/call.rs`, `walk/expr.rs`) and
-`vlie-analysis` (`semantic/java/generics.rs`):
+Emitted by `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`) and
+`vlie-analysis-java-decl` (`generics.rs`):
 
 - **Non-generic class**: fires on `new Foo<>` when the resolved class
   declares no type parameters (REQ-6019, REQ-6020).
@@ -217,7 +217,7 @@ pertinent to applicability—javac reports `prob.found.req` with
 - **Message**:
   `"Cannot infer the type of this local variable from its initializer. Give it an explicit type."`
 
-Emitted by `vlie-infer` (`walk/flow.rs`). Fires on a Java `var`
+Emitted by `vlie-infer-flow` (`flow.rs`). Fires on a Java `var`
 declaration whose initializer has no denotable standalone type — `null`,
 a lambda, a method reference, a bare array initializer `{}`, or a `void`
 invocation — or whose initializer references the declared variable
@@ -264,7 +264,7 @@ interface reaches it (REQ-5413, JLS 15.13).
 - **Message**:
   `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
-Emitted by `vlie-infer` (`walk/func.rs`, `walk/overload.rs`). Fires on
+Emitted by `vlie-infer-java-func` (`func.rs`), `vlie-infer-java-call` (`overload.rs`). Fires on
 the block body of an implicitly typed lambda argument (parameters
 omitted or declared `var`) that directly contains both a bare `return;`
 and a value `return expr;` (excluding returns inside nested lambdas or
@@ -291,7 +291,7 @@ emits no `J10007`.
   `"The type arguments of record pattern '{0}' can't be inferred from the type it matches. Write them out, or match a type they fit."`,
   where `{0}` is the record pattern's type name.
 
-Emitted by `vlie-infer` (`walk/flow.rs`). When a raw generic record
+Emitted by `vlie-infer-flow` (`flow.rs`). When a raw generic record
 pattern matches a parameterized supertype, JLS 18.5.5 equates each bare
 type parameter in the record's supertype clause with the matched type's
 corresponding argument (REQ-5482). Fires at the pattern when a type

@@ -13,9 +13,9 @@ revised: 2026-12-19
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-mcp/src/notify.rs,
-  crates/vlie-mcp/tests/it/scripts.rs, tests/it/daemon/mcp.rs,
-  crates/vlied/src/daemon/mcp/stream.rs]
+- tests: [crates/app/vlie-mcp/src/notify.rs,
+  tests/crates/vlie-mcp-tests/tests/it/scripts.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
+  crates/app/vlied/src/daemon/mcp/stream.rs]
 
 When the set of scripts available to a running MCP server changes, the
 server MUST notify connected clients using the list-change mechanism
@@ -33,10 +33,10 @@ restarts.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/limits.rs,
-  crates/vlied/src/overlay/staged.rs, crates/vlied/tests/it/script.rs,
-  crates/vlied/src/workspace_session/script/tests.rs,
-  tests/it/daemon_e2e.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
+  crates/app/vlied-engine/src/overlay/staged.rs, tests/crates/vlied-tests/tests/it/script.rs,
+  crates/app/vlied-engine/src/workspace_session/script/tests.rs,
+  tests/crates/vlie-tests/tests/it/daemon_e2e.rs]
 
 Every read performed during a script run MUST answer from the single
 consistent analysis snapshot captured when the run started, even if
@@ -52,7 +52,7 @@ invalid edits.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/limits.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs]
 
 Concurrent script runs served by the `vlied` daemon MUST be isolated so
 each run produces the exact same output as when executed alone.
@@ -69,7 +69,7 @@ between callers.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A user MUST be able to run a Starlark script against a workspace from
 the CLI.
@@ -85,7 +85,7 @@ than paying separate CLI process round trips for each step.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-mcp/tests/it/scripts.rs, tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-mcp-tests/tests/it/scripts.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 An agent MUST be able to run a Starlark script against a workspace
 through Vlie's MCP server.
@@ -118,9 +118,9 @@ The pull request's reviewer judges it.
 - revised: 2026-12-26
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-script/tests/it/answers.rs,
-  crates/vlie-script/tests/it/parts.rs,
-  crates/vlie-script/tests/it/api.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/answers.rs,
+  tests/crates/vlie-script-tests/tests/it/parts.rs,
+  tests/crates/vlie-script-tests/tests/it/api.rs]
 
 A Starlark script MUST be able to read every workspace service answer:
 diagnostics, definitions, references, implementations, symbols, hover
@@ -138,8 +138,8 @@ trips.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/it/script_cli.rs, tests/it/script_surfaces.rs,
-  crates/vlie-script/tests/it/answers.rs]
+- tests: [tests/crates/vlie-tests/tests/it/script_cli.rs, tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+  tests/crates/vlie-script-tests/tests/it/answers.rs]
 
 An answer a Starlark script reads MUST equal what the CLI, MCP, and the
 language server answer for the same question on the same analysis state.
@@ -155,8 +155,8 @@ or unsafe automated edits.
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [crates/vlie-script/tests/it/api.rs,
-  crates/vlie-script/tests/it/limits.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/api.rs,
+  tests/crates/vlie-script-tests/tests/it/limits.rs]
 
 The script API MUST NOT expose internal HIR, type-inference, or Salsa
 values, or give a script a syntax node or token that remains usable
@@ -175,9 +175,9 @@ them.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/limits.rs,
-  crates/vlie-starlark/src/tests.rs, tests/it/script_cli.rs,
-  crates/vlie-script/tests/it/cancellation.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-script-tests/tests/it/cancellation.rs]
 
 Every Starlark evaluation—whether an extension, plugin, or script—MUST
 stop at a deterministic work bound that counts loop iterations,
@@ -194,7 +194,7 @@ consumption or machine-dependent termination points.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/limits.rs, tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A script result that exceeds its configured size bound MUST fail
 immediately with an error naming both the result's actual size and the
@@ -210,7 +210,7 @@ or exhaust daemon memory.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/answers.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/answers.rs]
 
 A workspace-wide read that is truncated by a result-count bound MUST
 report the total number of matching results to the script alongside the
@@ -225,8 +225,8 @@ can falsely conclude that no other callers or matches exist.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/answers.rs,
-  tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/answers.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 Running a script with the same analysis state and arguments MUST produce
 byte-identical output.
@@ -241,12 +241,12 @@ introduced by the edit.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/limits.rs,
-  crates/vlie-def/src/extensions/tests.rs,
-  crates/vlie-script/tests/it/cancellation.rs,
-  crates/vlied/tests/it/script.rs, crates/vlie-analysis/src/driver.rs,
-  crates/vlie-salsa/src/cancellation.rs, tests/it/script_surfaces.rs,
-  tests/it/daemon/ends.rs, tests/it/daemon/mcp.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
+  crates/frontend/vlie-def-ext/src/extensions/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/cancellation.rs,
+  tests/crates/vlied-tests/tests/it/script.rs, crates/analysis/vlie-analysis/src/driver.rs,
+  crates/base/vlie-salsa/src/cancellation.rs, tests/crates/vlie-tests/tests/it/script_surfaces.rs,
+  tests/crates/vlie-tests/tests/it/daemon/ends.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
 
 A canceled script run MUST terminate, release the analysis state it
 holds, and leave the script engine ready to execute subsequent scripts,
@@ -262,9 +262,9 @@ frames must leave the engine uncorrupted.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/args.rs,
-  crates/vlie-script/tests/it/arguments.rs, tests/it/script_cli.rs,
-  tests/it/daemon/address/mcp.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/args.rs,
+  tests/crates/vlie-script-tests/tests/it/arguments.rs, tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs]
 
 The CLI and MCP surfaces MUST both validate a script invocation's
 arguments against the single argument declaration defined by the script
@@ -280,9 +280,9 @@ instead of at the boundary.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/answers.rs,
-  crates/vlie-mcp/tests/it/scripts.rs, tests/it/daemon/address/mcp.rs,
-  tests/it/mcp_process.rs, tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/answers.rs,
+  tests/crates/vlie-mcp-tests/tests/it/scripts.rs, tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
+  tests/crates/vlie-tests/tests/it/mcp_process.rs, tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 A script's structured result MUST be delivered to the caller on a
 channel separate from the script's log output.
@@ -296,8 +296,8 @@ such as stray `print` calls mixed into the result stream breaks parsing.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-script/tests/it/arguments.rs,
-  tests/it/script_cli.rs]
+- tests: [tests/crates/vlie-script-tests/tests/it/arguments.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs]
 
 Callers MUST be able to run an ad-hoc script supplied inline or as a
 single file, without an extension manifest, under the same sandbox
@@ -314,12 +314,12 @@ round trips to every query.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-lsp/src/watch.rs,
-  crates/vlie-lsp/tests/it/lifecycle/extension_trust.rs,
-  crates/vlie-workspace/src/scripts.rs, tests/it/trust_cli.rs,
-  tests/it/script_cli.rs, crates/vlied/src/workspace_session.rs,
-  tests/it/daemon.rs]
+- tests: [crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  crates/app/vlie-lsp-runtime/src/watch.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
+  crates/workspace/vlie-workspace-ext/src/scripts.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs, crates/app/vlied-engine/src/workspace_session.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs]
 
 A script or extension supplied by a workspace, including processor
 extensions and repository-local rules, MUST NOT execute from that
@@ -365,9 +365,9 @@ features in addition to querying existing analysis results.
 - status: approved
 - revised: 2026-12-25
 - verification: static
-- tests: [crates/vlie-script/src/api/mod.rs,
-  crates/vlie-script/tests/it/api.rs,
-  crates/vlie-script/tests/it/arguments.rs]
+- tests: [crates/ext/vlie-script/src/api/mod.rs,
+  tests/crates/vlie-script-tests/tests/it/api.rs,
+  tests/crates/vlie-script-tests/tests/it/arguments.rs]
 
 Every part of the script API MUST carry an explicit stability level that
 a script's declared API compatibility range can require.
@@ -934,8 +934,8 @@ on-type indentation handled by the server).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/logging.rs, tests/it/lsp_process.rs,
-  crates/vlie-lsp/tests/it/session.rs,
+- tests: [crates/app/vlie-lsp-proto/src/logging.rs, tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
   editors/vscode/test/integration/documents.test.ts,
   editors/vscode/test/manifest.test.ts]
 
@@ -994,7 +994,7 @@ CPU budget of 50 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 The Starlark engine MUST stop a completion provider that exceeds its CPU
 budget of 10 ms.
@@ -1005,7 +1005,7 @@ budget of 10 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs]
 
 The Starlark engine MUST stop a rule execution that exceeds 10 MB of
 memory.
@@ -1016,8 +1016,8 @@ memory.
 - status: approved
 - revised: 2026-12-26
 - verification: static
-- tests: [crates/vlie-starlark/src/rules.rs,
-  crates/vlie-starlark/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/rules.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs]
 
 A Starlark rule MUST NOT have access to the filesystem, the network, a
 clock, or a random-number source.
@@ -1049,9 +1049,9 @@ warning diagnostic on its `.star` file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-def/src/extensions/tests.rs,
-  crates/vlie-workspace/tests/it/extensions.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/frontend/vlie-def-ext/src/extensions/tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs]
 
 A Starlark rule evaluated on the same tracked inputs MUST produce the
 same outcome, including whether it times out.
@@ -1062,7 +1062,7 @@ same outcome, including whether it times out.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 A Starlark extension MUST NOT mutate the CST; a plugin contributes
 synthetic item-tree entries instead.
@@ -1171,7 +1171,7 @@ compiler stages, not Starlark rules.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 A Starlark rule's diagnostics MUST flow through the same `Diagnostic`
 type, composition, suppression, and `[lint]` configuration as built-in
@@ -1220,7 +1220,7 @@ moves the check every time the interface grows.
 - status: approved
 - revised: 2026-12-28
 - verification: static
-- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs]
 
 Every check of the Java language or of a JDK API MUST be built into the
 `vlie` binary, never shipped in a pack.
@@ -1248,7 +1248,7 @@ memory, or analysis cost for that library's pack.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-wasm/src/tests.rs]
 
 A WebAssembly pack MUST give the same diagnostics, fixes and synthetic
 members on every run with the same inputs, a stopped call included.
@@ -1262,8 +1262,8 @@ on two runs gives a stale or a wrong answer after the next edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/it/wasm_extensions.rs]
+- tests: [crates/ext/vlie-ext-wasm/src/tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/wasm_extensions.rs]
 
 When a WebAssembly pack's call exceeds its step budget or its memory
 cap, or traps, Vlie MUST stop the call with a warning diagnostic naming
@@ -1279,8 +1279,8 @@ stages and extensions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/it/wasm_extensions.rs]
+- tests: [crates/ext/vlie-ext-wasm/src/tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/wasm_extensions.rs]
 
 Vlie MUST refuse to load a WebAssembly pack that imports anything
 outside the extension interface and report which import it refused.
@@ -1313,9 +1313,9 @@ can.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-ext-abi/src/version.rs,
-  crates/vlie-ext-abi/tests/it/wit.rs,
-  crates/vlie-starlark/src/tests.rs,
+- tests: [crates/ext/vlie-ext-abi/src/version.rs,
+  tests/crates/vlie-ext-abi-tests/tests/it/wit.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_legacy_api_method_builders_negative.java]
 
 Vlie MUST run a pack built for version N.M of the extension interface's
@@ -1332,8 +1332,8 @@ rebuild at once.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/rules.rs,
-  crates/vlie-workspace/src/rules.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/rules.rs,
+  crates/workspace/vlie-workspace-ext/src/rules.rs]
 
 Vlie MUST load a repository's own rules from Starlark source in the
 repository, with no build step.
@@ -1406,8 +1406,8 @@ core binary.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs,
-  crates/vlie-common/src/counters.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs,
+  crates/base/vlie-runtime/src/counters.rs]
 
 A bundled annotation-processor plugin MUST run for a Java file if and
 only if `.vlie.toml`'s `[extensions].disable` does not name it and
@@ -1426,7 +1426,7 @@ inspect can still explicitly enable the plugin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 A declaration-stage plugin MUST receive only raw syntactic declarations
 (the class's source declaration, package, imports, and for bounded
@@ -1448,10 +1448,10 @@ to their respective languages.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/33-compilation,
-  crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-starlark/src/tests.rs,
-  crates/vlie-workspace/tests/it/extensions.rs,
-  crates/vlie-analysis/src/semantic/java/extensions.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
+  crates/analysis/vlie-analysis-java-meta/src/extensions.rs]
 
 When a plugin fails on a class—by a runtime error or trap, by exceeding
 its execution step/fuel or memory budget, or by returning an invalid
@@ -1470,9 +1470,9 @@ same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion/top_level_tests.rs,
-  crates/vlie-workspace/tests/it/extensions.rs,
-  crates/vlie-service/src/navigation.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
+  tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
 
 Go to definition on a use of a member added by a plugin MUST navigate to
 the source declaration the plugin names as its cause: the field or
@@ -1491,7 +1491,7 @@ that caused it is the place a developer edits to change it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 Vlie MUST load a Starlark extension only from a directory whose
 `vlie-extension.toml` validly names its id, its SemVer version, the
@@ -1509,10 +1509,10 @@ which one and why, instead of failing inside the plugin.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-lsp/tests/it/lifecycle/extension_trust.rs]
+- tests: [crates/app/vlie-lsp-runtime/src/server/tests.rs,
+  crates/base/vlie-salsa/src/inputs.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs]
 
 `vlie check` and the language server MUST load the same set of
 extensions for a project under the same trust decision, taken only from
@@ -1530,8 +1530,8 @@ when their trust decisions agree.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs,
-  crates/vlie-common/src/counters.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs,
+  crates/base/vlie-runtime/src/counters.rs]
 
 Vlie MUST load an extension that `.vlie.toml`'s `[extensions.sources]`
 names by a remote reference, such as `github:owner/repo@v1.2.0//path`,
@@ -1548,10 +1548,10 @@ edited after the lock was written can't change what runs.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-starlark/src/tests.rs,
-  crates/vlie-workspace/src/extensions.rs, tests/it/daemon.rs,
-  tests/it/lsp_process.rs, tests/it/smoke.rs]
+- tests: [crates/app/vlie-lsp-runtime/src/server/tests.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs, tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When an extension can't be loaded, because its manifest is invalid, its
 API range excludes Vlie's, its content doesn't match the lock, two
@@ -1569,7 +1569,7 @@ feature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/extensions.rs]
+- tests: [tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs]
 
 A plugin MUST be able to change the access level and the `static` and
 `final` modifiers of a Java class or of one of its source fields and
@@ -1630,7 +1630,7 @@ declare `IOException`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 Inside the bodies of a Java class for which a plugin registers extension
 classes, a method call `r.m(args)` that no applicable method of `r`'s
@@ -1649,7 +1649,7 @@ is not `public`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 A Java class with a field that a plugin marks as a delegate MUST expose,
 as its own public methods, the public methods of the delegated types (or
@@ -1668,9 +1668,9 @@ method `String get(int)` so `del.get(0)` resolves.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-workspace/tests/confined_writer.rs]
+- tests: [crates/base/vlie-salsa/src/inputs.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
 
 A plugin MUST receive the text of each configuration file named in its
 manifest (such as `lombok.config`) found in a Java class's source
@@ -1690,7 +1690,7 @@ across unrelated packages.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 A plugin MUST be able to read, as written in source, a Java method's and
 constructor's annotations, type parameters, and `throws` types, the
@@ -1770,7 +1770,7 @@ annotation, `val` at the local's name, and `@Cleanup`, `@Helper`, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 A Java class that declares no constructor and gets one from a plugin
 MUST have no implicit default constructor in any stage, so no stage
@@ -1808,7 +1808,7 @@ javac with Lombok reports J13007 on an override of a getter
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/it/extensions.rs]
+- tests: [tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs]
 
 A plugin MUST be able to replace the type of a Java class's source field
 and to add annotations to the class or to one of its source members, the
@@ -1825,7 +1825,7 @@ javac rejects `Map<String, Integer> m = cache;` in the class body, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 When an enabled plugin registers an annotation as a helper, a Java local
 class carrying it MUST make each of its methods callable by an
@@ -1880,10 +1880,10 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/workspace.rs, crates/vlie-lsp/src/watch.rs,
-  crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-workspace/tests/it/extensions.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/app/vlie-lsp-runtime/src/workspace.rs, crates/app/vlie-lsp-runtime/src/watch.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs]
 
 When a configuration file an enabled extension's manifest names, or a
 file one of them imports, is created, changed or deleted while the
@@ -1901,9 +1901,9 @@ notices.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-workspace/tests/confined_writer.rs]
+- tests: [crates/base/vlie-salsa/src/inputs.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
 
 A configuration file's import line, as the extension's manifest names
 the keyword, MUST give the plugin the imported file's text before the
@@ -1921,7 +1921,7 @@ scratch compile, 2026-12-06).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/lib.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/lib.rs]
 
 In the bodies of a Java class a plugin names extension classes for, a
 call `r.m(args)` MUST resolve to an applicable public static method `m`
@@ -2051,8 +2051,8 @@ restart.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-project/src/config/starlark.rs,
-  crates/vlie-workspace/src/rules.rs]
+- tests: [crates/workspace/vlie-project-model/src/config/starlark.rs,
+  crates/workspace/vlie-workspace-ext/src/rules.rs]
 
 The engine MUST discover Starlark rules from the directories listed in
 `[starlark].rule_dirs` of `.vlie.toml`.
@@ -2117,9 +2117,9 @@ remediation, which produces a `TextEdit`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs]
 
 Code that an extension kind runs MUST read only the declaration and
 semantic views the host passes it and the configuration files the host
@@ -2143,8 +2143,8 @@ itself pass in.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs]
 
 Extension code MUST NOT read or change any state that outlives one call:
 not a value an earlier call, another file, another workspace, or another
@@ -2161,8 +2161,8 @@ workspace read another's.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs]
 
 Extension code MUST NOT load a second source file, module, or component
 at run time, so the code the host admitted is the only code that runs.
@@ -2173,8 +2173,8 @@ at run time, so the code the host admitted is the only code that runs.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs, tests/it/script_cli.rs,
-  crates/vlie-script/tests/it/limits.rs, crates/vlie-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/script_cli.rs,
+  tests/crates/vlie-script-tests/tests/it/limits.rs, crates/ext/vlie-ext-wasm/src/tests.rs]
 
 Every extension call MUST run under limits on statements or fuel
 (including loop iterations inside expressions), heap or linear memory,
@@ -2188,11 +2188,11 @@ extension cannot starve the analysis of other files.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/semantic/java/extensions.rs,
-  crates/vlie-workspace/tests/it/extensions.rs,
-  crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-starlark/src/tests.rs, crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/it/wasm_extensions.rs]
+- tests: [crates/analysis/vlie-analysis-java-meta/src/extensions.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs,
+  crates/workspace/vlie-workspace-ext/src/extensions.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs, crates/ext/vlie-ext-wasm/src/tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/wasm_extensions.rs]
 
 When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST
 fail that call, discard its whole output, and report the failure to the
@@ -2207,9 +2207,9 @@ continue unchanged.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-wasm/src/tests.rs, crates/vlie-wasm/src/imports.rs,
-  crates/vlie-ext-abi/tests/it/wit.rs]
+- tests: [crates/ext/vlie-ext-starlark/src/tests.rs,
+  crates/ext/vlie-ext-wasm/src/tests.rs, crates/ext/vlie-ext-wasm/src/imports.rs,
+  tests/crates/vlie-ext-abi-tests/tests/it/wit.rs]
 
 Every name, parameter, and member the host exposes to extension code
 MUST be documented, and none MUST grant trust, start a build or sync, or
@@ -2221,7 +2221,7 @@ reach a resource outside the call's inputs.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-wasm/src/tests.rs]
+- tests: [crates/ext/vlie-ext-wasm/src/tests.rs]
 
 An extension artifact that the host executes from a package, a download,
 or a cache MUST match its pinned SHA-256 digest before it runs, and a
@@ -2236,8 +2236,8 @@ privileges and defeats the sandbox before it starts.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-wasm/src/tests.rs,
-  crates/vlie-workspace/tests/it/wasm_extensions.rs]
+- tests: [crates/ext/vlie-ext-wasm/src/tests.rs,
+  tests/crates/vlie-workspace-ext-tests/tests/it/wasm_extensions.rs]
 
 A single `vlied` serving several workspaces MUST keep each workspace's
 sources, configuration, extension inputs, and extension outputs apart,

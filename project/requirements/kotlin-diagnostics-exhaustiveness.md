@@ -15,7 +15,7 @@ revised: 2026-12-30
 - tests:
   [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
   tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_second_else.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when contains more than one else branch without a guard,
 the syntax analysis MUST report K22002 MultipleElseBranches at each else
@@ -31,7 +31,7 @@ after the first.
   [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
   tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLast_else_before_entry.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_arm_after_else_completes.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an entry follows an else branch without a guard in a Kotlin when,
 the syntax analysis MUST report K22003 ElseBranchNotLast.
@@ -44,7 +44,7 @@ the syntax analysis MUST report K22003 ElseBranchNotLast.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_expression_body.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when with no entries appears in a value-required position,
 the syntax analysis MUST report K22004 EmptyWhenExpression.
@@ -59,7 +59,7 @@ the syntax analysis MUST report K22004 EmptyWhenExpression.
   [tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubject_destructuring.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject.kt,
   tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_negative.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin `when` subject declares anything but one named `val` with
 an `=` initializer, that is a `var`, a destructuring declaration, a

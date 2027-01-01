@@ -40,7 +40,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                                       |
-| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `protocol.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/vlied/src/command.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/editors.yml`, `.github/workflows/editor-*.yml`, and `.github/workflows/grammars.yml`. |
+| Owning modules       | `crates/app/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `protocol.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/app/vlied/src/command.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/editors.yml`, `.github/workflows/editor-*.yml`, and `.github/workflows/grammars.yml`. |
 
 ## Scope
 
@@ -70,7 +70,7 @@ in `SPC-0750`.
   `vlie.formatOnSave`), and on-type indentation via
   `textDocument/onTypeFormatting` for `\n` and `}` with support for
   explicit `;` requests (`REQ-9860`, `REQ-9972`,
-  `crates/vlie-lsp/src/formatting.rs`).
+  `crates/app/vlie-lsp/src/formatting.rs`).
 
 ## Behavior
 
@@ -264,7 +264,7 @@ start when there is no cached release.
 The server reads eight settings under the `vlie` section from
 `workspace/configuration` (per folder, first folder setting a key wins)
 or `workspace/didChangeConfiguration`, defined in one canonical table
-(`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`):
+(`crates/app/vlie-lsp-runtime/src/workspace/settings.rs::SETTINGS`):
 
 | Setting                           | Type                     | Default | Effect                                                                                                                                                                                     |
 | --------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -293,7 +293,7 @@ from the last synced model (`REQ-0756`, `REQ-0757`). In a trusted folder
 with `vlie.sync` set to `"ask"`, a build-file change sends
 `window/showMessageRequest` with message
 `<file name> changed. Sync the project model?` and action items `Sync`
-and `Not now` (`crates/vlie-lsp/src/window/build_sync.rs`), and the
+and `Not now` (`crates/app/vlie-lsp-runtime/src/window/build_sync.rs`), and the
 server syncs when the client replies with `Sync` (`REQ-9824`). Duplicate
 reports of one observed change share the same prompt; a deletion and
 recreation with identical bytes are distinct changes.
@@ -318,7 +318,7 @@ file-watcher support invoke `vlie.restart`.
 ### Advertised commands (`workspace/executeCommand`)
 
 `executeCommandProvider` advertises eight commands
-(`crates/vlie-lsp/src/commands.rs`):
+(`crates/app/vlie-lsp/src/commands.rs`):
 
 | Command                    | Arguments                         | Server behavior                                                                                                             | Client handling                                                                             |
 | -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -357,14 +357,14 @@ uses each option's default for other actions.
   `textDocument/references` without a partial-result token. Its editor
   reference provider returns the promise of the complete location list.
   Clients supplying a token receive streamed file batches (`SPC-0290`).
-- **Library documents (`crates/vlie-lsp/src/library.rs`)**: Clients
+- **Library documents (`crates/app/vlie-lsp/src/library.rs`)**: Clients
   declaring `workspace.textDocumentContent` receive
   `vlie-lib:///<archive>/<path>` URIs (the server also accepts
   `vlie-lib:/<archive>/<path>` as the same document) and fetch read-only
   source/stub text via `workspace/textDocumentContent`. Other clients
   receive `file:` URIs pointing to read-only files extracted atomically
   under `<cache>/vlie/library`.
-- **Indexing progress (`crates/vlie-lsp/src/server.rs`)**: Indexing uses
+- **Indexing progress (`crates/app/vlie-lsp-runtime/src/server.rs`)**: Indexing uses
   work-done progress titled `Indexing`, emits `Indexing: N/M files` (and
   step suffixes `loading the classpath` / `reading the index store`),
   and ends with `Indexed M files`, `Superseded`, or `Cancelled`. A
@@ -382,7 +382,7 @@ uses each option's default for other actions.
   it, and indexing changes leave it visible. Removing a workspace folder
   clears its failure from the item. The failure notices and retry
   behavior are defined in `SPC-0264`.
-- **Custom debug requests (`crates/vlie-lsp/src/debug.rs`)**: The server
+- **Custom debug requests (`crates/app/vlie-lsp/src/debug.rs`)**: The server
   lists `vlie/syntaxTree`, `vlie/itemTree`, and `vlie/metrics` among the
   requests under `capabilities.experimental.vlie.requests` (`REQ-9957`,
   `REQ-9958`). `vlie/syntaxTree` and `vlie/itemTree` take
@@ -534,7 +534,7 @@ legend (`SPC-0320`) adds the `label` type and the modifiers `smartCast`,
 `mutable`, `extension`, `nullable` and `platformType`, and every client
 that shows semantic tokens declares or maps each of them, with a
 fallback a theme styles and a way for the user to override it.
-`crates/vlie-service/tests/it/editor_legend.rs` fails when a client
+`tests/crates/vlie-service-tests/tests/it/editor_legend.rs` fails when a client
 lacks a legend entry.
 
 | Client             | Where                                                           | Mapping                                                                                                                                                                                                                     | User override                                                      |
@@ -648,14 +648,14 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   corpus compilation, and Node.js with the npm tools for the others.
 
 - **Selection:** `ChangeScope::classify` in
-  `crates/vlie-xtask/src/verify/scope.rs` decides which editors a change
+  `crates/tools/vlie-xtask-verify/src/verify/scope.rs` decides which editors a change
   is checked in, for `ci.yml` and for `cargo xtask verify` (`REQ-9988`).
   A change runs the checks of an editor, with its installed-client
   checks, when it touches that editor's folder, its workflow, or a file
   that only its checks read, such as `SPC-0888` and `Cargo.toml` for
-  Zed. Every editor is checked after a change to `crates/vlie-lsp/`, to
+  Zed. Every editor is checked after a change to `crates/app/vlie-lsp/`, to
   a file under `editors/` that no editor owns, to the tests in
-  `crates/vlie-xtask/src/editor_test/`, to `mise.toml` or its lock file,
+  `crates/tools/vlie-xtask-release/src/editor_test/`, to `mise.toml` or its lock file,
   to a shared action, to `ci.yml`, `binaries.yml` or `editors.yml`, and
   to this specification. Markdown selects an editor only under
   `editors/vscode/`, whose package ships it. The same rules hold for a

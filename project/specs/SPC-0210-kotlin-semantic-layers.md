@@ -13,7 +13,7 @@ states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented** — all eight Kotlin semantic front-end layers (L1–L8) are live for sound-subset Kotlin analysis                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crates / modules | `vlie-stubs` (`kotlin_stdlib.rs`, `kotlin_metadata.rs`, `kotlin_builtins.rs`), `vlie-def` (`decl_provider.rs`, `expect_actual.rs`, `collector/kotlin/`), `vlie-hir` (`lower/lower_kotlin/`, `lower/class_init.rs`, `flow.rs`), `vlie-resolve` (`resolve/`, `constant.rs`, `constant/kotlin.rs`), `vlie-infer` (`infer/kotlin.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/setter_access.rs`, `walk/flow.rs`, `refinements/graph.rs`, `flow_match.rs`), `vlie-cfg` (`builder.rs`, `dataflow.rs`, `liveness.rs`, `unused_locals.rs`, `flow_diagnostics.rs`, `exhaustiveness.rs`), `vlie-parser` (`analysis/kotlin/version_gates.rs`), `vlie-analysis` (`semantic/kotlin/`) |
+| Owning crates / modules | `vlie-stubs` (`kotlin_stdlib.rs`, `kotlin_metadata.rs`, `kotlin_builtins.rs`), `vlie-def-model` (`decl_provider.rs`), `vlie-def-item-tree` (`expect_actual.rs`, `collector/kotlin/`), `vlie-hir-lower-kotlin` (`lower/lower_kotlin/`, `lower/class_init.rs`), `vlie-hir` (`flow.rs`), `vlie-resolve` (`resolve/`, `constant.rs`, `constant/kotlin.rs`), `vlie-infer-solver-kt` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-conventions` (`kotlin_call_postponed.rs`, `delegate.rs`), `vlie-infer-flow` (`convention.rs`, `flow.rs`), `vlie-infer-kt-dispatch` (`setter_access.rs`, `flow_match.rs`), `vlie-infer-ctx` (`refinements/graph.rs`), `vlie-cfg-core` (`builder.rs`, `dataflow.rs`, `liveness.rs`), `vlie-cfg` (`unused_locals.rs`, `flow_diagnostics.rs`, `exhaustiveness.rs`), `vlie-syntax-check-kotlin` (`version_gates.rs`), `vlie-analysis-kotlin` (`semantic/`) |
 
 ## Scope
 
@@ -35,7 +35,7 @@ supports pre-resolution capture analysis. Type inference specializes its
 edges with typed match coverage, invocation bounds and normal completion
 information, and the CFG layer materializes diagnostic operation blocks
 from the shared control instructions and typed facts. The dependency
-check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
+check in `tests/crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 `vlie-infer` from depending on `vlie-cfg` (`REQ-7900`).
 
 ## Behaviour
@@ -51,7 +51,7 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 | L5: CFG and dataflow                | `vlie-cfg::{cfg, definite_assignment, final_write_violations, flow_diagnostics}`                                                                    | Provides reachability, definite assignment, reassignment of a `val` local or a parameter (`K21001`, `K21002`), missing/disallowed returns (`K20001`, `K19009`), non-local jumps (`K19010`, `K19011`), and `tailrec` in `try` (`KTailRecursionInTry`); smart casts and writes to a read-only property, field, enum entry or implicit `it` (`K21002`, `walk/setter_access.rs`) run in L3 (`vlie-infer`) |
 | L6: Inheritance and overrides       | `vlie_analysis::semantic::kotlin::inheritance`, `vlie_analysis::semantic::kotlin::expansive_inheritance`                                            | Implements `K13001`–`K13010` and theme 14 class-kind checks (`K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`) over the override table of source and class-file supertypes (`SPC-1640`)                                                                                                                                                                                           |
 | L7: Constant evaluation             | `vlie-def::AnnotationArgument` (`enum_constant`), `vlie-resolve::constant` (`constant/kotlin.rs`)                                                   | Reads enum constants for `K15001` from source annotation bodies and binary annotation values; evaluates literals, `const val` properties, built-in operators and members, numeric limits, unsigned arithmetic, comparisons, bitwise functions, and explicit conversions.                                                                                                                              |
-| L8: Multiplatform `expect`/`actual` | `vlie_def::expect_actual::workspace_expect_actual_index`, `vlie_common::kmp::classify_source_set`                                                   | Indexes each shared file once under its declaring source set and matches declarations by package, enclosing classes and signature across transitive source-set edges, including actual type aliases and the members they fulfill. Navigation uses the same match after normalizing imports and type annotations. Synthetic enum members do not participate. Paths supply source-set classification.   |
+| L8: Multiplatform `expect`/`actual` | `vlie_def::expect_actual::workspace_expect_actual_index`, `vlie_core::kmp::classify_source_set`                                                   | Indexes each shared file once under its declaring source set and matches declarations by package, enclosing classes and signature across transitive source-set edges, including actual type aliases and the members they fulfill. Navigation uses the same match after normalizing imports and type annotations. Synthetic enum members do not participate. Paths supply source-set classification.   |
 
 ### Implemented layer capabilities
 
@@ -71,11 +71,11 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   library callables are filtered by the reading file's Kotlin API
   version during package lookup (`SPC-0720`).
 - **Convention operators (L1)**: `lookup_operator`
-  (`crates/vlie-infer/src/walk/delegate.rs`) resolves `getValue`,
+  (`crates/infer/vlie-infer-kt-conventions/src/delegate.rs`) resolves `getValue`,
   `setValue`, and `provideDelegate` over the receiver's member closure
   and in-scope extensions, reporting `K06015 ConventionCallAmbiguity`
   when multiple arity-applicable receiver-closure candidates exist.
-  `crates/vlie-infer/src/walk/convention.rs` reuses `lookup_operator`
+  `crates/infer/vlie-infer-kt-conventions/src/convention.rs` reuses `lookup_operator`
   for `for`-loop (`iterator`/`hasNext`/`next`) and destructuring
   (`componentN`) conventions.
 - **Context-sensitive `when` resolution (L1)**: with
@@ -110,11 +110,11 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   (`SPC-0550`).
 - `K14033` and `K14034` read the override table (`SPC-1640`);
   `K14030 IncompatibleEnumComparison` runs in
-  `crates/vlie-infer/src/walk/flow.rs`.
+  `crates/infer/vlie-infer-flow/src/flow.rs`.
 - `K19009 ReturnNotAllowed` uses a `Frame::LocalFunction` boundary in
-  `crates/vlie-cfg/src/kotlin_jumps.rs`.
+  `crates/analysis/vlie-cfg/src/kotlin_jumps.rs`.
 - `K24005 InstanceAccessBeforeSuperCall` runs as a structural check in
-  `crates/vlie-analysis/src/semantic/kotlin/construction.rs`.
+  `crates/analysis/vlie-analysis-kotlin/src/semantic/construction.rs`.
 - **Module boundaries**: `vlie_salsa::ModuleAssignments` backs
   `K14036 SealedInheritorInDifferentModule`; when either compared file
   has an unknown module, the check emits nothing (`REQ-1112`). See
@@ -122,7 +122,7 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   (`bootstrap_workspace` from `.vlie/project.json`/convention roots and
   gold `// MODULE: <id>` markers, `REQ-7904`, `REQ-1111`).
 - **Version gates**:
-  `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements
+  `crates/syntax/vlie-syntax-check-kotlin/src/version_gates.rs` implements
   `K27005`, `K27006`, `K27009` and `K27018` (`WhenGuard`,
   `ContextReceiver`, `NestedTypeAlias`, and `NameBasedDestructuring`),
   and `feature_gates.rs` implements `K27011` and `K27014`–`K27017`

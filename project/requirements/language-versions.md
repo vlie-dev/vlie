@@ -12,7 +12,7 @@ revised: 2026-12-30
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/version.rs]
+- tests: [crates/base/vlie-core/src/version.rs]
 
 Target language versions MUST be resolved per file, so modules of one
 workspace can target different Java and Kotlin versions.
@@ -23,7 +23,7 @@ workspace can target different Java and Kotlin versions.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/version.rs]
+- tests: [crates/base/vlie-core/src/version.rs]
 
 When no version can be detected for a file, its target MUST default to
 the latest supported version, Java 27 and Kotlin 2.5.
@@ -34,7 +34,7 @@ the latest supported version, Java 27 and Kotlin 2.5.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/version.rs]
+- tests: [crates/base/vlie-core/src/version.rs]
 
 A version gate MUST NOT change what the parser accepts; the parser
 builds the same tree for a gated construct at every target version.
@@ -49,7 +49,7 @@ builds the same tree for a gated construct at every target version.
   [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt,
   tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
   tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
-  crates/vlie-common/src/version.rs]
+  crates/base/vlie-core/src/version.rs]
 
 Vlie MUST NOT refuse to analyze a project that declares a language
 version below the supported floor, Java 8 or Kotlin 2.0. It MUST analyze
@@ -63,7 +63,7 @@ the result matches the compiler of the declared version.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/version.rs]
+- tests: [crates/base/vlie-core/src/version.rs]
 
 The syntax analysis MUST receive a target version resolved through the
 project-model Salsa input for the file it checks, not a global constant.
@@ -74,7 +74,7 @@ project-model Salsa input for the file it checks, not a global constant.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/old_kotlin_libraries.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/old_kotlin_libraries.rs]
 
 The oldest supported Kotlin language version MUST NOT limit the compiled
 libraries Vlie reads. Class files, `@Metadata` annotations and
@@ -88,11 +88,11 @@ old.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
-  crates/vlie-project/src/sync/maven/compilation_tests.rs,
-  crates/vlie-project/src/sync/maven/pom_tests.rs,
-  crates/vlie-salsa/src/kotlinc_options.rs,
-  crates/vlie-workspace/tests/it/kotlin_compilations.rs]
+- tests: [crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+  crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
+  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
+  crates/base/vlie-salsa/src/kotlinc_options.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs]
 
 The project model MUST record the version of the Kotlin compiler that
 builds each module of a Gradle or Maven project, from the Kotlin plugin
@@ -106,9 +106,9 @@ MUST be unknown.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-common/src/java_nullability.rs,
-  crates/vlie-common/src/kotlinc_changes.rs,
-  crates/vlie-infer/src/subtype_checker/tests.rs,
+- tests: [crates/base/vlie-core/src/java_nullability.rs,
+  crates/base/vlie-core/src/kotlinc_changes.rs,
+  tests/crates/vlie-infer-tests/tests/restored/subtype_checker.rs,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/ConflictingModifiers_inline_value_before_compiler_2_1_20.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/DuplicateSuspendModifier_type_before_compiler_2_2.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_update_before_compiler_2_0_10.kt,
@@ -153,7 +153,7 @@ language version is older.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 `syntax_check_diagnostics` MUST evaluate each version gate against the
 Java and Kotlin target versions resolved for the checked file, so
@@ -180,10 +180,10 @@ version.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/composition.rs,
-  crates/vlie-resolve/src/constant/kotlin/tests.rs,
+- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+  crates/frontend/vlie-resolve/src/constant/kotlin/tests.rs,
   tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
-  crates/vlie-common/src/version.rs, crates/vlie-gold/src/lib.rs,
+  crates/base/vlie-core/src/version.rs, tests/crates/vlie-gold/src/lib.rs,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27.java,
   tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26_negative.java,
@@ -221,7 +221,7 @@ gate MUST admit that opt-in construct below the stable threshold.
 - revised: 2026-12-28
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-common/src/version.rs]
+- tests: [crates/base/vlie-core/src/version.rs]
 
 Each language-version gate's minimum version MUST be backed by a primary
 source or a strong secondary source, such as an official release note or

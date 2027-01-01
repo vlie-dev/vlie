@@ -29,7 +29,7 @@ states:
 | Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_provider/{types,item_nav,source,source_supertypes,source_facade,method_type_params,mapped_types,bytecode,bytecode_supertypes,bytecode_mapping,type_decl,member_index,kotlin_api,kotlin_builtins,kotlin_builtins_members,kotlin_types,schema}.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `decl_queries/{archive_views.rs, file_types.rs, source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs}`, `canonical.rs`, `type_aliases.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_projection/{class,members,types,value_classes,wildcards}.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `extensions/{host,config,convert,apply}.rs`, `source_nullability.rs`, `override_visibility.rs`, `override_visibility/signature.rs`, `api_model.rs`, `api_declarations.rs`, `expect_actual.rs`, `actuals.rs`, `compilation_scope.rs`, `contracts.rs`, `expanded_type.rs`, `kotlin_internal_annotations.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
+| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_provider/{types,item_nav,source,source_supertypes,source_facade,method_type_params,mapped_types,bytecode,bytecode_supertypes,bytecode_mapping,type_decl,member_index,kotlin_api,kotlin_builtins,kotlin_builtins_members,kotlin_types,schema}.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `decl_queries/{archive_views.rs, file_types.rs, source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs}`, `canonical.rs`, `type_aliases.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_projection/{class,members,types,value_classes,wildcards}.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `extensions/{host,config,convert,apply}.rs`, `source_nullability.rs`, `override_visibility.rs`, `override_visibility/signature.rs`, `api_model.rs`, `api_declarations.rs`, `expect_actual.rs`, `actuals.rs`, `compilation_scope.rs`, `contracts.rs`, `expanded_type.rs`, `kotlin_internal_annotations.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-ty-hierarchy` (`supertypes/mod.rs`, `declared_bounds.rs`) |
 
 ## Scope
 
@@ -45,7 +45,7 @@ model is specified in `SPC-0700`.
 
 ## Boundary
 
-`vlie_def::DeclProvider` (`crates/vlie-def/src/decl_provider.rs`) is a
+`vlie_def::DeclProvider` (`crates/frontend/vlie-def-model/src/decl_provider.rs`) is a
 `Send + Sync + Debug + 'static` trait. `TypeDecl` delegates to the
 provider in `TypeDeclKind` and shares a lazily initialized
 `Arc<OnceLock<MemberIndex>>` (`all`, `by_index`, `by_name`,
@@ -125,7 +125,7 @@ Notes on specific methods:
   the free helpers `source_api_availability`,
   `source_property_api_availability`, `top_level_fn_api_availability`,
   `script_property_api_availability`, and `type_alias_api_availability`
-  in `crates/vlie-def/src/decl_provider/kotlin_api.rs`) return a
+  in `crates/frontend/vlie-def-model/src/decl_provider/kotlin_api.rs`) return a
   `KotlinApiAvailability { property, getter, setter, hidden_since }`
   whose bounds are three-part
   `SinceKotlinVersion { major, minor, patch }` values checked against a
@@ -659,7 +659,7 @@ Key query invariants and contracts:
 
 ### JVM name projection (`jvm_names.rs`)
 
-Alongside `jvm_projection.rs`, `crates/vlie-def/src/jvm_names.rs`
+Alongside `jvm_projection.rs`, `crates/frontend/vlie-def-item-tree/src/jvm_names.rs`
 computes the JVM names under which Java code sees Kotlin declarations
 (`JvmName`, `JvmNameKind`, `Container`, `facade_class`, `property`,
 `function`, `class`, and `library_property`) and maps Java accessor
@@ -917,7 +917,7 @@ through `vlie_infer::supertypes`:
   unsubstituted `TypeParam` identity where needed (completion,
   `this`-typing) without duplicating resolver entry points and leaving
   unsupplied parameters in place for raw local types (`REQ-3016`).
-  `substitute_owner_type_params` in `crates/vlie-infer/src/context.rs`
+  `substitute_owner_type_params` in `crates/infer/vlie-infer-ctx/src/lib.rs`
   is the single `db`-level substitution walk shared across method type
   parameters (`Some(Error)`), class type parameters (`Some(Object)`),
   and local-class supertypes (`None`) (`REQ-3017`).

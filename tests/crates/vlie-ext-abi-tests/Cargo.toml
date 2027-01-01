@@ -1,0 +1,22 @@
+[package]
+name = "vlie-ext-abi-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-ext-abi"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+semver = "1"
+smol_str = { workspace = true }
+syn = { version = "2", features = ["full"] }
+thiserror = "2"
+vlie-core = { path = "../../../crates/base/vlie-core", default-features = false }
+vlie-ext-abi = { path = "../../../crates/ext/vlie-ext-abi" }
+vlie-test-support = { path = "../vlie-test-support" }
+wit-parser = { version = "0.264", default-features = false, features = ["std"] }

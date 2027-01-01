@@ -25,7 +25,7 @@ states:
   (`J19001`–`J19006`, `J19008`, `J19009`) and 1 `Warning` diagnostic
   (`J19007`, lint `fallthrough`, off by default).
 - **Emitting crates**:
-- `vlie-parser` (`analysis/java/control_flow.rs`): `J19001`–`J19006`,
+- `vlie-syntax-check-java` (`control_flow.rs`): `J19001`–`J19006`,
   `J19008`, `J19009`.
 - `vlie-cfg` (`flow_diagnostics.rs`): `J19007`.
 
@@ -62,7 +62,7 @@ fall-through (`J19007`), totaling 9 implemented codes (`J19001` through
 - **Related label rules**: Duplicate labels belong to theme `05`
   (`J05004` `DuplicateLabel`) and undefined labels belong to theme `06`
   (`J06002` `UndefinedLabel`); both are emitted by syntax analysis
-  (`crates/vlie-parser/src/analysis/java/label.rs`).
+  (`crates/syntax/vlie-syntax-check-java/src/label.rs`).
 
 ## Behaviour
 

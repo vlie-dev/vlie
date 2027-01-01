@@ -90,7 +90,7 @@ states:
 | Emitting crate                | `vlie-parser` (`parser/kotlin/` and `parser/core/errors.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
 
 All 73 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with `Counterpart::Kotlinc`
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with `Counterpart::Kotlinc`
 (`SYNTAX` for grammar-recovery codes and named FIR factories for
 `K01064`–`K01067` and `K01071`). Seventy-two use
 `LevelRule::Fixed(Severity::Error)`, and `K01066` uses
@@ -109,7 +109,7 @@ lives in `SPC-1500`.
 
 - Sixty-nine codes (`K01001`–`K01063`, `K01068`–`K01073`) are model
   by-products of the recursive-descent Kotlin parser
-  (`crates/vlie-parser/src/parser/kotlin/`), recorded into the parse
+  (`crates/syntax/vlie-parser-kotlin/src/`), recorded into the parse
   result as the CST is built, carried in `parser_diagnostics` and
   `full_cst.errors`, and surfaced by `syntax_diagnostics`.
 - Body-level parser diagnostics such as `K01021`
@@ -117,7 +117,7 @@ lives in `SPC-1500`.
   `syntax_diagnostics`; diet parses (`parser_diagnostics`) stub
   non-inline function bodies.
 - Four syntactic-shape codes (`K01064`–`K01067`) are emitted by syntax
-  analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`)
+  analysis (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`)
   over the green tree without resolution or CFG construction, and
   grouped in theme `01` by subject.
 - `kotlinc` collapses most parser errors into generic
@@ -144,7 +144,7 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
   identifier or body. When `kt_expect` or `kt_expect_in` fails, it
   reports the context diagnostic as a point at the preceding token’s
   end, or at the current token’s start when there is no preceding token
-  (`crates/vlie-parser/src/parser/core/errors.rs`). A missing typealias
+  (`crates/syntax/vlie-syntax/src/parser/core/errors.rs`). A missing typealias
   `=` points at the current token, matching kotlinc. Block-close
   recovery, the trailing `while` header of a `do` loop, and a missing
   member name after `.` or `?.`, label name, package name, import path,
@@ -284,7 +284,7 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
 
 ### Syntax-analysis shape codes
 
-Emitted by `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`
+Emitted by `crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`
 during `syntax_check_diagnostics`:
 
 - **`K01064` `SuperIsNotAnExpression`** (`REQ-5614`): A `KT_SUPER_EXPR`
@@ -866,7 +866,7 @@ annotation or a body (`REQ-3435`):
 - Single-token `ERROR` nodes and a 256-unit fuel guard support recovery.
   A `package` directive in statement position is recovered as one
   `ERROR` node through the end of the statement (`SPC-0190`).
-  `context_kind` in `crates/vlie-parser/src/parser/core/errors.rs`
+  `context_kind` in `crates/syntax/vlie-syntax/src/parser/core/errors.rs`
   asserts in debug builds if `context_error_code` is unset. In release
   builds the expectation reports `K01020` as a catch-all (`REQ-7600`).
 - `K01001`, `K01002`, `K01003`, `K01005`, `K01008`, `K01011`: the

@@ -1,0 +1,57 @@
+[package]
+name = "vlie-ide-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Read-only IDE views — library documents, rendering, hover, signature help, inlay hints, inline values, code lenses, colors, workspace symbols, targets, and text search for the Vlie platform"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-ide-core = { path = "../vlie-ide-core" }
+pulldown-cmark = { workspace = true }
+rkyv.workspace = true
+fst = { version = "0.4.7", features = ["levenshtein"] }
+regex = "1.13"
+regex-syntax = "0.8"
+roaring = "0.12"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+smol_str = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-cfg = { path = "../../analysis/vlie-cfg" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-hir = { path = "../../frontend/vlie-hir" }
+vlie-infer = { path = "../../infer/vlie-infer" }
+vlie-parser = { path = "../../syntax/vlie-parser" }
+vlie-resolve = { path = "../../frontend/vlie-resolve" }
+vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-types = { path = "../../frontend/vlie-types" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+zip = { workspace = true }
+
+[dev-dependencies]
+vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-fixtures = { path = "../../tools/vlie-fixtures" }
+serde_json = { workspace = true }
+parking_lot = { workspace = true }
+tempfile = "3"
+vlie-ext-starlark = { path = "../../ext/vlie-ext-starlark" }

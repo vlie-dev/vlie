@@ -32,9 +32,9 @@ All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`,
 `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50`
 (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and the internal band
 (`J90001`–`J90002`) have active descriptors in
-`crates/vlie-common/src/diagnostics/kind.rs`. Automated tests in
-`crates/vlie-common/src/diagnostics/tests.rs` and
-`crates/vlie-testsuite/tests/it/` enforce code uniqueness,
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Automated tests in
+`crates/base/vlie-diagnostics/src/diagnostics/tests.rs` and
+`tests/crates/vlie-testsuite/tests/it/` enforce code uniqueness,
 theme-language alignment, `javac` lint category rules, per-code
 requirements, condition coverage, and `javac` counterpart and range
 agreement.
@@ -58,12 +58,12 @@ scheme lives in `SPC-0780`.
 - Themes `16` (Delegation), `17` (Smart casts), `18` (Operators and
   conventions), `26` (Multiplatform expect/actual), and `64` (Idiomatic
   library calls) are Kotlin-only in `Category`
-  (`crates/vlie-common/src/diagnostics/category.rs`) and have no Java
+  (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`) and have no Java
   members.
 - Theme `12` (Nullability) has no Java members because Java has no
   null-safety type system of its own (`REQ-9743`).
 - Every built-in Java diagnostic is defined once in the `diagnostics!`
-  table in `crates/vlie-common/src/diagnostics/kind.rs`.
+  table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 - Apart from `J33063`, the project-model notice the CLI and the language
   server emit on build files outside any query (`SPC-0160`), each Java
   diagnostic is emitted inside its stage's existing memoized per-file
@@ -77,7 +77,7 @@ scheme lives in `SPC-0780`.
   code's rule describes (`REQ-9783`). In `kind.rs`, the counterpart sits
   beside the code (for example,
   `TypeMismatch = "J08001" => javac["prob.found.req"]`), and
-  `crates/vlie-testsuite/tests/it/counterparts.rs` verifies both the
+  `tests/crates/vlie-testsuite/tests/it/counterparts.rs` verifies both the
   descriptor and every theme specification's `javac ref:` entries
   against the recorded fixture verdicts.
 - Every Java descriptor states its compiler counterpart explicitly in
@@ -189,7 +189,7 @@ Kotlin-only and have no Java members.
 
 Outside the numbered themes, the internal band (`90`) holds 2 `Error`
 codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the
-total in `crates/vlie-common/src/diagnostics/kind.rs` to **704** Java
+total in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` to **704** Java
 descriptors.
 
 ### Compiler parity
@@ -256,9 +256,9 @@ reports it (`REQ-9720`):
   `-XDfind=method`, `-XDuseBeforeDeclarationWarning`, and
   `-XDwarnOnAccessToMembers`).
 - Default-on state is declared directly on each descriptor in
-  `crates/vlie-common/src/diagnostics/kind.rs` via `default = off`
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` via `default = off`
   (`REQ-3415`, `REQ-9720`) and verified against `javac_default_lint` in
-  `crates/vlie-common/src/diagnostics/meta/mod.rs`, tracking `javac`'s
+  `crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs`, tracking `javac`'s
   measured defaults rather than advisory-tier default-off rules: enabled
   by default for `dep-ann` (from Java 9), `strictfp` (from Java 17),
   `requires-transitive-automatic`, `opens`, `module`, `removal`,
@@ -342,7 +342,7 @@ the theme specification documents the exception. If wider
 declaration-header ranges prove noisy in editors, those codes narrow to
 the declaration's name while recording `javac`'s position in
 `Diagnostic::reported_at`.
-`crates/vlie-testsuite/tests/it/counterparts.rs` checks every Java gold
+`tests/crates/vlie-testsuite/tests/it/counterparts.rs` checks every Java gold
 row with a recorded `javac` verdict against this invariant.
 
 ### Card fields
@@ -368,4 +368,4 @@ their severity and lint category explicitly.
 - **Per-code requirement coverage**: Every Java `Error` descriptor other
   than `Counterpart::VlieOnly` internal codes (`J90001`, `J90002`) has
   at least one requirement in force naming its code, enforced by
-  `crates/vlie-testsuite/tests/it/requirements.rs`.
+  `tests/crates/vlie-testsuite/tests/it/requirements.rs`.

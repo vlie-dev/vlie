@@ -1,0 +1,40 @@
+[package]
+name = "vlie-workspace-ext"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Workspace extension host, rule file discovery, and script discovery for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+salsa = "0.28"
+smol_str = { workspace = true }
+tracing = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-ext-abi = { path = "../../ext/vlie-ext-abi" }
+vlie-ext-starlark = { path = "../../ext/vlie-ext-starlark" }
+vlie-ext-wasm = { path = "../../ext/vlie-ext-wasm" }
+vlie-project-model = { path = "../vlie-project-model" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-vfs = { path = "../vlie-vfs" }
+walkdir = "2"
+
+[dev-dependencies]
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-types = { path = "../../frontend/vlie-types" }
+wat = "1"
+zip = { workspace = true }

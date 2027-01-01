@@ -45,7 +45,7 @@ fn spawn() -> Worker {
     let (finished, done) = sync_channel(0);
     thread::Builder::new()
         .name("vlie-fuzz".to_owned())
-        .stack_size(vlie_common::depth::stack_size())
+        .stack_size(vlie_runtime::depth::stack_size())
         .spawn(move || {
             while let Ok(Job { input, work }) = queue.recv() {
                 work(&input);

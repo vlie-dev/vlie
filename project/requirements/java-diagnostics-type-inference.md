@@ -12,7 +12,7 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/10-type-inference/LocalOverloadedReference.java,
   tests/diagnostics/java/10-type-inference/NestedMappedList.java,
   tests/diagnostics/java/10-type-inference/NestedEntryCallbacks.java,
@@ -780,7 +780,7 @@ there propagates its inference context into the enclosing one
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: REQ-2311
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Java constructor reference `C::new` is an argument whose target
 function type's result is still an inference variable of the enclosing
@@ -1352,7 +1352,7 @@ first parameter by `‹P1 <: ReferenceType›`.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Java capture of a wildcard argument MUST stand for itself in its
 upper bound only where its parameter's declared bound names that

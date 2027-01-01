@@ -35,8 +35,8 @@ states:
 - **Emitting crates:**
 - `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and
   `SerialMemberCheck` for `J31003`–`J31014` and `J31017`–`J31019` in
-  `crates/vlie-analysis/src/semantic/java/serial.rs`).
-- `vlie-infer` (`crates/vlie-infer/src/walk/serial_access.rs` for
+  `crates/analysis/vlie-analysis-java-decl/src/serial.rs`).
+- `vlie-infer` (`crates/infer/vlie-infer-checks/src/serial_access.rs` for
   `J31015`–`J31016`).
 
 ## Scope
@@ -71,7 +71,7 @@ The whole-catalog contract is defined in `SPC-1000`.
   can fire multiple codes; a record's `writeReplace` and `readResolve`
   are checked as well.
 - **Inference post-pass (`vlie-infer`):**
-  `crates/vlie-infer/src/walk/serial_access.rs` emits `J31015` (under
+  `crates/infer/vlie-infer-checks/src/serial_access.rs` emits `J31015` (under
   `-Xlint:serial`) and `J31016` (under `-XDwarnOnAccessToMembers`, which
   also enables `serial`).
 

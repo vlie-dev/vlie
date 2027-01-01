@@ -27,12 +27,12 @@ states:
 - **Reserved codes:** 0.
 - **Emitting crates:**
 - `vlie-parser` (`EmptyIfBody` in
-  `crates/vlie-parser/src/analysis/java/lint.rs` for `J29001`).
+  `crates/syntax/vlie-syntax-check-java/src/lint.rs` for `J29001`).
 - `vlie-infer` (`check_lints` post-pass in
-  `crates/vlie-infer/src/walk/lint.rs` for `J29002`, `J29003`, `J29004`,
+  `crates/infer/vlie-infer-checks/src/lint.rs` for `J29002`, `J29003`, `J29004`,
   and `J29006`).
 - `vlie-analysis` (`PotentialLambdaCheck` in
-  `crates/vlie-analysis/src/semantic/java/redundant.rs` for `J29005`).
+  `crates/analysis/vlie-analysis-java-meta/src/redundant.rs` for `J29005`).
 
 ## Scope
 

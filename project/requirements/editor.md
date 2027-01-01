@@ -12,13 +12,13 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/tests/it/window.rs, crates/vlied/tests/it/main.rs,
-  tests/it/engine.rs, tests/it/daemon/management.rs,
-  tests/it/lsp_process.rs,
-  crates/vlie-xtask/src/editor_protocol/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/app/vlie-lsp-runtime/src/server/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/window.rs, tests/crates/vlied-tests/tests/it/main.rs,
+  tests/crates/vlie-tests/tests/it/engine.rs, tests/crates/vlie-tests/tests/it/daemon/management.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+  crates/tools/vlie-xtask-verify/src/editor_protocol/tests.rs]
 
 The server MUST advertise an integer editor protocol version and the
 names of supported custom requests, notifications, commands, settings,
@@ -42,7 +42,7 @@ be reported without contacting the remote server.
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/package.test.ts,
   editors/vscode/test/integration/documents.test.ts,
-  crates/vlie-xtask/tests/it/release.rs]
+  tests/crates/vlie-xtask-tests/tests/it/release.rs]
 
 Every Vlie release and editor plugin MUST identify the same SemVer
 version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`,
@@ -62,8 +62,8 @@ output log, and version command MUST show the full version.
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/package.test.ts,
-  crates/vlie-xtask/tests/it/release_workflow.rs,
-  crates/vlie-xtask/tests/it/release.rs]
+  tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release.rs]
 
 An editor plugin MUST publish a suffixed version only to a channel that
 explicitly marks pre-releases. A registry without a pre-release channel
@@ -87,7 +87,7 @@ without replacing the IDE's own analysis.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/editor_test/neovim.rs,
+- tests: [crates/tools/vlie-xtask-release/src/editor_test/neovim.rs,
   editors/neovim/test/spec/unit.lua,
   editors/neovim/test/spec/client.lua,
   editors/neovim/test/spec/trust.lua,
@@ -108,7 +108,7 @@ subcommands for sync, restart, trust, log and info, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/editor_test/emacs.rs,
+- tests: [crates/tools/vlie-xtask-release/src/editor_test/emacs.rs,
   editors/emacs/test/vlie-input-test.el]
 
 Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
@@ -121,7 +121,7 @@ and restarting the server.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/editor_test/helix.rs]
+- tests: [crates/tools/vlie-xtask-release/src/editor_test/helix.rs]
 
 A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
 for Java files, with diagnostics, completion, definition, hover, and
@@ -135,7 +135,7 @@ for Java files, with diagnostics, completion, definition, hover, and
 - verification: behavioural
 - tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
   editors/zed/src/settings.rs, editors/zed/src/lib.rs,
-  crates/vlie-xtask/src/check_zed.rs]
+  crates/tools/vlie-xtask-verify/src/check_zed.rs]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
 provide Tree-sitter highlighting, format on save, and a sync task, and
@@ -183,10 +183,10 @@ Vlie completions below the IDE's own.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/check_zed.rs,
+- tests: [crates/tools/vlie-xtask-verify/src/check_zed.rs,
   editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  crates/vlie-xtask/src/editor_test/neovim.rs]
+  crates/tools/vlie-xtask-release/src/editor_test/neovim.rs]
 
 Each editor plugin MUST carry the exact SemVer version of the `vlie`
 server release it ships, so plugin `0.4.2` installs and targets server
@@ -205,7 +205,7 @@ prevents version drift between plugins and server binaries.
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/package.test.ts,
-  crates/vlie-xtask/tests/it/release_archives.rs,
+  tests/crates/vlie-xtask-tests/tests/it/release_archives.rs,
   editors/vim/coc-vlie/test/server.test.ts,
   editors/neovim/test/spec/unit.lua]
 
@@ -400,7 +400,7 @@ text in another is the result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/on_type.rs]
+- tests: [crates/ide/vlie-ide-edit/src/on_type.rs]
 
 When the user types a newline inside a `/** */` comment,
 `textDocument/onTypeFormatting` MUST start the new line with the
@@ -502,8 +502,8 @@ documentation and the server contract.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/verify/scope.rs,
-  crates/vlie-xtask/tests/it/editor_workflows.rs,
+- tests: [crates/tools/vlie-xtask-verify/src/verify/scope.rs,
+  tests/crates/vlie-xtask-tests/tests/it/editor_workflows.rs,
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/manifest.test.ts]
 
@@ -511,7 +511,7 @@ A pull request MUST run an editor plugin's checks or the grammars'
 checks only when the change modifies that component, or a specification,
 grammar, tool pin, workflow, or shared file that component relies on.
 The checks of an editor include its installed-client end-to-end jobs. A
-change to `crates/vlie-lsp/`, or to a file under `editors/` that no
+change to `crates/app/vlie-lsp/`, or to a file under `editors/` that no
 single editor owns, MUST run the checks of every editor.
 
 Scoping checks by affected path prevents unrelated changes from paying

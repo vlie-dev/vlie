@@ -13,7 +13,7 @@ revised: 2026-12-31
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/trust_cli.rs]
+- tests: [tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 When the CLI refuses an invocation because the target workspace is
 untrusted, it MUST exit with status code `2`.
@@ -28,22 +28,22 @@ workspace-trust refusal from diagnostic findings and other errors.
 - revised: 2026-12-28
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/src/sync/inputs.rs,
-  crates/vlie-project/src/sync/inspection.rs,
-  crates/vlie-project/src/sync/run.rs,
-  crates/vlie-project/tests/it/bazel_sync.rs,
-  crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-project/tests/it/freshness/settings.rs,
-  crates/vlie-project/tests/it/run_record.rs,
-  crates/vlie-project/tests/it/snapshot.rs,
-  crates/vlied/src/daemon/host.rs,
-  crates/vlie-project/tests/it/concurrency.rs,
-  crates/vlie-corpus/src/check_corpus/sync.rs,
-  crates/vlie-project/src/sync/flight.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/hashes/references.rs,
-  crates/vlie-project/src/sync/hashes/tests.rs, tests/it/trust_cli.rs,
-  tests/it/sync_cli.rs, tests/it/smoke.rs, tests/it/daemon/mcp.rs]
+- tests: [crates/workspace/vlie-sync-core/src/inputs.rs,
+  crates/workspace/vlie-sync-core/src/inspection.rs,
+  crates/workspace/vlie-sync-core/src/run.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness/settings.rs,
+  tests/crates/vlie-project-tests/tests/it/run_record.rs,
+  tests/crates/vlie-project-tests/tests/it/snapshot.rs,
+  crates/app/vlied/src/daemon/host.rs,
+  tests/crates/vlie-project-tests/tests/it/concurrency.rs,
+  crates/tools/vlie-corpus/src/check_corpus/sync.rs,
+  crates/workspace/vlie-sync-core/src/flight.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-core/src/hashes/references.rs,
+  crates/workspace/vlie-sync-core/src/hashes/tests.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/daemon/mcp.rs]
 
 When a trusted workspace's build files have changed since its last sync,
 or its model lacks hashes or has a lower model feature level than the
@@ -73,12 +73,12 @@ instead of analyzing against a stale project model.
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/tests/it/trust_gate.rs,
-  crates/vlie-project/src/sync/nested.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs,
-  tests/it/smoke.rs, editors/vscode/test/lookup.test.ts,
+- tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+  crates/workspace/vlie-sync-core/src/nested.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs, editors/vscode/test/lookup.test.ts,
   editors/vim/coc-vlie/test/lookup.test.ts,
   editors/neovim/test/spec/trust.lua, editors/neovim/test/spec/unit.lua]
 
@@ -99,12 +99,12 @@ and editors that do not provide their own workspace-trust prompt.
 - revised: 2026-12-29
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/tests/it/trust_gate.rs,
-  tests/it/script_cli.rs, tests/it/smoke.rs,
-  crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/tests/it/window.rs, tests/it/trust_cli.rs]
+- tests: [tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+  tests/crates/vlie-tests/tests/it/script_cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/window.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 When a call needs a sync in a workspace the user has not trusted, Vlie
 MUST refuse it immediately with a message that names what grants trust
@@ -122,13 +122,13 @@ the refusal; on the CLI, this refusal exits with code 2.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-common/src/path.rs,
-  crates/vlie-project/src/trust.rs,
-  crates/vlie-project/tests/confined_configuration.rs,
-  crates/vlie-project/tests/it/trust_gate.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs,
-  tests/it/sync_cli.rs]
+- tests: [crates/base/vlie-core/src/path.rs,
+  crates/workspace/vlie-project-model/src/trust.rs,
+  tests/crates/vlie-project-tests/tests/confined_configuration.rs,
+  tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
+  tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  crates/ext/vlie-ext-starlark/src/tests.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 Trust the user grants to a workspace MUST hold for every later CLI, MCP,
 and daemon call on that workspace and MUST NOT extend to any other
@@ -154,9 +154,9 @@ a separate grant managed by the editor client.
 - status: approved
 - revised: 2026-12-09
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/invocation_tests.rs,
-  crates/vlie-project/src/sync/gradle/jvm_retry_tests.rs,
-  crates/vlie-project/src/sync/gradle/wrapper_tests.rs]
+- tests: [crates/workspace/vlie-sync-gradle/src/invocation_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/wrapper_tests.rs]
 
 When a Gradle model run writes no model and fails on a Java virtual
 machine (JVM) outside the Java versions the build's Gradle release runs
@@ -185,7 +185,7 @@ resolve a project model; the build tool reports its own resolved model.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, tests/it/trust_cli.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 In an untrusted workspace, or in the language server unless `vlie.sync`
 is explicitly set to `"automatic"` for a trusted workspace, Vlie MUST
@@ -197,15 +197,15 @@ NOT run `vlie sync` automatically after a build file changes.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-project/src/sync/bazel/incremental_tests.rs,
-  crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-project/src/sync/refinement.rs,
-  crates/vlie-project/src/sync/run.rs,
-  crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-workspace/src/bootstrap/model/tests.rs,
-  crates/vlie-project/src/sync/maven/compilation_tests.rs]
+- tests: [crates/workspace/vlie-sync-bazel/src/incremental_tests.rs,
+  crates/workspace/vlie-project-model/src/model.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  crates/workspace/vlie-project-model/src/refinement.rs,
+  crates/workspace/vlie-sync-core/src/run.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
 
 The `.vlie/project.json` schema MUST carry a `version` field and stay
 forward-compatible. Each successful sync MUST record the writer release
@@ -222,8 +222,8 @@ sync never reports success for a model nothing can load.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/failure_tests.rs,
-  tests/it/sync_cli.rs, tests/it/smoke.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie sync` fails and writes no usable model, it MUST exit with a
 non-zero status and an actionable message.
@@ -234,15 +234,15 @@ non-zero status and an actionable message.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
-  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
-  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
-  crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  tests/it/sync_cli.rs]
+- tests: [crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/generation_failure_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When some modules fail to sync, `vlie sync` MUST warn once per failed
 module and write the modules that succeeded.
@@ -253,13 +253,13 @@ module and write the modules that succeeded.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/tool.rs,
-  crates/vlie-project/src/sync/options.rs,
-  crates/vlie-project/src/sync/mod.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-project/src/sync/nested.rs,
-  crates/vlie-project/src/config/sync.rs]
+- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  crates/workspace/vlie-sync-core/src/options.rs,
+  crates/workspace/vlie-project/src/sync/mod.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  crates/workspace/vlie-sync-core/src/nested.rs,
+  crates/workspace/vlie-project-model/src/config/sync.rs]
 
 When the build tool exceeds its timeout, `vlie sync` MUST kill the build
 process and report the timeout. Explicit and automatic syncs MUST use
@@ -272,11 +272,11 @@ per-run flag override.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/tool.rs,
-  crates/vlie-project/src/sync/mod.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs]
+- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  crates/workspace/vlie-project/src/sync/mod.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs]
 
 When no JVM is available, `vlie sync` MUST ask the user for JDK 17 or
 later or a `JAVA_HOME` setting.
@@ -287,13 +287,13 @@ later or a `JAVA_HOME` setting.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/staleness.rs,
-  crates/vlie-lsp/src/watch.rs,
-  crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-project/tests/it/bazel_sync.rs, tests/it/trust_cli.rs,
-  crates/vlie-project/src/sync/hashes/tests.rs,
-  crates/vlie-project/src/sync/input_hash.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/app/vlie-lsp-runtime/src/staleness.rs,
+  crates/app/vlie-lsp-runtime/src/watch.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, tests/crates/vlie-tests/tests/it/trust_cli.rs,
+  crates/workspace/vlie-sync-core/src/hashes/tests.rs,
+  crates/workspace/vlie-sync-core/src/input_hash.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When a build file changes after the last sync or a model lacks current
 sync information, Vlie MUST report the info diagnostic "Project model is
@@ -305,8 +305,8 @@ stale. Run `vlie sync`."
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/sync/maven/pom_tests.rs]
+- tests: [crates/workspace/vlie-project-model/src/config.rs,
+  crates/workspace/vlie-sync-maven/src/pom_tests.rs]
 
 Maven sync MUST mark a source root that a source generator or annotation
 processor populates as `generated: true` in the written model. A
@@ -320,7 +320,7 @@ file, and configurable diagnostics are off in one.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs]
+- tests: [crates/workspace/vlie-project-model/src/config.rs]
 
 A file's unqualified type lookups MUST resolve against its own module's
 source roots, the modules that module depends on, and its classpath, not
@@ -332,7 +332,7 @@ against every source file in the tree.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs]
+- tests: [crates/workspace/vlie-project-model/src/config.rs]
 
 Maven sync MUST discover every module a multi-module reactor lists when
 it runs on a modern JDK.
@@ -343,10 +343,10 @@ it runs on a modern JDK.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/tool.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  tests/it/sync_cli.rs]
+- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When the build wrapper is not executable, `vlie sync` MUST set its
 executable bit, warn, and retry.
@@ -357,17 +357,17 @@ executable bit, warn, and retry.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-config/src/sync.rs,
-  crates/vlie-project/src/sync/tool.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-project/src/sync/redact.rs,
-  crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-project/tests/it/private_network.rs,
-  crates/vlie-project/src/config/sync.rs,
-  crates/vlie-project/src/sync/download.rs, tests/it/sync_cli.rs,
-  crates/vlie-lsp/tests/it/session.rs, tests/it/private_network.rs,
-  crates/vlie-project/tests/it/template.rs]
+- tests: [crates/base/vlie-config/src/sync.rs,
+  crates/workspace/vlie-sync-core/src/tool.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  crates/workspace/vlie-sync-core/src/redact.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  tests/crates/vlie-project-tests/tests/it/private_network.rs,
+  crates/workspace/vlie-project-model/src/config/sync.rs,
+  crates/workspace/vlie-sync-core/src/download.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs, tests/crates/vlie-tests/tests/it/private_network.rs,
+  tests/crates/vlie-project-tests/tests/it/template.rs]
 
 When the network is unavailable during sync, `vlie sync` MUST suggest
 `vlie sync --offline` or building the project once. Explicit and
@@ -386,7 +386,7 @@ contain a credential.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/options.rs, tests/it/sync_cli.rs]
+- tests: [crates/workspace/vlie-sync-core/src/options.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When no build wrapper or system build tool is found, `vlie sync` MUST
 suggest `gradle wrapper` or a Maven installation.
@@ -397,10 +397,10 @@ suggest `gradle wrapper` or a Maven installation.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/tool.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-project/tests/it/freshness.rs, tests/it/sync_cli.rs]
+- tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/freshness.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 When the build script fails, `vlie sync` MUST show the first relevant
 lines of the build tool's standard error.
@@ -411,7 +411,7 @@ lines of the build tool's standard error.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/import_map.rs]
+- tests: [crates/frontend/vlie-resolve/src/import_map.rs]
 
 When the model `vlie sync` writes lists a compilation's class path, Vlie
 MUST NOT resolve a class for that compilation from an archive the list
@@ -445,7 +445,7 @@ name.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-bench/src/bench/check.rs]
+- tests: [crates/tools/vlie-bench/src/bench/check.rs]
 
 Published binaries and benchmark measurements MUST be built with the
 `dist` profile, which carries fat LTO and one codegen unit.
@@ -456,7 +456,7 @@ Published binaries and benchmark measurements MUST be built with the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/workspace/vlie-workspace/src/lib.rs]
 
 When the analyzer checks that a sealed type's inheritors live in the
 same module, it MUST know the module each file belongs to.
@@ -467,7 +467,7 @@ same module, it MUST know the module each file belongs to.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 Checking whether an imported class file is corrupt MUST NOT re-read and
 re-parse a loadable class for each import.
@@ -478,8 +478,8 @@ re-parse a loadable class for each import.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/archive_views.rs,
-  crates/vlie-resolve/tests/it/patched_classes.rs]
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
+  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
 binary name, in every compilation that sees it, whichever archive or
@@ -501,8 +501,8 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
-  crates/vlie-infer/src/lib.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+  crates/infer/vlie-infer/src/lib.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java,
@@ -563,14 +563,14 @@ diagnostics.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
-  crates/vlie-stubs/src/jar.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+  crates/frontend/vlie-stubs/src/jar.rs,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
-  crates/vlie-resolve/tests/it/patched_classes.rs,
-  crates/vlie-workspace/tests/it/kotlin_compilations.rs,
+  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs,
+  tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
 
 The JDK classes, members and annotations that Java files of a
@@ -600,10 +600,10 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/archive_views.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/archive_views.rs,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
-  crates/vlie-resolve/tests/it/patched_classes.rs]
+  tests/crates/vlie-resolve-tests/tests/it/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
 copy that compilation reads, before its platform's copy of the same
@@ -651,17 +651,17 @@ reported `J11002` that javac doesn't.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/mod.rs,
-  crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/options.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
-  crates/vlie-project/src/sync/gradle/model_tests.rs,
-  crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/maven.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-project/src/sync/nested.rs, crates/vlie-lsp/src/sync.rs,
-  crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/sync_cli.rs]
+- tests: [crates/workspace/vlie-project/src/sync/mod.rs,
+  crates/workspace/vlie-project-model/src/model.rs,
+  crates/workspace/vlie-sync-core/src/options.rs,
+  crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/generation_failure_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/model_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  crates/workspace/vlie-sync-maven/src/lib.rs,
+  crates/workspace/vlie-sync-maven/src/failure_tests.rs,
+  crates/workspace/vlie-sync-core/src/nested.rs, crates/app/vlie-lsp-runtime/src/sync.rs,
+  crates/tools/vlie-corpus/src/check_corpus/sync.rs, tests/crates/vlie-tests/tests/it/sync_cli.rs]
 
 A sync that failed partway MUST NOT be reported as synced or cached as
 complete; `vlie sync --resync` discards the existing model and re-runs
@@ -673,7 +673,7 @@ the build system.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/jvm_retry_tests.rs]
+- tests: [crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs]
 
 When Gradle reports that the build requires a newer JVM runtime than the
 one running it, `vlie sync` MUST retry once with the smallest installed
@@ -685,8 +685,8 @@ JDK that satisfies the requirement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/nested/merge_tests.rs,
-  crates/vlie-project/src/config.rs]
+- tests: [crates/workspace/vlie-sync-core/src/nested/merge_tests.rs,
+  crates/workspace/vlie-project-model/src/config.rs]
 
 The synced project model SHOULD store each distinct dependency jar once
 in a shared pool referenced by module, with the same source roots and
@@ -698,8 +698,8 @@ per-module jar sets once references are resolved.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/resolution_input_tests.rs,
-  crates/vlie-project/src/sync/gradle/output_tests.rs]
+- tests: [crates/workspace/vlie-sync-gradle/src/resolution_input_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/output_tests.rs]
 
 Gradle sync SHOULD skip classpath and source JAR resolution for modules
 with no Java or Kotlin source roots, no existing unanalyzed compiler
@@ -716,7 +716,7 @@ attachments.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/it/smoke.rs, tests/it/daemon/upgrade.rs]
+- tests: [tests/crates/vlie-tests/tests/it/smoke.rs, tests/crates/vlie-tests/tests/it/daemon/upgrade.rs]
 
 On a directory where it finds neither a Maven, Gradle, nor Bazel build,
 `vlie sync` MUST fail, reporting that it found none, and write no
@@ -728,9 +728,9 @@ project model, because it reads no other build tool, such as Ant.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/detector.rs,
-  crates/vlie-workspace/src/bootstrap/model/tests.rs,
-  crates/vlie-project/src/convention.rs]
+- tests: [crates/workspace/vlie-project-model/src/detector.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  crates/workspace/vlie-project-model/src/convention.rs]
 
 Convention detection MUST find Maven and Gradle standard source layouts
 from the filesystem alone, without executing or parsing build files, and
@@ -742,28 +742,28 @@ fall back gracefully when no convention matches.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
-  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
-  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
-  crates/vlie-project/src/sync/gradle/model_tests.rs,
-  crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/src/sync/maven.rs,
-  crates/vlie-project/src/sync/maven/compiler.rs,
-  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/maven/pom_tests.rs,
-  crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
-  crates/vlie-project/src/sync/maven/recovery_tests.rs,
-  crates/vlie-project/src/sync/maven/generated.rs,
-  crates/vlie-project/src/sync/maven/compilation_tests.rs,
-  crates/vlie-project/src/sync/nested.rs,
-  crates/vlie-project/src/sync/refinement.rs,
-  crates/vlie-project/tests/it/kotlin_sync.rs,
-  crates/vlie-salsa/src/javac_options.rs,
-  crates/vlie-workspace/src/bootstrap/model/tests.rs,
-  crates/vlie-service/src/portable.rs]
+- tests: [crates/workspace/vlie-sync-bazel/src/tests.rs,
+  crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/model_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
+  crates/workspace/vlie-sync-maven/src/lib.rs,
+  crates/workspace/vlie-sync-maven/src/compiler.rs,
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
+  crates/workspace/vlie-sync-maven/src/processor_availability_tests.rs,
+  crates/workspace/vlie-sync-maven/src/recovery_tests.rs,
+  crates/workspace/vlie-sync-maven/src/generated.rs,
+  crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
+  crates/workspace/vlie-sync-core/src/nested.rs,
+  crates/workspace/vlie-project-model/src/refinement.rs,
+  tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
+  tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  crates/ide/vlie-ide-core/src/portable.rs]
 
 `vlie sync` MUST extract the resolved project model from Gradle or Maven
 and write its classpath, dependencies, source sets, class output
@@ -789,9 +789,9 @@ compilations incomplete when the required platform is unavailable.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-workspace/src/bootstrap/model/tests.rs,
-  tests/it/trust_cli.rs]
+- tests: [tests/crates/vlie-project-tests/tests/it/freshness.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
+  tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
 When a synced workspace's recorded build-file hashes match and its model
 feature level is at least the running level (or the caller passes
@@ -804,7 +804,7 @@ without invoking the build tool again.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/app/vlied-engine/src/fmt.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
 
 On `vlie lsp`, `vlie check`, and `vlie fmt` startup, and after
 `vlie sync`, the Salsa workspace MUST be populated with every Java and
@@ -816,12 +816,12 @@ Kotlin source file of the detected project.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/detector.rs,
-  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
-  crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
-  crates/vlie-project/src/sync/maven/pom_tests.rs,
-  crates/vlie-workspace/src/bootstrap/model/version_tests.rs,
-  crates/vlie-project/src/sync/maven/compilation_tests.rs]
+- tests: [crates/workspace/vlie-project-model/src/detector.rs,
+  crates/workspace/vlie-sync-gradle/src/kotlin_model_tests.rs,
+  crates/workspace/vlie-sync-gradle/src/kotlin_settings_tests.rs,
+  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/model/version_tests.rs,
+  crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
 
 When a Gradle or Maven module declares a Kotlin language version, the
 project model MUST use that version as the module's Kotlin target.
@@ -832,8 +832,8 @@ project model MUST use that version as the module's Kotlin target.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs,
-  crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/freshness_tests.rs,
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs]
 
 When `vlie sync` reads a single-module Maven project that has been built
 since its sources and its POM last changed, it MUST NOT run a Maven
@@ -848,8 +848,8 @@ much as the first: on jackson-databind 8.7 s of the 12.6 s Maven time.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs,
-  crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/freshness_tests.rs,
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs]
 
 A person MUST be able to make `vlie sync` run a Maven build phase on a
 project it would not build.
@@ -864,9 +864,9 @@ or copied tree can mislead.
 - revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
-  crates/vlie-workspace/src/lib.rs,
-  crates/vlie-workspace/tests/it/source_paths.rs,
+- tests: [crates/workspace/vlie-workspace/src/bootstrap/apply/placement_tests.rs,
+  crates/workspace/vlie-workspace/src/lib.rs,
+  tests/crates/vlie-workspace-tests/tests/it/source_paths.rs,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_source_path_negative.java]
 
@@ -893,8 +893,8 @@ module descriptor, which the `compile-java9` execution compiles with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs,
-  crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/freshness_tests.rs,
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs]
 
 When `vlie sync` reads a Maven project that has not been built since its
 sources and its POM last changed, it MUST run, in each module, every
@@ -910,9 +910,9 @@ generated type is a permanent false positive.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/maven/freshness_tests.rs,
-  crates/vlie-project/src/sync/maven/compilation_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  crates/workspace/vlie-sync-maven/src/freshness_tests.rs,
+  crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
 
 When `vlie sync` reads a Maven project that has not been built since its
 sources and its POM last changed, it MUST compile the main and test
@@ -927,7 +927,7 @@ roots stay empty without a compile.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs]
 
 When `vlie sync` runs with `--offline`, it MUST run every Maven command
 it starts in offline mode.
@@ -941,8 +941,8 @@ reaches only Gradle.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-corpus/src/check_corpus/sync.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  crates/tools/vlie-corpus/src/check_corpus/sync.rs]
 
 `vlie sync` MUST state in its output each Maven run it starts, with the
 goals and phases it ran and how long it took, and whether it compiled
@@ -958,7 +958,7 @@ run to make faster.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs]
 
 When `vlie sync` reads a Maven project and the user did not explicitly
 request a build, it MUST NOT compile a module that runs no annotation
@@ -974,12 +974,12 @@ synchronization.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/maven/recovery_tests.rs,
-  crates/vlie-project/src/sync/maven/effective_tests.rs,
-  crates/vlie-project/src/sync/maven/pom.rs,
-  crates/vlie-project/src/sync/maven/pom_tests.rs,
-  crates/vlie-project/src/sync/maven/toolchain.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  crates/workspace/vlie-sync-maven/src/recovery_tests.rs,
+  crates/workspace/vlie-sync-maven/src/effective_tests.rs,
+  crates/workspace/vlie-sync-maven/src/pom.rs,
+  crates/workspace/vlie-sync-maven/src/pom_tests.rs,
+  crates/workspace/vlie-sync-maven/src/toolchain.rs]
 
 `vlie sync` MUST read a Maven project's effective POM and the compile
 and test classpaths of every module in one Maven run, and where that run
@@ -1013,13 +1013,13 @@ element.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/bazel/incremental.rs,
-  crates/vlie-project/src/sync/bazel/incremental_tests.rs,
-  crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/src/sync/capture_policy.rs,
-  crates/vlie-project/tests/it/bazel_kotlin_sync.rs,
-  crates/vlie-project/tests/it/bazel_sync.rs,
-  crates/vlie-workspace/tests/it/bazel_bootstrap.rs]
+- tests: [crates/workspace/vlie-sync-bazel/src/incremental.rs,
+  crates/workspace/vlie-sync-bazel/src/incremental_tests.rs,
+  crates/workspace/vlie-sync-bazel/src/tests.rs,
+  crates/workspace/vlie-sync-core/src/capture_policy.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
+  tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs]
 
 `vlie sync` MUST import a Bazel workspace's Java and Kotlin targets by
 running Bazel with an aspect, leaving build resolution to Bazel, and
@@ -1043,10 +1043,10 @@ be established reliably.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/tests/it/bazel_kotlin_sync.rs,
-  crates/vlie-project/tests/it/bazel_sync.rs,
-  crates/vlie-workspace/tests/it/bazel_bootstrap.rs]
+- tests: [crates/workspace/vlie-sync-bazel/src/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
+  tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs]
 
 For each imported Bazel Java or Kotlin target, the synced project model
 MUST record the sources, class paths, compiler options, generated
@@ -1063,10 +1063,10 @@ code, and compiler flags that the build itself compiles with.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-config/src/sync.rs,
-  crates/vlie-project/src/config/sync.rs,
-  crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/tests/it/bazel_sync.rs, src/cli.rs]
+- tests: [crates/base/vlie-config/src/sync.rs,
+  crates/workspace/vlie-project-model/src/config/sync.rs,
+  crates/workspace/vlie-sync-bazel/src/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, src/cli.rs]
 
 `vlie sync` MUST allow limiting Bazel workspace import to a
 user-supplied Bazel target pattern.
@@ -1081,10 +1081,10 @@ model size bounded to the targets being worked on.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/bazel/actions.rs,
-  crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/tests/it/bazel_sync.rs,
-  crates/vlie-workspace/tests/it/bazel_bootstrap.rs]
+- tests: [crates/workspace/vlie-sync-bazel/src/actions.rs,
+  crates/workspace/vlie-sync-bazel/src/tests.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
+  tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs]
 
 `vlie sync` MUST import the Java and Kotlin compilations of Bazel
 `android_library` and `android_binary` targets as plain JVM targets, and
@@ -1102,8 +1102,8 @@ build systems.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/reactor.rs,
-  crates/vlie-project/src/sync/maven/freshness_tests.rs]
+- tests: [crates/workspace/vlie-sync-maven/src/reactor.rs,
+  crates/workspace/vlie-sync-maven/src/freshness_tests.rs]
 
 When `vlie sync` reads a multi-module Maven project it has synced
 before, with the same modules, each built since its sources and POMs
@@ -1120,11 +1120,11 @@ once the sibling's `compile` phase ran.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/config/sync.rs,
-  crates/vlie-project/src/sync/capture/kit.rs,
-  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/options/tests.rs,
-  crates/vlied/src/init.rs, crates/vlie-project/src/sync/tool.rs]
+- tests: [crates/workspace/vlie-project-model/src/config/sync.rs,
+  crates/workspace/vlie-sync-core/src/capture/kit.rs,
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  crates/workspace/vlie-sync-core/src/options/tests.rs,
+  crates/app/vlied-output/src/init.rs, crates/workspace/vlie-sync-core/src/tool.rs]
 
 Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user
 explicitly enables `sync.maven.daemon`. An available daemon launcher
@@ -1145,9 +1145,9 @@ Maven version different from the project's wrapper.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/environment.rs,
-  crates/vlie-project/tests/it/private_network.rs, tests/it/daemon.rs,
-  tests/it/private_network.rs]
+- tests: [crates/workspace/vlie-sync-core/src/environment.rs,
+  tests/crates/vlie-project-tests/tests/it/private_network.rs, tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/private_network.rs]
 
 A sync MUST run with the environment of the client that asked for it,
 limited to the allowed variables and those `[sync] environment` names,

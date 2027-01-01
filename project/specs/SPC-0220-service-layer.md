@@ -29,10 +29,10 @@ states:
 | Field              | Value                                                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`                                                   |
-| Owning crate       | `crates/vlie-service`; index persistence via `crates/vlie-def::persist` and `vlie-store`                                                                            |
-| Related boundaries | `crates/vlie-analysis` (diagnostics), `crates/vlie-script` (script host), `crates/vlie-formatter` (formatting), `crates/vlie-lsp` (LSP adapter & capability gating) |
+| Owning crate       | `crates/ide/vlie-service` facade over `crates/ide/vlie-ide-{core,view,edit,completion,rename,change-sig,refactor-sig,refactor}`; index persistence via `crates/frontend/vlie-def-item-tree::persist` and `vlie-store` |
+| Related boundaries | `crates/analysis/vlie-analysis` (diagnostics), `crates/ext/vlie-script` (script host), `crates/syntax/vlie-formatter` (formatting), `crates/app/vlie-lsp` (LSP adapter & capability gating) |
 
-`crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as
+`crates/ide/vlie-service` powers every IDE feature of `vlie-lsp` as well as
 the persisted workspace indexes shared with `vlie check`.
 `vlie-analysis` computes diagnostics, and `vlie-service` prepares the
 reported findings shared by CLI batch, watch, and LSP.
@@ -40,9 +40,13 @@ reported findings shared by CLI batch, watch, and LSP.
 ## Scope
 
 This specification defines the protocol-agnostic service layer in
-`crates/vlie-service`: its crate boundary, exported IDE feature APIs,
-shared identity and transaction models, persisted per-file indexes,
-availability model, and failure behavior.
+`crates/ide/vlie-service` and its supporting `crates/ide/vlie-ide-*`
+implementation crates (`vlie-ide-core`, `vlie-ide-view`,
+`vlie-ide-edit`, `vlie-ide-completion`, `vlie-ide-rename`,
+`vlie-ide-change-sig`, `vlie-ide-refactor-sig`, `vlie-ide-refactor`):
+its crate boundary, exported IDE feature APIs, shared identity and
+transaction models, persisted per-file indexes, availability model, and
+failure behavior.
 
 Detailed behavior for individual feature families is owned by their
 dedicated specifications: diagnostic aggregation and multi-file
@@ -81,7 +85,7 @@ flowchart LR
   from an immutable snapshot, `&VlieDatabase` or `&dyn Db`, and never
   mutates database inputs. Edits are returned as
   `RefactoringTransaction` values
-  (`crates/vlie-service/src/transaction.rs`) validated against current
+  (`crates/ide/vlie-ide-edit/src/transaction.rs`) validated against current
   file content hashes and, by default, full-parse error counts before a
   front end applies or sends them. The script transaction mode can omit
   syntax verification while retaining all structural checks.
@@ -143,9 +147,9 @@ flowchart LR
 
 ### Implemented API surface
 
-All modules below live in `crates/vlie-service/src/` and are public
+All modules below live in `crates/ide/vlie-service/src/` and are public
 modules or have their API re-exported from
-`crates/vlie-service/src/lib.rs`, except `dependencies`, which is
+`crates/ide/vlie-service/src/lib.rs`, except `dependencies`, which is
 private to the crate and holds the declaration graph behind `usages`
 (`SPC-0270`). Semantic symbol lookup, callable lookup, spellings and
 `file_references` are re-exported from `vlie-analysis`, which owns the

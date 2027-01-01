@@ -1,0 +1,39 @@
+[package]
+name = "vlie-xtask-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-xtask"
+
+[package.metadata.vlie]
+test-tools = ["rust"]
+
+# No analysis crate, not even vlie-common: the code generator must build while
+# the parser it generates doesn't (ADR-0408, REQ-9461).
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+flate2 = "1"
+jiff = "1"
+oneyaml = "1.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = "0.10"
+tar = "0.4"
+tempfile = "3"
+toml = "1"
+url = "2"
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
+vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }
+vlie-xtask-verify = { path = "../../../crates/tools/vlie-xtask-verify" }
+which = "8"
+zip = { workspace = true }

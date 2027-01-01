@@ -24,7 +24,7 @@ states:
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `29` (`unused-and-redundant-code-warnings`), `ThemeKind::CompilerRule`                                                                                                                                                                                                           |
 | Implemented codes | `6` (`0 Error`, `6 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`, `K29005` `KRedundantReturnUnitType`, `K29006` `KRedundantSetterParameterType`; `33` theme-29 fixtures) |
-| Emitting crates   | `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`), `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/redundant.rs`)                                                                                                                                        |
+| Emitting crates   | `vlie-cfg-core` (`liveness.rs`), `vlie-cfg` (`unused_locals.rs`), `vlie-analysis-java-meta` (`redundant.rs`) |
 
 ## Scope
 

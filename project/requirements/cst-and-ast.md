@@ -12,7 +12,7 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_properties.rs,
+- tests: [tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
   tests/layers/cst/java/unit_diet_lossless_round_trip.java,
   tests/layers/cst/java/unit_lossless_round_trip_complex.java,
   tests/layers/cst/java/unit_lossless_round_trip_empty.java,
@@ -29,7 +29,7 @@ full and diet parses, so the tree's text equals the source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs,
+- tests: [crates/syntax/vlie-parser/src/parser.rs,
   tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 `TreeSink` MUST attach each trivia token (whitespace, newline, comment)
@@ -41,7 +41,7 @@ as leading trivia of the next meaningful token.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs,
+- tests: [crates/syntax/vlie-parser/src/parser.rs,
   tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 When the root node closes, `TreeSink` MUST attach the trivia remaining
@@ -53,7 +53,7 @@ at the end of the file to the root.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs,
+- tests: [crates/syntax/vlie-parser/src/parser.rs,
   tests/layers/cst/java/it_missing_operand.java,
   tests/layers/cst/kotlin/it_missing_operand.kt]
 
@@ -107,7 +107,7 @@ dimensions, and initializer.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 `SyntaxKind` MUST NOT declare a node kind that the parser never
 produces, so consumers never wait for nodes that never arrive.
@@ -118,8 +118,8 @@ produces, so consumers never wait for nodes that never arrive.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs,
-  crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs,
+  crates/syntax/vlie-parser/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/unit_module_entry_point.java]
 
 Diet parse MUST parse `package-info.java` and `module-info.java` in
@@ -131,7 +131,7 @@ full.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs]
 
 Diet parse MUST keep the expression text of Java and Kotlin annotation
 arguments, including Kotlin `@file:` annotations.
@@ -142,7 +142,7 @@ arguments, including Kotlin `@file:` annotations.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs,
+- tests: [crates/frontend/vlie-def-item-tree/src/collector/mod.rs,
   tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
   tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
@@ -168,7 +168,7 @@ field and of a Kotlin `const val`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/mod.rs]
+- tests: [crates/syntax/vlie-parser/src/parser.rs]
 
 `TreeSink` MUST build the Rowan green tree and the parse diagnostics
 from the parser event stream and the raw token list alone.
@@ -179,10 +179,10 @@ from the parser event stream and the raw token list alone.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/mod.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/codegen/mod.rs]
 
-The files `crates/vlie-parser/src/ast/java/generated.rs` and
-`crates/vlie-parser/src/ast/kotlin/generated.rs` MUST NOT be edited by
+The files `crates/syntax/vlie-ast-java/src/generated.rs` and
+`crates/syntax/vlie-ast-kotlin/src/generated.rs` MUST NOT be edited by
 hand; a change goes into the `.ungram` grammar and the files are
 regenerated with `cargo xtask codegen`.
 
@@ -192,7 +192,7 @@ regenerated with `cargo xtask codegen`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 A typed AST wrapper, or the `SyntaxNode` inside it, MUST NOT be stored
 in a Salsa-tracked struct or returned from a tracked query; only stable
@@ -205,7 +205,7 @@ crosses the boundary.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/codegen/accessors.rs]
 
 The AST generator MUST NOT emit a `*_token()` accessor for a punctuation
 token that a node can have more than once by its grammar rule.
@@ -216,8 +216,8 @@ token that a node can have more than once by its grammar rule.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/ast_accessors.rs,
-  crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
+  crates/tools/vlie-xtask-verify/src/codegen/accessors.rs]
 
 The AST generator MUST emit a `*_token()` accessor for every keyword
 slot in a grammar rule.
@@ -228,10 +228,10 @@ slot in a grammar rule.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-parser/src/parser/support.rs,
-  crates/vlie-parser/tests/it/ast_accessors.rs,
-  crates/vlie-parser/tests/it/ast_slots.rs,
-  crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [crates/syntax/vlie-syntax/src/parser/support.rs,
+  tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
+  tests/crates/vlie-parser-tests/tests/it/ast_slots.rs,
+  crates/tools/vlie-xtask-verify/src/codegen/accessors.rs]
 
 When two slots of a grammar rule can hold a child of the same kind, such
 as `lhs` and `rhs` or `then_branch` and `else_branch`, each accessor
@@ -246,8 +246,8 @@ fail for a rule that doesn't tell such slots apart.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-parser/tests/it/ast_accessors.rs,
-  crates/vlie-xtask/src/codegen/accessors.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/ast_accessors.rs,
+  crates/tools/vlie-xtask-verify/src/codegen/accessors.rs]
 
 When a node names an element of type `T`, a list accessor over `T`
 children of that node MUST leave the named element out.
@@ -258,7 +258,7 @@ children of that node MUST leave the named element out.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/naming.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/codegen/naming.rs]
 
 Typed AST accessor method names MUST omit the language prefix
 (`KtClassDecl::name()`, not `kt_name()`), while wrapper type names keep
@@ -270,7 +270,7 @@ their `Kt` prefix.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/naming.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/codegen/naming.rs]
 
 A typed AST accessor whose name is a strict or a reserved keyword of the
 Rust 2024 edition MUST take a trailing underscore (`type` becomes
@@ -282,7 +282,7 @@ Rust 2024 edition MUST take a trailing underscore (`type` becomes
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/main.rs]
 
 Expression and statement lowering MUST keep the source pointer of an
 operand or body that recovery wrapped in an `ERROR` node, for
@@ -295,7 +295,7 @@ bodies.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-xtask/src/codegen/emit.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/codegen/emit.rs]
 
 When the same accessor signature (method name, node type, and list or
 single child) appears on two or more node types, the AST generator MUST
@@ -331,7 +331,7 @@ invalidation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/mod.rs]
+- tests: [crates/syntax/vlie-parser/src/analysis.rs]
 
 The output of one syntax-analysis check MUST NOT affect the output of
 another.
@@ -342,7 +342,7 @@ another.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/mod.rs]
+- tests: [crates/syntax/vlie-parser/src/analysis.rs]
 
 Syntax analysis MUST return the same sorted diagnostics every time it
 runs on the same CST.
@@ -353,7 +353,7 @@ runs on the same CST.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/mod.rs]
+- tests: [crates/syntax/vlie-parser/src/analysis.rs]
 
 `run_checks` MUST collect every diagnostic its checks report for a file,
 without a per-file limit, in accordance with REQ-1273.
@@ -364,7 +364,7 @@ without a per-file limit, in accordance with REQ-1273.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 `run_checks` MUST return its diagnostics sorted by
 `(range.start(), code)`.
@@ -385,7 +385,7 @@ name resolution or type information.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 `run_checks` MUST run every check for a file within a single pre-order
 traversal of its CST.
@@ -420,7 +420,7 @@ K19003 for it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-corpus/src/main.rs]
+- tests: [crates/tools/vlie-corpus/src/main.rs]
 
 `vlie check` and the LSP server MUST NOT start a JVM.
 
@@ -430,7 +430,7 @@ K19003 for it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check_common.rs]
+- tests: [crates/tools/vlie-corpus/src/corpus/check_common.rs]
 
 The xtask corpus commands MUST detect each file's language from its
 extension, `.java` as Java, `.kt` as Kotlin and `.kts` as KotlinScript,
@@ -443,7 +443,7 @@ result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/context.rs,
-  crates/vlie-parser/src/analysis/mod.rs]
+- tests: [crates/syntax/vlie-syntax/src/analysis/context.rs,
+  crates/syntax/vlie-parser/src/analysis.rs]
 
 The CST validator MUST NOT panic on any input tree.

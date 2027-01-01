@@ -13,9 +13,9 @@ states:
 
 | Aspect                                                                                                                                                         | State       | Owning crates / modules                                                                      |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------- |
-| Checkedness classification (`is_checked_exception` / `Anchors::is_checked`)                                                                                    | Implemented | `crates/vlie-analysis/src/semantic/java/checked.rs`, `crates/vlie-infer/src/walk/checked.rs` |
-| Checked-exception HIR post-pass (`J23001`, `J23002`, `J23003`, `J23005`, `J23007`, `J23010`, multi-catch, precise rethrow, lambdas, anonymous creation throws) | Implemented | `crates/vlie-infer/src/walk/checked.rs`                                                      |
-| Declaration & catch-clause semantic checks (`J08001`, `J13006`, `UncheckedOverrideThrows`, `J23004`, `J23010`)                                                 | Implemented | `crates/vlie-analysis/src/semantic/java/{checked,exceptions}.rs`                             |
+| Checkedness classification (`is_checked_exception` / `Anchors::is_checked`)                                                                                    | Implemented | `crates/analysis/vlie-analysis-java-decl/src/checked.rs`, `crates/infer/vlie-infer-checks/src/checked.rs` |
+| Checked-exception HIR post-pass (`J23001`, `J23002`, `J23003`, `J23005`, `J23007`, `J23010`, multi-catch, precise rethrow, lambdas, anonymous creation throws) | Implemented | `crates/infer/vlie-infer-checks/src/checked.rs`                                                      |
+| Declaration & catch-clause semantic checks (`J08001`, `J13006`, `UncheckedOverrideThrows`, `J23004`, `J23010`)                                                 | Implemented | `crates/analysis/vlie-analysis-java-decl/src/{checked,exceptions}.rs`                                 |
 
 ## Scope
 
@@ -42,7 +42,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -63,14 +63,14 @@ rule:
 3. If `tid` is a subtype of `RuntimeException` or `Error`, return
    `Some(false)`; otherwise `Some(true)`.
 
-### Checked-exception HIR post-pass (`crates/vlie-infer/src/walk/checked.rs`)
+### Checked-exception HIR post-pass (`crates/infer/vlie-infer-checks/src/checked.rs`)
 
 Checked-exception flow runs as a structural HIR post-pass inside
 `vlie-infer::inference_inner` (`check_exceptions` / `Walker::walk`)
 before `fixup`, rather than over `vlie-cfg` or as a Layer 2 `HirCheck`.
 Although finalized `InferenceResult` preserves real `TypeId<'db>`s via
 `DefId`/`MemberId` in `call_resolutions`, `constructor_resolutions`, and
-`method_ref_resolutions` (`crates/vlie-hir/src/inference.rs`),
+`method_ref_resolutions` (`crates/frontend/vlie-hir/src/inference.rs`),
 `check_exceptions` runs pre-`fixup` because:
 
 - it reads ephemeral `InferenceContext` tables discarded by `fixup` —
@@ -160,7 +160,7 @@ The walker tracks:
 | `J23010 TryResourceCloseMayBeInterrupted`      | Configurable `try` lint (off by default) for a try-with-resources variable (other than `AutoCloseable` itself) whose `close` throws `InterruptedException` or a supertype. | `vlie-infer/src/walk/checked.rs` |
 | `MultiCatchAlternativesRelated`                | Multi-catch clause (`catch (A \| B e)`) where one alternative is a subtype of another.                                                                                     | `vlie-infer/src/walk/checked.rs` |
 
-### Semantic checks (`crates/vlie-analysis/src/semantic/java/`)
+### Semantic checks (`crates/analysis/vlie-analysis-java-hir/src/java/`)
 
 | Check / Code                                                                             | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Module                        |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |

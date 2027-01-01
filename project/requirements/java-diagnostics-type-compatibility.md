@@ -34,7 +34,7 @@ MUST report J08001 TypeMismatch once.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast_conditional_same_boxed_operands_keep_box_class_negative.java,
   tests/diagnostics/java/08-type-compatibility/InconvertibleCast_switch_same_boxed_results_keep_box_class_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_numeric_conditional_lambda_result.java,
@@ -55,7 +55,7 @@ as one result of that promoted type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a non-compound assignment context performs a narrowing primitive
 conversion without a cast, including a constant integer that does not
@@ -732,7 +732,7 @@ lambda, because the lambda makes that candidate inapplicable (JLS
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/hir/java/string_limits.rs,
+- tests: [crates/analysis/vlie-analysis-java-hir/src/java/string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_beyond_a_megabyte.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
@@ -758,7 +758,7 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/hir/java/string_limits.rs,
+- tests: [crates/analysis/vlie-analysis-java-hir/src/java/string_limits.rs,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_concatenation_recipe.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_long_operand.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_pattern_switch_label.java,

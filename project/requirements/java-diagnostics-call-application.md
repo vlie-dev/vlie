@@ -535,7 +535,7 @@ captured type each time, and `Resolve` finds the method inapplicable
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Java invocation passes a lambda expression or a method reference,
 overload selection MUST treat a candidate whose parameter at that
@@ -779,7 +779,7 @@ reference against an array finds no function descriptor
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When Java overload selection compares two candidates whose parameters at
 an exact method reference argument are unrelated functional interfaces,

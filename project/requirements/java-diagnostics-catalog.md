@@ -12,7 +12,7 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/diagnostics/tests.rs]
+- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs]
 
 A theme number `MM` MUST denote the same theme in the Java (`J`) and
 Kotlin (`K`) code sets, while the two code sets stay fully separate.

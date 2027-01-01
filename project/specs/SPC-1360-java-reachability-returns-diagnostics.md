@@ -32,7 +32,7 @@ states:
   `J20007`, `J20008`.
 - `vlie-cfg` (`initializers.rs`): `J20002`, and `J20001` for an
   initializer that follows one that can't complete.
-- `vlie-infer` (`walk/expr.rs`): `J20004`, `J20005`.
+- `vlie-infer` (`expr.rs`): `J20004`, `J20005`.
 
 ## Scope
 
@@ -83,7 +83,7 @@ complete normally (`J20008`).
   checked in its class's field-initialization body. Local and anonymous
   class methods and local class constructors are addressed through their
   enclosing method (`FunctionLoc::inner_path` /
-  `FunctionLoc::inner_step` in `crates/vlie-hir/src/lib.rs`) and typed
+  `FunctionLoc::inner_step` in `crates/frontend/vlie-hir/src/lib.rs`) and typed
   against their own parameters and `throws` clauses
   (`vlie_hir::inner_member_item`).
 

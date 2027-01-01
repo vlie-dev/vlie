@@ -78,16 +78,16 @@ states:
   notice `J33063`.
 - **Reserved codes:** 0.
 - **Emitting crate (`vlie-analysis`):**
-- `crates/vlie-analysis/src/configuration.rs` (`J33061`–`J33062`).
-- `crates/vlie-analysis/src/compilation.rs` (`J33001`–`J33024`,
+- `crates/analysis/vlie-analysis-jpms/src/configuration.rs` (`J33061`–`J33062`).
+- `crates/analysis/vlie-analysis-jpms/src/compilation.rs` (`J33001`–`J33024`,
   `J33036`–`J33042`, `J33044`–`J33047`, `J33053`–`J33055`, `J33064`).
-- `crates/vlie-analysis/src/external.rs` (`J33025`–`J33035`,
+- `crates/analysis/vlie-analysis-jpms/src/external.rs` (`J33025`–`J33035`,
   `J33039`–`J33043`).
-- `crates/vlie-analysis/src/processing.rs` (`J33036`–`J33042`,
+- `crates/analysis/vlie-analysis-jpms/src/processing.rs` (`J33036`–`J33042`,
   `J33044`–`J33046`, `J33053`).
-- `crates/vlie-analysis/src/class_files.rs` (`J33048`–`J33052`,
+- `crates/analysis/vlie-analysis-jpms/src/class_files.rs` (`J33048`–`J33052`,
   `J33056`–`J33057`).
-- `crates/vlie-analysis/src/semantic/java/extensions.rs`
+- `crates/analysis/vlie-analysis-java-meta/src/extensions.rs`
   (`J33058`–`J33060`).
 
 ## Scope
@@ -190,7 +190,7 @@ matches neither a canonical name nor an alias of a character set in the
 reference JDK (case-insensitively, matching `Charset.forName`) reports
 `J33001` with that name (REQ-6901). The charset table is generated from
 `Charset.availableCharsets` of JDK 25.0.5 into
-`crates/vlie-common/src/java_charsets_table.rs`. Level: Error. javac
+`crates/base/vlie-core/src/java_charsets_table.rs`. Level: Error. javac
 ref: `compiler.err.unsupported.encoding`. Message:
 `"The compiler option '-encoding {0}' names a character set the Java platform doesn't support, so javac reads no source file of this module. Name a supported encoding, such as UTF-8."`
 
@@ -382,7 +382,7 @@ places no files and emits no `J25046`).
   javac's, so groups compiled by different JDKs report different
   minimums. The gold harness compiles each fixture with javac 27.0.1.1
   or an older release pin, which can't state an older compiler, so
-  `crates/vlied/src/check/toolchain_tests.rs` verifies the legacy rule
+  `crates/app/vlied-engine/src/check/toolchain_tests.rs` verifies the legacy rule
   on project models reduced from joda-time, cglib, and
   reactive-streams-jvm.
 - **Per-compilation deduplication:** A build module is any module with
@@ -634,7 +634,7 @@ processor can affect the live answers.
 javac treats non-option command-line words that are valid names (or
 `module/name`) as class names for annotation processing
 (`Option.SOURCEFILE`), checked by `JavaCompiler.processAnnotations`.
-`vlie_common::javac_option_takes_value` is the shared table of javac
+`vlie_core::javac_option_takes_value` is the shared table of javac
 options taking a separate next-word value (`Option.hasSeparateArg`),
 used by both `JavacOptions::parse` and sync's `drop_operands` so option
 values are never misparsed as class-name operands.
@@ -842,15 +842,15 @@ synthesized member or fact, or a well-formed output the declaration
 engine cannot apply (such as `add_supertype`), the class receives none
 of that plugin's members and reports `J33058` at the class's name
 (`REQ-1448`). Emitted by
-`crates/vlie-analysis/src/semantic/java/extensions.rs` from
+`crates/analysis/vlie-analysis-java-meta/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s failure table. It carries
 `Counterpart::VlieOnly` (the one processor-extension failure warning in
 compilation theme `33` without a `javac` counterpart). The fixture
 `ExtensionFailed_lombok_tick_budget.java` reports it from the bundled
 Lombok plugin passing its tick budget on a class javac accepts; unit
 tests in `vlie-analysis` pin the tick and heap budget messages and the
-attribution of unsupported outputs, and tests in `vlie-starlark` and
-`crates/vlie-workspace/tests/it/extensions.rs` cover the failure causes.
+attribution of unsupported outputs, and tests in `vlie-ext-starlark` and
+`tests/crates/vlie-workspace-ext-tests/tests/it/extensions.rs` cover the failure causes.
 A WebAssembly pack that exhausts fuel, exceeds its linear memory cap or
 traps gives the same warning, with the pack and rule in the failure
 message (REQ-1429, SPC-0333). The workspace test
@@ -867,7 +867,7 @@ field, record component, annotation (`slot`), local/parameter
 Lombok plugin emits `J33059` when `lombok.config` sets
 `flagUsage = ERROR` or when `@Getter(lazy = true)` is applied to a
 non-`private final` field (`SPC-0331`). Emitted by
-`crates/vlie-analysis/src/semantic/java/extensions.rs` from
+`crates/analysis/vlie-analysis-java-meta/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s side table. Level: Error.
 javac ref: `compiler.err.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
@@ -881,7 +881,7 @@ field, record component, annotation (`slot`), local/parameter
 Lombok plugin emits `J33060` for `flagUsage = WARNING`,
 `@Accessors(prefix)` mismatches, `callSuper`/`@With` warnings, and
 `@Jacksonized` version warnings (`SPC-0331`). Emitted by
-`crates/vlie-analysis/src/semantic/java/extensions.rs` from
+`crates/analysis/vlie-analysis-java-meta/src/extensions.rs` from
 `vlie_def::extensions::java_declarations`'s side table. Level: Warning.
 Lint: `always` (on by default). javac ref:
 `compiler.warn.proc.messager`. Message:
@@ -940,12 +940,12 @@ the running sync level (`REQ-1132`). When no sync brings it up to date,
 the diagnostic goes on changed build files that still exist. If every
 changed file was removed, it goes on the root build descriptor or
 `.vlie/project.json`. If only model information is missing, it goes on
-`.vlie/project.json`. `vlie-common`'s descriptor table is its only
+`.vlie/project.json`. `vlie-diagnostics`'s descriptor table is its only
 analysis-side part. `vlie check` and the language server emit it from
 `vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
 counterpart, so no gold fixture compiles it; `tests/it/trust_cli.rs`,
-`crates/vlie-lsp/tests/it/session.rs` and
-`crates/vlie-project/tests/it/freshness.rs` cover it. Level:
+`tests/crates/vlie-lsp-tests/tests/it/session.rs` and
+`tests/crates/vlie-project-tests/tests/it/freshness.rs` cover it. Level:
 Information. Not configurable. Message:
 `"Project model is stale. Run `vlie sync`."`
 

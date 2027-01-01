@@ -12,7 +12,7 @@ states: [REQ-9853, REQ-9854, REQ-1358]
 
 | Aspect            | State                                                                                                                                                       |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/inline_values.rs`, `crates/vlie-lsp/src/inline_values.rs`, `crates/vlie-lsp/src/refresh.rs`, `crates/vlie-lsp/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-view/src/inline_values.rs`, `crates/app/vlie-lsp/src/inline_values.rs`, `crates/app/vlie-lsp-runtime/src/refresh.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs` |
 | Provided requests | `textDocument/inlineValue` (`REQ-9853`, `REQ-1358`), `workspace/inlineValue/refresh` (`REQ-9854`)                                                           |
 
 ## Scope
@@ -54,7 +54,7 @@ pub fn inline_values(
 ) -> Vec<InlineLookup>
 ```
 
-In `crates/vlie-lsp`:
+In `crates/app/vlie-lsp`:
 
 - `registration.rs` registers `textDocument/inlineValue`
   (`inlineValueProvider: true`) at `AvailabilityLevel::FullSemantic`,
@@ -106,7 +106,7 @@ steps (`REQ-9853`, `REQ-1358`):
 
 ### Refresh dispatch
 
-`crates/vlie-lsp/src/refresh.rs` coalesces invalidation causes over a 50
+`crates/app/vlie-lsp-runtime/src/refresh.rs` coalesces invalidation causes over a 50
 ms window and sends `workspace/inlineValue/refresh` to clients that
 declared `workspace.inlineValue.refreshSupport`
 (`Negotiated::inline_value_refresh`, `REQ-9854`).

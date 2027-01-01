@@ -38,7 +38,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                        |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Lossless `ERROR`-node recovery, fuel/error/depth budgets, Java `ErrorFrontier` and `ResyncStops`, Java open-body recovery in full and diet mode (`REQ-9010`), Kotlin context/dedup recovery, and the lex/parse/HIR corpus panic gate are implemented |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/parser/core/errors.rs`, `core/recovery.rs`, `java/recovery.rs`, `java/statements/01_public_api.rs`), `vlie-common` (`depth.rs`), `vlie-corpus`                                                                |
+| Owning crates  | `vlie-syntax` (`parser/core/errors.rs`, `parser/core/recovery.rs`), `vlie-parser-java` (`recovery.rs`, `statements/01_public_api.rs`), `vlie-runtime` (`depth.rs`), `vlie-corpus` |
 | Related specs  | `SPC-0190` (lossless CST invariants), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST)                                                                                                                     |
 
 ## Scope
@@ -87,7 +87,7 @@ recursion budget can reach at once.
   enable `ErrorFrontier` on `Parser` so one fault emits one diagnostic
   without cascading into unrelated code (`REQ-8087`). Loops call
   `java::recovery::resync_after_fault(p, stops)`
-  (`crates/vlie-parser/src/parser/java/recovery.rs`) whenever
+  (`crates/syntax/vlie-parser-java/src/recovery.rs`) whenever
   `p.inside_fault` holds, skipping tokens without reporting further
   errors until a token in
   `ResyncStops::{TYPE_DECLARATIONS, BODY_OPEN, MEMBERS, STATEMENTS}` (or
@@ -116,7 +116,7 @@ recursion budget can reach at once.
 - **Kotlin**: grammar rules set and restore `p.context_error_code`, emit
   single-token recovery via `error_and_bump_context_diagnostic`, or, in
   a list, use the shared list step. `Parser::context_kind`
-  (`crates/vlie-parser/src/parser/core/errors.rs`) asserts in debug
+  (`crates/syntax/vlie-syntax/src/parser/core/errors.rs`) asserts in debug
   builds if the context code is missing and supplies
   `KUnexpectedInDeclaration` as the release fallback (`REQ-7600`). A
   failed `kt_expect` emits a zero-width diagnostic at the preceding
@@ -220,8 +220,8 @@ recursion budget can reach at once.
 | ---------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Fuel             | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                                                                    |
 | Errors per file  | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                                                       |
-| Recursion depth  | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR`           |
-| Native recursion | `vlie_common::depth::MAX_NATIVE_DEPTH = 256`                | A declaration, a Java annotation value, and each entry into the expression and statement drivers and the Kotlin type driver hold a `depth::enter_native` guard through `Parser::enter_native`, which recovers as `depth_exceeded` does |
+| Recursion depth  | `vlie_diagnostics::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR`           |
+| Native recursion | `vlie_runtime::depth::MAX_NATIVE_DEPTH = 256`                | A declaration, a Java annotation value, and each entry into the expression and statement drivers and the Kotlin type driver hold a `depth::enter_native` guard through `Parser::enter_native`, which recovers as `depth_exceeded` does |
 | Tree height      | `MAX_TREE_HEIGHT = 12_000`                                  | `TreeSink` leaves the children of a node past the limit to the node around it and reports `JInternalLimit` / `KInternalLimit` once                                                                                                     |
 | Type arguments   | `MAX_TYPE_ARGUMENT_TOKENS = 512`                            | A Kotlin `<` whose `>` is further away, outside parentheses, is a comparison, so a chain of `<` reads a bounded number of tokens for each                                                                                              |
 | Recovery skip    | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                                                                 |
@@ -271,11 +271,11 @@ blanket allowlist entry), a file cannot be read, a Java file `javac`
 accepts in parse-only mode carries a lexer or parser error that the
 allowlist does not list, or HIR lowering panics, breaks an arena
 invariant, or produces an unexpected `Expr::Missing` not mapped to a CST
-`ERROR` node (`crates/vlie-corpus/src/corpus/check/mod.rs:163-187`,
+`ERROR` node (`crates/tools/vlie-corpus/src/corpus/check/mod.rs:163-187`,
 `REQ-8392`, `REQ-8078`, `REQ-8122`).
 
 Upstream repositories fetched by `cargo xtask corpus download`
-(`crates/vlie-corpus/src/corpus/mod.rs:96-155`):
+(`crates/tools/vlie-corpus/src/corpus/mod.rs:96-155`):
 
 | Language | Repository                  | Pinned ref                                 | Paths                                                                                                                |
 | -------- | --------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -289,7 +289,7 @@ The real-world projects under `tests/check-corpus/` run through
 `vlie check` against per-project baselines as a separate false-positive
 gate, outside this recovery gate. In `vlie-corpus`, `catch_unwind` wraps
 lexing, parsing, and HIR `function_body` lowering
-(`crates/vlie-corpus/src/corpus/check/hir.rs:62`).
+(`crates/tools/vlie-corpus/src/corpus/check/hir.rs:62`).
 
 ## Failure paths
 

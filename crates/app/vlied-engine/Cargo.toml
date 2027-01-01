@@ -1,0 +1,68 @@
+[package]
+name = "vlied-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Core analysis, workspace session, check, fix, format, refactor, script, and watch engine for vlied"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-workspace-ext = { path = "../../workspace/vlie-workspace-ext" }
+vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
+globset = "0.4"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+similar = "3"
+thiserror = "2"
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = "1"
+tracing = { workspace = true }
+vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-config = { path = "../../base/vlie-config" }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-hir = { path = "../../frontend/vlie-hir" }
+vlie-infer = { path = "../../infer/vlie-infer" }
+vlie-ipc = { path = "../../base/vlie-ipc" }
+vlie-lsp = { path = "../vlie-lsp" }
+vlie-parser = { path = "../../syntax/vlie-parser" }
+vlie-project = { path = "../../workspace/vlie-project" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-script = { path = "../../ext/vlie-script" }
+vlie-service = { path = "../../ide/vlie-service" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-vfs = { path = "../../workspace/vlie-vfs" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+vlied-output = { path = "../vlied-output" }
+xxhash-rust = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+zip = { workspace = true }

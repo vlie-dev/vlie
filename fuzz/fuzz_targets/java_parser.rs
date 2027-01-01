@@ -9,7 +9,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use vlie_common::Language;
+use vlie_core::Language;
 use vlie_fuzz::on_analysis_stack;
 use vlie_parser::{ParseMode, parse_text};
 

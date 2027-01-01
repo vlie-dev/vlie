@@ -1,0 +1,70 @@
+[package]
+name = "vlie-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie"
+
+[package.metadata.vlie]
+test-tools = ["gradle", "jdk", "kotlinc", "maven"]
+test-binaries = ["vlied"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+clap = { version = "4", features = ["derive"] }
+fd-lock = "4"
+heed = { version = "0.23.1", default-features = false }
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+proptest = "1"
+pulldown-cmark = { workspace = true }
+quote = "1"
+rustc-hash = { workspace = true }
+same-file = { version = "1" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = "0.10"
+shlex = "2"
+syn = { version = "2", features = ["full"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signal", "sync", "time"] }
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["json"] }
+vlie = { path = "../../.." }
+vlie-config = { path = "../../../crates/base/vlie-config" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
+vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-testsuite = { path = "../vlie-testsuite" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+vlied = { path = "../../../crates/app/vlied" }
+waitpid-any = "0.3"
+xxhash-rust = { workspace = true }
+yaml-rust2 = { version = "0.13", default-features = false }
+zip = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+rustix = { version = "1", features = ["fs", "process"] }
+signal-hook = { version = "0.4", default-features = false }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

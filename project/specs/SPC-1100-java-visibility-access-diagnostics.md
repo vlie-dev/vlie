@@ -44,10 +44,10 @@ states:
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                     |
 | Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                           |
-| Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
+| Emitting crates               | `vlie-infer-java-call` (`call.rs`, `overload.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-checks` (`deprecation.rs`), `vlie-analysis-jpms` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-java-meta` (`class_file_access.rs`, `auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
-`crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac`
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` carry `Counterpart::Javac`
 mappings and have requirements in force. All 12 (`J04001`–`J04012`) have
 gold fixtures under `tests/diagnostics/java/04-visibility-and-access/`.
 
@@ -221,7 +221,7 @@ qualifier (`LOG.debug`) reaching the hiding field fires here
 overload selection considers only accessible methods declared or
 inherited by the receiver type (JLS §15.12.2.1), so an inaccessible
 method never shadows an accessible one (`REQ-2326`). `CallMembers`
-(`crates/vlie-infer/src/walk/call.rs`) gates `lookup_method_in_type` per
+(`crates/infer/vlie-infer-java-call/src/call.rs`) gates `lookup_method_in_type` per
 declaring class (`contributes`) rather than by membership in
 `members_over_type_closure`'s deduplicated set, because the deduplicated
 set keeps one method per signature and a shallower interface
@@ -249,7 +249,7 @@ applies, the report is `J11002`, or `J10001` for a diamond.
 ### J04002 TypeNotVisibleAcrossModule
 
 `module_diagnostics`
-(`crates/vlie-analysis/src/module_graph/visibility.rs` and
+(`crates/analysis/vlie-analysis-jpms/src/module_graph/visibility.rs` and
 `member_access.rs`) checks Java 9+ single-type, static, and star
 imports, package-qualified type names, annotations, class literals,
 constructor references, qualified `uses` and `provides ... with`
@@ -355,12 +355,12 @@ it can't complete, and nothing else about the name.
 qualified name gives it its own way to resolve a prefix. The report is
 at the `.` that selects the class's name:
 
-- `file_import_map` (`crates/vlie-resolve/src/import_map.rs`) checks
+- `file_import_map` (`crates/frontend/vlie-resolve/src/import_map.rs`) checks
   every Java import form: single-type, single-static, on-demand and
   static on-demand. A static import from such a class also reports
   `J03006`.
 - `ClassFileAccessCheck`
-  (`crates/vlie-analysis/src/semantic/java/class_file_access.rs`)
+  (`crates/analysis/vlie-analysis-java-meta/src/class_file_access.rs`)
   reports each type reference (`CLASS_TYPE`), skipping type parameters
   and enclosing member types.
 - An expression that names such a class (`walk/resolve.rs`) is typed as
@@ -378,12 +378,12 @@ ref: `compiler.err.cant.access`). Message:
 ### J04006 InaccessibleType
 
 Four sites report `J04006`: `inaccessible_import`
-(`crates/vlie-resolve/src/import_map.rs`, at each kind of import),
+(`crates/frontend/vlie-resolve/src/import_map.rs`, at each kind of import),
 `resolve_name_as_type_id` (bare single-segment name via
 `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each
 non-leading segment of a dotted qualifier chain, spanning `.` and the
 segment), and `InaccessibleTypeUseCheck`
-(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for a
+(`crates/analysis/vlie-analysis-java-meta/src/class_file_access.rs`, for a
 type written `p.C` that names a non-public top-level source or bytecode
 class of another package, and for a type written as the simple name of a
 class a single-type import binds, which the place of the reference can't

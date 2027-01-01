@@ -1,8 +1,9 @@
 # Coding guidelines
 
 These rules say how Vlie's Rust code is written. They apply to every
-workspace crate: the thin `vlie` client in `src/`, its engine `vlied` in
-`crates/vlied` and the `vlie-<layer>` crates under `crates/`. Salsa
+workspace crate: the thin `vlie` client in `src/`, the grouped library
+and binary crates under `crates/<group>/` (including `crates/app/vlied`),
+and the test crates under `tests/crates/`. Salsa
 value rules live in SPC-0110, test conventions in
 `TESTING_GUIDELINES.md` and the verification tiers in
 [WORKFLOW.md](WORKFLOW.md). Use the
@@ -115,7 +116,7 @@ here, the rule here wins.
   surface only when the design requires it.
 - Prefer plain, explicit Rust to clever generic code.
 - Before you add a type for a concept, look for the one the workspace
-  already has, such as `vlie_common::Language`, `FileId` or
+  already has, such as `vlie_core::Language`, `FileId` or
   `SourceRootId`, and say in the commit why a second one is needed if
   you add it, because two types for one concept need a conversion at
   every boundary between them.
@@ -216,7 +217,7 @@ here, the rule here wins.
 - Implement Java and Kotlin character, number and string rules, such as
   identifier characters, whitespace, line terminators and literal
   ranges, with Vlie's own tables, such as
-  `crates/vlie-common/src/java_charset.rs`, and never with a Rust `std`
+  `crates/base/vlie-core/src/java_charset.rs`, and never with a Rust `std`
   predicate or parser unless a fixture proves the two agree, because
   Rust and the JDK follow different Unicode versions and literal
   grammars.

@@ -65,8 +65,7 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
 ## Boundary
 
 - `InferenceResult` and its compact side-table types (`ExprTypeMap`,
-  `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir`
-  (`crates/vlie-hir/src/inference.rs`, `sparse.rs`); the `inference`
+  `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir` (`inference.rs`), `vlie-hir-def` (`sparse.rs`); the `inference`
   dispatcher and Salsa queries `inference_acyclic`, `inference_cyclic`,
   `inference_complete`, `body_inference_with_facts` (behind
   `body_lowering_facts`), `implicit_return` (the tracked fixpoint query
@@ -83,7 +82,7 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   diagnostics) sits above `vlie-infer` and does not feed back into
   inference.
 - Every generic call is solved by the constraint engine in
-  `crates/vlie-infer/src/infer/` via `walk/solve.rs` (`SPC-0570`).
+  `crates/infer/vlie-infer-solver/src/` via `walk/solve.rs` (`SPC-0570`).
 - Body-level Java name, receiver, value-position, `var`-initializer,
   abstract-instantiation, and return-value diagnostics stay as model
   by-products in `vlie-infer` rather than separate `vlie-analysis`
@@ -108,7 +107,7 @@ flowchart TD
  Fixup --> Result["Arc of InferenceResult (vlie-hir)"]
 ```
 
-### Salsa queries (`crates/vlie-infer/src/lib.rs`)
+### Salsa queries (`crates/infer/vlie-infer/src/lib.rs`)
 
 - **`inference(db, func: FunctionLoc) -> Arc<InferenceResult>`**:
 - The untracked dispatcher selects `inference_cyclic` for bodies
@@ -203,7 +202,7 @@ flowchart TD
     `argument_targets`, `functional_targets`, `lambda_targets`,
     `reference_sites`, `intrinsic_signatures`, `lambda_receiver_scopes`,
     `captured_mutable_locals`, and validated Java/Kotlin `coercions`),
-    extracted in `crates/vlie-infer/src/lowering_facts.rs`.
+    extracted in `crates/infer/vlie-infer-lowering/src/lowering_facts.rs`.
   - Never enters a Salsa cycle. Default batch checking leaves
     `collect_lowering_facts = false`, never executes
     `body_inference_with_facts`, and stores `None` for lowering facts in
@@ -231,11 +230,11 @@ Bodies participating in a cycle run at least twice (seed plus recovered
 pass) and cycle-dependent types collapse to `Error`. Cross-thread cycle
 recovery is monitored through `vlie_infer::cycle_initials`
 (`counters::CYCLE_SEEDS`, baseline 3 on `pmd` across all job counts) and
-`crates/vlie-analysis/tests/it/jobs_invariance.rs`.
+`tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs`.
 
 ### `InferenceContext` and `InferenceTable`
 
-`InferenceContext<'db>` (`crates/vlie-infer/src/context.rs`) holds
+`InferenceContext<'db>` (`crates/infer/vlie-infer-ctx/src/lib.rs`) holds
 per-body mutable state created at the start of `inference_inner` and
 consumed by `fixup`:
 
@@ -271,10 +270,10 @@ consumed by `fixup`:
 
 Inference intentionally avoids a per-body bump or scratch arena because
 `InferenceResult` outlives the body walk (REQ-8556); allocation work
-attributes hot paths via `vlie_common::alloc_stats::measure_allocs` and
+attributes hot paths via `vlie_core::alloc_stats::measure_allocs` and
 fixes concentrated allocation sources first.
 
-`InferenceTable<'db>` (`crates/vlie-infer/src/table.rs`) is a
+`InferenceTable<'db>` (`crates/infer/vlie-ty-base/src/table.rs`) is a
 hand-rolled union-find table (`nodes: Vec<Node>` with union-by-rank and
 path splitting, parallel `var_data: Vec<VarData>` holding `equal_to`)
 used for body-local `InferTy::Var` bindings, iterative
@@ -295,7 +294,7 @@ Per-function tracked queries bound edit invalidation to one body, and a
 single bidirectional pass avoids duplicating traversal for lambdas and
 generic calls. The body walk is completely non-recursive (REQ-2202),
 driven by an explicit LIFO heap worklist in
-`crates/vlie-infer/src/walk/drive.rs`. Using a heap worklist avoids
+`crates/infer/vlie-infer/src/drive.rs`. Using a heap worklist avoids
 native stack overflow without a depth cap that would corrupt deeply
 nested valid expressions, at the cost of continuation-passing complexity
 in `walk/expr.rs` (where mismatched `PushExpected`/`PopExpected` steps
@@ -349,7 +348,7 @@ fail silently).
   wrappers as references when paired with references per JLS 15.21), and
   HIR retention of unary `+` so `+b` promotes.
 - **Java raw-type field access**: In `field_type_through_receiver`
-  (`crates/vlie-infer/src/walk/resolve.rs`), non-static instance fields
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`), non-static instance fields
   reached through a raw receiver or raw supertype take their erased
   declared type (`member_of_raw_type` and `erasure`, JLS 4.8,
   `REQ-2347`), while static fields (including interface and annotation
@@ -661,7 +660,7 @@ calls (`REQ-1474`, `REQ-1495`), and helper calls (`REQ-1494`).
 ### Phase 4: Fixup and compact `InferenceResult`
 
 `InferenceContext::fixup_with_lowering_facts`
-(`crates/vlie-infer/src/context.rs`) converts every transient `InferTy`
+(`crates/infer/vlie-infer-ctx/src/lib.rs`) converts every transient `InferTy`
 into a ground `Type<'db>` and packs the output into
 `vlie_hir::InferenceResult`:
 
@@ -768,7 +767,7 @@ During fixup:
   materialization of the completed structural and typed flow.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
-  property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)
+  property of a Java getter, `vlie-infer-kt-dispatch` (`setter_access.rs`)
   records the setter it calls, keyed by the target. `call_resolutions`
   keeps the getter the write reads first. A plain `=` records the setter
   in `call_resolutions`.
@@ -796,7 +795,7 @@ During fixup:
   navigation joins the two (`SPC-0290`).
 - **`compound_assign_operators` contract
   (`SparseMap<ExprId, CompoundAssignOperator>`)**: For a Kotlin compound
-  assignment `x op= e`, `vlie-infer` (`walk/assign_operator.rs`)
+  assignment `x op= e`, `vlie-infer-flow` (`assign_operator.rs`)
   records, for a Kotlin built-in target type, the operator the language
   gives it: `Value` for numbers, `Char`, `String` and read-only
   collections, and `Assign` for mutable collections, `java.util` ones

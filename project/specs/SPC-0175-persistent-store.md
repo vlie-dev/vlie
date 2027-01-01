@@ -33,7 +33,7 @@ states:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Owning crate         | `vlie-store` (`lib.rs`, `lease.rs`, `lock.rs`, `maintenance.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `registry.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                        |
-| Related crates       | `vlie-def` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `usages.rs`), `vlie-resolve` (`word_filter.rs`, `subtype_edges.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
+| Related crates       | `vlie-def-item-tree` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project-model` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`), `vlie-ide-view` (`text_search.rs`, `workspace_symbols.rs`), `vlie-ide-core` (`declarations.rs`, `portable.rs`, `usages.rs`), `vlie-resolve` (`word_filter.rs`, `subtype_edges.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
 
@@ -325,7 +325,7 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   non-reserved `FileId` bounds (`ArchivedStoredFileId`, rejecting
   `FileId::INVALID` and high-bit-reserved values). `vlie-store` also
   re-exports `SnapshotIdentityNamespace` and `SnapshotIdentityError`
-  from `vlie-common` for multi-entry snapshot identity validation. Their
+  from `vlie-core` for multi-entry snapshot identity validation. Their
   callbacks finish before the read transaction ends. Only owned names
   and coordinates cross into Salsa constructors. `stored` and
   `Store::get` deserialize on demand for callers that require owned

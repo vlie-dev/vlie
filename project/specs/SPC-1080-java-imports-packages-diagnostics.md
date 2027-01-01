@@ -27,7 +27,7 @@ states:
 | Emitting crates               | `vlie-resolve` (`import_map.rs`)                                                                                      |
 
 All 6 descriptors in theme `03` have `Counterpart::Javac` mappings in
-`crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, requirements in force, and
 gold fixtures under `tests/diagnostics/java/03-imports-and-packages/`.
 
 ## Scope
@@ -43,7 +43,7 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
 ## Boundary
 
 - **Import-map model by-products**: Every code is emitted while
-  `build_file_import_map` (`crates/vlie-resolve/src/import_map.rs`)
+  `build_file_import_map` (`crates/frontend/vlie-resolve/src/import_map.rs`)
   builds `FileImportMap` for the `file_import_map` Salsa query, and
   surfaced through `resolution_diagnostics`. Import diagnostics are
   emitted during `build_file_import_map` rather than in a separate

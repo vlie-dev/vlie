@@ -30,7 +30,7 @@ states:
 | Field          | Value                                                                                                                                                                                                |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                          |
-| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
+| Owning modules | `crates/app/vlie-lsp-runtime/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `logging/scope.rs`, `sync.rs`, `crates/base/vlie-runtime/src/context.rs`, and `crates/app/vlied/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -64,7 +64,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -101,7 +101,7 @@ progress from a lost daemon connection before replaying the editor state
 - **Sessions of one process (`logging/scope.rs::Scope`)**: The daemon
   serves several sessions in one process (`SPC-0755`). Each session has
   a `Scope`, which carries the session's stderr and is the context
-  (`vlie_common::context`) of the threads that work for it. Work that a
+  (`vlie_runtime::context`) of the threads that work for it. Work that a
   session hands to another thread takes the context along: each poll of
   a session task on the shared runtime, executor jobs, the analysis
   pool's workers, the classpath prefetch, the workspace scanner, and the
@@ -120,7 +120,7 @@ progress from a lost daemon connection before replaying the editor state
   stderr and preserves the explicit CLI warning and status reports. A
   finite workspace turn on the editor main loop enters the command's
   context for its duration.
-- **Stderr log (`crates/vlied/src/logging.rs::init`, `REQ-9955`)**: The
+- **Stderr log (`crates/app/vlied/src/logging.rs::init`, `REQ-9955`)**: The
   engine installs one subscriber before dispatch. For LSP and daemon
   modes it attaches `ClientLog`; the subscriber writes plain, non-ANSI
   text with timestamps and targets to stderr by default.

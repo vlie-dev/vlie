@@ -23,7 +23,7 @@ cargo-fuzz = true
 default = ["compiler-targets"]
 compiler-targets = [
     "dep:vlie-analysis",
-    "dep:vlie-common",
+    "dep:vlie-core",
     "dep:vlie-parser",
     "dep:vlie-project",
     "dep:vlie-salsa",
@@ -33,13 +33,14 @@ compiler-targets = [
 
 [dependencies]
 libfuzzer-sys = "0.4"
-vlie-analysis = { path = "../crates/vlie-analysis", optional = true }
-vlie-common = { path = "../crates/vlie-common", optional = true }
-vlie-parser = { path = "../crates/vlie-parser", optional = true }
-vlie-project = { path = "../crates/vlie-project", optional = true }
-vlie-salsa = { path = "../crates/vlie-salsa", optional = true }
-vlie-starlark = { path = "../crates/vlie-starlark" }
-vlie-stubs = { path = "../crates/vlie-stubs", optional = true }
+vlie-analysis = { path = "../crates/analysis/vlie-analysis", optional = true }
+vlie-core = { path = "../crates/base/vlie-core", optional = true }
+vlie-runtime = { path = "../crates/base/vlie-runtime" }
+vlie-parser = { path = "../crates/syntax/vlie-parser", optional = true }
+vlie-project = { path = "../crates/workspace/vlie-project", optional = true }
+vlie-salsa = { path = "../crates/base/vlie-salsa", optional = true }
+vlie-ext-starlark = { path = "../crates/ext/vlie-ext-starlark" }
+vlie-stubs = { path = "../crates/frontend/vlie-stubs", optional = true }
 # `vlie_stubs::read_klib` takes an archive of this version.
 zip = { version = "9", default-features = false, optional = true }
 

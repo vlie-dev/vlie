@@ -12,9 +12,9 @@ revised: 2026-12-31
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-stubs/src/class_parser.rs,
-  crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs]
+- tests: [crates/frontend/vlie-stubs/src/class_parser.rs,
+  tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 Bytecode stub extraction MUST NOT extract method bodies, bytecode
 instructions, stack maps, or debug tables until a diagnostic needs
@@ -29,14 +29,14 @@ unsupported or incomplete initializers without inferred facts.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/class_parser.rs,
+- tests: [crates/frontend/vlie-stubs/src/class_parser.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-module-null-marked.kt,
-  crates/vlie-stubs/src/nullability.rs,
-  crates/vlie-analysis/tests/it/java_nullability.rs,
-  crates/vlie-def/src/decl_provider/tests/bytecode.rs,
+  crates/frontend/vlie-stubs/src/nullability.rs,
+  tests/crates/vlie-analysis-tests/tests/it/java_nullability.rs,
+  crates/frontend/vlie-def-model/src/decl_provider/tests/bytecode.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-meta.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_jsr305-unknown-default.kt]
 
@@ -54,17 +54,17 @@ a scope default.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/symbol.rs,
-  crates/vlie-def/src/decl_provider.rs,
-  crates/vlie-def/src/decl_queries.rs,
-  crates/vlie-infer/tests/it/kotlin_constructors.rs,
-  crates/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
-  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/vlie-stubs/src/kotlin_proto.rs,
-  crates/vlie-stubs/src/library_callables.rs,
-  crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-stubs/tests/it/jimage.rs,
+- tests: [crates/analysis/vlie-analysis-nav/src/symbol.rs,
+  crates/frontend/vlie-def-model/src/decl_provider.rs,
+  crates/frontend/vlie-def-model/src/decl_queries.rs,
+  tests/crates/vlie-infer-tests/tests/it/kotlin_constructors.rs,
+  crates/frontend/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
+  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-stubs/src/kotlin_proto.rs,
+  crates/frontend/vlie-stubs/src/library_callables.rs,
+  tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs,
   tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt]
 
 Kotlin metadata enrichment MUST override the visibility, modality,
@@ -87,14 +87,14 @@ lookup.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/klib.rs,
-  crates/vlie-stubs/src/kotlin_builtins.rs,
-  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
-  crates/vlie-stubs/src/kotlin_module.rs,
-  crates/vlie-stubs/src/kotlin_project_structure.rs,
-  crates/vlie-stubs/src/kotlin_proto.rs,
-  crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs]
+- tests: [crates/frontend/vlie-stubs/src/jar.rs, crates/frontend/vlie-stubs/src/klib.rs,
+  crates/frontend/vlie-stubs/src/kotlin_builtins.rs,
+  crates/frontend/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/frontend/vlie-stubs/src/kotlin_module.rs,
+  crates/frontend/vlie-stubs/src/kotlin_project_structure.rs,
+  crates/frontend/vlie-stubs/src/kotlin_proto.rs,
+  tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 When a Kotlin metadata tag has the wrong wire type, the payload is
 truncated or overlong, a varint exceeds 64 payload bits, or decoding
@@ -116,9 +116,9 @@ fragments.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 The Kotlin metadata decoder MUST choose how to interpret `d1` by the
 container kind `k`: decode `ProtoBuf.Class` for `k = 1`, decode
@@ -133,8 +133,8 @@ enumerate.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 `KotlinClassInfo.kind` MUST keep its default value for every metadata
 container whose `k` is not 1, because the class kind answers a different
@@ -159,8 +159,8 @@ or from a specification. An earlier guess of 1/2/3 for
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/queries.rs,
-  crates/vlie-workspace/tests/it/changes.rs]
+- tests: [crates/frontend/vlie-stubs/src/queries.rs,
+  tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 A classpath entry that is a directory of `.class` files MUST be indexed,
 readable, cached, and invalidated as a JAR entry is, so that classes in
@@ -172,12 +172,12 @@ a build's own output tree resolve.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-common/src/file_id/mod.rs,
-  crates/vlie-stubs/src/automatic_module.rs,
-  crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/jdk_modules.rs,
-  crates/vlie-stubs/src/jdk_modules/descriptor.rs,
-  crates/vlie-stubs/src/jimage.rs, crates/vlie-stubs/src/queries.rs,
-  crates/vlie-workspace/src/freshness.rs, tests/it/daemon.rs]
+- tests: [crates/base/vlie-core/src/file_id/mod.rs,
+  crates/frontend/vlie-stubs/src/automatic_module.rs,
+  crates/frontend/vlie-stubs/src/jar.rs, crates/frontend/vlie-stubs/src/jdk_modules.rs,
+  crates/frontend/vlie-stubs/src/jdk_modules/descriptor.rs,
+  crates/frontend/vlie-stubs/src/jimage.rs, crates/frontend/vlie-stubs/src/queries.rs,
+  crates/workspace/vlie-workspace/src/freshness.rs, tests/crates/vlie-tests/tests/it/daemon.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content
 changes, or a stale index survives an edit. Newly read facts for
@@ -214,11 +214,11 @@ to a classpath made only of JARs.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
-  crates/vlie-stubs/src/automatic_module.rs,
-  crates/vlie-stubs/src/jar.rs, crates/vlie-stubs/src/queries.rs,
-  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
-  crates/vlied/src/check/toolchain_tests.rs,
+- tests: [crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+  crates/frontend/vlie-stubs/src/automatic_module.rs,
+  crates/frontend/vlie-stubs/src/jar.rs, crates/frontend/vlie-stubs/src/queries.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/app/vlied-engine/src/check/toolchain_tests.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
 
 For an archive declaring `Multi-Release: true` in its main manifest
@@ -238,8 +238,8 @@ NOT fall back to a filename-derived name.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/jar.rs,
-  crates/vlie-stubs/src/queries.rs]
+- tests: [crates/frontend/vlie-stubs/src/jar.rs,
+  crates/frontend/vlie-stubs/src/queries.rs]
 
 A stub's origin MUST record the selected multi-release entry path, so
 diagnostics and navigation can name the class version used.
@@ -250,7 +250,7 @@ diagnostics and navigation can name the class version used.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 Each stub cache write MUST become visible atomically, so a crash never
 leaves a partially written stub in place.
@@ -261,7 +261,7 @@ leaves a partially written stub in place.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 When the stub cache's recorded format version is missing or differs from
 the current format version, every cache read MUST behave as a miss.
@@ -273,8 +273,8 @@ the current format version, every cache read MUST behave as a miss.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-stubs/src/cache_writer.rs,
-  crates/vlie-stubs/src/queries.rs]
+- tests: [crates/frontend/vlie-stubs/src/cache_writer.rs,
+  crates/frontend/vlie-stubs/src/queries.rs]
 
 Stub cache writes MUST happen outside Salsa queries, so that
 `lookup_class_stub` stays pure. Pending writes MUST be bounded and a
@@ -287,8 +287,8 @@ decoded values.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/archive_memo.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/base/vlie-runtime/src/archive_memo.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 When several threads miss the archive index memo for one archive at the
 same time, the process MUST build that archive's index exactly once and
@@ -315,8 +315,8 @@ different one.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-common/src/archive_memo.rs,
-  crates/vlie-stubs/src/queries.rs]
+- tests: [crates/base/vlie-runtime/src/archive_memo.rs,
+  crates/frontend/vlie-stubs/src/queries.rs]
 
 When an archive index build unwinds, by a panic or a Salsa cancellation,
 the archive index memo MUST stay usable and the next caller for that
@@ -329,8 +329,8 @@ build.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-stubs/src/queries.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+  crates/frontend/vlie-stubs/src/queries.rs]
 
 When two classpath archives hold a class with the same fully qualified
 name, class lookup MUST return the one in the earlier archive, as JVM
@@ -354,8 +354,8 @@ value.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs,
-  crates/vlie-stubs/src/prefetch.rs, crates/vlie-stubs/src/queries.rs]
+- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  crates/frontend/vlie-stubs/src/prefetch.rs, crates/frontend/vlie-stubs/src/queries.rs]
 
 Analysis results MUST NOT depend on whether classpath prefetch has
 reached an archive; prefetch decides only whether a later lookup blocks.
@@ -366,9 +366,9 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/prefetch.rs,
-  crates/vlie-workspace/src/bootstrap/classpath/tests.rs,
-  crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/frontend/vlie-stubs/src/prefetch.rs,
+  crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
+  crates/app/vlie-lsp-runtime/src/server/tests.rs]
 
 Classpath prefetch MUST be capped at `min(4, jobs)` workers, so a run
 pinned to `--jobs 1` does not acquire four more workers. A session with
@@ -387,12 +387,12 @@ abandon its unclaimed queue.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-infer/src/lib.rs,
-  crates/vlie-infer/src/walk/func.rs,
+- tests: [crates/infer/vlie-infer/src/lib.rs,
+  tests/crates/vlie-infer-tests/tests/restored/walk_func.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-read-is-typed-by-its-metadata.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-of-other-type.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inline-only-stdlib-member-result-is-accepted.kt,
-  crates/vlie-stubs/tests/it/jar_integration.rs]
+  tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 When a bytecode member carries no return type, the analyzer MUST treat
 its return type as unknown (`Error`), never as `Unit`.
@@ -424,7 +424,7 @@ stubs come from the project's own dependencies.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/queries.rs]
+- tests: [crates/frontend/vlie-stubs/src/queries.rs]
 
 Stub loading MUST parse a `.class` file only when a lookup first needs
 it, because most dependencies are never touched in a given session.
@@ -435,8 +435,8 @@ it, because most dependencies are never touched in a given session.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/resolve.rs,
-  crates/vlie-common/src/file_id/mod.rs]
+- tests: [crates/workspace/vlie-sync-core/src/resolve.rs,
+  crates/base/vlie-core/src/file_id/mod.rs]
 
 The stub cache MUST key cached `ClassStub` values on the archive's
 content hash, not on file timestamps.
@@ -447,9 +447,9 @@ content hash, not on file timestamps.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/jimage.rs,
-  crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs]
+- tests: [crates/frontend/vlie-stubs/src/jimage.rs,
+  tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 Vlie MUST read classes from a Java Development Kit (JDK) runtime image
 (`lib/modules`) in both jimage format 1.0 and jimage format 1.1. The
@@ -466,8 +466,8 @@ classes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/jimage.rs]
 
 Vlie MUST NOT read classes from a JDK runtime image's preview entries
 under `/<module>/META-INF/preview/` for a compilation that does not
@@ -482,7 +482,7 @@ only when `--enable-preview` is enabled.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 When two threads or two `vlie` processes write the same stub cache entry
 concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
@@ -493,8 +493,8 @@ concurrently, the stub cache MUST NOT hold a corrupt entry afterwards.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/queries.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs,
+  crates/frontend/vlie-stubs/src/disk_cache.rs, crates/frontend/vlie-stubs/src/queries.rs]
 
 A per-archive index SHOULD be reused by every project on the machine
 that depends on the same archive.
@@ -505,10 +505,10 @@ that depends on the same archive.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs,
-  crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-analysis/src/driver/pool.rs,
-  crates/vlie-common/src/scheduler.rs]
+- tests: [crates/analysis/vlie-analysis/src/driver.rs,
+  crates/analysis/vlie-analysis/src/driver/longest_first.rs,
+  crates/analysis/vlie-analysis/src/driver/pool.rs,
+  crates/base/vlie-runtime/src/scheduler.rs]
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT
 exceed the configured `jobs` value.
@@ -519,7 +519,7 @@ exceed the configured `jobs` value.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/class_parser.rs]
+- tests: [crates/frontend/vlie-stubs/src/class_parser.rs]
 
 A method's stub MUST name its parameters from the class file's
 `MethodParameters` attribute and, where a method has none, from the

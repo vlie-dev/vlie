@@ -45,11 +45,11 @@ jumps crossing non-inline lambdas. It defines ten error codes
 
 - Structural jump and label rules (`K19001`–`K19008`, and `K19010` and
   `K19011` across a function or a class) run in syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/`): `ControlFlowCheck`,
+  (`crates/syntax/vlie-syntax-check-kotlin/src/`): `ControlFlowCheck`,
   `LoopJumpTarget`, `ReturnLabelTarget`, `MultipleLabelsForbidden`, and
   `DuplicateLabel`.
 - Rules that need the callee of a lambda (`K19009`–`K19011`) run in flow
-  analysis (`crates/vlie-cfg/src/kotlin_jumps.rs`) as a Kotlin-only
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) as a Kotlin-only
   built-in pass, walking each HIR body alongside `InferenceResult` using
   a task worklist and an explicit frame stack of loops, local/anonymous
   functions, and lambdas (SPC-0620). The pass lives in `vlie-cfg` rather
@@ -71,7 +71,7 @@ jumps crossing non-inline lambdas. It defines ten error codes
   silent on those and decides only whether a lambda between a jump and
   its loop lets it pass.
 - One function, `return_target`
-  (`crates/vlie-parser/src/ast/kotlin/labels.rs`), decides what a
+  (`crates/syntax/vlie-ast-kotlin/src/labels.rs`), decides what a
   `return@label` leaves. A label that names nothing is `K06002`
   UnresolvedLabel (theme `06`), one on an expression that is no function
   is `K19006`, and one that names a function outside another function or
@@ -88,7 +88,7 @@ jumps crossing non-inline lambdas. It defines ten error codes
 All ten error codes have default severity `Error` and `K19008` has
 default severity `Warning` (configurable). Every code has no lint
 category and `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                              | Level   | Lint | Counterpart (`kind.rs`)                                         | Stage           |
 | -------- | ------------------------------------ | ------- | ---- | --------------------------------------------------------------- | --------------- |
@@ -109,7 +109,7 @@ category and `Counterpart::Kotlinc` in
 #### K19001 BreakOutsideLoop
 
 - **Trigger**: `LoopJumpTarget`
-  (`crates/vlie-parser/src/analysis/kotlin/label.rs`) visits a `break`,
+  (`crates/syntax/vlie-syntax-check-kotlin/src/label.rs`) visits a `break`,
   labeled or not, with no loop around it. The body of a `for`, `while`
   or `do`-`while` loop and the condition of a `do`-`while` are in the
   loop; the condition of a `while` and the range of a `for` are not.
@@ -155,7 +155,7 @@ category and `Counterpart::Kotlinc` in
 #### K19009 ReturnNotAllowed
 
 - **Trigger**: `Walker::check_return` in
-  `crates/vlie-cfg/src/kotlin_jumps.rs` inspects every unlabeled
+  `crates/analysis/vlie-cfg/src/kotlin_jumps.rs` inspects every unlabeled
   `Expr::Return`, a `return@f` to the function `f` around it included
   (excluding labeled returns and entries in
   `source_map.unresolved_jump_labels`) by walking the active frame stack
@@ -221,9 +221,9 @@ category and `Counterpart::Kotlinc` in
   loop jump out of one is reported, as kotlinc reports it.
 - A `return@f` that would leave the function or class it stands in to
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
-  (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`).
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/resolution_labels.rs`).
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/kotlin_jumps.rs`) and semantic analysis;
+  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) and semantic analysis;
   anchored on the return expression for disallowed `return` statements,
   on the `ValueCall` convention-site identifier for implicit or infix
   value invocations of an inlinable parameter, on the receiver
@@ -264,7 +264,7 @@ category and `Counterpart::Kotlinc` in
 #### K19006 NotAFunctionLabel
 
 - **Trigger**: `ReturnLabelTarget`
-  (`crates/vlie-parser/src/analysis/kotlin/label.rs`) reports a
+  (`crates/syntax/vlie-syntax-check-kotlin/src/label.rs`) reports a
   `return@name` for which `return_target` gives
   `ReturnTarget::NotAFunction`: the nearest explicit `name@` is on a
   loop, a call or any other expression that isn't a function literal or
@@ -277,7 +277,7 @@ category and `Counterpart::Kotlinc` in
 #### K19007 MultipleLabelsForbidden
 
 - **Trigger**: `MultipleLabelsForbidden`
-  (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits a
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) visits a
   `KT_LABELED_EXPR` that directly contains another `KT_LABELED_EXPR`
   child (`a@ b@ while (...) {}`), so it reports each label that another
   label follows: `a@ b@ c@` gives two reports. (REQ-6507)
@@ -291,7 +291,7 @@ category and `Counterpart::Kotlinc` in
 #### K19008 DuplicateLabel
 
 - **Trigger**: `DuplicateLabel`
-  (`crates/vlie-parser/src/analysis/kotlin/label.rs`, configurable
+  (`crates/syntax/vlie-syntax-check-kotlin/src/label.rs`, configurable
   warning gated by `KDuplicateLabel`) walks each `KT_FUN_DECL` and
   `KT_ANONYMOUS_FUN_EXPR` iteratively, counting active `KT_LABELED_EXPR`
   names and skipping subtrees at nested `KT_FUN_DECL`,
@@ -327,7 +327,7 @@ category and `Counterpart::Kotlinc` in
 - **Trigger**: `LoopJumpTarget` finds the loop of a `break` with a
   function, an anonymous function, an accessor or a class body between
   them. Otherwise `Walker::check_jump`
-  (`crates/vlie-cfg/src/kotlin_jumps.rs`) walks the active frame stack
+  (`crates/analysis/vlie-cfg/src/kotlin_jumps.rs`) walks the active frame stack
   outward for a Kotlin `Expr::Break` (labeled or unlabeled), stopping at
   `Frame::LocalFunction` or the matching `Frame::Loop`, and emits
   `K19010` when it finds a matching enclosing loop after crossing at

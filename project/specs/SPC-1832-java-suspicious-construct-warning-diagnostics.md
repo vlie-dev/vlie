@@ -30,14 +30,14 @@ states:
 - **Reserved codes:** 0.
 - **Emitting crates:**
 - `vlie-parser` (`DanglingDocComment` in
-  `crates/vlie-parser/src/analysis/java/dangling.rs` for `J32005`).
-- `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`;
-  `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
-- `vlie-cfg` (`crates/vlie-cfg/src/try_resources.rs` for `J32003` and
+  `crates/syntax/vlie-syntax-check-java/src/dangling.rs` for `J32005`).
+- `vlie-infer` (`crates/infer/vlie-infer/src/lib.rs` for `J32001`;
+  `crates/infer/vlie-infer-checks/src/identity.rs` for `J32006`).
+- `vlie-cfg` (`crates/analysis/vlie-cfg/src/try_resources.rs` for `J32003` and
   `J32004`).
-- `vlie-analysis` (`crates/vlie-analysis/src/hir/divzero.rs` for
+- `vlie-analysis` (`crates/analysis/vlie-analysis-java-hir/src/divzero.rs` for
   `J32002`; `RequiresIdentityTypeCheck` in
-  `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
+  `crates/analysis/vlie-analysis-java-meta/src/identity.rs` for `J32006`).
 
 ## Scope
 
@@ -55,9 +55,9 @@ bug-pattern checks that javac does not report belong to themes
   its javac lint category in `@SuppressWarnings` (`SPC-0240`). Warnings
   in the `identity` category (`J32001`, `J32006`) also accept
   `synchronization`, javac's alias for `identity`, both in
-  `@SuppressWarnings` (`vlie-common`, `SPC-0240`) and in `-Xlint:`
+  `@SuppressWarnings` (`vlie-diagnostics`, `SPC-0240`) and in `-Xlint:`
   compiler options (`LINT_ALIASES` in
-  `crates/vlie-salsa/src/javac_options.rs`).
+  `crates/base/vlie-compiler-options/src/javac_options.rs`).
 - **Value-based and identity annotations:** Class files mark value-based
   classes with `@jdk.internal.ValueBased` (written in `ct.sym` as
   invisible `jdk/internal/ValueBased+Annotation`, stored on class stubs
@@ -228,7 +228,7 @@ type variables would allow unifying both checks into one visitor:
   variables, and untyped lambda parameters (at the declaration's first
   token); diamond creations (at the class type), including diamond
   anonymous classes (`is_diamond_anonymous` in
-  `crates/vlie-infer/src/walk/identity.rs`), which check their inferred
+  `crates/infer/vlie-infer-checks/src/identity.rs`), which check their inferred
   superclass type twice at the class type (`visitNewClass` and
   `attribClass`) and check their implicit `super(...)` constructor call
   at the class body (`anonymous_super_call`); method reference target

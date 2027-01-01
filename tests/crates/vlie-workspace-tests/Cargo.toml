@@ -1,0 +1,45 @@
+[package]
+name = "vlie-workspace-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-workspace"
+
+[package.metadata.vlie]
+test-tools = ["bazel", "jdk", "jdk-11", "maven"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ignore = "0.4"
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+tempfile = "3"
+thiserror = "2"
+tracing = { workspace = true }
+vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-def = { path = "../../../crates/frontend/vlie-def" }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-project = { path = "../../../crates/workspace/vlie-project" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-store = { path = "../../../crates/base/vlie-store" }
+vlie-stubs = { path = "../../../crates/frontend/vlie-stubs" }
+vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-test-support = { path = "../vlie-test-support" }
+vlie-types = { path = "../../../crates/frontend/vlie-types" }
+vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
+vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
+walkdir = "2"
+zip = { workspace = true }

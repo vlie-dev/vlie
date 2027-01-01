@@ -36,7 +36,7 @@ states:
 Theme `07` defines **19 implemented codes** (`J07001`–`J07019`): 17
 `Error`-level codes and 2 `Warning`-level codes (`J07007`, `J07016`,
 both in javac lint category `static`, off by default), matching
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                                     | Level   | Lint     | Fixtures | Emitting crates               |
 | -------- | ------------------------------------------- | ------- | -------- | -------- | ----------------------------- |
@@ -60,10 +60,8 @@ both in javac lint category `static`, off by default), matching
 | `J07018` | `NonDenotableEnclosingType`                 | Error   | —        | 2        | `vlie-analysis`               |
 | `J07019` | `OverriddenDefaultSuperCall`                | Error   | —        | 2        | `vlie-infer`                  |
 
-- **Emitting stages**: `vlie-parser`
-  (`parser/java/declarations/05_parameter_lists.rs`), `vlie-infer`
-  (`walk/call.rs`, `walk/expr.rs`, `walk/resolve.rs`, `walk/lint.rs`),
-  and `vlie-analysis` (`semantic/java/context.rs`).
+- **Emitting stages**: `vlie-parser-java` (`declarations/05_parameter_lists.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer` (`expr.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-checks` (`lint.rs`),
+  and `vlie-analysis-java-decl` (`context.rs`).
 
 ## Scope
 
@@ -85,7 +83,7 @@ non-denotable enclosing types.
 - Emission spans three stages:
 - `vlie-parser` (`parser/java/declarations/05_parameter_lists.rs`,
   `stage = Parser`) emits `J07013`.
-- `vlie-analysis` (`semantic/java/context.rs`) emits `J07001` (receiver
+- `vlie-analysis-java-decl` (`context.rs`) emits `J07001` (receiver
   parameters, static-context type references, and inner superclasses
   across static code), `J07002`, `J07009`, `J07010`, `J07011`, `J07012`,
   `J07014`, `J07015`, and `J07018`.
@@ -113,7 +111,7 @@ Fires when code accesses `this`, `super`, an instance member, enclosing
 type variable, inner class of a generic enclosing class, or receiver
 parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
 
-- In `vlie-infer` (`walk/resolve.rs`, `walk/call.rs`), a simple field or
+- In `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), a simple field or
   method name needs an instance of the nearest lexical class that
   declares or inherits the selected member. A type qualifier supplies no
   instance for `Type.field` or `Type.method()`. An explicit value
@@ -132,7 +130,7 @@ parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
   access only beyond itself. An instance body of a class created in
   static code retains its own receiver, including for inherited members.
   Inference records the resolved type even when it reports the error.
-- In `vlie-analysis` (`semantic/java/context.rs`):
+- In `vlie-analysis-java-decl` (`context.rs`):
   `ReceiverParameterCheck` reports a receiver parameter on a static
   method or a static nested class's constructor. Its method receiver
   type check compares resolved class identities (`SPC-1040`);
@@ -188,7 +186,7 @@ enclosing class across a static boundary receives `J07001`.
   `"'{0}' is a static nested class and cannot be created with a qualified 'new' — use an unqualified 'new' with the qualified type name instead."`,
   where `{0}` is the nested class name.
 
-Emitted by `vlie-infer` (`walk/expr.rs`). Fires when a qualified class
+Emitted by `vlie-infer` (`expr.rs`). Fires when a qualified class
 instance creation `outer.new S` or `outer.new S {}` resolves `S` as a
 member type of `outer`'s type that is static or implicitly static (such
 as a member `record`) rather than an inner class (REQ-4453, JLS 15.9.1).
@@ -208,7 +206,7 @@ entry for them.
   `"Abstract method '{0}' cannot be accessed directly through 'super' — there is no implementation to call. Call a concrete implementation instead."`,
   where `{0}` is the method name.
 
-Emitted by `vlie-infer` (`walk/call.rs`). Fires when `super.m(...)`
+Emitted by `vlie-infer-java-call` (`call.rs`). Fires when `super.m(...)`
 selects an abstract method without an implementation in the effective
 supertype scope (REQ-4454, JLS 15.12.3). The superclass can come from
 source or from a class file, such as `Record`, whose `toString`,
@@ -229,7 +227,7 @@ on `super` in a static context.
   where `{0}` is the qualified superinterface and `{1}` is the direct
   supertype extending it.
 
-Emitted by `vlie-infer` (`walk/resolve.rs`). Fires at `I.super` when
+Emitted by `vlie-infer-resolve` (`lib.rs`). Fires at `I.super` when
 `I.super.m(...)` names a direct superinterface `I` that another direct
 supertype of the class, the superclass included, already extends or
 implements (REQ-4455, JLS 15.12.3).
@@ -272,7 +270,7 @@ local class reports `J07016` instead.
   `"An anonymous class of the interface '{0}' takes no enclosing instance, because an interface is never inner. Remove the qualifier before 'new'."`,
   where `{0}` is the interface name.
 
-Emitted by `vlie-infer` (`walk/expr.rs`). Fires at the qualifier when
+Emitted by `vlie-infer` (`expr.rs`). Fires at the qualifier when
 `o.new I {}` creates an anonymous class implementing a member interface
 (REQ-5434, JLS 15.9.1). Like `J07004`,
 `report_qualified_creation_of_non_inner` confirms via `nested_type_in`

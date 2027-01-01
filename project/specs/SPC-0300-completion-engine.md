@@ -49,7 +49,7 @@ states:
 
 | Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/completion/`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/usages/`, `crates/vlie-lsp/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-completion/src/completion.rs`, `crates/ide/vlie-ide-completion/src/completion/`, `crates/ide/vlie-ide-edit/src/member_stub.rs`, `crates/analysis/vlie-analysis-nav/src/callables.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-core/src/usages.rs`, `crates/app/vlie-lsp/src/completion.rs`, `crates/app/vlie-lsp/src/completion/`, `crates/app/vlie-lsp-proto/src/recency.rs`, `crates/app/vlie-lsp-runtime/src/executor/superseding.rs`, `crates/app/vlie-lsp-runtime/src/usages.rs`, `crates/app/vlie-lsp-runtime/src/usages/`, `crates/app/vlie-lsp-runtime/src/registration.rs` |
 | Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Scope
@@ -865,7 +865,7 @@ collecting external telemetry:
 
 ### Import on accept, LSP encoding, and `completionItem/resolve`
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-runtime/src/registration.rs`)**:
   `textDocument/completion` registers at
   `AvailabilityLevel::FullSemantic` with
   `triggerCharacters: [".", ":", "@"]` and `resolveProvider: true`.
@@ -947,7 +947,7 @@ collecting external telemetry:
 ### Session recency
 
 `ServerState` holds a session-scoped list of the symbols the user
-accepted (`crates/vlie-lsp/src/recency.rs`), most recent first, keyed by
+accepted (`crates/app/vlie-lsp-proto/src/recency.rs`), most recent first, keyed by
 the owned `SymbolId` and bounded to 200 entries; accepting a symbol
 already listed moves it to the front, and the oldest entry beyond 200 is
 evicted. It is not a Salsa input: accepting writes nothing to

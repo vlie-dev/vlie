@@ -1,0 +1,55 @@
+[package]
+name = "vlie-xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Development automation tasks for Vlie"
+default-run = "xtask"
+
+# What the tests start: CI installs it in this crate's job only.
+[package.metadata.vlie]
+test-tools = ["rust"]
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[[bin]]
+name = "xtask-test-stub"
+path = "src/bin/xtask_test_stub.rs"
+doc = false
+test = false
+
+# No analysis crate, not even vlie-core: the code generator must build while
+# the parser it generates doesn't (ADR-0408, REQ-9461).
+[lints]
+workspace = true
+
+[dependencies]
+vlie-xtask-core = { path = "../vlie-xtask-core" }
+vlie-xtask-release = { path = "../vlie-xtask-release" }
+vlie-xtask-verify = { path = "../vlie-xtask-verify" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+jiff = "1"
+oneyaml = "1.4"
+# The coverage report finds the code that only a test build compiles.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = "0.10"
+syn = { version = "2", features = ["full", "visit"] }
+tempfile = "3"
+toml = "1"
+url = "2"
+zip = { workspace = true }
+
+[dev-dependencies]
+flate2 = "1"
+tar = "0.4"
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+which = "8"

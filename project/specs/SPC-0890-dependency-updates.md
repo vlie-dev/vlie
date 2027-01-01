@@ -13,7 +13,7 @@ states: []
 | Field                | Value                                                                                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state | **Implemented**                                                                                                                                  |
-| Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `crates/vlie-xtask/src/contribution.rs`, and `crates/vlie-xtask/src/contribution/` |
+| Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `crates/tools/vlie-xtask-verify/src/contribution.rs`, and `crates/tools/vlie-xtask-verify/src/contribution/` |
 
 ## Schedule and review
 

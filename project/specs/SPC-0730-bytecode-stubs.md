@@ -154,7 +154,7 @@ flowchart LR
 
 ### `ClassStub` and `MemberStub` model
 
-`crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
+`crates/frontend/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
 `CACHE_FORMAT_VERSION = 94`):
 
@@ -226,7 +226,7 @@ Design invariants for the stub model:
 
 ### Class-file and generic signature parsing
 
-`parse_class_from_bytes` in `crates/vlie-stubs/src/class_parser.rs`
+`parse_class_from_bytes` in `crates/frontend/vlie-stubs/src/class_parser.rs`
 parses raw class bytes with `cafebabe`:
 
 - **Attribute resilience (`REQ-8662`):** Unknown attributes are
@@ -303,7 +303,7 @@ parses raw class bytes with `cafebabe`:
   between classpath uses (`J06009`) and annotation-processor-generated
   class roots (`J33047`).
 - **Generic signatures (`REQ-8663`):**
-  `crates/vlie-stubs/src/signature.rs` parses JVM `Signature` attributes
+  `crates/frontend/vlie-stubs/src/signature.rs` parses JVM `Signature` attributes
   (JVMS 4.7.9.1) for classes, methods, and fields, preserving
   bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` /
   `? extends` / `? super` wildcards, array dimensions, generic `throws`
@@ -325,7 +325,7 @@ parses raw class bytes with `cafebabe`:
   class's own `InnerClasses` entry. Constructors keep their declared
   visibility and `ACC_VARARGS`.
 - **Nullability and mutability annotations (`REQ-3101`):**
-  `crates/vlie-stubs/src/nullability.rs` recognizes
+  `crates/frontend/vlie-stubs/src/nullability.rs` recognizes
   `@Nullable`/`@NonNull` descriptors of `org.jetbrains.annotations`
   (including collection-mutability `@Unmodifiable` and
   `@UnmodifiableView`), JSR-305 (`javax.annotation`, including
@@ -334,7 +334,7 @@ parses raw class bytes with `cafebabe`:
   (including `@RecentlyNullable` and `@RecentlyNonNull`),
   `org.eclipse.jdt.annotation`, Checker Framework, FindBugs, RxJava 2
   and 3, Vert.x, Spring (`org.springframework.lang`), and Lombok.
-  `vlie_common::java_nullness_annotation` holds the list.
+  `vlie_core::java_nullness_annotation` holds the list.
   `class_parser.rs` keeps every such annotation of a type, each once, in
   a `JavaTypeAnnotation`: `MemberStub::type_annotations` has a field's
   or method's declaration annotations, then the top-level type-use
@@ -367,7 +367,7 @@ parses raw class bytes with `cafebabe`:
   classes) or `EnclosingMethod` (for local/anonymous classes), remaining
   `None` for top-level classes even when their simple name contains `$`.
 - **Integration coverage (`REQ-8939`):**
-  `crates/vlie-stubs/tests/it/jar_integration.rs` tests committed
+  `tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs` tests committed
   hermetic `java-fixtures.jar` and `kotlin-fixtures.jar` alongside JDK
   `jimage`/`ct.sym` and three real Kotlin JARs (`kotlin-stdlib`,
   `kotlinx-coroutines-core-jvm`, `kotlinx-serialization-core-jvm`), each
@@ -753,16 +753,16 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   - A Kotlin read answers the type from `kotlin_return_type` first, and
     `Error`, never `Unit`, when that and the member's type reference are
     both absent: `Declared::member`
-    (`crates/vlie-infer/src/walk/candidate.rs`),
+    (`crates/infer/vlie-infer-kt-lookup/src/candidate.rs`),
     `member_type_from_index` and `lookup_field_in_type`
-    (`crates/vlie-infer/src/walk/resolve.rs`), and
+    (`crates/infer/vlie-infer-resolve/src/lib.rs`), and
     `member_signature_direct`, which types a bytecode method reference
-    (`crates/vlie-infer/src/walk/func.rs`).
+    (`crates/infer/vlie-infer-java-func/src/func.rs`).
   - A Java read of a property with no type reference finds no field, as
     javac sees only the class file's own fields: `lookup_field_in_type`
     answers `None` and the read reports `J06006`.
   - `declared_return`
-    (`crates/vlie-infer/src/member_parameters/overrides.rs`) answers
+    (`crates/infer/vlie-ty-subtype/src/member_parameters/overrides.rs`) answers
     `None`, "unknown", for a class-file method whose return type is
     absent, so an override check compares nothing against it.
 - **jimage reader errors (`jimage.rs`):** Unsupported format versions

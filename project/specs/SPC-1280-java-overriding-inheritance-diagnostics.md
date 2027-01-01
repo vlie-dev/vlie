@@ -52,9 +52,7 @@ has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 all off by default). The **181** gold fixtures in theme `13` count once
 for each code they name in the table below.
 
-- **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`,
-  `semantic/java/checked.rs`, `semantic/java/name_clash.rs`,
-  `semantic/java/redeclaration.rs`).
+- **Emitting crate:** `vlie-analysis-java-decl` (`inheritance.rs`, `checked.rs`, `name_clash.rs`, `redeclaration.rs`).
 
 | Code     | Variant                             | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
@@ -421,8 +419,7 @@ wildcard or an argument that can't be read is left out.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
-  `semantic/java/inheritance.rs`), and `vlie-infer`
-  (`walk/functional.rs`) for a cast
+  `semantic/java/inheritance.rs`), and `vlie-ty-subtype` (`functional.rs`) for a cast
 - **javac ref:**
   `compiler.err.types.incompatible(incompatible.diff.ret)`
 - **Message:**
@@ -458,7 +455,7 @@ supertype closure (`REQ-4761`, JLS 8.4.8.1). As javac's
 return type can't stand for any inherited one
 (`implementation_return_substitutable` is `Incompatible`) overrides
 nothing, so it has `J13012` beside `J13004`. `NotAnOverrideVisitor`
-(`crates/vlie-analysis/src/semantic/java/inheritance.rs`) resolves the
+(`crates/analysis/vlie-analysis-java-decl/src/inheritance.rs`) resolves the
 visited class through `semantic::common::declared_class`. Its source
 identity distinguishes it from same-named nested classes in other
 compilation units and inherited member types. The visitor delegates

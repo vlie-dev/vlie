@@ -1,0 +1,27 @@
+[package]
+name = "vlie-fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Fixture splitting, verdict hashing, reference pins, and compiler testdata utilities"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+smol_str = { workspace = true }
+thiserror = "2"
+toml = "1"
+tracing = { workspace = true }
+vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics", features = ["serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

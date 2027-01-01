@@ -9,7 +9,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use vlie_fuzz::on_analysis_stack;
-use vlie_starlark::{BUNDLED, Extension, RuleModule};
+use vlie_ext_starlark::{BUNDLED, Extension, RuleModule};
 
 fuzz_target!(|data: &[u8]| {
     on_analysis_stack(data, |bytes| {

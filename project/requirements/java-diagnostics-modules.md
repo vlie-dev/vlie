@@ -31,7 +31,7 @@ the semantic analysis MUST report J25001 ModuleNotFound.
 - tests: [tests/diagnostics/java/25-modules/CyclicRequires.java,
   tests/diagnostics/java/25-modules/CyclicRequires_002.java,
   tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
-  crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
+  crates/analysis/vlie-analysis-jpms/src/module_graph/descriptor_tests.rs]
 
 When a `requires` directive names a module whose own `requires`,
 followed through every module's main descriptors, or its test
@@ -881,7 +881,7 @@ unnamed module, in javac's lint category `exports`. javac 25's
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a build module's javac arguments pass
 `--patch-module <module>=<dir>(:<dir>)*` and the project model states no
@@ -900,14 +900,14 @@ location holds.
 - tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_own_source_path.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_sibling_source_path_negative.java,
-  crates/vlie-workspace/tests/it/source_paths.rs,
+  tests/crates/vlie-workspace-tests/tests/it/source_paths.rs,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
-  crates/vlie-analysis/src/module_graph/placement_tests.rs]
+  crates/analysis/vlie-analysis-jpms/src/module_graph/placement_tests.rs]
 
 When a compilation that no module source path places is given a source
 path and compiles a named module, because it compiles a
@@ -934,7 +934,7 @@ from that one.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-5222]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/25-modules/ExportedApiTypeNotAccessible_generic_record_overload.java]
 
 When an exported record in a package exported without a `to` clause by a

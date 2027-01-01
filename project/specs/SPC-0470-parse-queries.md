@@ -29,12 +29,12 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | **Implemented** — the shared lex, all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                              |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/queries.rs`, `src/counters.rs`), `vlie-common` (`memo_capacity`)                                                                                                                                                       |
+| Owning crates  | `vlie-parser` (`queries.rs`), `vlie-syntax` (`counters.rs`), `vlie-runtime` (`memo_capacity`)                                                                                                                                                       |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
 ## Scope
 
-`crates/vlie-parser/src/queries.rs` owns the Salsa-tracked parse
+`crates/syntax/vlie-parser/src/queries.rs` owns the Salsa-tracked parse
 queries, the `ParseResult` value type, the open-document incremental
 edit bridge, memo-capacity tuning, and the five Phase 0
 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST
@@ -166,7 +166,7 @@ indexing mitigate the memory footprint of Vlie's lossless CST
   `parse_kotlin`, `Language::KotlinScript` to `parse_kotlin_script`, and
   `Language::Unknown`, `Scala`, `Groovy`, and `Clojure` to
   `ParseResult::empty`.
-- **LRU tuning (`vlie_common::memo_capacity`)**: `set_memo_capacity`
+- **LRU tuning (`vlie_core::memo_capacity`)**: `set_memo_capacity`
   skips calling Salsa's `set_lru_capacity` whenever the computed value
   equals the declared default attribute, avoiding allocation overhead on
   default runs. `set_diet_capacity(db, trees)` updates `diet_cst` (`0` =
@@ -186,7 +186,7 @@ in `u32`. It stores the trees, language, edit span, and updated
 clears an existing `undecodable` record at the same durability, and
 records the text as `LOW` (`REQ-1033`, `REQ-6215`, `REQ-8271`).
 
-In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` coalesces
+In `vlie-lsp`, `crates/app/vlie-lsp-runtime/src/document.rs::did_change` coalesces
 the ranged changes of one notification into one edit and calls
 `edit_open_document` with it on the primary `FileId` (`SPC-0260`). A
 batch with a whole-document change, one that leaves the text unchanged
@@ -290,8 +290,8 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks
   an open-file set inside Salsa. Instead, callers enforce open-file and
   explicit-request gating outside the parse queries: `vlie-lsp` tracks
-  open documents in `ServerState.open` (`crates/vlie-lsp/src/server.rs`)
-  and publishes push diagnostics (`crates/vlie-lsp/src/delivery.rs`) for
+  open documents in `ServerState.open` (`crates/app/vlie-lsp-runtime/src/server.rs`)
+  and publishes push diagnostics (`crates/app/vlie-lsp-runtime/src/delivery.rs`) for
   open files, plus the closed files that still hold a nonempty report an
   edit elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs
   the validator on them, while pull requests (`textDocument/diagnostic`,

@@ -48,7 +48,7 @@ states:
 ## Status
 
 Theme `14` defines **39** `Error` descriptors in
-`crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`,
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (`J14001`–`J14006`,
 `J14008`–`J14013`, `J14015`–`J14041`), all mapped to
 `Counterpart::Javac` and emitted by the crates below. The **116** gold
 fixtures in theme `14` count once for each code they name in the table

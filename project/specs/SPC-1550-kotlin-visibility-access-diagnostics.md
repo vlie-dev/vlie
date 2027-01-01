@@ -15,10 +15,10 @@ states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 | Implementation state | **Implemented**                                                                                                                                                                        |
 | Implemented codes    | **4** (`4 Error`, `0 Warning`, `0 Information`, `0 Hint`): `K04001`–`K04004`                                                                                                           |
 | Reserved codes       | **0**                                                                                                                                                                                  |
-| Emitting crates      | `vlie-analysis` (`semantic/kotlin/visibility.rs`), `vlie-infer` (`walk/resolve.rs`, `walk/call.rs`, `walk/callable_ref.rs`, `walk/setter_access.rs`), `vlie-resolve` (`import_map.rs`) |
+| Emitting crates      | `vlie-analysis-kotlin` (`semantic/visibility.rs`), `vlie-infer-resolve` (`lib.rs`), `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-plugins` (`callable_ref_mod.rs`), `vlie-infer-kt-dispatch` (`setter_access.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 4 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
 `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`. Every
 code has gold fixtures under
 `tests/diagnostics/kotlin/04-visibility-and-access/`.
@@ -47,22 +47,22 @@ in `SPC-1500`.
   invisible candidates before resolution so its diagnostics diverge from
   `K04002`.
 - `K04001` runs in semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/visibility.rs`), as
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`), as
   `K04004` does for the types a declaration writes. `K04002` and
   `K04003` need the receiver's type, so inference reports them.
 - `K04002` emits from two stages:
-- `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`):
+- `vlie-infer` (`crates/infer/vlie-infer-resolve/src/lib.rs`, `lib.rs`):
   `check_member_visible` (shared with Java `J04001`) reports
   inaccessible members of source top-level owners at resolved field
   accesses and calls (skipping `protected`), and the bare-name fallback
   reports private top-level functions and properties from other files.
-- `vlie-resolve` (`crates/vlie-resolve/src/import_map/kotlin.rs`):
+- `vlie-formatter` (`kotlin/mod.rs`):
   `resolve_kotlin_named_import` reports named imports targeting
   inaccessible source or compiled top-level declarations (`private`,
   non-friend `internal`, and cross-package Java `package-private`), and
   Java static members the file can't import.
 - `K04004` runs in the `vlie-infer` walk
-  (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`) for bare and
+  (`crates/infer/vlie-infer-resolve/src/lib.rs`, `lib.rs`) for bare and
   qualified type references; it is the Kotlin counterpart of Java
   `J04006`.
 
@@ -73,7 +73,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K04001 ExposedVisibility
 
 - **Trigger**: `KotlinExposedVisibilityCheck`
-  (`crates/vlie-analysis/src/semantic/kotlin/visibility.rs`) inspects
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/visibility.rs`) inspects
   the types written in the header of every `KT_FUN_DECL`,
   `KT_PROPERTY_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`,
   `KT_TYPEALIAS_DECL` and secondary constructor: return, parameter,
@@ -193,7 +193,7 @@ Every code in this theme has `Error` severity and is non-configurable.
 ### K04003 InvisibleSetter
 
 - **Trigger**: `setter_access::check`
-  (`crates/vlie-infer/src/walk/setter_access.rs`) runs on the target of
+  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`) runs on the target of
   every write that calls a setter: `=`, a compound assignment that
   writes back, `++` and `--`, through any receiver, a safe call's
   included, and of a top-level property named directly or through its
@@ -223,7 +223,7 @@ Every code in this theme has `Error` severity and is non-configurable.
   through the referencing file's compilation view, including private
   member types, package-private types outside their package, and
   internal types outside friend archives. Two sites call
-  `report_inaccessible_type` (`crates/vlie-infer/src/walk/resolve.rs`):
+  `report_inaccessible_type` (`crates/infer/vlie-infer-resolve/src/lib.rs`):
   `resolve_name_as_type_id` for a bare single-segment name, and
   `kotlin_classify_qualifier` for each non-leading segment of a dotted
   qualifier, reporting at most once per reference. Semantic analysis
@@ -391,7 +391,7 @@ Resolution is unchanged: the reference binds the same declaration.
 - `K04002`: the resolved symbol binding is preserved without poisoning,
   so navigation and hover continue working at rejected sites. The
   `vlie-service` tests in
-  `crates/vlie-service/tests/it/invisible_reference.rs` cover hover and
+  `tests/crates/vlie-service-tests/tests/it/invisible_reference.rs` cover hover and
   go to definition on a `K04002`-flagged call to a `private` member of
   another class and on an `internal` member from another module, each
   answering with the declaration. They cover member accesses through a

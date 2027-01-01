@@ -57,7 +57,7 @@ type.
 ## Behaviour
 
 Every descriptor in this theme has severity `Error` and carries
-`Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+`Counterpart::Kotlinc` in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor      | Level | Counterpart                                             | Stage     | Status  |
 | -------- | --------------- | ----- | ------------------------------------------------------- | --------- | ------- |
@@ -65,7 +65,7 @@ Every descriptor in this theme has severity `Error` and carries
 
 ### K08001 TypeMismatch
 
-- Trigger: in `let_binding_type` (`crates/vlie-infer/src/walk/flow.rs`)
+- Trigger: in `let_binding_type` (`crates/infer/vlie-infer-flow/src/flow.rs`)
   at a Kotlin `val`/`var` initializer,
   `ctx.table.unify(init_ty, declared_ty)` fails, both `actual` and
   `expected` are `InferTy::Resolved`, and
@@ -127,7 +127,7 @@ Every descriptor in this theme has severity `Error` and carries
   signature as the actual type (SPC-0560).
 - Message:
   `"Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type."`
-- Emission: inference (`crates/vlie-infer/src/walk/flow.rs`); FIR
+- Emission: inference (`crates/infer/vlie-infer-flow/src/flow.rs`); FIR
   `TYPE_MISMATCH` family (`INITIALIZER_TYPE_MISMATCH`, with
   `isMismatchDueToNullability = false`).
 

@@ -53,7 +53,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                       |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Live**                                                                                                                                                                                                                                                                    |
-| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `crates/vlied/src/output.rs` |
+| Owning crates / modules | `vlie-diagnostics::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis-nav` (`suppression.rs`), `vlie-analysis` (`driver.rs`), `vlie-lsp::diagnostics`, `crates/app/vlied-output/src/output.rs` |
 
 The `<Lang><MM><NNN>` code format, theme numbering (`Category` /
 `ThemeKind`), single-source `diagnostics!` descriptor table, severity
@@ -78,7 +78,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -114,7 +114,7 @@ surface:
   Java syntax theme `01` holds 101). Unimplemented catalog entries use
   the pending marker `<Lang><MM>NNN` (`REQ-0512`).
 
-`Category` (`crates/vlie-common/src/diagnostics/category.rs`) identifies
+`Category` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`) identifies
 the subject used for configuration. By default,
 `DiagnosticKind::category` looks up the code’s original `MM` in
 `Category::from_mm`. A descriptor can name a different current theme
@@ -165,7 +165,7 @@ defaults to `Warning`, never `Error` (`REQ-9200`): `K03006`
 `ForbidParenthesizedLhsInAssignments`. Every consumer maps the four
 `Severity` variants consistently (`REQ-3410`):
 
-| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`crates/vlied/src/command.rs`) | Plain / JSON label (`crates/vlied/src/output.rs`) | SARIF 2.1.0 level (`crates/vlied/src/output.rs`, `REQ-3228`) | GitHub Actions (`crates/vlied/src/output.rs`, `REQ-8857`) | GitLab Code Quality (`crates/vlied/src/output.rs`, `REQ-8857`) |
+| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`crates/app/vlied/src/command.rs`) | Plain / JSON label (`crates/app/vlied-output/src/output.rs`) | SARIF 2.1.0 level (`crates/app/vlied-output/src/output.rs`, `REQ-3228`) | GitHub Actions (`crates/app/vlied-output/src/output.rs`, `REQ-8857`) | GitLab Code Quality (`crates/app/vlied-output/src/output.rs`, `REQ-8857`) |
 | ------------- | -------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------- |
 | `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`)            | `error`                                           | `error`                                                      | `error`                                                   | `major`                                                        |
 | `Warning`     | `Warning` (2)                                      | Zero by default                                 | `warning`                                         | `warning`                                                    | `warning`                                                 | `minor`                                                        |
@@ -173,7 +173,7 @@ defaults to `Warning`, never `Error` (`REQ-9200`): `K03006`
 | `Hint`        | `Hint` (4)                                         | Zero by default                                 | `hint`                                            | `note`                                                       | `notice`                                                  | `info`                                                         |
 
 `DiagnosticKind::configurable_at`
-(`crates/vlie-common/src/diagnostics/meta/mod.rs`) keeps hard compiler
+(`crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs`) keeps hard compiler
 errors and `Category::Internal` diagnostics fixed so users cannot
 silence them (`REQ-3425`), judged at the file's level before
 configuration, so a feature-gated diagnostic is configurable where it is
@@ -187,7 +187,7 @@ advisories are configurable; setting `[lint].enabled = false` turns off
 ### Single-source descriptor table and catalog cards
 
 Every built-in diagnostic is defined once in the `diagnostics!` macro
-table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
+table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` (`REQ-3415`):
 
 - Each entry declares its `DiagnosticKind` variant, code string,
   mandatory compiler counterpart (`javac[...]`, `kotlinc[...]`, or
@@ -207,17 +207,17 @@ table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
   `enabled_by_default`, `mandatory_javac_warning`, `doclint_group`,
   `tag`, `javac_lint`, `javac_stage`, `suppression_names`, `params`,
   `category`, and `from_code`.
-- `crates/vlie-common/src/diagnostics/suppression_index.rs` builds a
+- `crates/base/vlie-diagnostics/src/diagnostics/suppression_index.rs` builds a
   static `LazyLock` reverse index (`SuppressionIndex`) from
   `DiagnosticKind::ALL` on first lookup so files without suppressions do
   no work.
-- `crates/vlie-common/src/diagnostics/meta/mod.rs` provides derived
+- `crates/base/vlie-diagnostics/src/diagnostics/meta/mod.rs` provides derived
   methods (`language`, `default_severity`, `level`,
   `kotlinc_extra_warning`, `kotlinc_experimental_checker`,
   `configurable`, `configurable_at`, `suppressed_by_lint_or_code`,
   `suppressed_by_kotlinc_or_code`, `suppressed_by_comment`,
   `suppressed_by_android_lint`, `suppressed_by_marker`).
-- Unit tests in `crates/vlie-common/src/diagnostics/tests.rs` enforce
+- Unit tests in `crates/base/vlie-diagnostics/src/diagnostics/tests.rs` enforce
   that every descriptor states every field with a non-empty,
   language-appropriate counterpart, code uniqueness, theme/language
   agreement, counterpart/theme-kind agreement (with `J33058`, `J33061`,
@@ -251,7 +251,7 @@ uniform contract:
   false-positive-prone approximations, and type-dependent checks do not
   ship as structural text approximations across typealiases and imports.
   The gold harness wires both the detected JDK runtime image and the
-  Kotlin standard library (`crates/vlie-gold/src/lib.rs`), making stdlib
+  Kotlin standard library (`tests/crates/vlie-gold/src/lib.rs`), making stdlib
   types available in gold tests (`REQ-0520`).
 - Duplicate same-language cards are collapsed to one canonical card with
   a cross-reference (`REQ-7754`); Java and Kotlin cards are never merged
@@ -293,13 +293,13 @@ for a property, a Java field, an enum entry and the implicit `it`
 - `Diagnostic::new` and `Diagnostic::with_args` enforce
   `!range.is_empty` via `debug_assert!` only (not in release builds,
   `REQ-3405`). `InferenceContext::expr_range`
-  (`crates/vlie-infer/src/context.rs`) intentionally returns an empty
+  (`crates/infer/vlie-infer-ctx/src/lib.rs`) intentionally returns an empty
   `TextRange::default` for synthetic or desugared expressions because
   callers rely on emptiness as a synthetic-expression detection signal.
   Every diagnostic emitter on expressions therefore resolves ranges
   through `InferenceContext::expr_diagnostic_range`, which checks in
   order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_site`
-  (`crates/vlie-hir/src/source_map.rs`, for precise per-construct
+  (`crates/frontend/vlie-hir-def/src/source_map.rs`, for precise per-construct
   overrides such as enhanced-`for` `next`, try-with-resources `close`,
   and the call or access inside a Kotlin safe call), and (3) a
   receiver/`LocalRef` walk (`Call.receiver`, `FieldAccess.receiver`, and

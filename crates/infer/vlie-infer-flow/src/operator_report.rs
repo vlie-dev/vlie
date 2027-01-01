@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What is reported at a Kotlin operator that calls no one function
+//! (`super::operator_selection`).
+
+use rowan::TextRange;
+use vlie_diagnostics::DiagnosticKind;
+use vlie_types::{InferTy, Type};
+
+use vlie_infer_ctx::context::InferenceContext;
+
+use vlie_infer_java_func::call::ReceiverCall;
+use crate::operator_selection::Selection;
+use vlie_infer_resolve::operator_selection::Inapplicable;
+use vlie_infer_solve::operator_selection::Miss;
+
+/// Where an operator that selects no one function is reported.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Reported {
+    /// The operator.
+    pub operator: TextRange,
+    /// What the operator lacks when nothing declares its function.
+    pub unresolved: TextRange,
+    /// The operator when its function lacks the `operator` modifier.
+    pub modifier: TextRange,
+}
+
+impl Reported {
+    /// Every report at `range`.
+    pub fn at(range: TextRange) -> Self {
+        Self {
+            operator: range,
+            unresolved: range,
+            modifier: range,
+        }
+    }
+}
+
+/// Report that `call` on a value of type `receiver` selects no one function,
+/// as `selection` says.
+///
+/// A receiver whose members aren't all known may have the function, a
+/// property of the name is an error of its own, and an argument whose type
+/// is in doubt may fit after all, so each leaves the operator unreported. So
+/// does one member that doesn't take the arguments, as for a named call.
+pub fn report<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: &InferTy<'db>,
+    selection: &Selection<'db>,
+    at: Reported,
+) {
+    // Code the source doesn't write has no range.
+    if at.operator.is_empty() {
+        return;
+    }
+    let receiver = vlie_infer_resolve::overload::arg_type(ctx, receiver);
+    let (kind, range) = match selection {
+        Selection::Unique(_) | Selection::Unknown => return,
+        Selection::Ambiguous => (DiagnosticKind::KOverloadResolutionAmbiguity, at.operator),
+        Selection::Absent(miss) => {
+            if !vlie_infer_solve::call::members_are_known(ctx, receiver)
+                || vlie_infer_kt_dispatch::receivers::member_property(
+                    ctx,
+                    receiver,
+                    call.method_name,
+                    vlie_def::FieldScope::InstanceOnly,
+                )
+                .is_some()
+            {
+                return;
+            }
+            match miss {
+                Miss::Receiver => {
+                    match vlie_infer_kt_conventions::call::receiver_miss::<Walk>(
+                        ctx,
+                        call.expr_id,
+                        call.method_name,
+                        receiver,
+                        vlie_infer_resolve::call::ReceiverAccess::Call,
+                    )
+                    .diagnostic()
+                    {
+                        kind @ DiagnosticKind::KUnresolvedReference => (kind, at.unresolved),
+                        kind => (kind, at.operator),
+                    }
+                }
+                _ if !vlie_infer_kt_conventions::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(ctx, call.args, call.arg_tys) => {
+                    return;
+                }
+                Miss::Invisible(function) => {
+                    vlie_infer_java_call::resolve::check_function_visible(ctx, function, at.operator);
+                    return;
+                }
+                Miss::NotOperator => (DiagnosticKind::KOperatorModifierRequired, at.modifier),
+                Miss::Arguments(Inapplicable::OneMember) => return,
+                Miss::Arguments(_) => (DiagnosticKind::KInapplicableCandidate, at.operator),
+            }
+        }
+    };
+    vlie_infer_kt_conventions::kotlin_call_diagnostics::report_kotlin_overload(ctx, kind, range, call.method_name);
+}
+
+/// Whether `selection`, of `call` on a value of type `receiver`, finds no
+/// function of the name at all, kotlinc's unresolved name.
+pub fn is_unresolved<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    selection: &Selection<'db>,
+) -> bool {
+    matches!(selection, Selection::Absent(Miss::Receiver))
+        && matches!(
+            vlie_infer_kt_conventions::call::receiver_miss::<Walk>(
+                ctx,
+                call.expr_id,
+                call.method_name,
+                receiver,
+                vlie_infer_resolve::call::ReceiverAccess::Call,
+            ),
+            vlie_infer_kt_dispatch::call::ReceiverMiss::Unresolved
+        )
+}

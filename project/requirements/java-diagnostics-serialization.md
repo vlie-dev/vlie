@@ -236,7 +236,7 @@ javac 25 reports
 - revised: 2026-12-31
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-analysis/src/semantic/java/serial.rs]
+- tests: [crates/analysis/vlie-analysis-java-decl/src/serial.rs]
 
 When javac's `serial` lint category is on and the first superclass of a
 serializable ordinary class that is not serializable, other than

@@ -15,34 +15,37 @@ can carry a compiler verdict and a source inside a Rust string can't.
   and a layer fixture in `tests/layers/<layer>/<lang>/`, where it
   renders only that layer's dump. Each layer crate runs its tree through
   the one `vlie-gold` entry point, with no source loader of its own.
-- Write a unit test only for incremental recomputation, concurrency or
-  cancellation, a property over generated input, a pure data structure
-  or algorithm, configuration, project-model or command-line parsing,
-  bytecode decoding, or an error path no source file can reach.
-- When a gold fixture covers what a unit test asserts on the same input,
-  delete the unit test in the commit that adds the fixture, and name in
-  the commit body each deleted test and the fixture that now carries its
-  assertion, because a test dropped with no named counterpart is
-  coverage lost where no reviewer can see it.
-- Introduce a trait only for an abstraction Vlie would define without
-  tests, and substitute nothing in a test that a fixture and a real
-  database can drive, because a seam that exists only for tests bends
-  the design and a mock tests the mock.
+- Write full, fast, isolated unit tests covering each crate's public
+  API, invariants, error paths, and port contracts using shared
+  substitutes from `tests/crates/vlie-test-mocks/`. Full unit-test
+  coverage is independent of gold fixtures (`REQ-9419`, `REQ-9420`):
+  never delete, omit, or convert a unit test solely because a gold
+  fixture exercises the same source input.
+- Introduce a port trait only at an outside-system boundary (disk,
+  network, child processes, clock, store, extension runtime, library
+  archive reader, or script host), keep shared substitutes in
+  `tests/crates/vlie-test-mocks/`, and verify both the mock and real
+  production adapter against shared contract tests.
 
-| Kind             | Location                                                    |
-| ---------------- | ----------------------------------------------------------- |
-| Gold fixture     | `tests/diagnostics/` or `tests/layers/` at the workspace    |
-| Unit test        | Inline `#[cfg(test)] mod tests` at the bottom of the source |
-| Integration test | A module of `tests/it/main.rs`, the one binary of a crate   |
-| Inline snapshot  | `expect_test` in the test that owns it                      |
+| Kind            | Location                                                                         |
+| --------------- | -------------------------------------------------------------------------------- |
+| Gold fixture    | `tests/diagnostics/` or `tests/layers/` at the workspace                         |
+| Unit test       | `tests/crates/<crate>-tests/` (legacy private inline tests remain until Stage 3) |
+| Multi-crate E2E | `tests/crates/vlie-testsuite/` and gold suites                                   |
+| Port substitute | `tests/crates/vlie-test-mocks/` with paired mock + real-adapter contract tests   |
+| Inline snapshot | `expect_test` in the test that owns it                                           |
 
-Keep no separate test files under `src/`.
-
-A new integration test file is `tests/it/<feature>.rs` with its `mod`
-line in `tests/it/main.rs`. A file stays a binary of its own, and says
-why in its comment, only when another test in its process would change
-its result: it reads process-wide counters, sets a process-wide hook or
-policy, has its own global allocator, or runs its own harness.
+Keep no `tests/` directories under `crates/` or at root `tests/it/`, and
+add no new inline tests inside `crates/*/src/`. All test crates, test
+support, mocks, gold harnesses, and meta suites live under
+`tests/crates/`. Do not add new multi-crate Rust integration test files;
+multi-crate integration belongs in `vlie-testsuite` and gold fixtures,
+while relocated legacy external tests in `tests/crates/<crate>-tests/`
+are converted to isolated public-API unit tests in each crate's Stage 3
+issue. A test file stays a binary of its own, and says why in its
+comment, only when another test in its process would change its result:
+it reads process-wide counters, sets a process-wide hook or policy, has
+its own global allocator, or runs its own harness.
 
 ## What a fixture states
 
@@ -138,15 +141,15 @@ covers yet.
 ## End-to-end scenarios
 
 A behavior that needs several surfaces on one daemon gets a scenario in
-`tests/it/daemon_e2e.rs`, written with the harness in
-`crates/vlie-testsuite` (`EndToEnd`). The harness writes a workspace,
-gives it a private runtime directory and so a `vlied` of its own, and
-starts the real `vlie` binary as a command, as a scripted language
-server client (`LspClient`) and as an MCP client (`McpClient`). Declare
-the `EndToEnd` before the clients it starts, so they end before it stops
-its daemon. Wait on a protocol message or an answer, never on a fixed
-sleep. The platform workflow runs these scenarios on macOS and Windows,
-and CI runs them on Linux.
+`tests/crates/vlie-tests/tests/it/daemon_e2e.rs`, written with the
+harness in `tests/crates/vlie-testsuite` (`EndToEnd`). The harness
+writes a workspace, gives it a private runtime directory and so a
+`vlied` of its own, and starts the real `vlie` binary as a command, as a
+scripted language server client (`LspClient`) and as an MCP client
+(`McpClient`). Declare the `EndToEnd` before the clients it starts, so
+they end before it stops its daemon. Wait on a protocol message or an
+answer, never on a fixed sleep. The platform workflow runs these
+scenarios on macOS and Windows, and CI runs them on Linux.
 
 ## Names
 
@@ -198,7 +201,7 @@ renumbered. A fixture-driven test uses the fixture's basename.
 
 ## Unit tests per crate
 
-A unit test checks one of the seven categories of `REQ-9420`, and a
+A unit test checks one of the eight categories of `REQ-9420`, and a
 crate lists the invariants those tests guard so a reader sees what the
 crate's unit tests cover and why each exists. The list lives in the
 crate, next to the code it describes, in a `# Testing` section of the
@@ -211,16 +214,17 @@ The section holds one table, with one row per invariant:
 | Name the property, not the function | The `REQ-9420` category | The governing `REQ-NNNN`, or `—` | The test path |
 
 - **Invariant:** the property the test keeps true, in one sentence.
-- **Category:** one of the seven `REQ-9420` categories: incremental
+- **Category:** one of the eight `REQ-9420` categories: incremental
   recomputation, concurrency or cancellation, a property over generated
   input, a pure data structure or algorithm, configuration,
-  project-model or command-line parsing, bytecode decoding, or an error
-  path that no source file can reach.
+  project-model or command-line parsing, bytecode decoding, a port
+  contract or isolated crate boundary using `vlie-test-mocks`, or an
+  error path that no source file can reach.
 - **Requirement:** the `REQ-NNNN` that governs the invariant, or `—`
   when none does.
 - **Test:** `module::tests::name` for a test in `src/`,
-  `tests/it/file.rs::name` for a test in a file of the crate,
-  `../../tests/it/file.rs::name` for a workspace integration test, or a
+  `tests/crates/<crate>-tests/tests/it/file.rs::name` (or shorthand
+  `tests/it/file.rs::name`) for a test in a companion test crate, or a
   gold tree such as `tests/layers/cst/` when a gold fixture guards the
   invariant.
 
@@ -246,14 +250,14 @@ same change.
 - The Java and Kotlin lexers each have a property test asserting that
   their token lengths sum to the input length over arbitrary ASCII
   input: `prop_lossless_with_error_any_ascii` in
-  `crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs`
+  `tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs`
   and `prop_kt_lossless_with_error_any_ascii` in
-  `crates/vlie-parser/tests/it/kotlin_lexer_errors.rs`. The parsers keep
-  every byte of any input in their tree
-  (`crates/vlie-parser/tests/it/parser_properties.rs`), and the
-  class-file reader never panics on arbitrary bytes
-  (`crates/vlie-stubs/tests/it/class_reader_properties.rs`); all of them
-  run on CI.
+  `tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs`. The
+  parsers keep every byte of any input in their tree
+  (`tests/crates/vlie-parser-tests/tests/it/parser_properties.rs`), and
+  the class-file reader never panics on arbitrary bytes
+  (`tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs`);
+  all of them run on CI.
 - The standalone workspace in `fuzz/` contains `java_parser`,
   `kotlin_parser`, `class_reader`, `kotlin_library` (the Kotlin metadata
   a library holds outside its classes), `archive_reader`,
@@ -267,7 +271,7 @@ same change.
   run with the pinned tools. Land each crash as a property test case or
   a gold fixture before fixing it (#83). A new target gets a matrix
   entry in `fuzz.yml` and seed inputs in
-  `crates/vlie-xtask/src/ci/fuzz.rs`, and runs its reader through
+  `crates/tools/vlie-xtask/src/ci/fuzz.rs`, and runs its reader through
   `vlie_fuzz::on_analysis_stack`. A new reader of input that Vlie didn't
   write gets a target, or a seeded property test in its own crate when
   the reader isn't public or a library does the reading.
@@ -312,8 +316,8 @@ same change.
   themes, because CI fetches that jar and sets the variable, and without
   it the harness takes whichever stdlib `KOTLIN_HOME`, `kotlinc` on
   `PATH` or a common install root holds
-  (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches
-  CI's only with the same jar.
+  (`crates/frontend/vlie-stubs/src/kotlin_stdlib.rs`). A local result
+  matches CI's only with the same jar.
 - Every test process gets a new empty `XDG_CONFIG_HOME` before `main`,
   whatever root its caller has, and removes it when it ends.
   `vlie-test-support` does this inside the process, so it also holds for
@@ -498,8 +502,8 @@ shows both.
    `--isolate` for inputs written to compile alone, so each gets its own
    project. The oracle maps compiler keys to Vlie codes from each
    descriptor's `counterpart` in
-   `crates/vlie-common/src/diagnostics/kind.rs`, so record a missing
-   pairing there; the report's `unmapped_keys` lists the keys no
+   `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, so record a
+   missing pairing there; the report's `unmapped_keys` lists the keys no
    descriptor names yet. Read public open-source compiler source only to
    understand behavior: Vlie never copies, ports, or translates `javac`
    or `kotlinc` code (see [CLEAN_ROOM.md](CLEAN_ROOM.md)).

@@ -74,8 +74,9 @@ Merge Queue runs every test on the synthetic merge commit, including
 applicable dependency, grammar, and editor checks. It skips the Rust
 jobs for a change that no Rust check reads. The required check is
 **CI**, and all of its jobs run on Linux. `ci.yml` selects what a change
-can affect, with the rules in `crates/vlie-xtask/src/verify/scope.rs`
-that `mise run verify` uses as well, and calls one workflow per area:
+can affect, with the rules in
+`crates/tools/vlie-xtask-verify/src/verify/scope.rs` that
+`mise run verify` uses as well, and calls one workflow per area:
 `policies.yml`, `code-checks.yml`, `build-and-test.yml`, `grammars.yml`,
 `editors.yml`, and `guide.yml`. `binaries.yml` builds `vlie`, `vlied`,
 and the tests once for each commit, and the other jobs download what
@@ -105,9 +106,10 @@ On `main`, the run then publishes its release builds as the pre-release
 `oracle`, `lsp-budgets`, `kotlin-probes`, `first-use`, `memory`, `fuzz`
 or `coverage`, or a missed budget, doesn't stop it: the text of the
 pre-release names what failed. Every other part has to pass.
-`crates/vlie-xtask/src/nightly/parts.rs` holds the list. A run in which
-any part fails is red. It opens the issue labeled `nightly-failure`, or
-comments on it, and the next run that passes closes it.
+`crates/tools/vlie-xtask/src/nightly/parts.rs` holds the list. A run in
+which any part fails is red. It opens the issue labeled
+`nightly-failure`, or comments on it, and the next run that passes
+closes it.
 
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
@@ -171,8 +173,8 @@ replace are outside the required CI verdict.
 A workflow is a graph of jobs. Put what a job does into a `mise` task,
 and anything that needs more than one command into `cargo xtask ci`,
 `nightly`, `release` or `pgo`, where a test can run it. The tests in
-`crates/vlie-xtask/tests/it/workflow_rules.rs` hold every workflow and
-local action to these rules:
+`tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs` hold every
+workflow and local action to these rules:
 
 - `.github/actions/setup-mise` installs each tool, at the version in a
   `mise.toml` and with the checksum in the `mise.lock` beside it. After
@@ -189,7 +191,7 @@ local action to these rules:
   reports, and 90 for the records of a release.
 - Only `main` saves caches, except the two that later jobs of the same
   run read. A new family of cache keys needs a quota in
-  `crates/vlie-xtask/src/ci/caches.rs`.
+  `crates/tools/vlie-xtask/src/ci/caches.rs`.
 - A workflow that can be started by hand limits its concurrent runs.
 - The name of a workflow starts with its group, such as `Test: ` or
   `Performance: `, because GitHub sorts the list by name. `CI` and
@@ -340,7 +342,7 @@ optimization on every platform, and `bolt` for the layout by BOLT of the
 Linux engines except x64 musl. With one of them, `measure` times the
 engine against the plain `dist` engine on the training projects. To turn
 a pass on for releases, change what `Passes::of_run` in
-`crates/vlie-xtask/src/release/passes.rs` gives a run that publishes.
+`crates/tools/vlie-xtask-release/src/release/passes.rs` gives a run that publishes.
 
 npm authenticates the publishing job by trusted publishing, with no
 stored token. An owner of the `coc-vlie` npm package sets this up once,

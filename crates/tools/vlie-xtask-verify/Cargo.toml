@@ -1,0 +1,27 @@
+[package]
+name = "vlie-xtask-verify"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Code generation and repository verification tasks for Vlie xtask"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-xtask-core = { path = "../vlie-xtask-core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+oneyaml = "1.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+tempfile = "3"
+toml = "1"
+ungrammar = "1.16"
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

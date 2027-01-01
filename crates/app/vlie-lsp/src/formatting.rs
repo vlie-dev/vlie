@@ -1,0 +1,258 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! LSP formatting handlers (`SPC-0340`, `SPC-0260`, `REQ-1425`, `REQ-9831`,
+//! `REQ-9859`, `REQ-9860`, `REQ-9972`).
+//!
+//! Full-document formatting, single- and multi-range formatting, on-type
+//! indentation, and save-time formatting (`textDocument/willSaveWaitUntil`)
+//! all delegate to protocol-agnostic `vlie-service` wrappers backed by
+//! `vlie-formatter` and never read or write any CLI format cache (`REQ-1425`).
+
+use std::path::{Path, PathBuf};
+
+use gen_lsp_types::{
+    DocumentFormattingRequest, DocumentOnTypeFormattingRequest, DocumentRangeFormattingRequest,
+    DocumentRangesFormattingRequest, FormattingOptions, Range, TextEdit, Uri,
+    WillSaveTextDocumentWaitUntilRequest,
+};
+use rowan::TextRange;
+use vlie_core::{IndentStyle, Language};
+use vlie_project::FormatOverrides;
+use vlie_service::formatting::{FormatOptions, ImportLayout};
+
+use crate::executor::on_document;
+use crate::router::Router;
+use crate::server::ServerState;
+use crate::structure::Text;
+
+pub use vlie_lsp_proto::format_configs::{WorkspaceFormats, import_layout};
+
+/// What a formatting request needs to resolve its document's settings.
+/// Building it reads nothing; [`FormatRequest::options`] reads the
+/// `.vlie.toml` and `.editorconfig` files and runs on the request's worker,
+/// so the main loop keeps taking notifications (`REQ-1305`).
+///
+/// The nearest `.vlie.toml` and `.editorconfig` of the file decide the
+/// layout, whichever workspace folder the file is in and whether indexing
+/// has finished, as for `vlie fmt`; `editor` (the request's `tabSize`,
+/// `insertSpaces`, and optional whitespace fields) fills what neither sets (`REQ-8872`).
+#[derive(Clone)]
+pub(crate) struct FormatRequest {
+    path: Option<PathBuf>,
+    language: Language,
+    editor: FormatOverrides,
+    configs: WorkspaceFormats,
+}
+
+impl FormatRequest {
+    pub(crate) fn new(state: &ServerState, uri: &Uri, editor: Option<&FormattingOptions>) -> Self {
+        let path = crate::uri::to_path(uri);
+        let language = path
+            .as_deref()
+            .and_then(Path::extension)
+            .and_then(|ext| ext.to_str())
+            .map_or(Language::Unknown, Language::from_extension);
+        let editor = editor.map_or_else(FormatOverrides::default, |options| FormatOverrides {
+            indent_style: Some(if options.insert_spaces {
+                IndentStyle::Spaces
+            } else {
+                IndentStyle::Tabs
+            }),
+            indent_width: u8::try_from(options.tab_size.clamp(1, 16)).ok(),
+            line_width: None,
+            trim_trailing_whitespace: options.trim_trailing_whitespace,
+            insert_final_newline: options.insert_final_newline,
+            trim_final_newlines: options.trim_final_newlines,
+            ..FormatOverrides::default()
+        });
+        Self {
+            path,
+            language,
+            editor,
+            configs: state.format_configs.clone(),
+        }
+    }
+
+    /// The formatter options. A malformed configuration is logged and its
+    /// settings are ignored, so the editor keeps formatting until it is
+    /// fixed.
+    pub(crate) fn options(&self) -> FormatOptions {
+        let Some(path) = &self.path else {
+            return FormatOptions::default();
+        };
+        let path = vlie_project::normalize_path(path);
+        let section = self.configs.section_for(&path).unwrap_or_default();
+        let settings = section.resolve(self.language, &path, self.editor);
+        FormatOptions {
+            trim_trailing_whitespace: settings.trim_trailing_whitespace,
+            insert_final_newline: settings.insert_final_newline,
+            trim_final_newlines: settings.trim_final_newlines,
+            ..FormatOptions::new(
+                settings.indent_style,
+                settings.indent_width,
+                settings.line_width,
+            )
+            .with_imports(
+                ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
+                    settings.on_demand_threshold,
+                    settings.static_on_demand_threshold,
+                ),
+            )
+        }
+    }
+}
+
+/// Converts an LSP [`Range`] into a UTF-8 byte [`TextRange`] using the
+/// negotiated position encoding.
+fn byte_range(text: &Text, range: Range) -> TextRange {
+    let start = text.offset(range.start);
+    let end = text.offset(range.end).max(start);
+    TextRange::new(start, end)
+}
+
+/// Register the formatting handlers.
+pub fn register(router: &mut Router<ServerState>) {
+    router.request::<DocumentFormattingRequest, _>(|state, params| {
+        let uri = params.text_document.uri;
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
+        on_document::<DocumentFormattingRequest, _, _>(
+            state,
+            &uri,
+            None,
+            move |db, document, text| {
+                // Library documents are read-only.
+                document.workspace()?;
+                let options = request.options();
+                let edit = vlie_service::format(db, &document.syntax(), &options);
+                Some(
+                    edit.map(|edit| TextEdit {
+                        range: text.range(edit.range),
+                        new_text: edit.new_text,
+                    })
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+                )
+            },
+        )
+    });
+
+    router.request::<DocumentRangeFormattingRequest, _>(|state, params| {
+        let uri = params.text_document.uri;
+        let range = params.range;
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
+        on_document::<DocumentRangeFormattingRequest, _, _>(
+            state,
+            &uri,
+            None,
+            move |db, document, text| {
+                document.workspace()?;
+                let options = request.options();
+                let target = byte_range(text, range);
+                let edit = vlie_service::format_range(db, &document.syntax(), target, &options);
+                Some(
+                    edit.map(|edit| TextEdit {
+                        range: text.range(edit.range),
+                        new_text: edit.new_text,
+                    })
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+                )
+            },
+        )
+    });
+
+    router.request::<DocumentRangesFormattingRequest, _>(|state, params| {
+        let uri = params.text_document.uri;
+        let ranges = params.ranges;
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
+        on_document::<DocumentRangesFormattingRequest, _, _>(
+            state,
+            &uri,
+            None,
+            move |db, document, text| {
+                document.workspace()?;
+                let options = request.options();
+                let targets: Vec<_> = ranges
+                    .iter()
+                    .map(|&range| byte_range(text, range))
+                    .collect();
+                let edits = vlie_service::formatting::format_ranges(
+                    db,
+                    &document.syntax(),
+                    &targets,
+                    &options,
+                )
+                .into_iter()
+                .map(|edit| TextEdit {
+                    range: text.range(edit.range),
+                    new_text: edit.new_text,
+                })
+                .collect();
+                Some(edits)
+            },
+        )
+    });
+
+    router.request::<DocumentOnTypeFormattingRequest, _>(|state, params| {
+        let uri = params.text_document.uri;
+        let position = params.position;
+        let typed = params.ch;
+        let request = FormatRequest::new(state, &uri, Some(&params.options));
+        on_document::<DocumentOnTypeFormattingRequest, _, _>(
+            state,
+            &uri,
+            None,
+            move |db, document, text| {
+                // A library document is read-only, so typing in it edits
+                // nothing.
+                document.workspace()?;
+                let options = request.options();
+                let edit = vlie_service::on_type::indent_edit(
+                    db,
+                    &document.syntax(),
+                    text.offset(position),
+                    &typed,
+                    &options,
+                );
+                Some(
+                    edit.map(|(range, new_text)| TextEdit {
+                        range: text.range(range),
+                        new_text,
+                    })
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+                )
+            },
+        )
+    });
+
+    router.request::<WillSaveTextDocumentWaitUntilRequest, _>(|state, params| {
+        let enabled = state.settings.format_on_save;
+        let uri = params.text_document.uri;
+        let request = FormatRequest::new(state, &uri, None);
+        let pending = enabled.then(|| {
+            on_document::<WillSaveTextDocumentWaitUntilRequest, _, _>(
+                state,
+                &uri,
+                None,
+                move |db, document, text| {
+                    document.workspace()?;
+                    let options = request.options();
+                    let edit = vlie_service::format(db, &document.syntax(), &options)?;
+                    Some(vec![TextEdit {
+                        range: text.range(edit.range),
+                        new_text: edit.new_text,
+                    }])
+                },
+            )
+        });
+        async move {
+            match pending {
+                Some(fut) => fut.await,
+                None => Ok(None),
+            }
+        }
+    });
+}
+

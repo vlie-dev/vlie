@@ -12,9 +12,9 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/formatting.rs,
-  crates/vlie-formatter/tests/it/printer.rs,
-  crates/vlie-formatter/tests/it/properties.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/properties.rs]
 
 Formatting MUST be idempotent: `format(format(x))` equals `format(x)`
 for every input.
@@ -25,11 +25,11 @@ for every input.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/src/comments.rs,
-  crates/vlie-formatter/tests/it/formatting.rs,
-  crates/vlie-formatter/tests/it/printer.rs,
-  crates/vlie-formatter/tests/it/properties.rs,
-  crates/vlie-formatter/tests/it/range.rs]
+- tests: [crates/syntax/vlie-formatter/src/comments.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/range.rs]
 
 The formatter MUST NOT drop or reorder a comment, including when range
 formatting moves punctuation before a trailing comment.
@@ -40,11 +40,11 @@ formatting moves punctuation before a trailing comment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/src/comments.rs,
-  crates/vlie-formatter/tests/it/formatting.rs,
-  crates/vlie-formatter/tests/it/properties.rs,
-  crates/vlie-formatter/tests/it/range.rs,
-  crates/vlie-formatter/tests/it/splice.rs]
+- tests: [crates/syntax/vlie-formatter/src/comments.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/properties.rs,
+  tests/crates/vlie-formatter-tests/tests/it/range.rs,
+  tests/crates/vlie-formatter-tests/tests/it/splice.rs]
 
 The formatter MUST reproduce the text of every `ERROR` node region
 verbatim.
@@ -55,9 +55,9 @@ verbatim.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/formatting.rs,
-  crates/vlie-formatter/tests/it/range.rs,
-  crates/vlie-service/src/formatting.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/range.rs,
+  crates/ide/vlie-ide-edit/src/formatting.rs]
 
 Range formatting MUST NOT return edits outside the requested syntactic
 container unless expanding the range keeps a comment attached.
@@ -68,7 +68,7 @@ container unless expanding the range keeps a comment attached.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-lsp/tests/it/session.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The LSP server MUST NOT use the CLI format cache.
 
@@ -78,7 +78,7 @@ The LSP server MUST NOT use the CLI format cache.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/format.rs]
+- tests: [crates/tools/vlie-bench/src/bench/format.rs]
 
 The formatter SHOULD format one file in under 100 ms.
 
@@ -98,8 +98,8 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlied/src/fmt.rs, tests/it/smoke.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  crates/app/vlied-engine/src/fmt.rs, tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie fmt` MUST offer a `--check` mode and a `--diff` mode.
 
@@ -109,10 +109,10 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/src/comments.rs,
-  crates/vlie-formatter/tests/it/formatting.rs,
-  crates/vlie-formatter/tests/it/printer.rs,
-  crates/vlie-formatter/tests/it/properties.rs]
+- tests: [crates/syntax/vlie-formatter/src/comments.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/properties.rs]
 
 The formatter MUST preserve every comment, attaching each as a leading,
 trailing, or dangling comment of its nearest meaningful node. Dangling
@@ -126,8 +126,8 @@ separator moves before a trailing comment.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/range.rs,
-  crates/vlie-service/src/formatting.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/range.rs,
+  crates/ide/vlie-ide-edit/src/formatting.rs]
 
 When asked to format a range, the formatter MUST expand the range to the
 enclosing statement boundaries and return edits only for the expanded
@@ -139,8 +139,8 @@ range.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/printer.rs,
-  crates/vlie-formatter/tests/it/formatting.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs]
 
 When a group's flat width exceeds the remaining line width, the printer
 MUST print the group in break mode.
@@ -151,9 +151,9 @@ MUST print the group in break mode.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/formatting.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-project/src/format/tests.rs, crates/vlied/src/fmt.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/workspace/vlie-project-model/src/format/tests.rs, crates/app/vlied-engine/src/fmt.rs]
 
 The formatter MUST read an indent style (tabs or spaces), an indent
 width defaulting to 4, and a line width defaulting to 120 from the
@@ -189,7 +189,7 @@ configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/formatting.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs]
 
 When a chained call does not fit on one line, the Java and Kotlin
 formatters MUST break before each `.`.
@@ -241,7 +241,7 @@ entry as stale.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/smoke.rs]
+- tests: [tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie fmt --no-cache` MUST bypass the format cache.
 
@@ -251,8 +251,8 @@ entry as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/it/printer.rs,
-  crates/vlie-formatter/tests/it/formatting.rs]
+- tests: [tests/crates/vlie-formatter-tests/tests/it/printer.rs,
+  tests/crates/vlie-formatter-tests/tests/it/formatting.rs]
 
 For a best-fitting element, the printer MUST try the variants from most
 flat to least flat and print the first one that fits, counting queued

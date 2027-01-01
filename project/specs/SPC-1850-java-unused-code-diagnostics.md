@@ -12,9 +12,9 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 
 | Field                         | Value                                                                                                                                                                                                                                                                             |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                                    |
+| Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/base/vlie-diagnostics/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                                    |
 | Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `15` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `17` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `11` gold fixtures)                                                                                                     |
-| Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`) for `J50001`; `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`) for `J50002` and `J50003`; quick-fix and source-action consumers in `vlie-service` (`crates/vlie-service/src/fixes.rs`) |
+| Emitting crates               | `vlie-analysis-java-meta` (`unused_imports.rs`) for `J50001`; `vlie-cfg-core` (`liveness.rs`) and `vlie-cfg` (`unused_locals.rs`) for `J50002` and `J50003`; quick-fix and source-action consumers in `vlie-ide-refactor` (`fixes.rs`) |
 
 ## Scope
 
@@ -34,7 +34,7 @@ contract lives in `SPC-1000`, and configurable lint mechanics live in
 - `Category::UnusedCode` maps to theme number `50`, kebab-case slug
   `unused-code`, directory name `50-unused-code`, and
   `ThemeKind::Advisory` in
-  `crates/vlie-common/src/diagnostics/category.rs`.
+  `crates/base/vlie-diagnostics/src/diagnostics/category.rs`.
 - A user disables or re-levels the whole theme in `.vlie.toml` under
   `[lint.categories]` using its kebab-case slug `unused-code`
   (`SPC-0770`).
@@ -86,7 +86,7 @@ Every diagnostic in theme `50` is an advisory (`ThemeKind::Advisory`,
   `J03001 UnresolvedImport` already reports them and removing them would
   hide the error.
 - **Emission**: Semantic analysis check `UnusedImportCheck`
-  (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`),
+  (`crates/analysis/vlie-analysis-java-meta/src/unused_imports.rs`),
   registered in `vlie_analysis::semantic_diagnostics`, runs at
   `SOURCE_FILE` when enabled. One token walk removes used names from the
   resolved candidates. Only unused declarations need formatted paths and
@@ -140,7 +140,7 @@ cleanly. A local is a candidate when all of these hold:
   iterator is a synthetic binding no name resolves to, so a source local
   named `$iter` is a local like any other.
 - **Emission**: `unused_locals::collect` in
-  `crates/vlie-cfg/src/unused_locals.rs`, called from
+  `crates/analysis/vlie-cfg/src/unused_locals.rs`, called from
   `flow_diagnostics`, gated on
   `vlie_salsa::check_enabled(DiagnosticKind::UnusedLocalVariable)`.
 - **Level and metadata**: `Warning`
@@ -168,7 +168,7 @@ cleanly. A local is a candidate when all of these hold:
   `finally` block lowered once per exit reports its write only when
   every copy leaves it unread.
 - **Emission**: `unused_locals::collect` in
-  `crates/vlie-cfg/src/unused_locals.rs`, called from
+  `crates/analysis/vlie-cfg/src/unused_locals.rs`, called from
   `flow_diagnostics`, gated on
   `vlie_salsa::check_enabled(DiagnosticKind::DeadStore)`.
 - **Level and metadata**: `Warning`, off by default, configurable,

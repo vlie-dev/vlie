@@ -1,0 +1,49 @@
+[package]
+name = "vlied-output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "CLI diagnostic formatters, streams, project setup, doctor, and output helpers for vlied"
+
+[package.metadata.vlie]
+test-tools = ["jdk"]
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-workspace-ext = { path = "../../workspace/vlie-workspace-ext" }
+anstream = "1"
+clap = { version = "4", features = ["derive"] }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+similar = "3"
+thiserror = "2"
+toml = "1"
+tracing = { workspace = true }
+vlie = { path = "../../.." }
+vlie-config = { path = "../../base/vlie-config" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-lsp-proto = { path = "../vlie-lsp-proto" }
+vlie-parser = { path = "../../syntax/vlie-parser" }
+vlie-project = { path = "../../workspace/vlie-project" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-service = { path = "../../ide/vlie-service" }
+vlie-store = { path = "../../base/vlie-store" }
+vlie-stubs = { path = "../../frontend/vlie-stubs" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-workspace = { path = "../../workspace/vlie-workspace" }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

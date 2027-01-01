@@ -115,7 +115,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/app/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/check.rs`, `src/diagnostics.rs`, `src/load.rs`, `src/load/config.rs`, `src/waves.rs`, `src/watch.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/fix_cli.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-runtime` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `bootstrap/`, `write.rs`), `vlie-lsp-runtime` (`server.rs`), `vlie-lsp-proto` (`lifecycle.rs`), `.github/workflows/release-prepare.yml`, `.github/workflows/release-package.yml`, and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -134,7 +134,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -142,14 +142,14 @@ Vlie is two binaries (`REQ-6222`). `vlie`, the root package, is a thin
 client that links no engine crate: its workspace dependencies are
 `vlie-ipc`, its channel to the daemon, and `vlie-config`, its shared
 user configuration. On Windows it declares the `kernel32` functions it
-calls itself (`src/handoff/console.rs`). `vlied`, in `crates/vlied`, is
+calls itself (`src/handoff/console.rs`). `vlied`, in `crates/app/vlied`, is
 the engine and links every analysis crate; it depends on the root
 package's library for the command line the two share (`src/cli.rs`), so
 both parse one surface, report usage errors in one form and take one
 color decision. No `vlie-cli` crate exists. An installation is the pair,
 side by side in one directory, built from one build. Engine startup and
-process exit live in `crates/vlied/src/main.rs`; parsed command dispatch
-lives in `crates/vlied/src/command.rs` and serves standalone runs and
+process exit live in `crates/app/vlied/src/main.rs`; parsed command dispatch
+lives in `crates/app/vlied/src/command.rs` and serves standalone runs and
 compatible in-process daemon calls.
 
 ### The client
@@ -259,13 +259,13 @@ allocation counter (`CountingAlloc`) as its global allocator, resets
 `SIGPIPE` to `SIG_DFL` on Unix so piping output into tools such as
 `head` terminates cleanly, parses and validates the command line,
 installs its process-wide logging subscriber, and emits any
-`vlie_common::depth::stack_size_warning` as a warning event regardless
+`vlie_diagnostics::depth::stack_size_warning` as a warning event regardless
 of the log filter. It runs work on a dedicated worker thread sized by
-`vlie_common::depth::stack_size` (`REQ-9954`) whose `run_command` return
+`vlie_runtime::depth::stack_size` (`REQ-9954`) whose `run_command` return
 value supplies the process exit code to `fn main`. A result that can't
 be written to stdout is reported on stderr and exits `2`; a status line
 that can't be written to stderr is dropped
-(`crates/vlied/src/streams.rs`). Configuration loading, file discovery,
+(`crates/app/vlied-output/src/streams.rs`). Configuration loading, file discovery,
 and output formatting run in pure Rust without starting a JVM
 (`REQ-3201`).
 
@@ -468,7 +468,7 @@ Global options on `Cli` are accepted before or after any subcommand
 | Option                  | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--log-format <FORMAT>` | —     | `human` | Select stderr log records: `human` or line-delimited `json` with level, target, fields, and span context. Command payloads and client trace retain their formats.                                                                                                                                                                                                                                                                                                |
-| `--format <FORMAT>`     | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, `agent`, `github`, or `gitlab` (`OutputFormat` in `src/cli.rs`, rendered by `crates/vlied/src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                                                                                |
+| `--format <FORMAT>`     | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, `agent`, `github`, or `gitlab` (`OutputFormat` in `src/cli.rs`, rendered by `crates/app/vlied-output/src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                                                                                |
 | `--config <PATH>`       |       | auto    | Explicit configuration path for `vlie check`, `vlie fmt`, `vlie fix`, and `vlie refactor`; when omitted, `check` searches upward from `--project <DIR>` and `fmt` from each target directory, then both fall back to the user configuration.                                                                                                                                                                                                                     |
 | `--color <COLOR>`       |       | `auto`  | Color decision for every command: `auto` colors when stdout is a terminal, `always` forces color, `never` forbids it. A non-empty `NO_COLOR` acts as `never` under `auto`. Decided in `src/cli.rs` from `vlie::terminal::TerminalState`, once in each of the two processes and alike (the daemon tells its worker whether the client's stdout is a terminal), before clap renders anything, so help and command output share one decision, which is passed down. |
 | `--quiet`               | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Also suppresses release notices. Conflicts with `-v`. The line that counts what `--limit` left out stays.                                                                                                                                                            |
@@ -537,7 +537,7 @@ terminals.
 | `VLIE_LOG` / `RUST_LOG`         | Every subcommand                                                                       | `tracing` filter directive for stderr and LSP client trace. `VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable, with one notice on invalid input. `--verbose` raises the default level to at least `info` and preserves explicit target directives. The daemon uses these when its effective `log_level` is unset (`SPC-0770`).                                                                                                                       |
 | `VLIE_STORE`                    | `check`                                                                                | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>`).                                                                                                                                                                                                                                                                                                                                             |
 | `VLIE_STORE`                    | `bench workspace`                                                                      | The benchmark requires the workspace store and exits `2` when `VLIE_STORE=0`.                                                                                                                                                                                                                                                                                                                                                                                              |
-| `VLIE_PHASES`                   | `check`, `lsp`                                                                         | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                                                                               |
+| `VLIE_PHASES`                   | `check`, `lsp`                                                                         | When set, enables phase-span timing (`vlie_core::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                                                                               |
 | `VLIE_TIMINGS`                  | `check`                                                                                | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there. File creation, write and flush failures are reported on stderr.                                                                                                                                                                                                                                                          |
 | `VLIE_MEMORY`                   | `check`                                                                                | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                                                                 |
 | `VLIE_ALLOC_STATS`              | `check`                                                                                | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                                                                                |
@@ -755,7 +755,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   warnings it stands for. One line goes to stderr, `--quiet` included:
   `Found 3 error(s), 40 warning(s), 0 information and 2 hint(s) before --min-severity and --limit.`
 
-#### Batch check execution (`run_check_scoped` in `crates/vlied/src/check.rs`)
+#### Batch check execution (`run_check_scoped` in `crates/app/vlied-engine/src/check.rs`)
 
 Library events go to the common stderr log, including warnings during
 workspace bootstrap. Driver errors and requested phase records retain
@@ -811,7 +811,7 @@ their plain output independently of the environment filter.
    `ClasspathWarning` it returns, an unreadable toolchain JDK or a
    dependency archive left off the classpath such as
    `JAR not found: <path>`, delivering it immediately to the caller's
-   warning sink so `crates/vlied/src/command.rs` prints
+   warning sink so `crates/app/vlied/src/command.rs` prints
    `warning: <message>` on stderr even if `.vlie.toml` subsequently
    fails to load, and retaining it in `CheckOutcome::warnings`, apart
    from the diagnostics on stdout). A finite check with an incomplete
@@ -834,7 +834,7 @@ their plain output independently of the environment filter.
    starts prefetching classpath archive indexes on a dedicated I/O pool,
    warms workspace-wide queries (`module_graph`, `workspace_type_index`,
    `classpath_module_names`), and runs `db.gc_sweep`.
-3. **Target selection (`crates/vlied/src/scope.rs`):**
+3. **Target selection (`crates/app/vlied-engine/src/scope.rs`):**
 
 - With `--all` (or `--base <REF>` with no narrower scope): selects files
   whose module belongs to `.vlie/project.json`'s `working_set` (all
@@ -951,7 +951,7 @@ reported severity, merge compilation views, and report compilation
 findings. LSP uses the same reporting functions for editor diagnostics
 (`SPC-0240`).
 
-#### Watch mode (`run_check_watch` in `crates/vlied/src/watch.rs`)
+#### Watch mode (`run_check_watch` in `crates/app/vlied-engine/src/watch.rs`)
 
 `vlie check --watch` loads the workspace, classpath, and diagnostics
 configuration as `vlie check` does, then runs an initial check for the
@@ -1306,7 +1306,7 @@ warnings and errors, and exits `0` when the caller can go on.
 `vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`,
 `SPC-0770`) and prints `Created .vlie.toml` on stdout, nothing under
 `--quiet`. The file is the checked-in template
-`crates/vlied/src/init_template.toml`: every workspace table `SPC-0770`
+`crates/app/vlied-output/src/init_template.toml`: every workspace table `SPC-0770`
 documents, and every key of it with a default, appears commented out at
 that default (a line beginning `# `; notes begin `## `), including the
 empty `[lint.groups]`, `[lint.categories]`, and `[lint.rules]` tables.
@@ -1315,7 +1315,7 @@ appear only in a note. Removing the `# ` from every such line sets each
 default explicitly. A unit test parses that uncommented template with
 `vlie_project::config::parse` and compares each table, including
 `[format]`, `[format.java]` and `[format.kotlin]` separately, with
-`FormatSettings::default()` and the `vlie_common::config_defaults`
+`FormatSettings::default()` and the `vlie_core::config_defaults`
 constants the resolvers apply, so a changed default or an added key
 fails it. The test also checks that the template omits the user-only
 `[daemon]` table.
@@ -1934,8 +1934,8 @@ is attached, the query reads its overlays by default, or saved text with
 `--disk`, and reports the text source of diverging files on stderr.
 
 `vlie bench workspace <PROJECT_DIR> [--runs <N>] [--sample <N>]` is a
-hidden subcommand (`crates/vlied/src/bench.rs`, private module of
-`crates/vlied/src/main.rs`) that re-executes `vlied --oneshot` in fresh
+hidden subcommand (`crates/app/vlied/src/bench.rs`, private module of
+`crates/app/vlied/src/main.rs`) that re-executes `vlied --oneshot` in fresh
 child processes (`--child timings|retained`) to measure cold and warm
 time to `FullyParsed`, peak and closed-file RSS, single-body edit
 re-analysis latency, and per-query retained memory (when built with
@@ -1997,7 +1997,7 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 panic hook that chains the default hook, which prints the panic message,
 and then exits `2` on a panic in any thread of every command but
 `vlie lsp`, unless the panicking thread is inside an isolation boundary
-(`vlie_common::isolation::catch`). The stage and unit boundaries of the
+(`vlie_core::isolation::catch`). The stage and unit boundaries of the
 analysis driver, which surface recovered panics in partial diagnostic
 reports (`REQ-9888`), and the per-provider boundary of fix offers
 (`REQ-1460`) are such boundaries, so the panics they catch keep the run

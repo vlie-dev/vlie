@@ -15,10 +15,10 @@ states:
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Declared codes (`kind.rs`) | **360** total (**337** `Error`, **22** `Warning`, **1** `Information`, **0** `Hint`): 356 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), 1 in advisory theme `50` (`K50001`), and 2 in internal band `90` (`K90001`, `K90002`) |
 | Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory themes `46` (`K46001`) and `50` (`K50001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `51`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                                        |
-| Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                                                                  |
+| Emitting crates            | `vlie-diagnostics` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                                                                  |
 
 All 360 Kotlin descriptors are declared in `diagnostics!` in
-`crates/vlie-common/src/diagnostics/kind.rs`. All 356 compiler-rule
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. All 356 compiler-rule
 descriptors carry `Counterpart::Kotlinc`, and 4 carry
 `Counterpart::VlieOnly` (`K46001`, `K50001`, `K90001`, `K90002`). One
 descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated`
@@ -40,9 +40,9 @@ diagnostic cards. The shared code scheme and descriptor contract live in
   languages (`SPC-0780`).
 - Each Kotlin theme specification is the source of truth for its theme's
   codes. Each built-in code is declared once in the `diagnostics!` table
-  in `crates/vlie-common/src/diagnostics/kind.rs`, and each numbered
+  in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, and each numbered
   theme is declared once in the `themes!` table in
-  `crates/vlie-common/src/diagnostics/category.rs`.
+  `crates/base/vlie-diagnostics/src/diagnostics/category.rs`.
 - Themes `25` (`modules`), `28` (`documentation-comment-syntax`), `31`
   (`serialization-rules`), `33` (`compilation`), `49`
   (`exception-handling`), `62` (`discouraged-constructs`), `74`
@@ -756,7 +756,7 @@ compatibility, six inference, and three nullability lines.
   infinity or zero and representable subnormals (`SPC-1510`).
 - **Defined-but-unemitted descriptor**: `K06005`
   (`KResolutionToClassifier`) is declared in
-  `crates/vlie-common/src/diagnostics/kind.rs`, while a bare classifier
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`, while a bare classifier
   in value position reports `K06009` (`SPC-1570`).
 - **Pending-marker non-code entries**: Five pending-marker entries in
   child theme specifications carry no finalized code because each is
@@ -770,6 +770,6 @@ compatibility, six inference, and three nullability lines.
 - An analysis panic in a Kotlin unit is isolated as `K90001`
   (`KInternalError`), constraint incorporation that does not settle in
   `vlie-infer` emits `K90001` once per invocation (`SPC-0570`), and
-  nesting beyond `vlie_common::depth::MAX_DEPTH` emits `K90002`
+  nesting beyond `vlie_runtime::depth::MAX_DEPTH` emits `K90002`
   (`KInternalLimit`) while preserving other diagnostics in the file
   (`SPC-0230`).

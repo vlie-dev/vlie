@@ -1,0 +1,37 @@
+[package]
+name = "vlie-salsa-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-salsa"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+dashmap = "6"
+parking_lot = { workspace = true }
+proc-macro2 = "1"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+smol_str = { workspace = true }
+tempfile = "3"
+toml = "1"
+tracing = { workspace = true }
+vlie-compiler-options = { path = "../../../crates/base/vlie-compiler-options" }
+vlie-core = { path = "../../../crates/base/vlie-core", features = ["serde"] }
+vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics", features = ["serde"] }
+vlie-ext-abi = { path = "../../../crates/ext/vlie-ext-abi" }
+vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
+vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

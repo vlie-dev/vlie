@@ -18,7 +18,7 @@ states:
 | Reserved codes    | `0`                                                                                                            |
 | Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                               |
 | Gold fixtures     | One per condition under [Conditions](#conditions)                                                              |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/when.rs`); `vlie-cfg` (`kotlin_flow.rs`, `K22006` for a `when` with a subject) |
+| Emitting crates   | `vlie-syntax-check-kotlin` (`when.rs`); `vlie-cfg` (`kotlin_flow.rs`, `K22006` for a `when` with a subject) |
 
 ## Scope
 
@@ -32,13 +32,13 @@ invalid guard or comma-separated condition combinations. Six error codes
 ## Boundary
 
 - The checks in this theme run in syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`), registered as a
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`), registered as a
   `kind_scoped_check` on `KT_WHEN_EXPR`, except `K22006` for a `when`
   with a subject, which needs the subject's type and runs in flow
-  analysis (`crates/vlie-cfg/src/kotlin_flow.rs`).
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`).
 - `K22004` and a subjectless `K22006` report a `when` whose value is
   used, as `is_used_as_expression`
-  (`crates/vlie-parser/src/analysis/kotlin/mod.rs`) decides. A branch of
+  (`crates/syntax/vlie-syntax-check-kotlin/src/lib.rs`) decides. A branch of
   an `if`, `when` or `try`, and the last statement of such a branch's
   block, is used when the whole construct is; the branches of an `if`
   without `else` are not. Annotations and labels are transparent. The
@@ -56,7 +56,7 @@ invalid guard or comma-separated condition combinations. Six error codes
 
 Every implemented code in this theme has default severity `Error`, no
 lint category, and `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                            | Level | Lint | Counterpart (`kind.rs`)                                                                                                        | Stage                          |
 | -------- | ---------------------------------- | ----- | ---- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
@@ -74,7 +74,7 @@ lint category, and `Counterpart::Kotlinc` in
   with a direct `KT_ELSE_KW` token and no guard) after the first. An
   `else if condition` entry is an ordinary branch. (REQ-6652)
 - **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on each
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on each
   extra `else` `KT_WHEN_ENTRY`.
 - **Message template**:
   `"A 'when' can have at most one 'else' branch. Remove the extra 'else'."`
@@ -86,7 +86,7 @@ lint category, and `Counterpart::Kotlinc` in
   of a `KT_WHEN_EXPR` and flags any `else` entry without a guard that is
   followed by at least one subsequent entry. (REQ-6653)
 - **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on the
   misplaced `else` `KT_WHEN_ENTRY`.
 - **Message template**:
   `"An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it."`
@@ -98,7 +98,7 @@ lint category, and `Counterpart::Kotlinc` in
   no `KT_WHEN_ENTRY` children and whose value is used. An empty `when`
   statement is not flagged by this code. (REQ-6654)
 - **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on the
   `KT_WHEN_EXPR`.
 - **Message template**:
   `"Add at least one branch, or an 'else' branch, to this 'when'."`
@@ -116,7 +116,7 @@ lint category, and `Counterpart::Kotlinc` in
   one (SPC-0180). `K02025` reports a destructuring declaration with no
   initializer at every release.
 - **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on the
   part that is not allowed: the `var` keyword, the
   `KT_DESTRUCTURING_DECL`, the delegate, or the `val` keyword of a
   variable with no initializer. The first of them in that order reports.
@@ -244,7 +244,7 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
   `(subjectless && (has_guard || has_comma)) || (has_comma && has_guard)`.
   (REQ-6657)
 - **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on each
+  (`crates/syntax/vlie-syntax-check-kotlin/src/when.rs`); anchored on each
   offending `KT_WHEN_ENTRY`.
 - **Message template**:
   `"This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one."`
@@ -329,7 +329,7 @@ fixtures under `tests/diagnostics/kotlin/22-exhaustiveness/`
 - `K22004`: HIR lowers an empty `when` to `Expr::Match` with zero arms
   (using a `Literal(true)` scrutinee sentinel when subjectless) rather
   than `Expr::Missing`, and `schedule_match` in
-  `crates/vlie-infer/src/walk/flow.rs` types a zero-arm match as
+  `crates/infer/vlie-infer-flow/src/flow.rs` types a zero-arm match as
   `Never`.
 - `K22005`: HIR lowers destructured bindings as `Stmt::Let` statements
   in a synthetic `Expr::Block` preceding the `Expr::Match` and uses a

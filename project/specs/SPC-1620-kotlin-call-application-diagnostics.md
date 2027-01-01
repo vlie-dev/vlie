@@ -28,7 +28,7 @@ states:
   all actively emitted, all with `Counterpart::Kotlinc`, with gold
   fixtures under `tests/diagnostics/kotlin/11-call-application/`.
 - **Emitting crates:**
-- `vlie-infer` (`walk/call.rs`, `walk/kotlin_call/diagnostics.rs`):
+- `vlie-infer-java-call` (`call.rs`), `vlie-infer-kt-conventions` (`kotlin_call_diagnostics.rs`):
   `K11001`–`K11009`, `K11011`.
 - `vlie-cfg` (`kotlin_flow.rs`): `K11010`.
 
@@ -115,7 +115,7 @@ emitted.
 severity `Warning` (`REQ-9200`, configurable and gated by
 `vlie_salsa::check_enabled`, `REQ-3915`). Every descriptor in this theme
 carries `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`. None of `K11001`–`K11011`
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. None of `K11001`–`K11011`
 offers a quick fix, because choosing a different overload, supplying or
 removing an argument, correcting a parameter label, removing a spread,
 moving a trailing lambda inside parentheses, or restructuring
@@ -144,7 +144,7 @@ moving a trailing lambda inside parentheses, or restructuring
   across multiple inline functions. (REQ-6101)
 - Message:
   `"An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR
+- Emission: inference (`crates/infer/vlie-infer-java-call/src/call.rs`); FIR
   `RECURSION_IN_INLINE`.
 
 ### K11002 InvalidArgumentCount
@@ -170,8 +170,8 @@ moving a trailing lambda inside parentheses, or restructuring
   (`1 argument`, `at least N arguments`, `at most N arguments`) and
   `{2}` states the supplied count (`none was`, `N was`, or `N were`).
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `TOO_MANY_ARGUMENTS`, `NO_VALUE_FOR_PARAMETER`.
 
 ### K11003 InapplicableCandidate
@@ -277,10 +277,10 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/callable_ref.rs`, and for the receiver
-  form `crates/vlie-infer/src/walk/call.rs` for a call and
-  `crates/vlie-infer/src/walk/resolve.rs` for a property access); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-plugins/src/callable_ref_mod.rs`, and for the receiver
+  form `crates/infer/vlie-infer-java-call/src/call.rs` for a call and
+  `crates/infer/vlie-infer-resolve/src/lib.rs` for a property access); FIR
   `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 
 ### K11004 UnknownNamedArgument
@@ -294,8 +294,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"No parameter named '{0}' found on '{1}'. Use the correct parameter name, or a positional argument."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `NAMED_PARAMETER_NOT_FOUND`.
 
 ### K11005 ArgumentPassedTwice
@@ -311,8 +311,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"Argument for parameter '{0}' of '{1}' is already assigned. Remove the duplicate argument."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `ARGUMENT_PASSED_TWICE`.
 
 ### K11006 NamedArgumentsNotAllowed
@@ -320,7 +320,7 @@ moving a trailing lambda inside parentheses, or restructuring
 - Trigger: `diagnose_kt_mapping_errors` finds a named argument against a
   candidate declared in Java — either a Java source file or a Java
   bytecode class without `@kotlin.Metadata` (`candidate_is_java` in
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`) — without
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`) — without
   accessible Kotlin parameter names, when no candidate in
   `KotlinSelection` maps cleanly (`Mapped` or `Unmapped`). On
   direct-receiver calls where a Java member rejected named arguments and
@@ -333,8 +333,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"Named arguments are not allowed here: '{0}' has no accessible Kotlin parameter names. Use positional arguments instead."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `NAMED_ARGUMENTS_NOT_ALLOWED`.
 
 ### K11007 MixingNamedAndPositionalArguments
@@ -349,8 +349,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"A positional argument cannot follow a named argument in the call to '{0}'. Move it before the named arguments, or name it."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `MIXING_NAMED_AND_POSITIONAL_ARGUMENTS`.
 
 ### K11008 NonVarargSpread
@@ -366,8 +366,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `NON_VARARG_SPREAD`.
 
 ### K11009 SpreadOfNullableArray
@@ -380,8 +380,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"Spread of a nullable array is not allowed here. Assert non-null with '!!', or provide a non-null array."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `SPREAD_OF_NULLABLE`.
 
 ### K11010 TailRecursionInTry
@@ -390,14 +390,14 @@ moving a trailing lambda inside parentheses, or restructuring
   counting its own check executions, `REQ-3915`), the inference walk
   records calls resolved to their containing function in
   `InferenceResult::self_recursive_calls`; `flow_diagnostics`
-  (`crates/vlie-cfg/src/kotlin_flow.rs`) walks the CFG of a `tailrec`
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`) walks the CFG of a `tailrec`
   function, inspects blocks where `block.exception.is_some`, and scans
   `block.ops` for `CfgOp::Expr(call_expr)` entries whose `call_expr` is
   in `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
 - Level: `Warning` (configurable).
 - Message:
   `"Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'."`
-- Emission: flow analysis (`crates/vlie-cfg/src/kotlin_flow.rs`); FIR
+- Emission: flow analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); FIR
   `TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`.
 
 ### K11011 VarargOutsideParentheses
@@ -410,8 +410,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"Vararg parameter '{0}' of '{1}' cannot receive a trailing lambda outside parentheses. Move the lambda inside '(...)'."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
-  `crates/vlie-infer/src/walk/kotlin_call/mapping.rs`); FIR
+  (`crates/infer/vlie-infer-kt-conventions/src/kotlin_call_diagnostics.rs`,
+  `crates/infer/vlie-infer-kt-call/src/kotlin_call_mapping.rs`); FIR
   `VARARG_OUTSIDE_PARENTHESES`.
 
 ### Conditions

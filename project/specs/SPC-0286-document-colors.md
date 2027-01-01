@@ -12,7 +12,7 @@ states: [REQ-9844, REQ-9845]
 
 | Aspect            | State                                                                                                       |
 | ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/colors.rs`, `crates/vlie-lsp/src/colors.rs`, `crates/vlie-lsp/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-view/src/colors.rs`, `crates/app/vlie-lsp/src/colors.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs` |
 | Provided requests | `textDocument/documentColor` (`REQ-9844`), `textDocument/colorPresentation` (`REQ-9845`)                    |
 
 ## Scope
@@ -59,7 +59,7 @@ pub fn color_presentation(
 ) -> Option<(TextRange, String, String)>;
 ```
 
-In `crates/vlie-lsp`:
+In `crates/app/vlie-lsp`:
 
 - `registration.rs` registers `textDocument/documentColor`
   (`colorProvider: true`, gated on client capability

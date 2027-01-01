@@ -48,7 +48,7 @@ states:
 | Emitting crate                | `vlie-parser` (9 parser codes in `parser/kotlin/`; 20 syntax-analysis codes in `analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`) |
 
 All 29 descriptors are declared in
-`crates/vlie-common/src/diagnostics/kind.rs` with
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs` with
 `LevelRule::Fixed(Severity::Error)` and `Counterpart::Kotlinc`.
 
 ## Scope
@@ -61,13 +61,13 @@ illegal or missing bodies; property and accessor shape; `const`,
 
 ## Boundary
 
-- The Kotlin parser (`crates/vlie-parser/src/parser/kotlin/`) emits nine
+- The Kotlin parser (`crates/syntax/vlie-parser-kotlin/src/`) emits nine
   codes (`K02001`–`K02008`, `K02024`). `syntax_diagnostics` includes
   them from the full parse. `parser_diagnostics` includes them for
   declarations parsed in diet mode.
 - Twenty codes (`K02009`–`K02023`, `K02025`–`K02029`) are emitted by
   syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/{modifier.rs,property/mod.rs,function.rs}`),
+  (`crates/syntax/vlie-syntax-check-kotlin/src/{modifier.rs,property/mod.rs,function.rs}`),
   walking the CST without mutating it. When two pipeline stages can
   detect the same Kotlin condition, one canonical card—ordinarily the
   earlier structural or syntax-analysis check—owns it and later stages

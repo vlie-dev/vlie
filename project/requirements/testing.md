@@ -33,8 +33,8 @@ than stop.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
-  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
+  tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
 A type that reaches a Salsa query, a Salsa input, or the database struct
 MUST NOT contain `Rc`, `RefCell`, or `Cell`.
@@ -45,7 +45,7 @@ MUST NOT contain `Rc`, `RefCell`, or `Cell`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 The temporary file of a write-then-rename MUST be named with the process
 id and a per-process counter, never derived from the target path alone,
@@ -57,7 +57,7 @@ so two concurrent writers of one entry never share a temporary file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 A cache directory's destructive validation (version-marker check and
 wipe) MUST run once per process under a lock, not on every read and
@@ -70,7 +70,7 @@ write.
 - revised: 2026-12-20
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-stubs/src/disk_cache.rs]
+- tests: [crates/frontend/vlie-stubs/src/disk_cache.rs]
 
 A change to the stored layout of either a class stub or an archive index
 MUST bump the shared `CACHE_FORMAT_VERSION` and update its wire snapshot
@@ -93,7 +93,7 @@ fixture exercises.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a fixture embeds several files with `// ===== file: <name> =====`
 markers, the harness MUST analyze the last embedded file and register
@@ -105,7 +105,7 @@ every earlier file in the same workspace as cross-file context.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The diagnostics gold harness MUST discover fixtures by walking
 `tests/diagnostics/`, so adding a test requires only a fixture file and
@@ -117,7 +117,7 @@ a regenerated gold, and no test function.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A gold file's `## Diagnostics` block MUST come from the
 `vlie_analysis::all_diagnostics` entry point, so flow and semantic
@@ -174,7 +174,7 @@ diagnostic code numbering.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-xtask/src/ci/prepare_env.rs]
+- tests: [crates/tools/vlie-xtask/src/ci/prepare_env.rs]
 
 CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when
 byte-stable gold output matters.
@@ -196,9 +196,9 @@ Kotlin, or both, and analyze them as one project.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  crates/vlie-parser/tests/it/lexer_properties.rs]
+  [tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
+  tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs]
 
 Property tests MUST verify for every lexer that arbitrary UTF-8 input
 lexes losslessly, without empty tokens, and without panics.
@@ -209,7 +209,7 @@ lexes losslessly, without empty tokens, and without panics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-gold/src/lex_parse.rs, tests/layers/lexer/]
+- tests: [tests/crates/vlie-gold/src/lex_parse.rs, tests/layers/lexer/]
 
 Lexer snapshots MUST use the aligned, diffable line format
 `KIND  LEN  "text"` and be checked together with the lossless invariant
@@ -221,7 +221,7 @@ in one call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/check.rs]
+- tests: [crates/tools/vlie-bench/src/bench/check.rs]
 
 The lexer SHOULD lex a 1 MB file in under 5 ms.
 
@@ -231,7 +231,7 @@ The lexer SHOULD lex a 1 MB file in under 5 ms.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 When a pull request changes how many files the lexers read or how many
 tokens they produce on the counting fixture, CI MUST fail until the
@@ -245,9 +245,10 @@ against a stored baseline is a local goal, measured with
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-xtask/src/ci/fuzz.rs,
-  crates/vlie-xtask/tests/it/fuzz_workflow.rs,
-  fuzz/fuzz_targets/java_parser.rs, fuzz/fuzz_targets/kotlin_parser.rs]
+- tests: [crates/tools/vlie-xtask/src/ci/fuzz.rs,
+  fuzz/fuzz_targets/java_parser.rs,
+  tests/crates/vlie-xtask-tests/tests/it/fuzz_workflow.rs,
+  fuzz/fuzz_targets/kotlin_parser.rs]
 
 Every lexer SHOULD have a fuzz target that asserts the lossless
 invariant, runs crash-free for at least one hour, and runs nightly in
@@ -259,7 +260,7 @@ CI.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/tests/it/cli.rs]
+- tests: [tests/crates/vlie-corpus-tests/tests/it/cli.rs]
 
 One `cargo xtask corpus` command MUST drive every conformance check,
 with one manifest format across languages, shared corpus download and
@@ -271,8 +272,8 @@ cache management, and a uniform `mise run corpus-check-path`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/failures.rs,
-  crates/vlie-corpus/src/corpus/check/mod.rs]
+- tests: [crates/tools/vlie-corpus/src/corpus/check/failures.rs,
+  crates/tools/vlie-corpus/src/corpus/check/mod.rs]
 
 When `corpus check` finds a round-trip or structural failure in a unit,
 the harness SHOULD save the unit's source, the text its tree
@@ -285,7 +286,7 @@ investigation.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [tests/crates/vlie-stubs-tests/tests/it/jar_integration.rs]
 
 Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at
 least three real Kotlin JARs, parsing at least ten classes per JAR and
@@ -309,8 +310,8 @@ so the test runs unignored on every platform.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/unit.rs,
-  crates/vlie-corpus/src/corpus/check_common.rs]
+- tests: [crates/tools/vlie-corpus/src/corpus/check/unit.rs,
+  crates/tools/vlie-corpus/src/corpus/check_common.rs]
 
 The Kotlin corpus diagnostics sweep MUST skip, or parse only the first
 Kotlin section of, a multi-file test file with `// FILE:` sections in
@@ -333,7 +334,7 @@ crate.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/projects.rs]
 
 The test suite MUST include multi-file gold projects covering Java and
 Kotlin interop, inherited members, cross-file imports, and mixed
@@ -345,8 +346,8 @@ diagnostics, regenerated with `UPDATE_EXPECT=1`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/check.rs,
-  crates/vlie-bench/src/bench/compare.rs]
+- tests: [crates/tools/vlie-bench-harness/src/compare.rs,
+  crates/tools/vlie-bench/src/bench/check.rs]
 
 When a cold benchmark result is faster than the warm one or lands within
 the warm spread, `cargo xtask bench check` MUST warn loudly rather than
@@ -396,7 +397,7 @@ it should fire.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When Vlie's diagnostics on a fixture differ from the codes and positions
 the fixture states, the diagnostics harness MUST fail that fixture,
@@ -412,7 +413,7 @@ stated position.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-gold/src/layer.rs]
+- tests: [tests/crates/vlie-gold/src/layer.rs]
 
 Gold regeneration MUST NOT write a fixture's stated expectations or its
 recorded verdict.
@@ -426,8 +427,8 @@ command, so a regenerated gold that contradicts either has to fail.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-gold/src/layer.rs,
-  crates/vlie-testsuite/tests/it/gold_sidecars.rs]
+- tests: [tests/crates/vlie-gold/src/layer.rs,
+  tests/crates/vlie-testsuite/tests/it/gold_sidecars.rs]
 
 A diagnostics gold file MUST record only the fixture's source, its
 diagnostics with line and column ranges, and the source after applying
@@ -457,7 +458,7 @@ to one layer's output rewrites only that layer's golds.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The gold harness MUST fail every fixture with a diagnostic whose range
 starts on whitespace or a comment.
@@ -486,7 +487,7 @@ or misaligned TextEdit cannot ship undetected.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/harness.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes/harness.rs]
 
 When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST
 NOT report the diagnostic code that offered the CodeAction at the edited
@@ -514,7 +515,7 @@ being counted as intentional test coverage for that code.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/coverage.rs]
 
 Each implemented diagnostic code MUST have at least one near-miss
 fixture that the reference compiler accepts and that states it expects
@@ -598,34 +599,37 @@ file.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-01
 - verification: judgement
 - verifier: person
 
-The repository MUST NOT keep a unit test that asserts a property a gold
-fixture asserts on the same input.
+Full unit-test coverage is independent of gold fixtures: contributors
+MUST NOT delete, omit, or convert a unit test solely because a gold
+fixture exercises the same source input.
 
-Maintaining two tests of the same fact doubles the edits required for
-every change and allows the tests to disagree; source-driven properties
-belong in gold fixtures and layer dumps rather than duplicated unit
-tests.
+Gold fixtures verify end-to-end diagnostics and layer dumps against
+recorded compiler verdicts, while unit tests verify each crate's own
+public contract, boundary conditions, and port substitutes directly and
+fast in isolation.
 
 ## REQ-9420
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2027-01-01
 - verification: judgement
 - verifier: person
 
-Every unit test MUST check incremental recomputation, concurrency or
-cancellation, a property over generated input, a pure data structure or
-algorithm, configuration, project-model or command-line parsing,
-bytecode decoding, or an error path that no source file can reach.
+Every crate MUST carry focused unit tests covering its public API,
+invariants, incremental recomputation, concurrency or cancellation,
+generated-input properties, pure algorithms, parsing or configuration,
+bytecode decoding, error paths, and port contracts using shared
+substitutes from `tests/crates/vlie-test-mocks/` without relying on live
+disks, processes, or servers.
 
-These seven categories cover behaviors that no source file fixture can
-demonstrate; unit tests outside them duplicate what gold fixtures
-already verify.
+Independent crate-level unit tests catch regressions immediately at the
+owning crate boundary and keep every port contract verifiable without
+running the full analysis stack.
 
 ## REQ-9421
 
@@ -663,13 +667,13 @@ over-invalidation.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-common/src/fixture.rs,
-  crates/vlie-common/src/verdict.rs,
-  crates/vlie-common/src/inferred_types.rs,
-  crates/vlie-oracle/src/verdict.rs,
-  crates/vlie-gold/src/type_records.rs,
-  crates/vlie-gold/src/type_records/corpus.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/tools/vlie-fixtures/src/fixture.rs,
+  crates/tools/vlie-fixtures/src/inferred_types.rs,
+  crates/tools/vlie-fixtures/src/verdict.rs,
+  crates/tools/vlie-oracle/src/verdict.rs,
+  tests/crates/vlie-gold/src/type_records.rs,
+  tests/crates/vlie-gold/src/type_records/corpus.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every diagnostics fixture whose embedded files are all Java MUST carry,
 as committed data, the verdict of the reference `javac` version on it,
@@ -698,8 +702,8 @@ with the renewal command.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-gold/src/agreement.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-gold/src/agreement.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 CI MUST check Vlie's diagnostics on every fixture against its recorded
 verdict without running javac, kotlinc, the oracle or the corpus check.
@@ -714,9 +718,10 @@ kotlinc install to CI.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-common/src/reference.rs,
-  crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/tools/vlie-fixtures/src/reference.rs,
+  crates/tools/vlie-fixtures/src/verdict.rs,
+  crates/tools/vlie-oracle/src/verdict.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a fixture's recorded verdict was captured from a different source
 or from a compiler version other than the reference version for its
@@ -760,9 +765,9 @@ from the other, and the recorded verdict then belongs to neither.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/keymap.rs,
-  crates/vlie-gold/src/agreement.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
+  tests/crates/vlie-gold/src/agreement.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 The committed map from reference compiler keys to Vlie diagnostic codes
 MUST hold every compiler key that any recorded verdict carries, or name
@@ -809,9 +814,9 @@ fixture names its upstream source and copies none of it.
 - status: approved
 - revised: 2026-12-30
 - verification: static
-- tests: [crates/vlie-gold/src/worker.rs,
-  crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-gold/src/worker.rs,
+  tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs]
 
 CI's test job MUST enforce a per-test time limit so that any test
 exceeding the limit fails and is reported by name. The same limit MUST
@@ -841,7 +846,7 @@ can't be traced to the move or cleared of it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/coverage.rs]
 
 Each condition an implemented diagnostic's specification lists for its
 rule, such as a trigger shape, a boundary, a gate side, a declaration
@@ -872,7 +877,7 @@ cascade it produces can't be told from its target.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/coverage.rs,
+- tests: [tests/crates/vlie-testsuite/tests/it/coverage.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_public_binary_type.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_type.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_value.kt,
@@ -998,7 +1003,7 @@ kotlinc and rust-analyzer all state expectations where they occur.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/coverage.rs]
 
 CI MUST fail, naming both the diagnostic code and the uncovered
 condition, whenever an implemented diagnostic has a listed rule
@@ -1013,11 +1018,11 @@ with the fixture suite as rules and diagnostics evolve.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  crates/vlie-parser/tests/it/parser_properties.rs,
-  crates/vlie-stubs/tests/it/class_reader_properties.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
+  tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
+  tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs]
 
 The lexers, the parsers and the class-file reader MUST each have
 property tests on CI over generated input, for these invariants: the
@@ -1033,8 +1038,9 @@ invariants fail on inputs nobody thought of.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
+- tests:
+  [tests/crates/vlie-stubs-tests/tests/it/class_reader_properties.rs,
+  tests/crates/vlie-xtask-tests/tests/it/fuzz_workflow.rs]
 
 The lexers, the parsers and the class-file reader MUST each have a fuzz
 target that a developer can run locally, with every crash it finds kept
@@ -1065,14 +1071,14 @@ states how coverage is reported.
 - status: approved
 - revised: 2027-01-01
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/ci/coverage/combine.rs,
-  crates/vlie-xtask/src/ci/coverage/plan.rs,
-  crates/vlie-xtask/src/ci/coverage/render.rs,
-  crates/vlie-xtask/src/ci/coverage/reuse.rs,
-  crates/vlie-xtask/src/ci/coverage/source.rs,
-  crates/vlie-xtask/src/report/tests.rs,
-  crates/vlie-xtask/tests/it/coverage_commands.rs,
-  crates/vlie-xtask/tests/it/workflow_rules.rs]
+- tests: [crates/tools/vlie-xtask/src/ci/coverage/combine.rs,
+  crates/tools/vlie-xtask/src/ci/coverage/plan.rs,
+  crates/tools/vlie-xtask/src/ci/coverage/render.rs,
+  crates/tools/vlie-xtask/src/ci/coverage/reuse.rs,
+  crates/tools/vlie-xtask/src/ci/coverage/source.rs,
+  crates/tools/vlie-xtask-core/src/report/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
+  tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs]
 
 CI MUST report the line, region and function coverage of the unit tests
 and of the gold fixtures as two reports that are never added up. The
@@ -1092,7 +1098,7 @@ missing figure must not look like a good one.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 After an edit to any diagnostics fixture, the diagnostics Vlie reports
 from the database it analyzed before the edit MUST equal the diagnostics
@@ -1108,7 +1114,7 @@ analyzed once can't catch it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A diagnostics fixture MUST be able to state its text after an edit, with
 the gold showing the diagnostics before the edit and after it.
@@ -1123,10 +1129,10 @@ written for that path.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/it/main.rs,
-  crates/vlie-xtask/src/ci/gate.rs,
-  crates/vlie-xtask/src/verify/archives.rs,
-  crates/vlie-xtask/tests/it/test_jobs_workflow.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/verify/archives.rs,
+  crates/tools/vlie-xtask/src/ci/gate.rs,
+  tests/crates/vlie-testsuite/tests/it/main.rs,
+  tests/crates/vlie-xtask-tests/tests/it/test_jobs_workflow.rs]
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite
 to completion on GitHub-hosted runners in separate jobs, with each job
@@ -1145,7 +1151,7 @@ any workspace test fails.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
 Every development job, code generation, corpus work, benchmarks, the
 oracle and verdict capture, MUST start through `cargo xtask <job>`.
@@ -1159,10 +1165,11 @@ tasks and documentation already call jobs that way.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/counts.rs]
+- tests: [tests/crates/vlie-testsuite/tests/counts.rs]
 
-The `vlie-xtask` crate MUST link no analysis crate other than
-`vlie-common`.
+The `vlie-xtask` crates (`vlie-xtask`, `vlie-xtask-core`,
+`vlie-xtask-verify`, `vlie-xtask-release`) MUST link no compiler or
+analysis crate.
 
 A dispatcher that links the parser can't run the code generator that
 repairs the parser, and every engine edit rebuilds it.
@@ -1173,7 +1180,7 @@ repairs the parser, and every engine edit rebuilds it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-xtask/src/codegen/mod.rs]
+- tests: [crates/tools/vlie-xtask-verify/src/codegen/mod.rs]
 
 The workspace test suite MUST fail when a committed generated source
 file differs from what its generator produces from the current grammar.
@@ -1184,7 +1191,7 @@ file differs from what its generator produces from the current grammar.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-bench/src/bench/edit.rs]
+- tests: [crates/tools/vlie-bench/src/bench/edit.rs]
 
 Each benchmark run MUST measure one build of the analyzer, with one
 build profile, and record that profile beside its figures.
@@ -1199,9 +1206,9 @@ builds.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/vlie-analysis/tests/it/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
+- tests: [tests/crates/vlie-analysis-tests/tests/it/jobs_invariance.rs,
+  tests/crates/vlie-testsuite/tests/layers.rs,
+  tests/crates/vlie-xtask-tests/tests/it/fuzz_workflow.rs]
 
 A fuzz target MUST run the whole analysis pipeline, past the parser, on
 inputs made by mutating real corpus files.
@@ -1215,7 +1222,7 @@ panics and deep recursion live in name resolution and inference.
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/crate_testing_docs.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/crate_testing_docs.rs]
 
 Each crate's root module MUST document the invariants its unit tests
 guard in a `# Testing` table, and each row MUST name an existing test
@@ -1246,7 +1253,7 @@ that breaks one would otherwise stay green.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [SPC-0790]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A fixture file whose marker names it `sourcepath/...` MUST lie on the
 fixture's source path, the directory `sourcepath`, and on no list of
@@ -1263,10 +1270,9 @@ reads on demand.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [SPC-0790]
-- tests:
-  [tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_with_output_negative.java,
-  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_with_output_negative.java,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java]
 
 A diagnostic fixture MUST compile with its `modulepath/<jar>/` JARs on
 the module path named by its compiler options and with the `javac`
@@ -1288,7 +1294,7 @@ module-path compilation and dependency-ordered JAR builds.
 - status: approved
 - revised: 2026-12-25
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
+- tests: [tests/crates/vlie-testsuite/tests/it/coverage.rs]
 
 The condition list of each implemented diagnostic code MUST have a row
 of each kind that `TESTING_GUIDELINES.md` names as owed for its kind of

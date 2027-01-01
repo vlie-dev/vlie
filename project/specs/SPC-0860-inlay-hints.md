@@ -24,7 +24,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                         |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                     |
-| Owning crates / modules | `crates/vlie-service/src/inlay_hints.rs`, `crates/vlie-service/src/inlay_hints/lambda.rs`, `crates/vlie-lsp/src/inlay.rs`, `crates/vlie-lsp/src/workspace.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/refresh.rs`, `crates/vlie-lsp/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-view/src/inlay_hints.rs`, `crates/ide/vlie-ide-view/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-runtime/src/workspace.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-runtime/src/refresh.rs`, `crates/app/vlie-lsp-proto/src/capabilities.rs` |
 
 ## Scope
 
@@ -46,7 +46,7 @@ and `SPC-0262`.
 
 ## Boundary
 
-`crates/vlie-service/src/inlay_hints.rs` provides the protocol-agnostic
+`crates/ide/vlie-ide-view/src/inlay_hints.rs` provides the protocol-agnostic
 API:
 
 - `inlay_hints(db: &VlieDatabase, file: SourceFile, range: TextRange, kinds: HintKinds) -> Vec<InlayHint>`
@@ -189,22 +189,22 @@ before the last expression of its body (`REQ-8493`):
 
 ### LSP wiring, settings, refresh, and resolve
 
-- **Registration (`crates/vlie-lsp/src/registration.rs`)**:
+- **Registration (`crates/app/vlie-lsp-runtime/src/registration.rs`)**:
   `textDocument/inlayHint` registers at
   `AvailabilityLevel::FullSemantic` with `{"resolveProvider": true}`.
   Library documents (`Document::Library`) return an empty array `[]`.
-- **Settings (`crates/vlie-lsp/src/workspace.rs`)**:
+- **Settings (`crates/app/vlie-lsp-runtime/src/workspace.rs`)**:
   `vlie.inlayHints.types`, `vlie.inlayHints.parameterNames`,
   `vlie.inlayHints.lambdaReceivers` and `vlie.inlayHints.lambdaReturns`
   default to `true` (`REQ-9937`). Toggling one updates
   `ServerState.settings.inlay_hints` and triggers a refresh; the
   editor's own inlay-hint toggle hides all hints (`REQ-8483`).
-- **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends
+- **Refresh (`crates/app/vlie-lsp-runtime/src/refresh.rs`)**: sends
   `workspace/inlayHint/refresh` (coalesced over 50 ms) on
   `Cause::Indexed`, `InlayHintSettingsChanged`, `ConfigurationChanged`,
   `FilesChanged`, and `DeclarationsChanged` when the client declares
   `workspace.inlayHint.refreshSupport` (`REQ-9936`).
-- **Resolve (`crates/vlie-lsp/src/inlay.rs`, `REQ-9938`)**:
+- **Resolve (`crates/app/vlie-lsp/src/inlay.rs`, `REQ-9938`)**:
 - Every hint carries `ResolveData` with
   `ResolveItem::InlayHint { parts }`, storing `SymbolId`s rather than
   source offsets because `SymbolId` does not depend on document text, so

@@ -55,10 +55,10 @@ states:
 
 | Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/vlie-cfg/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`                                                                           |
-| Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/vlie-cfg/src/{flow_diagnostics,definite_assignment,effective_finality,field_init,initializers,exhaustiveness,exhaustiveness/java,try_resources,unused_locals}.rs` |
-| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                                                                                       |
-| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                                                                                              |
+| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/analysis/vlie-cfg-core/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs` |
+| Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/analysis/vlie-cfg-core/src/definite_assignment.rs`, `crates/analysis/vlie-cfg/src/{flow_diagnostics,effective_finality,field_init,initializers,exhaustiveness,exhaustiveness/java,try_resources,unused_locals}.rs` |
+| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/analysis/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                                                                                       |
+| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/analysis/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                                                                                              |
 
 ## Scope
 
@@ -133,15 +133,15 @@ pub fn collection_mutation_analysis<'db>(db: &'db dyn Db, func: FunctionLoc<'db>
 pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<NullabilityFlowResult<'db>>;
 ```
 
-- `body_flow_graph` in `crates/vlie-cfg/src/flow_body.rs`,
+- `body_flow_graph` in `crates/analysis/vlie-cfg/src/flow_body.rs`,
   `flow_diagnostics` and `file_flow_diagnostics` in
-  `crates/vlie-cfg/src/flow_diagnostics.rs`,
+  `crates/analysis/vlie-cfg/src/flow_diagnostics.rs`,
   `not_effectively_final_locals` in
-  `crates/vlie-cfg/src/effective_finality.rs`, `single_write_analysis`
-  in `crates/vlie-cfg/src/single_write.rs`,
+  `crates/analysis/vlie-cfg/src/effective_finality.rs`, `single_write_analysis`
+  in `crates/analysis/vlie-cfg/src/single_write.rs`,
   `collection_mutation_analysis` in
-  `crates/vlie-cfg/src/collection_mutation.rs`, and `nullability_flow`
-  in `crates/vlie-cfg/src/nullability_flow.rs` are the
+  `crates/analysis/vlie-cfg/src/collection_mutation.rs`, and `nullability_flow`
+  in `crates/analysis/vlie-cfg/src/nullability_flow.rs` are the
   `#[salsa::tracked]` queries in `vlie-cfg`. The materialized graph has
   the same 128 base memo capacity as the flow diagnostics and scales
   with `vlie_cfg::set_memo_capacity`. Other entry points take explicit
@@ -258,7 +258,7 @@ engine.
 
 ### CFG representation
 
-Defined in `crates/vlie-cfg/src/cfg.rs`. Every Java or Kotlin body
+Defined in `crates/analysis/vlie-cfg-core/src/cfg.rs`. Every Java or Kotlin body
 lowers to an arena-backed basic-block graph
 (`la_arena::Arena<BasicBlock>`, `SmallVec<[CfgOp; 4]>`, explicit
 `Terminator`) with a unique `entry` block and unique `exit` block
@@ -343,7 +343,7 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 
 ### CFG construction and exception modeling
 
-`cfg_with_flow` and `kotlin_cfg` (`crates/vlie-cfg/src/builder.rs`)
+`cfg_with_flow` and `kotlin_cfg` (`crates/analysis/vlie-cfg-core/src/builder.rs`)
 materialize basic blocks from the `TypedFlow` view of the attributed
 graph. Its successors determine switch default bypasses, dead normal
 exits, null-only Elvis bypasses and lambda invocation, continuation and
@@ -366,7 +366,7 @@ support independent pass timing. The builder takes `BodyScopes` because
 raw HIR lowers local reads and writes as `Expr::Path` rather than
 `Expr::LocalRef`. Kotlin variable paths skip local function bindings
 using the body's source map, so a same-named property does not become a
-write to the function binding. Although `crates/vlie-cfg/Cargo.toml`
+write to the function binding. Although `crates/analysis/vlie-cfg/Cargo.toml`
 depends on `vlie-infer` for `flow_diagnostics` and exhaustiveness,
 module discipline keeps `builder.rs` free of `InferenceResult`, passing
 the typed edge view and operation inputs explicitly. Structural jump
@@ -391,7 +391,7 @@ consume the completed paths in order, and scope exit tasks restore loop,
 label, switch, handler, and finally frames even after divergence. The
 builder materializes the structural graph at any nesting depth its
 arenas represent. A default-stack test in
-`crates/vlie-cfg/tests/it/cfg.rs` checks that the deepest assignment and
+`tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks that the deepest assignment and
 the code after it remain reachable.
 
 | HIR construct                                   | CFG lowering                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -467,7 +467,7 @@ Key CFG lowering invariants and trade-offs:
   exit can create a copy per pending `finally` body it leaves.
   Reachability checks every copy through `expr_copy_blocks`, and
   per-binding diagnostics deduplicate by source position.
-  `crates/vlie-cfg/tests/it/cfg.rs` checks the reachability of copies
+  `tests/crates/vlie-cfg-tests/tests/it/cfg.rs` checks the reachability of copies
   entered by a return or break and the routing of a return from an inner
   `finally` through its enclosing `finally`.
   `YieldRunsFinallyIsClean.java` checks that the assignment facts from
@@ -633,7 +633,7 @@ Key CFG lowering invariants and trade-offs:
   uses an explicit heap stack (`Enter`/`Exit` pattern matching `Cfg::po`
   and `RenameState::rename`, avoiding native stack overflow on deep
   dominator trees and verified on a 20,000-statement chain in
-  `crates/vlie-cfg/tests/it/cfg.rs::ssa_rename_does_not_overflow_on_a_deep_dominator_tree`).
+  `tests/crates/vlie-cfg-tests/tests/it/cfg.rs::ssa_rename_does_not_overflow_on_a_deep_dominator_tree`).
 
 ### Java flow diagnostics
 
@@ -701,7 +701,7 @@ initializer of a class to the next: static field declarations and
 after a dead one is `J20001` and is taken as reachable. A block that
 lowers to a body with `Expr::Missing`, a parse recovery, is taken to
 complete. `stage_disagreement` in
-`crates/vlie-testsuite/tests/reachability_agreement/mod.rs` runs with
+`tests/crates/vlie-testsuite/tests/reachability_agreement/mod.rs` runs with
 the Java and Kotlin diagnostics trials on the same attributed database,
 before fixture edits. It checks that every structural edge survives the
 typed stage or is marked dead and that new edges are permitted by typed
@@ -978,7 +978,7 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   `definite_assignment_survives_an_unrelated_missing_expr_in_the_same_body`
   and
   `unreachable_code_stays_suppressed_by_a_missing_expr_in_the_same_body`
-  in `crates/vlie-cfg/tests/it/cfg.rs`. Any `Expr::Missing` suppresses
+  in `tests/crates/vlie-cfg-tests/tests/it/cfg.rs`. Any `Expr::Missing` suppresses
   all `clean_parse`-gated diagnostics across the whole body regardless
   of distance from the error.
 - **Malformed catch clauses (`REQ-8589`)**: A catch clause with no

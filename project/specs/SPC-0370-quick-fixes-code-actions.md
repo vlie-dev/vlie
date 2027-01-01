@@ -52,7 +52,7 @@ states:
 | Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/qualify.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/cursor_scope/meaning.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-analysis/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`, `crates/vlie-service/src/refactor/change_signature.rs`, `crates/vlie-service/src/refactor/signature.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Owning crates | `vlie-service` (`crates/ide/vlie-ide-refactor/src/fixes.rs`, `crates/ide/vlie-ide-refactor/src/fixes/batch.rs`, `crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`, `crates/ide/vlie-ide-refactor/src/fixes/import.rs`, `crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`, `crates/ide/vlie-ide-refactor/src/fixes/quick.rs`, `crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-nav/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-refactor/src/refactor/extract.rs`, `crates/ide/vlie-ide-change-sig/src/change_signature.rs`, `crates/ide/vlie-ide-view/src/signature.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-proto` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
 
@@ -78,7 +78,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -448,7 +448,7 @@ binds the simple name. Resolve verifies that the original byte range
 still spells the simple name and replaces just that range. A sole
 qualification is preferred like a sole import.
 
-`NameUse` (`crates/vlie-service/src/fixes/qualify.rs`) finds the name in
+`NameUse` (`crates/ide/vlie-ide-refactor/src/fixes/qualify.rs`) finds the name in
 the diagnostic's range, such as the type in a cast, and spells the
 qualified name for its place: a short string template `$name` becomes
 `${p.name}`, and a segment that is a Kotlin keyword takes backticks. It
@@ -462,7 +462,7 @@ offers no qualification:
   scope too, also in the declaration's modifiers and in a static member,
   which can't use it. In Kotlin a type parameter obscures no package.
 
-`NamePlace` (`crates/vlie-service/src/cursor_scope/meaning.rs`) answers
+`NamePlace` (`crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`) answers
 what a name means at a place for this fix, `ExpandStaticImport` and
 `ReplaceText`.
 
@@ -483,7 +483,7 @@ the combined transaction before delivery. Source actions and range
 refactorings cannot be batch members. The fixpoint loop combines each
 pass the same way.
 
-`run_fixpoint` (`crates/vlie-service/src/fixes/batch.rs`) drives the
+`run_fixpoint` (`crates/ide/vlie-ide-refactor/src/fixes/batch.rs`) drives the
 shared multi-pass fixpoint loop over one or more `FixpointTarget` files
 with `FixpointOptions { max_rounds }` (default `max_rounds = 8`) and a
 caller-supplied analysis callback returning `AnalyzedDiagnostics`. It
@@ -684,12 +684,12 @@ A Java constant is depended on when it is one of these:
   or anonymous class too.
 
 The extract-local conditions are exercised by
-`crates/vlie-service/src/refactor/extract/tests.rs`,
-`crates/vlie-service/src/refactor/extract/tests/constants.rs` and
-`crates/vlie-service/src/refactor/extract/tests/movement.rs`, the
+`crates/ide/vlie-ide-refactor/src/refactor/extract/tests.rs`,
+`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/constants.rs` and
+`crates/ide/vlie-ide-refactor/src/refactor/extract/tests/movement.rs`, the
 provider fixtures in
-`crates/vlie-service/src/fixes/harness/fixtures.rs`, and the session
-checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
+`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the session
+checks in `tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
 
 | Condition   | Selection and expected behavior                                                                                               |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -903,9 +903,9 @@ function's Javadoc or KDoc comment. A documentation link that writes the
 parameter types, such as `{@link Box#size(int, int)}`, stays as written.
 
 The conditions are exercised by
-`crates/vlie-service/src/refactor/change_signature/tests/`, the provider
-fixtures in `crates/vlie-service/src/fixes/harness/fixtures.rs`, and the
-session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
+`crates/ide/vlie-ide-change-sig/src/change_signature/tests/`, the provider
+fixtures in `crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`, and the
+session checks in `tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                                          |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1208,20 +1208,20 @@ Additional `change_signature::Refusal` variants for `ChangeSignature`:
 | `NoChange`            | The requested signature is identical to the current signature.                                              |
 
 The conditions are exercised by
-`crates/vlie-service/src/refactor/signature/tests.rs`,
-`crates/vlie-service/src/refactor/signature/tests/callers.rs`,
-`crates/vlie-service/src/refactor/signature/tests/defaults.rs`,
-`crates/vlie-service/src/refactor/signature/tests/edge_cases.rs`,
-`crates/vlie-service/src/refactor/signature/tests/imports.rs`,
-`crates/vlie-service/src/refactor/signature/tests/names.rs`,
-`crates/vlie-service/src/refactor/signature/tests/overloads.rs`,
-`crates/vlie-service/src/refactor/signature/tests/own_calls.rs`,
-`crates/vlie-service/src/refactor/signature/tests/rewrites.rs`,
-`crates/vlie-service/src/refactor/signature/tests/safety.rs`,
-`crates/vlie-service/src/refactor/signature/tests/thrown.rs`,
-`crates/vlie-service/src/refactor/signature/tests/types.rs`, and the
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/callers.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/defaults.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/edge_cases.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/imports.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/names.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/overloads.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/own_calls.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/rewrites.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/safety.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/thrown.rs`,
+`crates/ide/vlie-ide-refactor-sig/src/signature/tests/types.rs`, and the
 provider fixtures in
-`crates/vlie-service/src/fixes/harness/fixtures.rs`.
+`crates/ide/vlie-ide-refactor/src/fixes/harness/fixtures.rs`.
 
 | Condition   | Selection and expected behavior                                                                                                                                         |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1323,7 +1323,7 @@ types keep their receiver, parameters and `suspend`.
 
 ### Import block model (`vlie_service::imports::ImportBlock`)
 
-`crates/vlie-service/src/imports.rs` parses a file's import block
+`crates/ide/vlie-ide-edit/src/imports.rs` parses a file's import block
 directly from its CST (`PACKAGE_DECL`/`KT_PACKAGE_DIRECTIVE`,
 `IMPORT_DECL`/`IMPORT_MODULE_DECL`/`KT_IMPORT_DIRECTIVE`) and serves
 completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
@@ -1358,7 +1358,7 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
 - For Kotlin imports with the same path, an unaliased import sorts
   before aliased imports. Insertion and organization use the same
   comparison and section rules.
-- **Edit normalization (`crates/vlie-service/src/formatting.rs`)**
+- **Edit normalization (`crates/ide/vlie-ide-edit/src/formatting.rs`)**
   applies `format_range`, with the `FormatOptions` of the file the
   transaction edits, to a temporary Java, Kotlin, or Kotlin script
   document containing the replacement from `fixes::transaction_of`, the
@@ -1408,7 +1408,7 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
   lie there. A comment on a line above the first import stays at the top
   of the block.
 
-### LSP integration (`crates/vlie-lsp/src/actions.rs`)
+### LSP integration (`crates/app/vlie-lsp/src/actions.rs`)
 
 ```mermaid
 flowchart LR
@@ -1425,7 +1425,7 @@ flowchart LR
   (by default `quickfix`, `source.organizeImports`, `source.fixAll`,
   `refactor.rewrite`, `refactor.extract`), `resolveProvider: true`, and
   LSP 3.18 `documentation` entries invoking `vlie.explainActionKind`
-  (registered in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`) for
+  (registered in `crates/app/vlie-lsp/src/commands.rs`, `REQ-9876`) for
   clients declaring documentation support. Clients without code action
   literal support receive a boolean provider and command results.
 - **Diagnostics source and filtering**:
@@ -1465,7 +1465,7 @@ flowchart LR
    whose edit fails. A client with neither literal support nor apply
    edit obtains an empty list without computing actions.
 
-- **Capability filtering (`crates/vlie-lsp/src/capabilities.rs`)**:
+- **Capability filtering (`crates/app/vlie-lsp-proto/src/capabilities.rs`)**:
   Strips `isPreferred` when the client lacks `isPreferredSupport`
   (`REQ-9933`), and degrades `CodeAction` literals to `Command`s when
   the client lacks `codeActionLiteralSupport`.
@@ -1498,7 +1498,7 @@ flowchart LR
   revalidates the expression range and text hash. None carries a
   diagnostic anchor.
 
-### Actions with options (`crates/vlie-lsp/src/refactor_options.rs`)
+### Actions with options (`crates/app/vlie-lsp/src/refactor_options.rs`)
 
 An action whose data declares options is listed with no `edit` and no
 `data`, and with the command `vlie.refactorWithOptions` and the action's
@@ -1541,7 +1541,7 @@ entered is always plain text.
 ### Verification contract
 
 The apply-and-reanalyze harness in the `vlie-service` tests
-(`crates/vlie-service/src/fixes/harness.rs`) checks every registered
+(`crates/ide/vlie-ide-refactor/src/fixes/harness.rs`) checks every registered
 provider. For each fixture it offers the provider's actions, computes
 each transaction through the offering provider (using the full registry
 for Fix All), applies it to a fresh in-memory copy of the fixture, and
@@ -1562,7 +1562,7 @@ fixture fails when:
 
 A finding of the result is one the original had only when file, code and
 arguments agree and the edits account for its place
-(`crates/vlie-service/src/fixes/correspond.rs`). Outside replaced text,
+(`crates/ide/vlie-ide-refactor/src/fixes/correspond.rs`). Outside replaced text,
 it stands at the range the edits move the original to. Inside replaced
 text, it stands in what the same edit wrote, on lines with the same text
 at the same column, as a reordered import line does. Each original

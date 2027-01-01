@@ -1,0 +1,25 @@
+[package]
+name = "vlie-parser-java"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Salsa-free lossless Java CST parser"
+
+[lints]
+workspace = true
+
+[dependencies]
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-syntax = { path = "../vlie-syntax" }
+vlie-syntax-kind = { path = "../vlie-syntax-kind" }
+
+[dev-dependencies]
+vlie-syntax = { path = "../vlie-syntax", features = ["test-support"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

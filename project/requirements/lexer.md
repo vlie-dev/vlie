@@ -13,11 +13,11 @@ revised: 2026-12-29
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  [tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
   tests/layers/lexer/java/lex_unexpected_characters.java,
   tests/layers/lexer/kotlin/lex_unexpected_characters.kt,
-  crates/vlie-parser/tests/it/lexer_properties.rs]
+  tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs]
 
 The sum of the byte lengths of the tokens the lexer returns MUST equal
 the byte length of the source text, so every source byte belongs to
@@ -30,11 +30,11 @@ exactly one token.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  [tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs,
   tests/layers/lexer/java/lex_literal_escapes.java,
   tests/layers/lexer/kotlin/lex_interpolation_expr_eof.kt,
-  crates/vlie-parser/tests/it/lexer_properties.rs]
+  tests/crates/vlie-parser-tests/tests/it/lexer_properties.rs]
 
 For any valid UTF-8 input, the lexer MUST return tokens and diagnostics
 without panicking, representing invalid source as `ERROR` tokens.
@@ -45,10 +45,10 @@ without panicking, representing invalid source as `ERROR` tokens.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/src/lexer/java/mod.rs,
-  crates/vlie-parser/src/lexer/kotlin/mod.rs,
-  crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/syntax/vlie-syntax/src/lexer/java/mod.rs,
+  crates/syntax/vlie-syntax/src/lexer/kotlin/mod.rs,
+  tests/crates/vlie-parser-tests/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  tests/crates/vlie-parser-tests/tests/it/kotlin_lexer_errors.rs]
 
 Each Java and Kotlin lexer driver MUST consume at least one byte before
 emitting a token. If dispatch stalls, debug builds MUST assert and
@@ -233,7 +233,7 @@ consecutive `$` characters and lex fewer as literal text.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/syntax_kind/tests.rs,
+- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs,
   tests/layers/lexer/java/lex_contextual_keywords.java,
   tests/layers/lexer/kotlin/lex_soft_keywords.kt]
 
@@ -247,8 +247,8 @@ Kotlin), so a keyword of one language never matches in the other.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When the incremental re-lex path of `TokenCache` fails, `TokenCache`
 MUST fall back to a full re-lex, so an edit never leaves a wrong token
@@ -260,8 +260,8 @@ stream.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit touches a string, text-block, or template token,
 `TokenCache::edit` MUST return `FallbackFullLex`.
@@ -272,8 +272,8 @@ When an edit touches a string, text-block, or template token,
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit touches more than half of the cached tokens,
 `TokenCache::edit` MUST return `FallbackFullLex`.
@@ -284,8 +284,8 @@ When an edit touches more than half of the cached tokens,
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 `TokenCache::edit` MUST return `Trivial` only when a re-lex of the
 edited span of the new source leaves the non-trivia tokens unchanged,
@@ -309,7 +309,7 @@ zero as octal.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/check.rs]
+- tests: [crates/tools/vlie-bench/src/bench/check.rs]
 
 The lexer SHOULD reach a throughput of at least 200 MB/s and lex a 100
 KB file in under 0.5 ms.
@@ -320,7 +320,7 @@ KB file in under 0.5 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/syntax_kind/tests.rs]
+- tests: [crates/syntax/vlie-syntax-kind/src/syntax_kind/tests.rs]
 
 The token kinds of different languages in `SyntaxKind` MUST NOT collide,
 which the hex-aligned range per language guarantees.
@@ -331,7 +331,7 @@ which the hex-aligned range per language guarantees.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/line_index.rs]
+- tests: [crates/syntax/vlie-syntax/src/line_index.rs]
 
 The lexer output MUST convert a byte offset to a line and column and to
 a UTF-16 position for LSP consumers.
@@ -413,7 +413,7 @@ string interpolations, and shebang lines.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/lexer/kotlin_literal.rs,
+- tests: [crates/syntax/vlie-syntax/src/lexer/kotlin_literal.rs,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_raw_backslash.kt]
 
 The Kotlin lexer MUST treat a backslash inside a raw string as a literal
@@ -425,8 +425,8 @@ character, not as an escape.
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/parser_properties.rs,
-  crates/vlie-corpus/src/corpus/check/unit.rs]
+- tests: [tests/crates/vlie-parser-tests/tests/it/parser_properties.rs,
+  crates/tools/vlie-corpus/src/corpus/check/unit.rs]
 
 The Kotlin lexer and parser MUST keep every token of every file of the
 Kotlin compiler corpus in the syntax tree, so the tree's text equals the
@@ -438,11 +438,11 @@ source and `corpus check` reports no round-trip failure.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs,
-  crates/vlie-parser/src/queries/token_cache_tests.rs,
-  crates/vlie-parser/src/queries/trivia_edit_tests.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs,
+  crates/syntax/vlie-parser/src/queries/token_cache_tests.rs,
+  crates/syntax/vlie-parser/src/queries/trivia_edit_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When an edit to an open file changes only trivia (whitespace or
 comments), the lexer MUST NOT re-lex the whole file.
@@ -453,8 +453,8 @@ comments), the lexer MUST NOT re-lex the whole file.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When an edit shifts token boundaries outside the edited range and
 incremental re-lexing cannot resynchronize on matching mapped bytes,
@@ -467,10 +467,10 @@ cache MUST fall back to a full re-lex.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session/changes.rs,
-  crates/vlie-lsp/src/document/tests.rs,
-  crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session/changes.rs,
+  crates/app/vlie-lsp/src/wire_tests/document_tests.rs,
+  crates/syntax/vlie-syntax/src/token_cache/tests.rs,
+  tests/crates/vlie-parser-tests/tests/it/token_cache.rs]
 
 When several edits arrive for one file together, the lexer MUST coalesce
 them before re-lexing.

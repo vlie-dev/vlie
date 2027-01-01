@@ -27,7 +27,7 @@ states:
 | Field          | Value                                                                                   |
 | -------------- | --------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                             |
-| Owning modules | `crates/vlie-service/src/lenses.rs`, `crates/vlie-lsp/src/{lenses,commands,actions}.rs` |
+| Owning modules | `crates/ide/vlie-ide-view/src/lenses.rs`, `crates/app/vlie-lsp/src/{lenses,commands,actions}.rs` |
 
 Reference and implementation code lenses (Java and Kotlin), lazy
 `codeLens/resolve`, `workspace/codeLens/refresh`, the single command
@@ -57,7 +57,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -65,7 +65,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 - **Registration**: `textDocument/codeLens` (with
   `resolveProvider: true`) registers at `FullSemantic`
-  (`crates/vlie-lsp/src/registration.rs`). Library documents list
+  (`crates/app/vlie-lsp-runtime/src/registration.rs`). Library documents list
   reference lenses for their resolved declarations, with symbols
   identifying the document's archive view.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range
@@ -124,7 +124,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
   negotiated position encoding. Otherwise the server returns
   `-32801 ContentModified` and the client requests a fresh lens list.
   The
-  [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
+  [Java and Kotlin session test](../../tests/crates/vlie-lsp-tests/tests/it/session.rs)
   `code_lens_resolve_checks_the_declaration_range_after_edits` covers
   moved and deleted declarations and edits that preserve the range.
   `code_lens_resolve_rejects_kind_removed_by_edit` covers an
@@ -140,7 +140,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
   entry points and tests are out of scope because Vlie does not run a
   JVM or build tool; editor integrations own those lenses.
 
-### Command registry (`crates/vlie-lsp/src/commands.rs`, `REQ-9870`)
+### Command registry (`crates/app/vlie-lsp/src/commands.rs`, `REQ-9870`)
 
 `executeCommandProvider` and `experimental.vlie.commands` advertise the
 exact `COMMANDS` table that `workspace/executeCommand` dispatches; any
@@ -185,7 +185,7 @@ without filesystem I/O. A changed trust decision or membership, or
 request cancellation, invalidates the disk result and prevents opening a
 document (`SPC-0260`).
 
-### Server-applied edits (`crates/vlie-lsp/src/actions.rs::apply`, `REQ-9871`, `REQ-9872`)
+### Server-applied edits (`crates/app/vlie-lsp/src/actions.rs::apply`, `REQ-9871`, `REQ-9872`)
 
 `vlie.applyCodeAction` supports clients that cannot resolve
 `CodeAction.edit` lazily via `codeAction/resolve` (`REQ-9941`):
@@ -219,6 +219,6 @@ document (`SPC-0260`).
 | Client rejects `workspace/applyEdit`           | User notified via `window/showMessage` (`Error`) with `failureReason` (`REQ-9871`)                                          |
 
 The
-[Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
+[Java and Kotlin session test](../../tests/crates/vlie-lsp-tests/tests/it/session.rs)
 `code_lens_resolve_rejects_a_removed_document` covers the stale lens
 response after the document is removed.

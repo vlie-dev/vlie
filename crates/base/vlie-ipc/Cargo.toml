@@ -1,0 +1,40 @@
+[package]
+name = "vlie-ipc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Per-user local daemon transport and wire protocol"
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes = "1"
+futures-util = { version = "0.3", features = ["sink"] }
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1.54", features = ["net", "time"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+xxhash-rust = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+interprocess = { version = "2.4.11", features = ["tokio"] }
+widestring = "1.2"
+windows-sys = { version = "0.61", features = ["Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Pipes", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell"] }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+tempfile = "3"
+tokio = { version = "1.54", features = ["io-util", "macros", "rt", "test-util"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1", features = ["net"] }

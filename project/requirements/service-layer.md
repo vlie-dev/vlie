@@ -12,7 +12,7 @@ revised: 2026-12-27
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 Service-layer functions MUST NOT accept or return LSP-specific types
 such as `Uri`, `Position`, or LSP `TextEdit`.
@@ -23,12 +23,12 @@ such as `Uri`, `Position`, or LSP `TextEdit`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature/tests.rs,
-  crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/hover/tests.rs,
-  crates/vlie-service/src/semantic_tokens/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/registration.rs]
+- tests: [crates/ide/vlie-ide-view/src/signature/tests.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-view/src/hover/tests.rs,
+  crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs]
 
 A service function MUST NOT block waiting for a higher availability
 level; it degrades to what the current level supports.
@@ -39,12 +39,12 @@ level; it degrades to what the current level supports.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature/tests.rs,
-  crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/hover/tests.rs,
-  crates/vlie-service/src/semantic_tokens/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/registration.rs]
+- tests: [crates/ide/vlie-ide-view/src/signature/tests.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-view/src/hover/tests.rs,
+  crates/ide/vlie-service/src/semantic_tokens/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/app/vlie-lsp/src/wire_tests/registration_tests.rs]
 
 When semantic data is not ready, a service function MUST return its
 partial result as a success value, reserving errors for invalid
@@ -56,15 +56,15 @@ requests, cancellation, and internal failures.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-analysis/src/driver/unit.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/push.rs,
-  crates/vlie-lsp/src/diagnostics.rs,
-  crates/vlie-service/src/diagnostics/cache.rs,
-  crates/vlied/src/diagnostics/tests.rs,
-  crates/vlied/src/waves/tests.rs, crates/vlied/src/fmt/organize.rs,
-  crates/vlied/src/output/tests.rs, crates/vlied/src/watch/session.rs,
-  crates/vlie-lsp/src/delivery/pull.rs]
+- tests: [crates/analysis/vlie-analysis/src/driver/longest_first.rs,
+  crates/analysis/vlie-analysis/src/driver/unit.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs, crates/app/vlie-lsp-runtime/src/delivery/push.rs,
+  crates/app/vlie-lsp-runtime/src/diagnostics_tests.rs,
+  crates/ide/vlie-service/src/diagnostics/cache.rs,
+  crates/app/vlied-engine/src/diagnostics/tests.rs,
+  crates/app/vlied-engine/src/waves/tests.rs, crates/app/vlied-engine/src/fmt/organize.rs,
+  crates/app/vlied-output/src/output/tests.rs, crates/app/vlied-engine/src/watch/session.rs,
+  crates/app/vlie-lsp/src/pull_diagnostics.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response
@@ -109,8 +109,8 @@ such as unknown types and missing methods on that type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/composition.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/waves/tests.rs,
+- tests: [crates/analysis/vlie-analysis/src/composition.rs,
+  crates/app/vlie-lsp-runtime/src/delivery.rs, crates/app/vlied-engine/src/waves/tests.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 
@@ -134,8 +134,8 @@ panic frequency.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-service/src/formatting.rs,
-  crates/vlie-service/tests/it/sweep.rs]
+- tests: [crates/ide/vlie-ide-edit/src/formatting.rs,
+  tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 The service layer MUST expose completion, navigation, hover, symbols,
 signature help, and formatting as protocol-agnostic APIs that delegate
@@ -147,7 +147,7 @@ to the semantic queries and formatter.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure.rs]
+- tests: [crates/ide/vlie-ide-core/src/structure.rs]
 
 Document symbols MUST be returned as a hierarchical tree built from the
 file's ItemTree.
@@ -158,8 +158,8 @@ file's ItemTree.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/rename/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/ide/vlie-ide-rename/src/rename/tests.rs]
 
 Rename MUST edit the declaration and every reference across files,
 renaming a Java constructor with its class and the file of a renamed
@@ -171,8 +171,8 @@ top-level class.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs,
-  crates/vlied/src/transaction.rs, crates/vlied/src/refactor/tests.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  crates/app/vlied-engine/src/transaction.rs, crates/app/vlied-engine/src/refactor/tests.rs]
 
 A refactoring MUST be able to return its edits as a preview without
 applying them.
@@ -183,8 +183,8 @@ applying them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/fixes/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs]
 
 Code actions SHOULD be returned lightweight, with their edits computed
 on `codeAction/resolve`, each reporting its code action kind.
@@ -195,11 +195,11 @@ on `codeAction/resolve`, each reporting its code action kind.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/cursor.rs,
-  crates/vlie-service/src/completion/unclosed_tests.rs,
-  crates/vlie-service/src/completion/unlowered.rs,
-  crates/vlie-service/src/completion/unlowered/chain.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/cursor.rs,
+  crates/ide/vlie-ide-completion/src/completion/unclosed_tests.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs]
 
 Completion MUST work on incomplete code at the cursor, parsing the
 broken expression with a placeholder.
@@ -210,11 +210,11 @@ broken expression with a placeholder.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/edits.rs,
-  crates/vlie-lsp/tests/it/session/file_ops.rs,
-  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
-  crates/vlie-service/src/file_moves.rs,
-  crates/vlie-service/tests/it/sweep.rs]
+- tests: [crates/app/vlie-lsp-runtime/src/edits_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
+  crates/ide/vlie-ide-rename/src/file_moves.rs,
+  tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`
 document changes carrying document versions. A file-move transaction
@@ -237,7 +237,7 @@ it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 Hovering a local variable MUST show its inferred type.
 
@@ -247,8 +247,8 @@ Hovering a local variable MUST show its inferred type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover/documentation/tests.rs,
-  crates/vlie-service/src/hover/tests.rs]
+- tests: [crates/ide/vlie-ide-view/src/hover/documentation/tests.rs,
+  crates/ide/vlie-ide-view/src/hover/tests.rs]
 
 Hovering a method call or a class name MUST show the method's full
 signature or the class declaration together with its Javadoc or KDoc
@@ -260,8 +260,8 @@ comment, rendering `@param` and `@return` tags.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover/documentation/tests.rs,
-  crates/vlie-service/src/hover/tests.rs]
+- tests: [crates/ide/vlie-ide-view/src/hover/documentation/tests.rs,
+  crates/ide/vlie-ide-view/src/hover/tests.rs]
 
 Hover content MUST be valid CommonMark markdown.
 
@@ -271,7 +271,7 @@ Hover content MUST be valid CommonMark markdown.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
 
 When no documentation source exists for a JDK or library symbol, hover
 MUST still show its signature.
@@ -282,11 +282,11 @@ MUST still show its signature.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/add_override.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/core/add_override_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
 
 For an unresolved type name in Java, Kotlin, or a Kotlin script, the
 server MUST offer one action per importable workspace, JDK or classpath
@@ -299,10 +299,10 @@ or qualifies the use when the import conflicts (REQ-1466).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/add_override.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/core/add_override_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a shown J50001 UnusedImport diagnostic, the server MUST offer
 removal of the Java import without leaving a stray blank line or
@@ -314,11 +314,11 @@ deleting other text on the same line.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs,
-  crates/vlie-service/src/fixes/tests.rs,
-  crates/vlie-service/src/add_override.rs,
-  crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
+- tests: [crates/ide/vlie-ide-refactor/src/fixes.rs,
+  crates/ide/vlie-ide-refactor/src/fixes/tests.rs,
+  tests/crates/vlie-service-tests/tests/core/add_override_tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session/quick_fixes.rs]
 
 For a cursor or selection in the header of a Java method that overrides
 a supertype method and lacks `java.lang.Override`, the server MUST offer
@@ -332,12 +332,12 @@ type binds `Override`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/members.rs,
-  crates/vlie-service/src/completion/members/signature.rs,
-  crates/vlie-service/src/completion/postfix_tests.rs,
-  crates/vlie-service/src/completion/unlowered.rs,
-  crates/vlie-service/src/completion/unlowered/chain.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/members.rs,
+  crates/ide/vlie-ide-completion/src/completion/members/signature.rs,
+  crates/ide/vlie-ide-completion/src/completion/postfix_tests.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered.rs,
+  crates/ide/vlie-ide-completion/src/completion/unlowered/chain.rs]
 
 After `expr.`, completion MUST offer the declared and inherited members
 of the inferred type of `expr`, so `str.` on a `String` offers
@@ -349,12 +349,12 @@ of the inferred type of `expr`, so `str.` on a `String` offers
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/overrides/tests.rs,
-  crates/vlie-service/src/member_stub/shadowing_tests.rs,
-  crates/vlie-service/src/member_stub/tests.rs,
-  crates/vlie-lsp/src/completion.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/overrides/tests.rs,
+  tests/crates/vlie-service-tests/tests/core/member_stub_shadowing_tests.rs,
+  tests/crates/vlie-service-tests/tests/core/member_stub_tests.rs,
+  crates/app/vlie-lsp/src/completion.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 Completion MUST offer workspace, JDK, and dependency type names in type
 positions, qualified names in import statements, annotation types after
@@ -368,12 +368,12 @@ named arguments.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/completion/expected_tests.rs,
-  crates/vlie-service/src/completion/top_level_tests.rs,
-  crates/vlie-service/src/completion/types_tests.rs,
-  crates/vlie-service/src/usages/tests.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-completion/src/completion/expected_tests.rs,
+  crates/ide/vlie-ide-completion/src/completion/top_level_tests.rs,
+  crates/ide/vlie-ide-completion/src/completion/types_tests.rs,
+  tests/crates/vlie-service-tests/tests/core/usages_tests.rs]
 
 Completion SHOULD rank candidates by locality, compatibility with the
 expected type, and usage frequency. For a plain name the locality order
@@ -393,7 +393,7 @@ the candidates within a group.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs]
 
 A method completion SHOULD insert a snippet with a tab stop per
 parameter, which shows the parameter's name where one is known and its
@@ -405,11 +405,11 @@ type where none is.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/assist.rs,
-  crates/vlie-lsp/tests/it/signature_help.rs,
-  crates/vlie-service/src/signature/arguments.rs,
-  crates/vlie-service/src/signature/call_tests.rs,
-  crates/vlie-service/src/signature/tests.rs]
+- tests: [crates/app/vlie-lsp/src/assist.rs,
+  tests/crates/vlie-lsp-tests/tests/it/signature_help.rs,
+  crates/ide/vlie-ide-view/src/signature/arguments.rs,
+  crates/ide/vlie-ide-view/src/signature/call_tests.rs,
+  crates/ide/vlie-ide-view/src/signature/tests.rs]
 
 Inside a Java or Kotlin call, signature help MUST show every overload,
 mark the best arity match as the active signature, and highlight the
@@ -421,8 +421,8 @@ parameter at the cursor's argument index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature/tests.rs,
-  crates/vlie-service/tests/it/signature_help.rs]
+- tests: [crates/ide/vlie-ide-view/src/signature/tests.rs,
+  tests/crates/vlie-service-tests/tests/it/signature_help.rs]
 
 When a generic method's type arguments can be inferred, signature help
 SHOULD show the instantiated signature.
@@ -450,10 +450,10 @@ arguments may be left out.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs,
-  crates/vlie-service/src/hover/tests.rs,
-  crates/vlie-service/src/signature/tests.rs,
-  crates/vlie-service/src/library/tests.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion.rs,
+  crates/ide/vlie-ide-view/src/hover/tests.rs,
+  crates/ide/vlie-ide-view/src/signature/tests.rs,
+  crates/ide/vlie-ide-view/src/library/tests.rs]
 
 A library method's or constructor's parameter names, shown by
 completion, signature help and hover, MUST come from the class file's
@@ -468,9 +468,9 @@ names a parameter it MUST show the parameter's type, never a synthesized
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion/postfix.rs,
-  crates/vlie-service/src/completion/postfix_tests.rs,
-  crates/vlie-lsp/src/completion.rs]
+- tests: [crates/ide/vlie-ide-completion/src/completion/postfix.rs,
+  crates/ide/vlie-ide-completion/src/completion/postfix_tests.rs,
+  crates/app/vlie-lsp/src/completion.rs]
 
 After `.` on a Kotlin expression, completion MUST offer the postfix
 templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after

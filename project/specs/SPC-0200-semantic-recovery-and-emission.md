@@ -41,7 +41,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented** — core recovery, emission stages, recursion guard, and `all_diagnostics` aggregation are live                                                                                                                                                                                                                                                                                                                                                        |
-| Owning crates / modules | `vlie-common` (`depth.rs`), `vlie-hir` (`lower/ctx.rs`, `expr.rs`), `vlie-resolve` (`import_map.rs`, `resolve/`, `types.rs`, `constant.rs`), `vlie-types` (`kind.rs`), `vlie-infer` (`lib.rs`, `table.rs`, `context.rs`, `supertypes.rs`, `subtype_checker/`, `walk/`), `vlie-cfg` (`builder.rs`, `dataflow.rs`, `flow_diagnostics.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`, `hir.rs`, `module_graph/diagnostics.rs`, `external.rs`, `suppression.rs`) |
+| Owning crates / modules | `vlie-runtime` (`depth.rs`), `vlie-hir-def` (`lower/ctx.rs`, `expr.rs`), `vlie-resolve` (`import_map.rs`, `resolve/`, `types.rs`, `constant.rs`), `vlie-types` (`kind.rs`), `vlie-infer` (`lib.rs`, `expr.rs`), `vlie-ty-base` (`table.rs`), `vlie-infer-ctx` (`context.rs`), `vlie-ty-hierarchy` (`supertypes.rs`), `vlie-ty-subtype` (`subtype_checker/`), `vlie-cfg-core` (`builder.rs`, `dataflow.rs`), `vlie-cfg` (`flow_diagnostics.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`, `hir.rs`), `vlie-analysis-jpms` (`module_graph/diagnostics.rs`, `external.rs`), `vlie-analysis-nav` (`suppression.rs`) |
 
 ## Scope
 
@@ -174,7 +174,7 @@ rules apply to the stages that remain available.
   preserve the augmented declaration memo (`SPC-0330`). Kotlin files
   bypass declaration augmentation.
 - **Shared memoized reads**: `SemanticContext`
-  (`crates/vlie-analysis/src/semantic.rs`) exposes memoized
+  (`crates/analysis/vlie-analysis/src/semantic.rs`) exposes memoized
   `import_map`, `type_decl`, `functions`, and `db` queries so semantic
   checks read cached results instead of recomputing them (`REQ-7800`).
   `reference_index` reads the shared per-file semantic reference query
@@ -214,7 +214,7 @@ rules apply to the stages that remain available.
 - `vlie_analysis::semantic::builtin_semantic_checks` dispatches per
   language over one shared pre-order CST walk (`Dispatch` indexed by
   `SyntaxKind`):
-- **Java** (`crates/vlie-analysis/src/semantic/java/mod.rs`): 32 modules
+- **Java** (`crates/analysis/vlie-analysis-java-hir/src/java/mod.rs`): 32 modules
   covering generics, compatibility, string limits, redeclaration/binary
   names, unresolved declaration types, version gates, synthetic names,
   processor extensions, preview features, lambda parameters,
@@ -225,13 +225,13 @@ rules apply to the stages that remain available.
   checked `throws`/catch, serialization, deprecation, auxiliary classes,
   raw types, identity (`@RequiresIdentity`), redundant constructs,
   `this`-escape, unused imports, and doc comments.
-- **Kotlin** (`crates/vlie-analysis/src/semantic/kotlin/mod.rs`): 12
+- **Kotlin** (`crates/analysis/vlie-analysis-kotlin/src/semantic/mod.rs`): 12
   modules covering redeclaration/overloads, construction/delegation,
   resolution/labels, generics, expansive inheritance,
   inheritance/overrides/value/data/sealed class rules, delegated
   properties, visibility, receivers, operators/infix, and opt-in usage.
 - `vlie_analysis::hir::builtin_hir_checks`
-  (`crates/vlie-analysis/src/hir.rs`) provides the Layer 2 non-recursive
+  (`crates/analysis/vlie-analysis/src/hir.rs`) provides the Layer 2 non-recursive
   body-walk registry (`HirCheck` / `HirVisitor` over `HirContext`).
   `builtin_hir_checks` holds the Java division check and the Kotlin
   literal checks of `SPC-1932`, `builtin_hir_file_checks` holds the
@@ -300,7 +300,7 @@ rules apply to the stages that remain available.
 
 ### Recursion depth and stack limits
 
-`vlie_common::depth` (`crates/vlie-common/src/depth.rs`) provides one
+`vlie_runtime::depth` (`crates/base/vlie-runtime/src/depth.rs`) provides one
 thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
 `DepthGuard` (`REQ-9889`):
 
@@ -339,9 +339,9 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   `file_flow_diagnostics`—handles deeply nested Java and Kotlin input up
   to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
   `deep_nesting_default_stack` tests in
-  `crates/vlie-parser/tests/it/deep_nesting_default_stack.rs` and
-  `crates/vlie-hir/tests/it/deep_nesting_default_stack.rs` and the
-  `deep_analysis` tests in `crates/vlie-analysis/src/hir/tests.rs` cover
+  `tests/crates/vlie-parser-tests/tests/it/deep_nesting_default_stack.rs` and
+  `tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs` and the
+  `deep_analysis` tests in `crates/analysis/vlie-analysis-java-hir/src/tests.rs` cover
   Java and Kotlin.
 
 ## Failure paths
@@ -350,8 +350,8 @@ Every semantic stage produces recoverable values rather than aborting
 (`REQ-1200`).
 
 1. **Poison, don't fail**: Resolution exposes `ResolvedName::Error`
-   (`crates/vlie-resolve/src/types.rs`) and `ImportTarget::Unresolved`;
-   typing interns `TypeKind::Error` (`crates/vlie-types/src/kind.rs`,
+   (`crates/frontend/vlie-resolve/src/types.rs`) and `ImportTarget::Unresolved`;
+   typing interns `TypeKind::Error` (`crates/frontend/vlie-types/src/kind.rs`,
    canonically `NotNull`) as a single interned unit placeholder so Salsa
    `PartialEq` backdating stays intact. `TypeKind::Error` is absorbing
    across subtyping, assignability, operations, casts, and calls
@@ -377,7 +377,7 @@ Every semantic stage produces recoverable values rather than aborting
    (for example via `resolve_name_in_body_any`) and report the misuse
    (`REQ-1204`).
 5. **Conservative dataflow**: The worklist solver
-   (`crates/vlie-cfg/src/dataflow.rs`) iterates in RPO/PO order up to a
+   (`crates/analysis/vlie-cfg-core/src/dataflow.rs`) iterates in RPO/PO order up to a
    hard cap (`MAX_ITERATIONS = 10_000`) and returns its best-effort
    snapshot if the cap is reached (`REQ-1205`). `CfgBuilder` retains
    unreachable blocks, which the solver analyzes from the vacuous state

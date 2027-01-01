@@ -69,7 +69,7 @@ and `enum` written as names, preview language feature uses (`J27011`,
 `J27013`, `J27022`), and preview API uses (`J27019`, `J27024`). It
 defines 24 implemented codes (`J27001` through `J27024`), with `J27014`
 reporting whichever feature of the table carries no code of its own.
-Every gate reads one feature table, `JAVA_FEATURES` in `vlie-common`,
+Every gate reads one feature table, `JAVA_FEATURES` in `vlie-core`,
 which holds each feature's final release, its preview releases, and its
 code. Because javac enables preview features only at its own latest
 release, a release inside an older preview window reports the feature's
@@ -110,7 +110,7 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
 - With preview off or at a release below the compiling JDK’s release,
   `PatternMatchingVersionCheck` gates syntactic primitive `TYPE_PATTERN`
   nodes while `JavaPrimitivePatternsGateCheck`
-  (`crates/vlie-analysis/src/hir/java/version_gates.rs`, a HIR-analysis
+  (`crates/analysis/vlie-analysis-java-hir/src/java/version_gates.rs`, a HIR-analysis
   file check) reuses `preview_use::primitive_pattern_uses` to gate
   type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double` switch
   selectors and compatible constant case labels, primitive `instanceof`
@@ -130,7 +130,7 @@ target is the compiling JDK’s release in Java 23–27 and preview is off.
   `Attr.visitTypeTest` checks both through `Feature.allowedInSource`,
   which the option doesn't change.
 - A row whose message reads "see Messages" uses the message declared in
-  `crates/vlie-common/src/diagnostics/kind.rs`; `J27015` and `J27016`
+  `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`; `J27015` and `J27016`
   interpolate the restricted identifier name.
 
 ## Behaviour
@@ -209,7 +209,7 @@ type name `var`. Inference, which reads the module's release from the
 initializer and resolving the name, and the syntax checks that gate a
 `var` rule read the release from their traversal context. The restricted
 type identifiers and the release that restricted each are one table in
-`vlie-common` beside `JavaVersion`, which
+`vlie-core` beside `JavaVersion`, which
 `JavaVersion::restricts_type_name` reads for every stage.
 
 ### The feature table and preview
@@ -218,7 +218,7 @@ When Java source uses a language feature that its module's release
 doesn't have, it is reported as an Error, and as a disabled preview
 feature where the release has the feature only as a preview and preview
 isn't enabled (REQ-9742). One feature table, static data in
-`vlie-common` beside `JavaVersion`, lists every Java language feature
+`vlie-core` beside `JavaVersion`, lists every Java language feature
 that changes what source is legal, with the release that finalized it
 and the releases in which it was a preview; it is the only place a
 release number for a gate is written. Every gate reads it: the CST

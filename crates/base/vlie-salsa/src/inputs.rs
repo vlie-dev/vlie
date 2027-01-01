@@ -1,0 +1,1246 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Salsa inputs: SourceFile, DiagnosticsConfig, ClasspathInput, and workspace metadata.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
+
+use vlie_core::{ContentHash, FileId, Language, TargetVersions};
+use vlie_diagnostics::{Category, DiagnosticGroup, PathLints, Severity};
+
+#[salsa::input]
+pub struct SourceFile {
+    #[returns(clone)]
+    pub file_id: FileId,
+    /// Raw text backing: either eagerly loaded UTF-8 text or an on-demand
+    /// loader behind [`Self::content_hash`]. Consumers read through
+    /// [`Self::content`] so lazy files load and verify on first use.
+    #[returns(ref)]
+    pub text: crate::SourceText,
+    #[returns(clone)]
+    pub content_hash: ContentHash,
+    #[returns(clone)]
+    pub language: Language,
+    /// Logical path of this file within the workspace, using `/` separators
+    /// (e.g. `moduleA/com/example/Foo.java`). Drives source-root / module
+    /// attribution: a `module-info.java` at `<dir>/module-info.java` roots a
+    /// module at `<dir>`, and every file whose path lies under `<dir>` belongs
+    /// to it. May be empty for a synthetic file with no meaningful location.
+    #[returns(ref)]
+    pub path: smol_str::SmolStr,
+    /// The full parse an open document's last edit applied to, with that
+    /// edit, so the full parse can reparse only the block the edit touched
+    /// (REQ-9883). `None` for a closed file, or after a change that isn't one
+    /// edit, such as a reload from disk.
+    #[default]
+    #[returns(clone)]
+    pub reparse_base: Option<Arc<ReparseBase>>,
+    /// The item tree the persistent store held for this file, read on start
+    /// (REQ-9895). The item tree query uses it only while `content_hash`
+    /// equals the hash it was stored under, so a result never depends on
+    /// whether the store was warm (REQ-8304).
+    #[default]
+    #[returns(clone)]
+    pub persisted: Option<Persisted>,
+    /// The byte sequences the file's encoding couldn't map when eager `text`
+    /// was read from disk, each at the U+FFFD that stands for it (REQ-8271).
+    /// Consumers read through [`Self::undecodable`] so lazy files return the
+    /// record produced when their text is decoded on demand.
+    #[default]
+    #[returns(clone)]
+    pub raw_undecodable: Option<Arc<vlie_core::Undecodable>>,
+    /// Content-addressed in-memory artifacts shared across sibling worktrees
+    /// for files with identical `(content_hash, language)`. Queries read and
+    /// populate it only while `content_hash` and `language` still match.
+    #[default]
+    #[returns(clone)]
+    pub shared: Option<SharedContent>,
+    /// Whether body inference for this file should retain opt-in lowering facts
+    /// in the same inference pass (`body_lowering_facts`). Defaults to `false`
+    /// so batch `vlie check` never computes or retains lowering facts.
+    #[default]
+    #[returns(copy)]
+    pub collect_lowering_facts: bool,
+}
+
+impl SourceFile {
+    /// Returns the file's decoded UTF-8 source text.
+    ///
+    /// For eagerly loaded files, returns the stored text directly. For lazy
+    /// files, reads and decodes the file on first use, verifies its hash
+    /// against [`Self::content_hash`], and caches the verified result. On a
+    /// hash mismatch or load failure, reports the change through the VFS
+    /// pipeline and unwinds with [`salsa::Cancelled::Local`].
+    pub fn content(self, db: &dyn crate::Db) -> &Arc<str> {
+        match self.text(db) {
+            crate::SourceText::Loaded(content) => content,
+            crate::SourceText::Lazy(lazy) => {
+                let expected_hash = self.content_hash(db);
+                &lazy.load(db, expected_hash).content
+            }
+        }
+    }
+
+    /// Returns the byte sequences the file's encoding could not map when read
+    /// from disk (`REQ-8271`).
+    ///
+    /// For eager files, reads [`Self::raw_undecodable`]; for lazy files,
+    /// returns the record produced by the on-demand decode (triggering the
+    /// load if needed).
+    pub fn undecodable(self, db: &dyn crate::Db) -> Option<Arc<vlie_core::Undecodable>> {
+        match self.text(db) {
+            crate::SourceText::Loaded(_) => self.raw_undecodable(db),
+            crate::SourceText::Lazy(lazy) => {
+                let expected_hash = self.content_hash(db);
+                lazy.load(db, expected_hash).undecodable.clone()
+            }
+        }
+    }
+
+    /// Observational check of whether this file's text is already loaded in
+    /// memory, without triggering a lazy disk read or registering a Salsa query
+    /// dependency.
+    ///
+    /// For tests and observability only: a `#[salsa::tracked]` query must never
+    /// branch on this because loading populates the cache without bumping a
+    /// Salsa revision.
+    pub fn is_loaded(self, db: &dyn crate::Db) -> bool {
+        let (_, text, ..) = Self::ingredient(db).leak_fields(db.zalsa(), self);
+        text.is_loaded()
+    }
+
+    /// Path for observational tracing. Like Salsa's input debug formatting,
+    /// this reads the input fields without registering a query dependency.
+    /// Use the tracked [`Self::path`] for any computation of a query result.
+    pub fn trace_path(self, db: &dyn crate::Db) -> &str {
+        let (_, _, _, _, path, ..) = Self::ingredient(db).leak_fields(db.zalsa(), self);
+        path.as_str()
+    }
+}
+
+/// Content-addressed in-memory artifact cache attached to a [`SourceFile`].
+///
+/// Values are type-erased as `Arc<dyn Any + Send + Sync>` so `vlie-salsa`
+/// remains below `vlie-def` and `vlie-service`.
+pub trait SharedArtifacts: Send + Sync {
+    /// Cached path-independent `Arc<ItemTree>` for this content and parser
+    /// entry point. `module_info` selects the Java module descriptor grammar.
+    fn item_tree(&self, module_info: bool) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
+
+    /// Record the path-independent tree for this content and parser entry
+    /// point if not already present.
+    fn set_item_tree(&self, module_info: bool, tree: Arc<dyn std::any::Any + Send + Sync>);
+
+    /// Cached `Arc<WordFilter>`, if already built for this `(content_hash, language)`.
+    fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
+
+    /// Record `Arc<WordFilter>` for this `(content_hash, language)` if not already present.
+    fn set_word_filter(&self, filter: Arc<dyn std::any::Any + Send + Sync>);
+}
+
+/// Handle to content-addressed artifacts interned for one `(content_hash, language)`.
+///
+/// Queries read through it only while the file's `content_hash` and `language`
+/// still match the recorded key.
+#[derive(Clone)]
+pub struct SharedContent {
+    /// Content hash the shared artifacts correspond to.
+    pub content_hash: ContentHash,
+    /// Language the shared artifacts correspond to.
+    pub language: Language,
+    /// Shared artifact slots held in the daemon interner.
+    pub artifacts: Arc<dyn SharedArtifacts>,
+}
+
+impl SharedContent {
+    /// Returns the shared artifact handle when `hash` and `language` match.
+    #[inline]
+    pub fn matching(
+        &self,
+        hash: ContentHash,
+        language: Language,
+    ) -> Option<&Arc<dyn SharedArtifacts>> {
+        (!hash.is_unknown() && self.content_hash == hash && self.language == language)
+            .then_some(&self.artifacts)
+    }
+}
+
+impl std::fmt::Debug for SharedContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedContent")
+            .field("content_hash", &self.content_hash)
+            .field("language", &self.language)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for SharedContent {
+    fn eq(&self, other: &Self) -> bool {
+        self.content_hash == other.content_hash
+            && self.language == other.language
+            && Arc::ptr_eq(&self.artifacts, &other.artifacts)
+    }
+}
+
+impl Eq for SharedContent {}
+/// Lazy reader backing [`Persisted`] per-file index inputs (ADR-0452).
+///
+/// Decodes stored values directly in place from the workspace store's memory
+/// map on demand instead of eagerly deserializing every table onto the Rust
+/// heap at startup.
+pub trait PersistedReader: Send + Sync {
+    /// Invokes `f` on the checksummed bytes under `(table, key)`. Returns true
+    /// on a hit that passes validation. A false result from `f` quarantines the store.
+    fn read_bytes(&self, table: &str, key: &[u8], f: &mut dyn FnMut(&[u8]) -> bool) -> bool;
+
+    /// The digest that names the file at `path` as `compilation` compiles it
+    /// in the backing store, for the tables whose values depend on them. A
+    /// query passes both as the database holds them now, so a file that moves
+    /// or changes its compilation after its handle was attached reads nothing
+    /// of the one it was.
+    fn identity(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16];
+
+    /// Returns `true` when the backing store has been marked corrupt and can
+    /// no longer serve valid persisted values.
+    fn is_corrupt(&self) -> bool;
+}
+
+/// Persisted per-file index handle attached to a [`SourceFile`] on warm start
+/// (ADR-0434, ADR-0452).
+///
+/// Queries read through it only while `content_hash` still matches the file's
+/// current content hash (REQ-8304) and the requested table bit is set in
+/// `tables_mask`.
+#[derive(Clone)]
+pub struct Persisted {
+    /// The content hash the values were stored under.
+    pub content_hash: ContentHash,
+    /// Bitmask of tables present for this file when the store was probed.
+    pub tables_mask: u16,
+    /// Shared handle to the backing store, queried lazily on demand.
+    pub reader: Arc<dyn PersistedReader>,
+}
+
+impl Persisted {
+    /// Returns `true` if the bit for a table was present when this handle was
+    /// attached and the backing store is still healthy.
+    #[inline]
+    pub fn has_table(&self, table_bit: u16) -> bool {
+        (self.tables_mask & table_bit) != 0 && !self.reader.is_corrupt()
+    }
+}
+
+impl std::fmt::Debug for Persisted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Persisted")
+            .field("content_hash", &self.content_hash)
+            .field("tables_mask", &self.tables_mask)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Persisted {
+    fn eq(&self, other: &Self) -> bool {
+        self.content_hash == other.content_hash
+            && self.tables_mask == other.tables_mask
+            && Arc::ptr_eq(&self.reader, &other.reader)
+    }
+}
+
+impl Eq for Persisted {}
+
+/// Owned, parser-independent snapshot of a file's token stream, offsets,
+/// lexer diagnostics, and encoded restart checkpoints carried across an
+/// open-document edit in [`ReparseBase`] (REQ-6215).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenCacheSnapshot {
+    /// Content hash of the previous revision's text this snapshot was updated
+    /// from (`ReparseBase::old_text`).
+    pub base_content_hash: ContentHash,
+    /// Content hash of `source`, the edited text this snapshot describes.
+    pub content_hash: ContentHash,
+    /// Language the snapshot was lexed with.
+    pub language: Language,
+    /// Source text covered by `tokens`, `offsets`, and `diagnostics`.
+    pub source: Arc<str>,
+    /// Lossless token stream for `source`.
+    pub tokens: Arc<[vlie_syntax_kind::Token]>,
+    /// Cumulative byte start offset of each token in `tokens`.
+    pub offsets: Arc<[u32]>,
+    /// Lexer diagnostics for `source`.
+    pub diagnostics: Arc<[vlie_diagnostics::Diagnostic]>,
+    /// Parser-owned stateful restart checkpoints encoded as opaque bytes so
+    /// `vlie-salsa` depends on no lexer internals.
+    pub checkpoints: Arc<[u8]>,
+}
+
+/// An open document's previous full and diet parses, its updated token
+/// snapshot, and the one edit that turned its text into the current one
+/// (REQ-9883, REQ-9912, REQ-6215).
+///
+/// It holds a green tree and owned token data, which are `Send + Sync` and
+/// position-free, never a `SyntaxNode`, so it may live in a Salsa input.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReparseBase {
+    /// The language used to parse the previous trees.
+    pub language: Language,
+    /// The previous full parse's green tree.
+    pub green: rowan::GreenNode,
+    /// The previous full parse's errors.
+    pub errors: Arc<[vlie_diagnostics::Diagnostic]>,
+    /// The previous diet parse's green tree.
+    pub diet_green: rowan::GreenNode,
+    /// The previous diet parse's errors.
+    pub diet_errors: Arc<[vlie_diagnostics::Diagnostic]>,
+    /// The text the previous parse read.
+    pub old_text: Arc<str>,
+    /// The range of `old_text` the edit replaced.
+    pub edit_range: rowan::TextRange,
+    /// The text the edit put there.
+    pub inserted: Arc<str>,
+    /// Incrementally updated token snapshot for the edited text, when
+    /// available.
+    pub tokens: Option<Arc<TokenCacheSnapshot>>,
+}
+
+#[salsa::input]
+pub struct DiagnosticsConfig {
+    #[returns(ref)]
+    pub disabled_rules: BTreeSet<String>,
+    #[returns(ref)]
+    pub disabled_categories: BTreeSet<Category>,
+    #[returns(ref)]
+    pub severity_overrides: BTreeMap<String, Severity>,
+    #[returns(ref)]
+    pub category_overrides: BTreeMap<Category, Severity>,
+    /// `.vlie.toml`'s `[lint].enabled` — the least-specific tier. `false`
+    /// disables every configurable diagnostic with no more specific
+    /// disable/override match. Defaults to `true` (permissive) until #272
+    /// wires an actual `.vlie.toml` value in.
+    #[returns(clone)]
+    pub lint_enabled: bool,
+    /// `.vlie.toml`'s `[lint].severity` — the least-specific tier's fallback
+    /// severity for a configurable diagnostic with no more specific match.
+    #[returns(clone)]
+    pub lint_default_severity: Option<Severity>,
+    /// `vlie check --min-severity`: the least severe level the run reports.
+    /// A configurable diagnostic that resolves below it is off for the run,
+    /// so its check doesn't run either (REQ-3915).
+    #[returns(clone)]
+    pub min_severity: Option<Severity>,
+    /// `.vlie.toml`'s `[lint].generated`: whether configurable diagnostics, lints
+    /// and compiler warnings, run on generated source. Off by default; a
+    /// diagnostic that isn't configurable is reported there regardless.
+    #[default]
+    #[returns(clone)]
+    pub lint_generated: bool,
+    /// `.vlie.toml`'s `[lint.rules."<code>"]` per-rule parameters, keyed by
+    /// rule code and then parameter name.
+    #[default]
+    #[returns(ref)]
+    pub rule_params: BTreeMap<SmolStr, BTreeMap<SmolStr, vlie_diagnostics::RuleParamValue>>,
+    /// `.vlie.toml`'s `[lint.groups]` overrides (`None` disables the group,
+    /// `Some(level)` enables and sets its severity).
+    #[default]
+    #[returns(ref)]
+    pub group_overrides: BTreeMap<DiagnosticGroup, Option<Severity>>,
+    /// Loaded baseline matcher from `[lint].baseline` (or CLI `--baseline`).
+    /// Filters delivered diagnostics only; never read by `check_enabled` or
+    /// `all_diagnostics`, so editing the baseline invalidates no analysis memos.
+    #[default]
+    #[returns(clone)]
+    pub baseline: Option<Arc<crate::Baseline>>,
+    /// `.vlie.toml`'s `[lint].exclude` and `[[lint.overrides]]`: the settings
+    /// of the files their globs match. Read once per file, by the query behind
+    /// [`crate::diagnostics_config_for_file`].
+    #[default]
+    #[returns(ref)]
+    pub path_lints: PathLints,
+}
+
+impl DiagnosticsConfig {
+    /// Turn on every configurable diagnostic, as a configuration naming each
+    /// code would: nothing is disabled, no severity floor applies, generated
+    /// files are linted too, no path has settings of its own, and each
+    /// configurable code without a configured level takes its default one.
+    /// Set it before the first query runs, so no memo is built with a check
+    /// off.
+    pub fn enable_all(self, db: &mut dyn salsa::Database) {
+        use salsa::Setter as _;
+        let mut overrides = self.severity_overrides(db).clone();
+        for kind in vlie_diagnostics::DiagnosticKind::ALL {
+            if kind.configurable() {
+                overrides
+                    .entry(kind.code().to_string())
+                    .or_insert_with(|| kind.default_severity());
+            }
+        }
+        let durability = salsa::Durability::MEDIUM;
+        self.set_severity_overrides(db)
+            .with_durability(durability)
+            .to(overrides);
+        self.set_disabled_rules(db)
+            .with_durability(durability)
+            .to(BTreeSet::new());
+        self.set_disabled_categories(db)
+            .with_durability(durability)
+            .to(BTreeSet::new());
+        self.set_group_overrides(db)
+            .with_durability(durability)
+            .to(BTreeMap::new());
+        self.set_lint_enabled(db)
+            .with_durability(durability)
+            .to(true);
+        self.set_min_severity(db)
+            .with_durability(durability)
+            .to(None);
+        self.set_lint_generated(db)
+            .with_durability(durability)
+            .to(true);
+        self.set_path_lints(db)
+            .with_durability(durability)
+            .to(PathLints::default());
+    }
+}
+
+/// Per-file Java/Kotlin target versions, resolved from project-model detection.
+///
+/// Modules with different `sourceCompatibility`/`jvmTarget` settings (a
+/// multi-module Gradle/Maven workspace) get different entries in `overrides`;
+/// files with no entry (no build-system detection, or a module that declared
+/// no version) fall back to `default`. See
+/// `project/specs/SPC-0180-target-language-versions.md`.
+#[salsa::input]
+pub struct LanguageVersions {
+    #[returns(ref)]
+    pub overrides: BTreeMap<FileId, TargetVersions>,
+    #[returns(clone)]
+    pub default: TargetVersions,
+    /// Detected compiler before raising an unpinned default to its target level.
+    /// Retained across configuration reloads so lowering the target can restore it.
+    #[default]
+    #[returns(clone)]
+    pub detected_compiler: Option<vlie_core::JavaVersion>,
+}
+
+impl LanguageVersions {
+    /// Resolves the target versions for `file`, falling back to `default(db)`
+    /// when no module-specific override was recorded for it.
+    pub fn resolve(self, db: &dyn crate::Db, file: FileId) -> TargetVersions {
+        self.overrides(db)
+            .get(&file)
+            .copied()
+            .unwrap_or_else(|| self.default(db))
+    }
+}
+
+/// Per-file Gradle/Maven build-module identity, when known.
+///
+/// `vlie_workspace::bootstrap_workspace` fills it from the synced or
+/// convention modules, one id per build module, and gold fixtures from their
+/// `// MODULE:` lines. A file with no entry, such as one only the workspace
+/// root's catch-all found, has an *unknown* module, and every consumer must
+/// treat unknown as "never fires" rather than "different module", which is
+/// sound by under-reporting.
+#[salsa::input]
+pub struct ModuleAssignments {
+    #[returns(ref)]
+    pub by_file: BTreeMap<FileId, SmolStr>,
+    /// The modules each module depends on, in the order the project model
+    /// lists them, for every module whose edges the model states (ADR-0387).
+    /// A module with no entry has unknown edges and sees every module's
+    /// types, because a sync that records no edges can't say what a module
+    /// is compiled against.
+    #[returns(ref)]
+    pub dependencies: BTreeMap<SmolStr, Vec<SmolStr>>,
+    /// Plugin-declared JPMS module names (generated `module-info` or manifest
+    /// `Automatic-Module-Name`) keyed by build module id, for workspace
+    /// modules whose compiled sources contain no `module-info.java` (REQ-6964).
+    #[default]
+    #[returns(ref)]
+    pub declared_modules: BTreeMap<SmolStr, SmolStr>,
+    /// Canonical logical paths of generated source roots in the build model.
+    #[default]
+    #[returns(ref)]
+    pub generated_roots: BTreeSet<SmolStr>,
+    /// Canonical logical paths of the workspace roots, below which the
+    /// conventional generated-source directories are matched.
+    #[default]
+    #[returns(ref)]
+    pub workspace_roots: BTreeSet<SmolStr>,
+}
+
+impl ModuleAssignments {
+    /// Whether a source root the build model declares generated holds this
+    /// path, in any compilation.
+    pub fn is_declared_generated(self, db: &dyn crate::Db, source: SourceFile) -> bool {
+        self.is_declared_generated_path(db, source.path(db).as_str())
+    }
+
+    /// Whether a source root the build model declares generated holds
+    /// `path`, a path that need not name a workspace file.
+    pub fn is_declared_generated_path(self, db: &dyn crate::Db, path: &str) -> bool {
+        self.generated_roots(db)
+            .iter()
+            .any(|root| vlie_core::below_logical_root(path, root).is_some())
+    }
+
+    /// `path` relative to the outermost workspace root that holds it, or
+    /// `path` itself where none does.
+    pub fn below_workspace_root<'a>(self, db: &dyn crate::Db, path: &'a str) -> &'a str {
+        self.workspace_roots(db)
+            .iter()
+            .filter_map(|root| vlie_core::below_logical_root(path, root))
+            .max_by_key(|below| below.len())
+            .unwrap_or(path)
+    }
+
+    /// Returns the module id assigned to `file`, or `None` if unknown.
+    pub fn module_of(self, db: &dyn crate::Db, file: FileId) -> Option<SmolStr> {
+        self.by_file(db).get(&file).cloned()
+    }
+
+    /// Whether the build model has the module `module`: one with a file or
+    /// with stated dependencies.
+    pub fn has_module(self, db: &dyn crate::Db, module: &str) -> bool {
+        self.dependencies(db).contains_key(module)
+            || self.by_file(db).values().any(|assigned| assigned == module)
+    }
+}
+
+/// A compilation's identity: its module and its name within the module,
+/// such as `main`, `test` or a Kotlin multiplatform target (ADR-0437).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CompilationId {
+    /// The module id, as [`ModuleAssignments`] records it.
+    pub module: SmolStr,
+    /// The compilation's name within the module.
+    pub name: SmolStr,
+}
+
+/// The published identity of an archive resolved by the build.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct MavenCoordinates {
+    /// The build's `group:artifact:version` identifier.
+    pub gav: SmolStr,
+    /// Optional classifier of this artifact.
+    pub classifier: Option<SmolStr>,
+}
+
+/// What one compilation compiles against.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Compilation {
+    /// Platform and ABI visible to this view.
+    pub target_platform: vlie_core::TargetPlatform,
+    /// Compilations granting this compilation internal access.
+    pub friend_compilations: Vec<CompilationId>,
+    /// Direct Kotlin refinement edges, kept distinct from ordinary classpath edges.
+    pub kmp_depends_on: Vec<CompilationId>,
+    /// The Kotlin compiler invocation for this view.
+    pub kotlinc: Option<Arc<crate::KotlincOptions>>,
+    /// Shared module coordinates. Only entries in this compilation's archives are visible.
+    pub coordinates: Arc<BTreeMap<std::path::PathBuf, MavenCoordinates>>,
+    /// The dependency archives on its classpath, as paths of the
+    /// [`ClasspathInput`] pool, in the order its build passes them to javac,
+    /// which is the order it reads a class two of them hold in (ADR-0571).
+    /// When the project model records it, the compilation reads no other
+    /// archive of the pool beside its platform and patches (ADR-0702).
+    /// `None` when no project model records one, as for a
+    /// convention-detected module, so the compilation sees every archive in
+    /// the pool.
+    pub archives: Option<Arc<[std::path::PathBuf]>>,
+    /// The source sets it reads of each Kotlin Multiplatform composite
+    /// metadata archive in `archives`, most specific first, as the
+    /// [`JarEntry::source_set`] entries of the archive's path. It reads no
+    /// other source set of such an archive.
+    pub kmp_source_sets: Arc<BTreeMap<std::path::PathBuf, Arc<[SmolStr]>>>,
+    /// The compilations whose declarations it sees: the same module's, as
+    /// `test` sees `main`, then, for a module whose edges the project model
+    /// states, every other module's compilation on its classpath, so `main`
+    /// never sees a module only `test` reads. A module the model doesn't
+    /// describe sees other modules by the module edges
+    /// [`ModuleAssignments`] records.
+    pub depends_on: Vec<CompilationId>,
+    /// The JDK platform classes it compiles against, as the
+    /// [`ClasspathInput`] archive that holds them: `ct.sym` at the release
+    /// its `--release` names (ADR-0645), the runtime image of the JDK its
+    /// build's toolchain names (REQ-9985), or the workspace's JDK view. It
+    /// reads no other compilation's platform. `None` reads every platform
+    /// the pool holds, the workspace's first.
+    pub platform: Option<PlatformArchive>,
+    /// The JDK platform classes Kotlin sources in this compilation compile
+    /// against when that differs from `platform`: `ct.sym` at `-Xjdk-release`
+    /// when set, else the toolchain JDK's runtime image rather than `javac`'s
+    /// `--release` view. `None` shares `platform`.
+    pub kotlin_platform: Option<PlatformArchive>,
+    /// The archives its `--patch-module` puts into a module, each with the
+    /// module it patches, which javac reads before the module's own classes,
+    /// so a class they hold replaces the platform's and a package only they
+    /// hold is the patched module's (ADR-0645).
+    pub patches: Arc<[PatchArchive]>,
+    /// The class output location recorded for this compilation.
+    pub class_output_dir: ClassOutputDirectory,
+}
+
+/// The effective class output location of a compilation.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ClassOutputDirectory {
+    /// The build model does not state the location.
+    #[default]
+    Unknown,
+    /// The compiler has no class output location.
+    Absent,
+    /// The directory where javac writes classes.
+    Present(std::path::PathBuf),
+}
+
+impl ClassOutputDirectory {
+    /// The known presence of a class output location.
+    pub fn presence(&self) -> Option<bool> {
+        match self {
+            Self::Unknown => None,
+            Self::Absent => Some(false),
+            Self::Present(_) => Some(true),
+        }
+    }
+
+    /// The directory, when the compilation records one.
+    pub fn as_deref(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Present(path) => Some(path.as_path()),
+            Self::Unknown | Self::Absent => None,
+        }
+    }
+}
+
+/// Converts a known compiler output option. An omitted option means
+/// absence, and an empty operand means the working directory.
+impl From<Option<std::path::PathBuf>> for ClassOutputDirectory {
+    fn from(path: Option<std::path::PathBuf>) -> Self {
+        match path {
+            Some(path) if path.as_os_str().is_empty() => Self::Present(".".into()),
+            Some(path) => Self::Present(path),
+            None => Self::Absent,
+        }
+    }
+}
+
+/// One archive a compilation's `--patch-module <module>=<path>` puts into a
+/// module.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PatchArchive {
+    /// The module the archive's classes are patched into.
+    pub module: SmolStr,
+    /// The archive, as a path of the [`ClasspathInput`] pool.
+    pub path: std::path::PathBuf,
+}
+
+/// One JDK platform archive of the [`ClasspathInput`] pool, named as its
+/// [`JarEntry`] is: `ct.sym` is one file that serves each release, so its
+/// path alone doesn't say which view a compilation reads.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PlatformArchive {
+    /// The archive's path.
+    pub path: std::path::PathBuf,
+    /// The release it is read at, as [`JarEntry::release`] states it.
+    pub release: Option<u16>,
+}
+
+/// The compilation each workspace file belongs to, and what each
+/// compilation compiles against (ADR-0437).
+///
+/// `vlie_workspace::bootstrap_workspace` fills it from the project model's
+/// compilations, derived as `main` and `test` where the sync names none. A
+/// file with no entry, such as one only the workspace root's catch-all
+/// found, has an unknown compilation and sees the whole classpath and every
+/// workspace declaration, as it did before compilations existed.
+#[salsa::input]
+pub struct FileCompilations {
+    #[returns(ref)]
+    pub by_file: BTreeMap<FileId, CompilationId>,
+    #[returns(ref)]
+    pub compilations: BTreeMap<CompilationId, Compilation>,
+    /// The JEP 238 view of dependency archives for each compilation.
+    #[default]
+    #[returns(ref)]
+    pub jar_releases: BTreeMap<CompilationId, u16>,
+    /// The compilations that compile a module's tests, as the project model
+    /// marks them: a test descriptor patches its module where any other
+    /// compilation's descriptor overlays it.
+    #[default]
+    #[returns(ref)]
+    pub tests: BTreeSet<CompilationId>,
+}
+
+impl FileCompilations {
+    /// Returns the compilation `file` belongs to, or `None` if unknown.
+    pub fn compilation_of(self, db: &dyn crate::Db, file: FileId) -> Option<CompilationId> {
+        self.by_file(db).get(&file).cloned()
+    }
+
+    /// Whether `compilation` compiles a module's tests, as the project model
+    /// marks it.
+    pub fn compiles_tests(self, db: &dyn crate::Db, compilation: &CompilationId) -> bool {
+        self.tests(db).contains(compilation)
+    }
+}
+
+/// Whether the project model assigns this file to a test compilation.
+/// Files without a known compilation count as production sources.
+pub fn is_test_source(db: &dyn crate::Db, file: FileId) -> bool {
+    db.file_compilations().is_some_and(|compilations| {
+        compilations
+            .compilation_of(db, file)
+            .is_some_and(|id| compilations.compiles_tests(db, &id))
+    })
+}
+
+/// How often the workspace's code uses each symbol, by typed context, for
+/// completion ranking (SPC-0300). Every key is a symbol's usage identity
+/// (SPC-0270).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UsageCounts {
+    /// Member uses by the receiver's class and the member.
+    pub by_receiver: FxHashMap<(SmolStr, SmolStr), u32>,
+    /// Uses that fill an argument or a declared local, by the class
+    /// expected there and the symbol.
+    pub by_expected: FxHashMap<(SmolStr, SmolStr), u32>,
+    /// Every use, by symbol.
+    pub overall: FxHashMap<SmolStr, u32>,
+}
+
+/// The workspace's usage counts, which the language server's background
+/// collection sets on the main loop once it finishes, so each completion
+/// request reads the counts of its own revision and never waits for them
+/// (ADR-0452). Unset until the first collection ends.
+#[salsa::input]
+pub struct CompletionStats {
+    #[returns(ref)]
+    pub counts: Arc<UsageCounts>,
+}
+
+/// The program that computed an outside diagnostic (ADR-0592).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Producer {
+    /// The build's javac, run by `vlie sync`, with the processor whose call
+    /// reported the diagnostic, by binary name, when one did. A live
+    /// producer that declares the same processor supersedes these entries.
+    BuildJavac { processor: Option<SmolStr> },
+    /// A diagnostic captured from the build's Kotlin compiler.
+    BuildKotlinc,
+}
+
+/// Where an outside diagnostic is, and the text it was computed against.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ExternalPosition {
+    pub file: FileId,
+    /// One-based line and column in the file's text, as the producer
+    /// counts them.
+    pub line: u32,
+    pub column: u32,
+    /// The producer's position as an index into the text's UTF-16 code
+    /// units, as javac's is, which locates the place where a tab widens the
+    /// column.
+    pub offset_utf16: Option<u32>,
+    /// The hash of the file's text when the producer read it; a file whose
+    /// text hashes otherwise has moved on, and the entry is dropped.
+    pub text_hash: vlie_core::ContentHash,
+}
+
+/// One diagnostic an outside producer computed (ADR-0592).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ExternalDiagnostic {
+    pub producer: Producer,
+    /// The producer's own key, as `compiler.err.proc.messager`.
+    pub key: SmolStr,
+    /// The producer's level: an error, else a warning.
+    pub error: bool,
+    /// Its place, or `None` for a diagnostic of a compilation.
+    pub position: Option<ExternalPosition>,
+    /// The build module whose compilation reported it.
+    pub module: Option<SmolStr>,
+    /// The producer's message, as it gave it.
+    pub message: SmolStr,
+    /// The state it was computed from, a sync's `synced_at`.
+    pub provenance: SmolStr,
+}
+
+/// A class file an annotation processor of the build generated, which
+/// javac reads as a root of its next round (ADR-0605).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GeneratedClassFile {
+    /// The build module whose compilation generated it.
+    pub module: Option<SmolStr>,
+    /// The class's binary name, as the processor gave it to its `Filer`.
+    pub name: SmolStr,
+    /// The class output directory that holds it, read as a class
+    /// directory, its hash the class file's own content hash.
+    pub root: JarEntry,
+    /// The class file's path under `root`, with `/` separators.
+    pub class_path: SmolStr,
+}
+
+/// Every outside diagnostic the workspace holds, and the class files the
+/// build's processors generated, as the bootstrap read them from the last
+/// sync's capture (ADR-0592, ADR-0605).
+#[salsa::input]
+pub struct ExternalDiagnostics {
+    #[returns(ref)]
+    pub entries: Arc<[ExternalDiagnostic]>,
+    #[returns(ref)]
+    pub generated_classes: Arc<[GeneratedClassFile]>,
+}
+
+#[salsa::input]
+pub struct ClasspathInput {
+    #[returns(ref)]
+    pub jars: Arc<[JarEntry]>,
+}
+
+/// Files whose classpath is incomplete because the workspace-root catch-all
+/// owns them or their Maven or Gradle module was detected by convention
+/// without a loadable synced model.
+///
+/// A workspace that does not install this input keeps its unresolved-symbol
+/// diagnostics. See `project/specs/SPC-0150-workspace-bootstrap.md`.
+#[salsa::input]
+pub struct ClasspathCompleteness {
+    #[returns(ref)]
+    pub incomplete: BTreeSet<FileId>,
+}
+
+impl ClasspathCompleteness {
+    /// Returns whether unresolved-symbol diagnostics should be suppressed for `file`.
+    pub fn is_incomplete(self, db: &dyn crate::Db, file: FileId) -> bool {
+        self.incomplete(db).contains(&file)
+    }
+}
+
+/// The files no module of the project's default build compiles: with a
+/// synced model, each file no synced module claims, such as one in a module
+/// only an inactive profile lists or a test input under a resources
+/// directory (REQ-9760). They stay in the workspace, so navigation finds
+/// them, and their Error-severity diagnostics don't count. Composition reads
+/// it, so a change re-runs only the composition of the files it names.
+#[salsa::input]
+pub struct DefaultBuild {
+    #[returns(ref)]
+    pub unbuilt: BTreeSet<FileId>,
+}
+
+impl DefaultBuild {
+    /// Whether the default build compiles `file`.
+    pub fn builds(self, db: &dyn crate::Db, file: FileId) -> bool {
+        !self.unbuilt(db).contains(&file)
+    }
+}
+
+/// Where javac's module system places a Java file that the build compiles
+/// with a module source path or patches into a module (SPC-0160, SPC-0630).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ModulePlacement {
+    /// The file lies in module `name`'s directory `root`, a logical path, on
+    /// a module source path, which javac compiles in multi-module mode.
+    SourcePath { name: SmolStr, root: SmolStr },
+    /// The file is patched into module `name`, as `--patch-module` does, so
+    /// it belongs to that module.
+    Patch { name: SmolStr },
+}
+
+/// The module placement of each Java file the build compiles with a module
+/// source path or a patch. A file with no entry is compiled as javac's
+/// single-module mode or the class path compiles it: as part of the module
+/// whose descriptor its compilation holds, or of the unnamed module.
+#[salsa::input]
+pub struct ModulePlacements {
+    #[returns(ref)]
+    pub by_file: BTreeMap<FileId, ModulePlacement>,
+}
+
+impl ModulePlacements {
+    /// Returns where `file` is placed, or `None` when no placement is
+    /// recorded for it.
+    pub fn placement_of(self, db: &dyn crate::Db, file: FileId) -> Option<ModulePlacement> {
+        self.by_file(db).get(&file).cloned()
+    }
+}
+
+/// Each build module's source path, the directories javac reads a class's
+/// source from on demand, that of each compilation whose own javac
+/// arguments give it another, and the files read from it alone (ADR-0570). A
+/// source path file is in the workspace, so it resolves as a type, but no
+/// compilation compiles it.
+#[salsa::input]
+pub struct SourcePaths {
+    /// The source path entries of each build module given one, as logical
+    /// paths; an empty list is a source path given an empty value.
+    #[returns(ref)]
+    pub by_module: BTreeMap<SmolStr, Vec<SmolStr>>,
+    /// The source path of a file or compilation no build module owns, `None`
+    /// when none is given.
+    #[returns(ref)]
+    pub default: Option<Vec<SmolStr>>,
+    /// The files that lie on a source path and under no compiled source root.
+    #[returns(ref)]
+    pub files: BTreeSet<FileId>,
+    /// The source path of each compilation whose own javac arguments give it
+    /// another than its module's, `None` when they give it none: a Maven
+    /// execution that compiles the module descriptor passes the `-sourcepath`
+    /// the default compilation doesn't.
+    #[default]
+    #[returns(ref)]
+    pub by_compilation: BTreeMap<CompilationId, Option<Vec<SmolStr>>>,
+}
+
+impl SourcePaths {
+    /// The source path entries `file` compiles with: those of its
+    /// compilation, through [`FileCompilations`], or, when no compilation
+    /// compiles it, those of the build module [`ModuleAssignments`] gives it,
+    /// or the default when it gives none. `None` when it has none.
+    pub fn entries_of(self, db: &dyn crate::Db, file: FileId) -> Option<Vec<SmolStr>> {
+        if let Some(id) = db
+            .file_compilations()
+            .and_then(|fc| fc.compilation_of(db, file))
+        {
+            return self.entries_of_compilation(db, &id).map(<[_]>::to_vec);
+        }
+        match db
+            .module_assignments()
+            .and_then(|assignments| assignments.module_of(db, file))
+        {
+            Some(module) => self.by_module(db).get(&module).cloned(),
+            None => self.default(db).clone(),
+        }
+    }
+
+    /// The source path entries `compilation` compiles with: its own, else its
+    /// build module's, or the default when [`ModuleAssignments`] has no such
+    /// module. `None` when it has none, as a compilation of a build module
+    /// given no source path does.
+    pub fn entries_of_compilation<'db>(
+        self,
+        db: &'db dyn crate::Db,
+        compilation: &CompilationId,
+    ) -> Option<&'db [SmolStr]> {
+        match self.by_compilation(db).get(compilation) {
+            Some(own) => own.as_deref(),
+            None => match self.by_module(db).get(&compilation.module) {
+                Some(module) => Some(module),
+                None => self.default(db).as_deref().filter(|_| {
+                    !db.module_assignments()
+                        .is_some_and(|model| model.has_module(db, &compilation.module))
+                }),
+            },
+        }
+    }
+}
+
+/// Whether `file` was read from a source path and is compiled by no
+/// compilation (ADR-0570).
+pub fn is_source_path_file(db: &dyn crate::Db, file: FileId) -> bool {
+    db.source_paths()
+        .is_some_and(|paths| paths.files(db).contains(&file))
+}
+
+/// The javac options of each build module, read from the javac arguments the
+/// project model records for it (ADR-0535), and of each compilation whose
+/// compile task the model records arguments of its own for (ADR-0615). A
+/// file of no build module, or of one with no entry, compiles with `default`.
+#[salsa::input]
+pub struct CompilerOptions {
+    #[returns(ref)]
+    pub by_module: BTreeMap<SmolStr, Arc<crate::JavacOptions>>,
+    /// The options of each compilation the model gives javac arguments of
+    /// its own, as a Gradle source set's compile task passes them: a test
+    /// task passes no `--module-path` where its `main` task passes one.
+    #[returns(ref)]
+    pub by_compilation: BTreeMap<CompilationId, Arc<crate::JavacOptions>>,
+    #[returns(ref)]
+    pub default: Arc<crate::JavacOptions>,
+    /// The build descriptor that states each build module's options, its
+    /// `pom.xml`, Gradle build file or `.vlie/project.json`, which a
+    /// compilation-level diagnostic is shown on (ADR-0545).
+    #[returns(ref)]
+    pub descriptors: BTreeMap<SmolStr, std::path::PathBuf>,
+    /// Each archive or class directory a processor path of these options
+    /// names that existed when the workspace was read, with its fingerprint,
+    /// where javac loads processors and plugins from in place of the class
+    /// path (ADR-0622). No class view reads them, because javac compiles
+    /// nothing against a processor path.
+    #[returns(ref)]
+    pub processor_archives: Arc<[crate::JarEntry]>,
+    /// Synced build compilations whose compiler JDK is unknown.
+    #[default]
+    #[returns(ref)]
+    pub unpinned_compilations: BTreeSet<CompilationId>,
+    /// Synced modules without a compilation or a known compiler JDK.
+    #[default]
+    #[returns(ref)]
+    pub unpinned_modules: BTreeSet<SmolStr>,
+    /// Original model module IDs for root-qualified keys introduced when
+    /// multiple workspace roots declare colliding module IDs (`REQ-9907`).
+    #[default]
+    #[returns(ref)]
+    pub module_names: BTreeMap<SmolStr, SmolStr>,
+}
+
+impl CompilerOptions {
+    /// Returns the original project-model module ID for a compilation module
+    /// key, unwrapping any multi-root disambiguation prefix.
+    pub fn model_module_id<'a>(self, db: &'a dyn crate::Db, key: &'a str) -> &'a str {
+        self.module_names(db).get(key).map_or(key, SmolStr::as_str)
+    }
+    /// The archives of the processor path `javac` gives, in its order, or
+    /// `None` when it gives none or names an entry no archive was read
+    /// from: an entry the build itself makes, such as another project's
+    /// processor, may exist when javac runs and not when Vlie reads it.
+    pub fn processor_path_archives(
+        self,
+        db: &dyn crate::Db,
+        javac: &crate::JavacOptions,
+    ) -> Option<Vec<crate::JarEntry>> {
+        let archives = self.processor_archives(db);
+        javac
+            .processor_path
+            .as_ref()?
+            .iter()
+            .map(|path| archives.iter().find(|a| a.path == *path).cloned())
+            .collect()
+    }
+
+    /// The options `file` compiles with: its compilation's own, through
+    /// [`FileCompilations`], else those of the build module
+    /// [`ModuleAssignments`] gives it.
+    pub fn of_file(self, db: &dyn crate::Db, file: FileId) -> Arc<crate::JavacOptions> {
+        let own = match self.owner_of(db, file) {
+            OptionsOwner::Compilation(id) => self.by_compilation(db).get(&id),
+            OptionsOwner::Module(module) => self.by_module(db).get(&module),
+            OptionsOwner::Default => None,
+        };
+        Arc::clone(own.unwrap_or_else(|| self.default(db)))
+    }
+
+    /// What states the options `file` compiles with.
+    pub fn owner_of(self, db: &dyn crate::Db, file: FileId) -> OptionsOwner {
+        if let Some(id) = db
+            .file_compilations()
+            .and_then(|fc| fc.compilation_of(db, file))
+            .filter(|id| self.by_compilation(db).contains_key(id))
+        {
+            return OptionsOwner::Compilation(id);
+        }
+        db.module_assignments()
+            .and_then(|assignments| assignments.module_of(db, file))
+            .filter(|module| self.by_module(db).contains_key(module))
+            .map_or(OptionsOwner::Default, OptionsOwner::Module)
+    }
+}
+
+/// What states the javac options a file compiles with
+/// ([`CompilerOptions::owner_of`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum OptionsOwner {
+    /// The file's compilation, which has options of its own.
+    Compilation(CompilationId),
+    /// The file's build module.
+    Module(SmolStr),
+    /// Neither, so the default options compile it.
+    Default,
+}
+
+impl OptionsOwner {
+    /// The build module whose compilation the options are for, which reports
+    /// what they decide, or `None` for the default options.
+    pub fn into_module(self) -> Option<SmolStr> {
+        match self {
+            Self::Compilation(id) => Some(id.module),
+            Self::Module(module) => Some(module),
+            Self::Default => None,
+        }
+    }
+}
+
+/// One configuration file an extension's manifest names, such as a
+/// `lombok.config`, as the bootstrap read it (ADR-0687).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ExtensionConfigFile {
+    /// The logical path of the directory holding it, in the form
+    /// [`SourceFile::path`] uses.
+    pub dir: SmolStr,
+    /// Its file name, which an extension's manifest names.
+    pub name: SmolStr,
+    pub text: Arc<str>,
+    /// The paths, as [`ExtensionConfigFile::path`] gives them, of the files
+    /// its import lines name, in the order written (ADR-0688).
+    pub imports: Box<[SmolStr]>,
+}
+
+impl ExtensionConfigFile {
+    /// The file's logical path, `dir/name`; for an entry of an archive,
+    /// `archive!/entry`.
+    pub fn path(&self) -> SmolStr {
+        if self.dir.is_empty() {
+            self.name.clone()
+        } else {
+            smol_str::format_smolstr!("{}/{}", self.dir, self.name)
+        }
+    }
+}
+
+/// Every configuration file the loaded extensions name under the project
+/// root, and every file their import lines name (ADR-0687, ADR-0688,
+/// REQ-1484, REQ-1498). `vlie_def::extension_config` gives each file the
+/// ones on its directory's path, so an edit reruns only the files whose
+/// list it changes.
+#[salsa::input]
+pub struct ExtensionConfigFiles {
+    /// The project root's logical path; a file's directories are read up
+    /// to it.
+    #[returns(ref)]
+    pub root: SmolStr,
+    #[returns(ref)]
+    pub files: Arc<[ExtensionConfigFile]>,
+    /// The files an import line names, by [`ExtensionConfigFile::path`].
+    #[returns(ref)]
+    pub imported: Arc<[ExtensionConfigFile]>,
+}
+
+/// The javac options `file` compiles with, the defaults when the database
+/// holds none (ADR-0535).
+pub fn javac_options_of(db: &dyn crate::Db, file: FileId) -> Arc<crate::JavacOptions> {
+    db.compiler_options()
+        .map(|options| options.of_file(db, file))
+        .unwrap_or_default()
+}
+
+/// The compact profile `file` compiles under, when `-profile` names one and
+/// the compilation's language level is 8 or lower: javac rejects `-profile`
+/// with a later target (`Arguments.validate`), so it limits nothing there
+/// (ADR-0549).
+pub fn compact_profile_of(db: &dyn crate::Db, file: FileId) -> Option<crate::Profile> {
+    let profile = javac_options_of(db, file).profile?;
+    (crate::resolve_target_versions(db, file).java.0 <= 8).then_some(profile)
+}
+
+/// Singleton Salsa input registering all source files in the workspace.
+///
+/// Set via `Db::set_workspace` after populating files. Used by
+/// `workspace_type_index` to build the cross-file package/type lookup table.
+///
+/// `files` is in discovery order, module by module and root by root, and is
+/// the same on every run over an unchanged tree. Where two files declare the
+/// same type, the earlier one wins.
+#[salsa::input]
+pub struct Workspace {
+    #[returns(ref)]
+    pub files: Arc<[vlie_core::FileId]>,
+    /// The files a byte-identical copy elsewhere in the workspace was left
+    /// out for (REQ-7029), which no query reads: a disk change to one may
+    /// bring its copy back, so the workspace's membership is discovered
+    /// again.
+    #[default]
+    #[returns(ref)]
+    pub copy_keepers: BTreeSet<vlie_core::FileId>,
+}
+
+/// One classpath archive: a jar, a class directory, the JDK runtime image or
+/// the JDK's `lib/ct.sym`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct JarEntry {
+    pub path: std::path::PathBuf,
+    pub hash: [u8; 16],
+    /// The Java release the archive is read at, as `javac --release` reads
+    /// it: `ct.sym` serves that release's API. `None` reads the archive as
+    /// it is.
+    pub release: Option<u16>,
+    /// The archive of the classes' sources, where the build model names one,
+    /// as Gradle does for a cached dependency whose sources sit in another
+    /// directory. Library content reads it first (ADR-0448).
+    pub sources: Option<std::path::PathBuf>,
+    /// Whether the archive is a JDK's platform classes: its runtime image,
+    /// its `ct.sym`, a JDK 8 `rt.jar` or a boot JAR beside one. It is decided
+    /// once, when the entry is made, so a query reads it from the input and
+    /// never from the file system.
+    pub jdk_platform: bool,
+    /// The source set of a Kotlin Multiplatform composite metadata archive
+    /// the entry reads: such an archive holds one klib per source set, and
+    /// the pool holds one entry per source set, of which each compilation
+    /// reads those [`Compilation::kmp_source_sets`] names. `None` reads the
+    /// archive whole.
+    pub source_set: Option<SmolStr>,
+}
+
+impl JarEntry {
+    /// An archive read as it is.
+    pub fn new(path: std::path::PathBuf, hash: [u8; 16]) -> Self {
+        let jdk_platform = is_jdk_platform(&path);
+        Self {
+            path,
+            hash,
+            release: None,
+            sources: None,
+            jdk_platform,
+            source_set: None,
+        }
+    }
+
+    /// A boot JAR JDK 8 keeps beside its `rt.jar`, such as `jce.jar`, which
+    /// holds platform classes though its name doesn't say so. The bootstrap
+    /// that found the `rt.jar` makes it, as only it knows which JDK the
+    /// archive belongs to.
+    pub fn jdk_companion(path: std::path::PathBuf, hash: [u8; 16]) -> Self {
+        Self {
+            jdk_platform: true,
+            ..Self::new(path, hash)
+        }
+    }
+
+    /// An archive read at Java release `release`.
+    pub fn at_release(path: std::path::PathBuf, hash: [u8; 16], release: u16) -> Self {
+        Self {
+            release: Some(release),
+            ..Self::new(path, hash)
+        }
+    }
+
+    /// Source set `source_set` of the composite metadata archive at `path`.
+    pub fn source_set_of(path: std::path::PathBuf, hash: [u8; 16], source_set: SmolStr) -> Self {
+        Self {
+            source_set: Some(source_set),
+            ..Self::new(path, hash)
+        }
+    }
+
+    /// This archive, with its sources in the archive at `sources`.
+    pub fn with_sources(self, sources: Option<std::path::PathBuf>) -> Self {
+        Self { sources, ..self }
+    }
+
+    /// The interned identity the stub queries key on.
+    pub fn jar_id<'db>(&self, db: &'db dyn crate::Db) -> crate::JarId<'db> {
+        crate::JarId::new(
+            db,
+            smol_str::SmolStr::new(self.path.to_string_lossy()),
+            self.hash,
+            self.release,
+            self.source_set.clone(),
+        )
+    }
+}
+
+/// Whether the archive at `path` is a JDK's platform classes by its name
+/// alone: its runtime image (`lib/modules`), its `lib/ct.sym` or a JDK 8
+/// `rt.jar`. A boot JAR beside `rt.jar` has a name too common to judge, so
+/// [`JarEntry::jdk_companion`] marks it.
+fn is_jdk_platform(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| matches!(n, "modules" | "ct.sym" | "rt.jar"))
+}
+
+#[cfg(test)]
+mod tests;

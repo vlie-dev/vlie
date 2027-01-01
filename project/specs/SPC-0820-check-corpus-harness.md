@@ -68,7 +68,7 @@ states:
 | Property             | Value                                                                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                 |
-| Owning crate         | `vlie-corpus` (`crates/vlie-corpus/src/check_corpus/*`, `crates/vlie-corpus/src/corpus/toolchains.rs`, `crates/vlie-corpus/src/rusage.rs`, `build.rs`) |
+| Owning crate         | `vlie-corpus` (`crates/tools/vlie-corpus/src/check_corpus/*`, `crates/tools/vlie-corpus/src/corpus/toolchains.rs`, `crates/tools/vlie-corpus/src/rusage.rs`, `build.rs`) |
 | CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                            |
 
 ## Scope
@@ -96,7 +96,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -156,7 +156,7 @@ flowchart LR
 ### Project catalog (`299` projects)
 
 Projects are declared in
-`crates/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
+`crates/tools/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
 (`REQ-7078`), ordered smallest first by source bytes within each
 category (followed by compiler and platform trees) and validated by unit
 tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
@@ -237,7 +237,7 @@ they mutate shared Git, Maven, and Gradle caches:
   `ensure_synced` calls `vlie_project::sync` (Maven or Gradle only),
   writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp`
   with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time
-  over `crates/vlie-project`, the `vlie-common` modules that shape the
+  over `crates/workspace/vlie-project`, the `vlie-core` modules that shape the
   model (`javac_args`, `jdk`, `kmp`, `path`, `version`, and `file_id`),
   and `tools/vlie-capture`. The model includes available Maven generated
   roots and compilation-specific flags for unavailable generator and
@@ -453,7 +453,7 @@ they mutate shared Git, Maven, and Gradle caches:
   and bound the next run. It also keeps the counts by severity, and one
   without them isn't reused. A result that can't be stored is a warning.
   Any change to what a run measures requires bumping `SALT` in
-  `crates/vlie-corpus/src/check_corpus/cache.rs`.
+  `crates/tools/vlie-corpus/src/check_corpus/cache.rs`.
 - **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
   `REQ-3753`–`3758`, `REQ-8870`, `REQ-9708`).** Each baseline lives at
   `tests/check-corpus/<name>/baseline.json` under the workspace root,
@@ -653,7 +653,7 @@ results in place.
   top 5 `top_files`, `parse_failure_files` (theme `01`), and
   `unresolved_per_kloc` (theme `06` per 1,000 analyzed lines).
   `ProjectArtifact.sync` (`SyncStatus::{Synced, Unsynced}` in
-  `crates/vlie-corpus/src/check_corpus/artifact.rs`) is set from
+  `crates/tools/vlie-corpus/src/check_corpus/artifact.rs`) is set from
   `vlie_project::load_project_config(dir)`, a model that doesn't load
   counting as unsynced, and the console reports
   `"NOT SYNCED — no classpath"` for a missing or unreadable model,
@@ -742,7 +742,7 @@ same language and branch. Every artifact is kept for 14 days.
    diagnostic run artifact. The type array uses SPC-0790's source-range
    and semantic type representation.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`
-   (`crates/vlie-corpus/src/check_corpus/report.rs`), merging all
+   (`crates/tools/vlie-corpus/src/check_corpus/report.rs`), merging all
    per-project run artifacts (skipping `latest.json`, files that are no
    run artifact, and determinism checks, which compare nothing with a
    baseline) into `report.json`, `report.md`, and `summary.md`

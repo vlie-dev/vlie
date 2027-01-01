@@ -33,7 +33,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                        |
-| Owning crates / modules | `crates/vlie-service/src/render.rs`, `crates/vlie-service/src/hover.rs`, `crates/vlie-service/src/hover/`, `crates/vlie-service/src/signature.rs`, `crates/vlie-service/src/library.rs`, `crates/vlie-lsp/src/assist.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-view/src/signature.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-runtime/src/registration.rs`, `crates/app/vlie-lsp-proto/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
 startup and use inference and library types at `FullSemantic`.
@@ -60,13 +60,13 @@ keyword renders the class name with the constructor parameters.
 ## Boundary
 
 `vlie-service` exposes plain (non-Salsa) entry points returning
-byte-offset data that `crates/vlie-lsp/src/assist.rs` converts to LSP
+byte-offset data that `crates/app/vlie-lsp/src/assist.rs` converts to LSP
 responses:
 
 - `hover(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<HoverResult>`
-  (`crates/vlie-service/src/hover.rs`)
+  (`crates/ide/vlie-ide-view/src/hover.rs`)
 - `library_hover(db: &dyn Db, document: &LibraryDocument, offset: TextSize) -> Option<HoverResult>`
-  (`crates/vlie-service/src/library.rs`)
+  (`crates/ide/vlie-ide-view/src/library.rs`)
 - `symbol_hover(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HoverResult>`,
   the hover of a declaration a caller selected, in the language of the
   file or library document that declares it
@@ -75,7 +75,7 @@ responses:
 - `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>`
   (reused by `completionItem/resolve` in `SPC-0300`)
 - `signature_help(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<SignatureHelp>`
-  (`crates/vlie-service/src/signature.rs`)
+  (`crates/ide/vlie-ide-view/src/signature.rs`)
 
 Workspace `hover` and `signature_help` read library declarations through
 the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
@@ -83,7 +83,7 @@ the requesting file's `ClassViewKey` (`symbol_view` / `view_of`), while
 
 Both `textDocument/hover` and `textDocument/signatureHelp` register
 dynamically at `AvailabilityLevel::OpenFilesParsed`
-(`crates/vlie-lsp/src/registration.rs`). `CapabilityFilter::apply`
+(`crates/app/vlie-lsp-runtime/src/registration.rs`). `CapabilityFilter::apply`
 selects the first supported markup format in the client's
 `textDocument.hover.contentFormat` or
 `textDocument.signatureHelp.signatureInformation.documentationFormat`
@@ -134,7 +134,7 @@ same rules as below. The rest of the behavior below applies at
   element values).
 - In read-only library documents (`Document::Library`), `library_hover`
   resolves declared names and type references in headers or imports
-  through `library_symbol_at` (`crates/vlie-service/src/library.rs`) and
+  through `library_symbol_at` (`crates/ide/vlie-ide-view/src/library.rs`) and
   renders via `declaration_hover` against the document's archive view.
 - Both `hover` and `library_symbol_at` always set `HoverResult.range` to
   the range of the single hovered token, an identifier or a Kotlin
@@ -226,7 +226,7 @@ same rules as below. The rest of the behavior below applies at
 
 `doc_comment(db, file, ast_id) -> Option<Arc<str>>` is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
-`crates/vlie-service/src/hover.rs`, found through `def_location`, whose
+`crates/ide/vlie-ide-view/src/hover.rs`, found through `def_location`, whose
 result is the declaration's documentation as CommonMark. It reads
 `vlie_parser::queries::diet_cst` (the diet tree, which keeps a
 declaration's leading trivia and spares a full parse of a closed file)
@@ -527,7 +527,7 @@ documentation.
   matches a type-variable-typed declaration instead. A member that no
   declaration, or more than one, matches keeps no names, and a parameter
   without a name renders as its type: its type, never `argN`.
-- **LSP encoding (`crates/vlie-lsp/src/assist.rs`)**:
+- **LSP encoding (`crates/app/vlie-lsp/src/assist.rs`)**:
 - Source overload labels use `<name>(<params>)` when the declaration and
   caller share a language. A parameter that takes any number of
   arguments is written `vararg xs: Int` in Kotlin and `int... xs` in

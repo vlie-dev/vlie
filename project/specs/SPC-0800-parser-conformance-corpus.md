@@ -38,7 +38,7 @@ states:
 | Field         | Value                                                                                                                                               |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State         | **Live**                                                                                                                                            |
-| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-common` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/vlie-xtask/src/main.rs` forwarder) |
+| Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-fixtures` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/tools/vlie-xtask/src/main.rs` forwarder) |
 
 `cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and
 `toolchains`), sparse checkouts of pinned upstream commits, multi-file
@@ -68,7 +68,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -78,7 +78,7 @@ Upstream sources are never committed or vendored into this repository
 because they carry GPL and EPL licenses (`REQ-3712`).
 `cargo xtask corpus download` fetches one commit of each upstream
 repository into gitignored `tests/.cache/java/` and
-`tests/.cache/kotlin/` (`crates/vlie-corpus/src/corpus/mod.rs`,
+`tests/.cache/kotlin/` (`crates/tools/vlie-corpus/src/corpus/mod.rs`,
 `download.rs`) (`REQ-8120`). Each `UpstreamSource` names the full hash
 of its commit, the only revision ever asked for, and a `git_ref`: the
 release tag the commit is known by, or the hash itself. The `git_ref`
@@ -122,8 +122,8 @@ the download command to run unless every source is current.
 
 One `cargo xtask corpus` entry point drives every conformance subcommand
 (`REQ-8936`), forwarding to `vlie-corpus corpus`
-(`crates/vlie-xtask/src/main.rs`,
-`crates/vlie-corpus/src/corpus/mod.rs`):
+(`crates/tools/vlie-xtask/src/main.rs`,
+`crates/tools/vlie-corpus/src/corpus/mod.rs`):
 
 ```text
 cargo xtask corpus download [java|kotlin|all]
@@ -140,7 +140,7 @@ cargo xtask corpus toolchains
   stale-entry scope for a given corpus file or directory. External
   sources keep their absolute paths in the report and have no
   cache-relative allowlist.
-- `dump` (`crates/vlie-corpus/src/corpus/dump.rs`) writes the `javac`
+- `dump` (`crates/tools/vlie-corpus/src/corpus/dump.rs`) writes the `javac`
   parse-only manifest (see below) for every `.java` file of the Java
   cache to `--out`, which defaults to
   `tests/corpus-javac-manifest.json`. It is the only subcommand that
@@ -166,7 +166,7 @@ cargo xtask corpus toolchains
   JSON report carries only the failure messages; the artifacts carry the
   text. A write error is a warning that does not fail the check
   (`REQ-8938`).
-- `corpus compare` (`crates/vlie-corpus/src/corpus/compare.rs`) loads
+- `corpus compare` (`crates/tools/vlie-corpus/src/corpus/compare.rs`) loads
   two reports through `StoredReport` (`check/stored.rs`) and prints
   `mismatches: <baseline> -> <candidate> (net <delta>)`, each newly
   failing unit, and the number and the first 25 of the baseline's files
@@ -201,7 +201,7 @@ cargo xtask corpus toolchains
   the successful installation, the command fails before touching Maven
   toolchains. Otherwise it merges missing JDKs into
   `~/.m2/toolchains.xml` and backs up an existing file before writing
-  (`crates/vlie-corpus/src/corpus/toolchains.rs`). A file that is not
+  (`crates/tools/vlie-corpus/src/corpus/toolchains.rs`). A file that is not
   well-formed XML with a `<toolchains>` root is an error and stays as it
   is, and so is a merge whose result is not well-formed.
 
@@ -216,7 +216,7 @@ cargo xtask corpus toolchains
 
 ### Project and unit extraction
 
-`crates/vlie-corpus/src/corpus/check_common.rs` builds a `CorpusProject`
+`crates/tools/vlie-corpus/src/corpus/check_common.rs` builds a `CorpusProject`
 for each scanned `.java` or `.kt` file:
 
 ```rust
@@ -256,15 +256,15 @@ Extraction rules:
   errors.
 - Both `.java` and `.kt` files first check Vlie's
   `// ===== file: <name> =====` multi-file fixture markers
-  (`vlie_common::split_multi_file_fixture`).
+  (`vlie_fixtures::split_multi_file_fixture`).
 - Otherwise, files are split via
-  `vlie_common::split_kotlin_testdata_sections` (shared with
+  `vlie_fixtures::split_kotlin_testdata_sections` (shared with
   `vlie-oracle`):
   - **Single `.java` file (no markers):** one `Language::Java` unit
     named by the file basename.
   - **Single `.kt` file (no markers):** one `Language::Kotlin` unit
     named `"file"` after stripping inline `<!TAG!>...<!>` diagnostic
-    markers via `vlie_common::strip_kotlin_diagnostic_markers`.
+    markers via `vlie_diagnostics::strip_kotlin_diagnostic_markers`.
   - **Multi-section `.kt` bundle (`// FILE:` / `// MODULE:`):** `.java`
     sections become `Language::Java` units verbatim; `.kt` and
     `MODULE:<name>` sections become `Language::Kotlin` units with
@@ -281,13 +281,13 @@ Extraction rules:
 
 ### Unified check pipeline
 
-`crates/vlie-corpus/src/corpus/check/mod.rs` runs projects in parallel
+`crates/tools/vlie-corpus/src/corpus/check/mod.rs` runs projects in parallel
 on an owned Rayon thread pool sized with
-`vlie_common::depth::stack_size`, executing units within each project
+`vlie_runtime::depth::stack_size`, executing units within each project
 sequentially:
 
 1. **Project-level HIR lowering
-   (`crates/vlie-corpus/src/corpus/check/hir.rs`):** Builds one
+   (`crates/tools/vlie-corpus/src/corpus/check/hir.rs`):** Builds one
    `vlie_salsa::TestDb`, registers every Java and Kotlin unit in
    document order, seals the workspace, and collects every method and
    constructor of every class, nested classes included, and every
@@ -313,7 +313,7 @@ sequentially:
      `structural_failures`.
 
 2. **Per-unit parse and checks (`check_unit`,
-   `crates/vlie-corpus/src/corpus/check/unit.rs`):**
+   `crates/tools/vlie-corpus/src/corpus/check/unit.rs`):**
 
    - Runs each unit's checks inside `std::panic::catch_unwind`
      (`isolate_unit`); a panic records a `FilePanic` with stage `"unit"`
@@ -422,7 +422,7 @@ Java repository and `git_ref`), and `rejected` (sorted `path`,
 `REQ-7081`).
 
 `corpus check` loads the manifest through `JavacManifest::load`
-(`crates/vlie-corpus/src/corpus/check/javac.rs`) before scanning. A
+(`crates/tools/vlie-corpus/src/corpus/check/javac.rs`) before scanning. A
 missing, malformed, or unsupported manifest, an entry outside `java/`,
 or `sources` that differ from the pinned `upstream_sources("java")` refs
 is an error, so the manifest must be regenerated whenever a pinned Java
@@ -458,7 +458,7 @@ counted and listed in the report without failing the check.
 
 ### Allowlist
 
-`Allowlist::load` (`crates/vlie-corpus/src/corpus/check/report.rs`)
+`Allowlist::load` (`crates/tools/vlie-corpus/src/corpus/check/report.rs`)
 reads `tests/corpus-allowlist.json` (`REQ-3718`):
 
 ```json

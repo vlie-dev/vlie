@@ -31,10 +31,10 @@ returns no `Int`, and `K18005` an operator whose function lacks the
 ## Boundary
 
 - `K18002` runs in HIR analysis
-  (`crates/vlie-analysis/src/hir/kotlin/operator_modifier.rs`), because
+  (`crates/analysis/vlie-analysis-kotlin/src/hir/operator_modifier.rs`), because
   the rules that read a return type read the inferred type of an
   expression body. `K18004` reads only syntax and runs in semantic
-  analysis (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`).
+  analysis (`crates/analysis/vlie-analysis-kotlin/src/semantic/operators.rs`).
 - `K18001`, `K18003` and `K18005` run in type inference, on the function
   an operator selects (`SPC-0560`). A declaration with a wrong return
   type is reported at the declaration (`K18002`) and at each operator
@@ -56,7 +56,7 @@ returns no `Int`, and `K18005` an operator whose function lacks the
 
 Every implemented code in this theme has default severity `Error`, no
 lint category, and `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                          | Level | Lint | Counterpart (`kind.rs`)                             | Stage             |
 | -------- | -------------------------------- | ----- | ---- | --------------------------------------------------- | ----------------- |
@@ -76,7 +76,7 @@ lint category, and `Counterpart::Kotlinc` in
   `=` that the assignment compiler plugin turns into a call of `assign`
   reports the same for that function (`SPC-1720`). (REQ-6451)
 - **Stage and range**: type inference
-  (`crates/vlie-infer/src/walk/assign_operator.rs`, and
+  (`crates/infer/vlie-infer-flow/src/assign_operator.rs`, and
   `walk/assign_plugin.rs` for `=`); anchored on the operator.
 - **Message template**:
   `"Assignment operator '{0}' must return 'Unit', not '{1}'. Change the declared return type to 'Unit'."`
@@ -126,7 +126,7 @@ lint category, and `Counterpart::Kotlinc` in
   that a body declares. The subtype check of `inc` and `dec` compares
   classes and nullability, not type arguments.
 - **Stage and range**: HIR analysis
-  (`crates/vlie-analysis/src/hir/kotlin/operator_modifier.rs`); anchored
+  (`crates/analysis/vlie-analysis-kotlin/src/hir/operator_modifier.rs`); anchored
   on the `operator` modifier.
 - **Message template**:
   `"'operator' modifier does not apply to '{0}' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'."`
@@ -140,7 +140,7 @@ lint category, and `Counterpart::Kotlinc` in
   `Nothing` included. A call by name and a result that doesn't resolve
   report nothing. (REQ-6453)
 - **Stage and range**: type inference
-  (`crates/vlie-infer/src/walk/operator_call.rs`); anchored on the
+  (`crates/infer/vlie-infer-flow/src/operator_call.rs`); anchored on the
   operator.
 - **Message template**:
   `"Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'."`
@@ -156,7 +156,7 @@ another type is legal.
   extension, or doesn't declare exactly one value parameter, or that
   parameter is `vararg`. A default value is allowed. (REQ-6454)
 - **Stage and range**: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`); anchored on
+  (`crates/analysis/vlie-analysis-kotlin/src/semantic/operators.rs`); anchored on
   the `infix` modifier.
 - **Message template**:
   `"'infix' function '{0}' must be a member or extension function that takes a single value parameter."`
@@ -182,7 +182,7 @@ take more than one parameter.
   and the `invoke` of a called value, report it when only a function
   without the modifier answers.
 - **Stage and range**: type inference
-  (`crates/vlie-infer/src/walk/operator_selection.rs` and
+  (`crates/infer/vlie-infer-flow/src/operator_selection.rs` and
   `convention.rs`); anchored on the operator between or after operands,
   on the whole expression for a prefix operator and an index expression,
   on the whole assignment for an assignment operator, on the iterable or

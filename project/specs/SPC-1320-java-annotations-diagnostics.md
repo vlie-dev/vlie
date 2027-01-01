@@ -62,13 +62,9 @@ states:
   (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint
   `varargs`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/annotations.rs`,
-  `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
-  `semantic/java/redeclaration.rs`): `J15001`–`J15015`, `J15017` (on
+- `vlie-analysis-java-meta` (`annotations.rs`, `annotation_values.rs`, `deprecation.rs`), `vlie-analysis-java-decl` (`redeclaration.rs`): `J15001`–`J15015`, `J15017` (on
   `package-info.java`), `J15019`–`J15035`, `J15040`, `J15041`.
-- `vlie-parser` (`analysis/java/deprecation.rs`,
-  `analysis/java/varargs.rs`, `analysis/java/annotation_syntax.rs`,
-  `parser/java/declarations/01_modifiers_and_annotations.rs`): `J15016`,
+- `vlie-syntax-check-java` (`deprecation.rs`, `varargs.rs`, `annotation_syntax.rs`), `vlie-parser-java` (`declarations/01_modifiers_and_annotations.rs`): `J15016`,
   `J15017` (on local variables, parameters, catch parameters, and
   enhanced `for` variables), `J15018`, `J15036`–`J15039`,
   `J15042`–`J15044`.
@@ -566,7 +562,7 @@ operand of an operator, fires `J15028` when every literal and field read
 converts to the element's type and no comparison or condition changes
 its type (REQ-5368). A value that reads a local variable or parameter is
 reported by `LocalAnnotationValueCheck` (HIR analysis,
-`crates/vlie-analysis/src/hir/java/annotation_values.rs`), which takes
+`crates/analysis/vlie-analysis-java-hir/src/java/annotation_values.rs`), which takes
 the local's category from the type inference gave it, so a `var` local,
 a pattern binding, a lambda parameter and a parameter of an inner
 class's method count as a declared one does; the semantic check reports

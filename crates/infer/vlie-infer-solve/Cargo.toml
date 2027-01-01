@@ -1,0 +1,41 @@
+[package]
+name = "vlie-infer-solve"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Inference problem solving, constraint assembly, refinements join/facts, and match flow"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-types = { path = "../../frontend/vlie-types" }
+vlie-def = { path = "../../frontend/vlie-def" }
+vlie-hir = { path = "../../frontend/vlie-hir" }
+vlie-resolve = { path = "../../frontend/vlie-resolve" }
+vlie-ty-base = { path = "../vlie-ty-base" }
+vlie-ty-hierarchy = { path = "../vlie-ty-hierarchy" }
+vlie-ty-subtype = { path = "../vlie-ty-subtype" }
+vlie-ty-members = { path = "../vlie-ty-members" }
+vlie-ty-overrides = { path = "../vlie-ty-overrides" }
+vlie-infer-solver = { path = "../vlie-infer-solver" }
+vlie-infer-solver-kt = { path = "../vlie-infer-solver-kt" }
+vlie-infer-ctx = { path = "../vlie-infer-ctx" }
+la-arena = "0.3"
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smallvec = "1"
+smol_str = { workspace = true }
+salsa = "0.28"
+vlie-infer-resolve = { path = "../vlie-infer-resolve" }
+
+[dev-dependencies]
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

@@ -1,0 +1,22 @@
+[package]
+name = "vlie-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "User configuration shared by the client and daemon"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "1"
+vlie-core = { path = "../vlie-core" }
+
+[dev-dependencies]
+tempfile = "3"
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

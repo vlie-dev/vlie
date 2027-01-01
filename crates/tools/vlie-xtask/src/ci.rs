@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `cargo xtask ci`: the steps of the CI and nightly workflows.
+//!
+//! A workflow holds the graph of its jobs, and each step with logic of its own
+//! is a subcommand here, which the workflow runs as the `mise` task `ci:<name>`.
+
+mod caches;
+mod coverage;
+mod exact_build;
+mod fuzz;
+mod gate;
+mod hikaricp;
+mod oracle;
+mod prepare_env;
+mod select;
+mod test_crates;
+
+use std::process::ExitCode;
+
+use anyhow::Result;
+use clap::{Args, Subcommand};
+
+use vlie_xtask_core::report;
+
+#[derive(Args)]
+pub(crate) struct CiArgs {
+    #[command(subcommand)]
+    command: CiCommand,
+}
+
+#[derive(Subcommand)]
+enum CiCommand {
+    /// Select the checks that the event of this run needs.
+    Select(select::SelectArgs),
+    /// Find, restore, or make the debug build of this exact commit.
+    ExactBuild(exact_build::ExactBuildArgs),
+    /// Delete the caches of `main` that newer ones replace.
+    RetireCaches(caches::RetireCachesArgs),
+    /// Fail unless every selected job of the run succeeded.
+    VerifyGate(gate::VerifyGateArgs),
+    /// Collect what the test jobs share: nextest, the JDKs, and the Kotlin
+    /// libraries.
+    PrepareEnv(prepare_env::PrepareEnvArgs),
+    /// Run the archived tests of the crates of one job.
+    TestCrates(test_crates::TestCratesArgs),
+    /// Prepare the project that the determinism check reads.
+    PrepareHikaricp(hikaricp::PrepareHikaricpArgs),
+    /// Collect the seeds of a fuzz target, or minimize its corpus.
+    Fuzz(fuzz::FuzzArgs),
+    /// List the shards of a compiler oracle run.
+    OracleMatrix(oracle::OracleMatrixArgs),
+    /// Measure and report what the tests cover.
+    Coverage(coverage::CoverageArgs),
+    /// Write the report of a CI run.
+    Report(report::CiReportArgs),
+}
+
+pub(crate) fn run(args: CiArgs) -> Result<ExitCode> {
+    match args.command {
+        CiCommand::Select(args) => select::run(&args)?,
+        CiCommand::ExactBuild(args) => exact_build::run(&args)?,
+        CiCommand::RetireCaches(args) => caches::run(&args)?,
+        CiCommand::VerifyGate(args) => return gate::run(&args),
+        CiCommand::PrepareEnv(args) => prepare_env::run(&args)?,
+        CiCommand::TestCrates(args) => return test_crates::run(&args),
+        CiCommand::PrepareHikaricp(args) => hikaricp::run(&args)?,
+        CiCommand::Fuzz(args) => fuzz::run(&args)?,
+        CiCommand::OracleMatrix(args) => oracle::run(&args)?,
+        CiCommand::Coverage(args) => coverage::run(&args)?,
+        CiCommand::Report(args) => report::ci(&args)?,
+    }
+    Ok(ExitCode::SUCCESS)
+}

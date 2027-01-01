@@ -38,7 +38,7 @@ states:
 | Field         | Value                                                                                                                                                                                                                                                                                                                       |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                |
-| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`path_map.rs`, `config.rs`) |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/app/vlied/src/daemon.rs`, `crates/app/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project-model` (`path_map.rs`, `config.rs`) |
 
 ## Scope
 
@@ -412,7 +412,7 @@ workspace boundary. The CLI keeps workspace-relative paths relative to
 the attached root, and translates absolute daemon paths in diagnostic,
 navigation, edit and log output, including colored messages and paths
 adjacent to sentence punctuation. A path of a Windows daemon is
-translated in each spelling (`vlie_common::RootSpelling`): with either
+translated in each spelling (`vlie_core::RootSpelling`): with either
 separator between any two parts, with or without its verbatim prefix, in
 any letter case, and with backslashes doubled as in a JSON string. A
 mapped directory may be a whole drive or share. The client's root and
@@ -895,7 +895,7 @@ The daemon serves a compatible unconfined session itself with
 `vlie_lsp::serve_scoped`: a connection-local protocol state on the
 daemon's shared transport runtime. Attached connections on a canonical
 root submit handler turns to one workspace actor on an analysis-sized
-stack (`vlie_common::depth::stack_size`). Each turn carries the caller's
+stack (`vlie_runtime::depth::stack_size`). Each turn carries the caller's
 scheduler, background admission, logging context, and session task
 lifetime. A folder has one writer. A connection whose folders, with
 those it already has, are served by two writers is refused them, because
@@ -1018,7 +1018,7 @@ operating system. Other sessions go on.
 ### MCP sessions
 
 The daemon serves an `mcp` session in its own process under the same
-launch rules (`crates/vlied/src/daemon/mcp.rs`). A session whose launch
+launch rules (`crates/app/vlied/src/daemon/mcp.rs`). A session whose launch
 doesn't match the daemon's, one that asks for verbose or JSON logs, and
 one whose root isn't a directory run in a worker. The worker asks the
 daemon for the unsaved editor buffers below the root and loads the
@@ -1099,7 +1099,7 @@ a retained session was warm.
 
 ### Shared analysis scheduler
 
-`DaemonHost` owns one `vlie_common::scheduler::Scheduler` for the
+`DaemonHost` owns one `vlie_runtime::scheduler::Scheduler` for the
 process. At startup it reads the machine's available parallelism `J` and
 creates `max(4, 2 * J)` Rayon analysis workers with the analysis stack
 size. The worker count is independent of every session's configuration
@@ -1160,7 +1160,7 @@ also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
 has none. Workers obtain buffer contents and provenance through
-`crates/vlied/src/worker_client.rs`. Each retained command session
+`crates/app/vlied-engine/src/worker_client.rs`. Each retained command session
 reports its canonical root, kind, whether the session lock is held or
 the session is hibernated, its last measured file count, its lower bound
 of retained memo bytes, its canonical repository group identifier

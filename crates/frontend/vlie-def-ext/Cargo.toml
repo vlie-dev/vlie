@@ -1,0 +1,32 @@
+[package]
+name = "vlie-def-ext"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Extension ABI declaration adapter, API model, and Kotlin serialization synthesis for the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-def-item-tree = { path = "../vlie-def-item-tree" }
+vlie-def-model = { path = "../vlie-def-model" }
+vlie-def-kotlin = { path = "../vlie-def-kotlin" }
+vlie-ext-abi = { path = "../../ext/vlie-ext-abi" }
+vlie-runtime = { path = "../../base/vlie-runtime" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-types = { path = "../vlie-types" }
+inventory = "0.3"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+salsa = "0.28"
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
+tempfile = "3"
+zip = { workspace = true }

@@ -15,7 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-#[path = "crates/vlie-store/src/format_version.rs"]
+#[path = "crates/base/vlie-store/src/format_version.rs"]
 mod format_version;
 
 /// Names the revision of a source tree that isn't a Git checkout.

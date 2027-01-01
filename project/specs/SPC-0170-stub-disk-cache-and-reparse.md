@@ -33,7 +33,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                       |
-| Owning crates        | `vlie-common` (`fs.rs`), `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`, `cache_writer.rs`, `symbol_cache.rs`), `vlie-store` (`lib.rs`, `lease.rs`, `registry.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
+| Owning crates        | `vlie-runtime` (`fs.rs`), `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`, `cache_writer.rs`, `symbol_cache.rs`), `vlie-store` (`lib.rs`, `lease.rs`, `registry.rs`), `vlie-syntax` (`parser/reparse.rs`), `vlie-parser` (`queries.rs`) |
 
 ## Scope
 
@@ -45,7 +45,7 @@ persistent workspace storage is specified in SPC-0175 (persistent
 store), parse query semantics are specified in SPC-0470, and workspace
 warm-start benchmarking and CI gates are specified in SPC-0830.
 Standalone file publication for project sync and cache files is owned by
-`vlie-common::fs`.
+`vlie-runtime::fs`.
 
 ## Boundary
 
@@ -53,7 +53,7 @@ Standalone file publication for project sync and cache files is owned by
 
 `default_cache_dir(Some(root))` places the LMDB stub cache under
 `<root>/.vlie/cache/stubs`. Without a project root,
-`vlie_common::user_cache_dir` uses an absolute `XDG_CACHE_HOME` when
+`vlie_runtime::user_cache_dir` uses an absolute `XDG_CACHE_HOME` when
 supplied. Windows falls back to `LOCALAPPDATA`, then
 `USERPROFILE/.cache`. Other platforms use `HOME/.cache`. Empty and
 relative environment paths are ignored. The final fallback is
@@ -82,7 +82,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-3`
 The standalone project and sync files `.vlie/project.json`,
 `.vlie/sync-run.json`, `.vlie/captured.json`,
 `.vlie/sync-generation.json`, and the filtered Maven JARs under
-`.vlie/unpacked/` are written through `vlie_common::fs::write_atomic`
+`.vlie/unpacked/` are written through `vlie_core::fs::write_atomic`
 (REQ-8627). The repository model template cache, its checkout-dependent
 marker, the bundled Bazel aspect repository files, and the per-user
 trust list use the same path.

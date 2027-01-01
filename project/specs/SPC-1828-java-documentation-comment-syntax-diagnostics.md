@@ -57,18 +57,18 @@ states:
 - **Reserved codes:** 0.
 - **Emitting crates:**
 - `vlie-parser` (`DocCommentSyntax` in
-  `crates/vlie-parser/src/analysis/java/doc_comment.rs`, backed by
-  `crates/vlie-parser/src/doc_comment/scan.rs` for `J28001`, `J28004`,
+  `crates/syntax/vlie-syntax-check-java/src/doc_comment.rs`, backed by
+  `crates/syntax/vlie-doc-comment/src/scan.rs` for `J28001`, `J28004`,
   `J28007`, `J28017`, and `J28018`;
-  `crates/vlie-parser/src/doc_comment/scan_tags.rs` for `J28002`,
+  `crates/syntax/vlie-doc-comment/src/scan_tags.rs` for `J28002`,
   `J28003`, `J28008`–`J28011`, `J28016`, and `J28017`;
-  `crates/vlie-parser/src/doc_comment/scan_html.rs` for `J28005` and
-  `J28006`; and `crates/vlie-parser/src/doc_comment/reference.rs` for
+  `crates/syntax/vlie-doc-comment/src/scan_html.rs` for `J28005` and
+  `J28006`; and `crates/syntax/vlie-doc-comment/src/reference.rs` for
   `J28012`–`J28015`).
 - `vlie-analysis` (`MissingDocumentationCheck` in
-  `crates/vlie-analysis/src/semantic/java/doc_comment.rs` for
+  `crates/analysis/vlie-analysis-java-meta/src/doc_comment.rs` for
   `J28019`–`J28022`, and `DocReferenceCheck` in
-  `crates/vlie-analysis/src/semantic/java/doc_comment/references.rs` for
+  `crates/analysis/vlie-analysis-java-meta/src/doc_comment/references.rs` for
   `J28023`–`J28033`).
 
 ## Scope

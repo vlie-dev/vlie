@@ -1,8 +1,148 @@
 [workspace]
-members = ["crates/vlie-config", "crates/vlie-java-ident", "crates/vlie-common", "crates/vlie-parser", "crates/vlie-formatter", "crates/vlie-xtask", "crates/vlie-corpus", "crates/vlie-bench", "crates/vlie-oracle", "crates/vlie-vfs", "crates/vlie-salsa", "crates/vlie-def", "crates/vlie-project", "crates/vlie-stubs", "crates/vlie-hir", "crates/vlie-resolve", "crates/vlie-types", "crates/vlie-infer", "crates/vlie-cfg", "crates/vlie-workspace", "crates/vlie-gold", "crates/vlie-analysis", "crates/vlie-testsuite", "crates/vlie-store", "crates/vlie-lsp", "crates/vlie-service", "crates/vlie-ipc", "crates/vlie-ext-abi", "crates/vlie-starlark", "crates/vlie-wasm", "crates/vlie-script", "crates/vlie-mcp", "crates/vlied", "crates/vlie-test-support"]
+members = [
+    "crates/analysis/vlie-analysis",
+    "crates/analysis/vlie-analysis-java-decl",
+    "crates/analysis/vlie-analysis-java-hir",
+    "crates/analysis/vlie-analysis-java-meta",
+    "crates/analysis/vlie-analysis-jpms",
+    "crates/analysis/vlie-analysis-kotlin",
+    "crates/analysis/vlie-analysis-nav",
+    "crates/analysis/vlie-cfg",
+    "crates/analysis/vlie-cfg-core",
+    "crates/app/vlie-lsp",
+    "crates/app/vlie-lsp-proto",
+    "crates/app/vlie-lsp-runtime",
+    "crates/app/vlie-mcp",
+    "crates/app/vlied",
+    "crates/app/vlied-engine",
+    "crates/app/vlied-output",
+    "crates/base/vlie-compiler-options",
+    "crates/base/vlie-config",
+    "crates/base/vlie-core",
+    "crates/base/vlie-diagnostics",
+    "crates/base/vlie-ipc",
+    "crates/base/vlie-release-check",
+    "crates/base/vlie-runtime",
+    "crates/base/vlie-salsa",
+    "crates/base/vlie-store",
+    "crates/ext/vlie-ext-abi",
+    "crates/ext/vlie-ext-starlark",
+    "crates/ext/vlie-ext-wasm",
+    "crates/ext/vlie-script",
+    "crates/frontend/vlie-def",
+    "crates/frontend/vlie-def-ext",
+    "crates/frontend/vlie-def-item-tree",
+    "crates/frontend/vlie-def-kotlin",
+    "crates/frontend/vlie-def-model",
+    "crates/frontend/vlie-hir",
+    "crates/frontend/vlie-hir-def",
+    "crates/frontend/vlie-hir-lower-java",
+    "crates/frontend/vlie-hir-lower-kotlin",
+    "crates/frontend/vlie-resolve",
+    "crates/frontend/vlie-stubs",
+    "crates/frontend/vlie-types",
+    "crates/ide/vlie-ide-change-sig",
+    "crates/ide/vlie-ide-completion",
+    "crates/ide/vlie-ide-core",
+    "crates/ide/vlie-ide-edit",
+    "crates/ide/vlie-ide-refactor",
+    "crates/ide/vlie-ide-refactor-sig",
+    "crates/ide/vlie-ide-rename",
+    "crates/ide/vlie-ide-view",
+    "crates/ide/vlie-service",
+    "crates/infer/vlie-infer",
+    "crates/infer/vlie-infer-checks",
+    "crates/infer/vlie-infer-ctx",
+    "crates/infer/vlie-infer-flow",
+    "crates/infer/vlie-infer-java-call",
+    "crates/infer/vlie-infer-java-func",
+    "crates/infer/vlie-infer-kt-call",
+    "crates/infer/vlie-infer-kt-conventions",
+    "crates/infer/vlie-infer-kt-dispatch",
+    "crates/infer/vlie-infer-kt-lookup",
+    "crates/infer/vlie-infer-kt-plugins",
+    "crates/infer/vlie-infer-lowering",
+    "crates/infer/vlie-infer-resolve",
+    "crates/infer/vlie-infer-solve",
+    "crates/infer/vlie-infer-solver",
+    "crates/infer/vlie-infer-solver-kt",
+    "crates/infer/vlie-ty-base",
+    "crates/infer/vlie-ty-hierarchy",
+    "crates/infer/vlie-ty-members",
+    "crates/infer/vlie-ty-overrides",
+    "crates/infer/vlie-ty-subtype",
+    "crates/syntax/vlie-ast-java",
+    "crates/syntax/vlie-ast-kotlin",
+    "crates/syntax/vlie-doc-comment",
+    "crates/syntax/vlie-formatter",
+    "crates/syntax/vlie-parser",
+    "crates/syntax/vlie-parser-java",
+    "crates/syntax/vlie-parser-kotlin",
+    "crates/syntax/vlie-syntax",
+    "crates/syntax/vlie-syntax-check-java",
+    "crates/syntax/vlie-syntax-check-kotlin",
+    "crates/syntax/vlie-syntax-kind",
+    "crates/tools/vlie-bench",
+    "crates/tools/vlie-bench-harness",
+    "crates/tools/vlie-bench-servers",
+    "crates/tools/vlie-corpus",
+    "crates/tools/vlie-fixtures",
+    "crates/tools/vlie-oracle",
+    "crates/tools/vlie-xtask",
+    "crates/tools/vlie-xtask-core",
+    "crates/tools/vlie-xtask-release",
+    "crates/tools/vlie-xtask-verify",
+    "crates/workspace/vlie-project",
+    "crates/workspace/vlie-project-model",
+    "crates/workspace/vlie-sync-bazel",
+    "crates/workspace/vlie-sync-core",
+    "crates/workspace/vlie-sync-gradle",
+    "crates/workspace/vlie-sync-maven",
+    "crates/workspace/vlie-vfs",
+    "crates/workspace/vlie-workspace",
+    "crates/workspace/vlie-workspace-ext",
+    "crates/workspace/vlie-workspace-git",
+    "tests/crates/vlie-analysis-tests",
+    "tests/crates/vlie-bench-harness-tests",
+    "tests/crates/vlie-cfg-tests",
+    "tests/crates/vlie-compiler-options-tests",
+    "tests/crates/vlie-core-tests",
+    "tests/crates/vlie-corpus-tests",
+    "tests/crates/vlie-def-tests",
+    "tests/crates/vlie-ext-abi-tests",
+    "tests/crates/vlie-ext-wasm-tests",
+    "tests/crates/vlie-formatter-tests",
+    "tests/crates/vlie-gold",
+    "tests/crates/vlie-hir-tests",
+    "tests/crates/vlie-infer-tests",
+    "tests/crates/vlie-ipc-tests",
+    "tests/crates/vlie-lsp-tests",
+    "tests/crates/vlie-mcp-tests",
+    "tests/crates/vlie-oracle-tests",
+    "tests/crates/vlie-parser-tests",
+    "tests/crates/vlie-project-tests",
+    "tests/crates/vlie-resolve-tests",
+    "tests/crates/vlie-runtime-tests",
+    "tests/crates/vlie-salsa-tests",
+    "tests/crates/vlie-script-tests",
+    "tests/crates/vlie-service-tests",
+    "tests/crates/vlie-store-tests",
+    "tests/crates/vlie-stubs-tests",
+    "tests/crates/vlie-test-mocks",
+    "tests/crates/vlie-test-support",
+    "tests/crates/vlie-tests",
+    "tests/crates/vlie-testsuite",
+    "tests/crates/vlie-types-tests",
+    "tests/crates/vlie-vfs-tests",
+    "tests/crates/vlie-workspace-ext-tests",
+    "tests/crates/vlie-workspace-git-tests",
+    "tests/crates/vlie-workspace-tests",
+    "tests/crates/vlie-xtask-tests",
+    "tests/crates/vlied-tests",
+]
 # The client and its engine are built together, so a plain `cargo build`
 # never leaves `vlie` without its sibling.
-default-members = [".", "crates/vlied"]
+default-members = [".", "crates/app/vlied"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -160,7 +300,7 @@ path = "src/main.rs"
 workspace = true
 
 # The thin client depends on no engine crate (`REQ-6222`); the engine is
-# `crates/vlied`. `vlie-ipc` is the channel between the two.
+# `crates/app/vlied`. `vlie-ipc` is the channel between the two.
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 # The advisory file lock that lets one client at a time start a daemon.
@@ -180,8 +320,9 @@ tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signa
 toml_edit = "0.25"
 # The same process monitor the engine uses through async-lsp.
 waitpid-any = "0.3"
-vlie-config = { path = "crates/vlie-config" }
-vlie-ipc = { path = "crates/vlie-ipc" }
+vlie-config = { path = "crates/base/vlie-config" }
+vlie-ipc = { path = "crates/base/vlie-ipc" }
+vlie-release-check = { path = "crates/base/vlie-release-check" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
 
@@ -196,23 +337,28 @@ rustix = { version = "1", features = ["fs", "process"] }
 signal-hook = { version = "0.4", default-features = false }
 
 [dev-dependencies]
-vlie-common = { path = "crates/vlie-common" }
+vlie-core = { path = "crates/base/vlie-core" }
+vlie-diagnostics = { path = "crates/base/vlie-diagnostics" }
+vlie-fixtures = { path = "crates/tools/vlie-fixtures" }
+vlie-release-check = { path = "crates/base/vlie-release-check" }
+vlie-runtime = { path = "crates/base/vlie-runtime" }
+vlie-syntax-kind = { path = "crates/syntax/vlie-syntax-kind" }
 # The API-change scenario compiles against the Kotlin library the tests find.
-vlie-stubs = { path = "crates/vlie-stubs" }
+vlie-stubs = { path = "crates/frontend/vlie-stubs" }
 # The end-to-end harness: the scripted clients and a daemon of a test's own.
-vlie-testsuite = { path = "crates/vlie-testsuite" }
+vlie-testsuite = { path = "tests/crates/vlie-testsuite" }
 # The one way a test writes a program it runs.
-vlie-test-support = { path = "crates/vlie-test-support" }
+vlie-test-support = { path = "tests/crates/vlie-test-support" }
 # The doctor test trusts a fixture workspace in a trust list of its own.
-vlie-project = { path = "crates/vlie-project" }
+vlie-project = { path = "crates/workspace/vlie-project" }
 # The unsaved-buffer scenarios write through the engine's writer and through
 # the workspace types it takes.
-vlied = { path = "crates/vlied" }
-vlie-workspace = { path = "crates/vlie-workspace" }
+vlied = { path = "crates/app/vlied" }
+vlie-workspace = { path = "crates/workspace/vlie-workspace" }
 # Read-only LMDB inspection verifies real entries across two store formats.
 heed = { version = "0.23.1", default-features = false }
 # The workspace benchmark test names the store format directory.
-vlie-store = { path = "crates/vlie-store" }
+vlie-store = { path = "crates/base/vlie-store" }
 pulldown-cmark = { workspace = true }
 # The IPC protocol test reads the message types out of the sources.
 proptest = "1"
@@ -242,7 +388,3 @@ windows-sys = { version = "0.61", features = [
 [lib]
 name = "vlie"
 path = "src/lib.rs"
-
-[[test]]
-name = "it"
-path = "tests/it/main.rs"

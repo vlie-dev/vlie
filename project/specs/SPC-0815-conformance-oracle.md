@@ -57,8 +57,8 @@ states:
 | Property             | Value                                                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — the file, project, javac-examples and Kotlin `testData` modes                                                                                               |
-| Owning crate         | `vlie-oracle` (`crates/vlie-oracle/src/oracle/*`, `crates/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle`                                  |
-| Shared helpers       | `crates/vlie-common/src/kotlin_testdata.rs`, `crates/vlie-common/src/verdict.rs`, `tools/javac-verdict/JavacVerdict.java`, `crates/vlie-oracle/src/oracle/FullPathJavac.java` |
+| Owning crate         | `vlie-oracle` (`crates/tools/vlie-oracle/src/oracle/*`, `crates/tools/vlie-oracle/src/jdk.rs`), invoked via `vlie-oracle oracle` or `cargo xtask oracle`                                  |
+| Shared helpers       | `crates/tools/vlie-fixtures/src/kotlin_testdata.rs`, `crates/tools/vlie-fixtures/src/verdict.rs`, `tools/javac-verdict/JavacVerdict.java`, `crates/tools/vlie-oracle/src/oracle/FullPathJavac.java` |
 
 ## Scope
 
@@ -83,7 +83,7 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -135,7 +135,7 @@ flowchart LR
  Stage --> Vlie["vlie check --all --no-sync --format json --min-severity warning --limit 0 --project <dir>"]
  Compiler --> Parse["Parse errors and warnings (1-based line/col)"]
  Vlie --> Parse
- Descriptors["vlie_common::DiagnosticKind::ALL"] --> KeyMap["Runtime KeyMap (bare, fragment, kind)"]
+ Descriptors["vlie_diagnostics::DiagnosticKind::ALL"] --> KeyMap["Runtime KeyMap (bare, fragment, kind)"]
  Parse --> Compare["Pair by file, line, key, and level"]
  KeyMap --> Compare
  Compare --> Report["JSON report + console summary"]
@@ -151,9 +151,9 @@ compilers twice per input.
 
 The default, `--isolate`, `--kotlin-testdata`, and `--project` modes all
 compare diagnostics through `oracle::report::compare`
-(`crates/vlie-oracle/src/oracle/report.rs`), using the shared parsers in
-`oracle::parse` and the runtime key map `vlie_common::CompilerKeyMap`
-(`crates/vlie-common/src/diagnostics/keymap.rs`), which `oracle::keymap`
+(`crates/tools/vlie-oracle/src/oracle/report.rs`), using the shared parsers in
+`oracle::parse` and the runtime key map `vlie_runtime::CompilerKeyMap`
+(`crates/base/vlie-diagnostics/src/diagnostics/keymap.rs`), which `oracle::keymap`
 looks parsed diagnostics up in.
 
 - **Parsed levels.** Only `error` and `warning` diagnostics enter
@@ -228,7 +228,7 @@ looks parsed diagnostics up in.
   `--kotlin-testdata` modes, and to absolute project paths in
   `--project` mode.
 - **Runtime `KeyMap` (`REQ-9429`, `REQ-9724`, `SPC-0230`).** Strictly
-  derived at runtime from `vlie_common::DiagnosticKind::ALL` with no
+  derived at runtime from `vlie_diagnostics::DiagnosticKind::ALL` with no
   hand-maintained key-map file so it cannot drift from descriptors:
 - `Counterpart::Javac(keys)` strips `compiler.err.` and `compiler.warn.`
   prefixes at lookup time so one descriptor covers both levels.
@@ -263,7 +263,7 @@ looks parsed diagnostics up in.
 
 ### Default and `--isolate` file mode
 
-In the default mode (`crates/vlie-oracle/src/oracle/files.rs`), inputs
+In the default mode (`crates/tools/vlie-oracle/src/oracle/files.rs`), inputs
 are copied byte for byte into `target/oracle/run`. A module is the files
 of one input path at one Kotlin language version. Without `--isolate`,
 all modules share one generated `.vlie/project.json`, with no edge
@@ -310,13 +310,13 @@ recorded as `not run`, in every mode that writes `versions`.
 
 ### Kotlin compiler test data (`--kotlin-testdata`)
 
-`--kotlin-testdata` (`crates/vlie-oracle/src/oracle/kotlin_testdata.rs`,
+`--kotlin-testdata` (`crates/tools/vlie-oracle/src/oracle/kotlin_testdata.rs`,
 `REQ-9707`, `REQ-6043, REQ-6044`) reads upstream Kotlin compiler
 diagnostic tests in place from the local cache using
-`vlie_common::parse_kotlin_testdata`.
-`crates/vlie-common/src/kotlin_testdata.rs` is the single `testData`
+`vlie_fixtures::parse_kotlin_testdata`.
+`crates/tools/vlie-fixtures/src/kotlin_testdata.rs` is the single `testData`
 parser and marker stripper shared by both `vlie-corpus`
-(`check_common.rs`) and `vlie-oracle` (`kotlin_testdata.rs`) to prevent
+(`check_common.rs`) and `vlie-fixtures` (`kotlin_testdata.rs`) to prevent
 section and directive drift:
 
 - Strips `<!NAME!>` and `<!NAME;... !>` diagnostic markers from `.kt`
@@ -370,7 +370,7 @@ section and directive drift:
   under `invalid_comparisons`. It enters no figure, and a run holding
   only such bundles still writes its report.
 - The annotated Java generic integration test in
-  `crates/vlie-oracle/tests/it/kotlin_testdata.rs` uses the ordinary
+  `tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs` uses the ordinary
   shared content-addressed library cache (SPC-0740) and its own
   configuration directory. The oracle stages the fixture's sources and
   classpath for each comparison.
@@ -398,7 +398,7 @@ section and directive drift:
 
 ### Whole projects (`--project`)
 
-`--project <dir>...` (`crates/vlie-oracle/src/oracle/project.rs`)
+`--project <dir>...` (`crates/tools/vlie-oracle/src/oracle/project.rs`)
 compares synced Java projects against `javac` by planning compilations
 directly from `.vlie/project.json` through `vlie_project` rather than
 invoking Maven or Gradle builds directly, so the oracle cannot drift
@@ -560,7 +560,7 @@ keeps compiler diagnostics cleanly separated from build output:
 ### javac diagnostic examples (`--javac-examples`)
 
 `--javac-examples <dir>`
-(`crates/vlie-oracle/src/oracle/examples/mod.rs` and `pair.rs`) runs
+(`crates/tools/vlie-oracle/src/oracle/examples/mod.rs` and `pair.rs`) runs
 Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 
 - **Header and role handling.** Parses `// key:`, `// options:`
@@ -697,7 +697,7 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
   of `vlie`, `vlied`, `vlie-corpus`, and `vlie-oracle` that the run's
   `binaries.yml` made, and calls `binaries.yml` itself only when it is
   started by hand (`standalone`). `mise run ci:oracle-matrix`
-  (`crates/vlie-xtask/src/ci/oracle.rs`) lists the jobs. `--shard K/N`
+  (`crates/tools/vlie-xtask/src/ci/oracle.rs`) lists the jobs. `--shard K/N`
   makes a `--kotlin-testdata` run take every `N`th matching test,
   starting with the `K`th, in file-name order; CI runs `kotlin` in 8
   shards and `mixed` in 2 on separate runners, because one `kotlinc` run

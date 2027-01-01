@@ -108,7 +108,7 @@ Theme `08` defines **43 implemented codes** (`J08001`–`J08034`,
 `J08040`–`J08048`; numbers `J08035`–`J08039` are unused holes): 42
 `Error`-level codes and 1 `Warning`-level code (`J08012`, in javac lint
 category `lossy-conversions`, off by default), matching
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 The Fixtures column counts distinct files across `tests/diagnostics/`
 that explicitly name a condition for the code in an annotation or a
@@ -162,14 +162,10 @@ in theme `08` and 11 files in other themes target the rule.
 | `J08040` | `ConstantStringTooLong`                         | Error   | —                   | 13       | `vlie-analysis`               |
 | `J08041` | `ConstantStringEncodingTooLong`                 | Error   | —                   | 8        | `vlie-analysis`               |
 
-- **Emitting stages**: `vlie-parser`
-  (`parser/java/statements/02_statement_parsers.rs`,
-  `analysis/java/structure.rs`), `vlie-infer` (`walk/flow.rs`,
+- **Emitting stages**: `vlie-parser-java` (`statements/02_statement_parsers.rs`), `vlie-syntax-check-java` (`structure.rs`), `vlie-infer` (`walk/flow.rs`,
   `walk/call.rs`, `walk/resolve.rs`, `walk/expr.rs`,
   `walk/kind_check.rs`, `walk/func.rs`, `walk/functional.rs`,
-  `walk/overload.rs`, `walk/lint.rs`), and `vlie-analysis`
-  (`semantic/java/checked.rs`, `semantic/java/generics.rs`,
-  `semantic/java/compatibility.rs`, `hir/java/string_limits.rs`).
+  `walk/overload.rs`, `walk/lint.rs`), and `vlie-analysis-java-decl` (`checked.rs`, `generics.rs`), `vlie-analysis-java-meta` (`compatibility.rs`), `vlie-analysis-java-hir` (`java/string_limits.rs`).
 
 ## Scope
 
@@ -327,7 +323,7 @@ method therefore report `J08001`. A direct cast supplies the erased
 result type instead (`SPC-0580`).
 
 At the declaration level, `CatchParameterTypeCheck`
-(`crates/vlie-analysis/src/semantic/java/checked.rs`) also emits
+(`crates/analysis/vlie-analysis-java-decl/src/checked.rs`) also emits
 `J08001` when a `catch` parameter's type is not `Throwable` or a subtype
 of `Throwable` (JLS 14.20).
 
@@ -365,7 +361,7 @@ narrowing is warning `J08012` instead.
   `"'{0}' cannot be dereferenced. Use a wrapper type, or a static helper."`,
   where `{0}` is the primitive type.
 
-Fires in `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`) when a
+Fires in `vlie-infer-java-call` (`call.rs`), `vlie-infer-resolve` (`lib.rs`) when a
 `.member` field access or method call receiver infers to a primitive
 type (REQ-4503).
 
@@ -596,7 +592,7 @@ A method reference to a method that is not accessible (`REQ-5635`,
 
 Emitted by two stages:
 
-- `vlie-infer` (`walk/expr.rs`): fires at a `synchronized` lock
+- `vlie-infer` (`expr.rs`): fires at a `synchronized` lock
   expression whose inferred type is primitive, recording `reported_at`
   on the `synchronized` keyword (REQ-4508, JLS 14.19).
 - `vlie-parser` (`analysis/java/structure.rs`, `stage = Attribution`):
@@ -798,7 +794,7 @@ non-interface component other than `Object` (REQ-5469, JLS 9.9, 15.16).
   `"The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type."`,
   where `{0}` is the target functional interface.
 
-Fires in `vlie-infer` (`walk/functional.rs` and `walk/overload.rs`) at a
+Fires in `vlie-ty-subtype` (`functional.rs`), `vlie-infer-java-call` (`overload.rs`) at a
 lambda whose parameter count or explicit (non-`var`) parameter types
 differ from its target function type, compared by mutual subtyping
 (REQ-5470, JLS 15.27.3). Dimensions after a Java lambda parameter's name
@@ -858,7 +854,7 @@ enhanced `for` header (REQ-5473, JLS 14.14.2).
   `"A type argument must be a reference type, and '{0}' is primitive. Use its box, such as 'Integer' for 'int'."`,
   where `{0}` is the primitive type.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires at a
+Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires at a
 primitive type written as a type argument or a wildcard bound (REQ-5474,
 JLS 4.5.1).
 
@@ -870,7 +866,7 @@ JLS 4.5.1).
   `"'{0}' is a type variable, which takes no type arguments. Remove them."`,
   where `{0}` is the type variable name.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires at a
+Emitted by `vlie-analysis-java-decl` (`generics.rs`). Fires at a
 type reference naming an in-scope type variable by simple name with type
 arguments (REQ-5475, JLS 4.5). A type of the name that a nearer
 declaration declares, such as the class's own member class, shadows the
@@ -885,7 +881,7 @@ report from the redeclaration check (SPC-1280).
 - **Message**:
   `"A variable is required here, but this is a value. Assign to a variable, a field or an array element."`
 
-Emitted by `vlie-analysis` (`semantic/java/compatibility.rs`). Fires on
+Emitted by `vlie-analysis-java-meta` (`compatibility.rs`). Fires on
 an assignment, compound assignment, increment, or decrement whose
 operand (unwrapping parentheses) is a non-variable expression: a
 literal, invocation, operator result, object or array creation, cast,
@@ -899,7 +895,7 @@ literal, invocation, operator result, object or array creation, cast,
 - **Message**:
   `"This array type has more than 255 dimensions, which a class file can't describe. Use fewer dimensions."`
 
-Emitted by `vlie-analysis` (`semantic/java/compatibility.rs`). Fires on
+Emitted by `vlie-analysis-java-meta` (`compatibility.rs`). Fires on
 a field, local variable, parameter, or array creation whose array type
 exceeds 255 dimensions, counting brackets after a declarator name and
 varargs `...` (REQ-5477, JVMS 4.3.2). Carries `stage = Flow` because
@@ -930,7 +926,7 @@ candidate function type's parameter count, counting an unbound receiver
 - **Message**:
   `"This constant string is 65,535 characters or longer, which a class file can't hold. Split it, or read it from a resource."`
 
-Emitted by `vlie-analysis` (`hir/java/string_limits.rs`), a file check
+Emitted by `vlie-analysis-java-hir` (`java/string_limits.rs`), a file check
 of the HIR tier, because whether an addition concatenates strings is an
 inferred type. Inspects the outermost folded constant string expressions
 a class writes to its constant pool (`Gen.checkStringConstant`,
@@ -976,7 +972,7 @@ bootstrap method, which only `J08041` limits.
   `"A constant string starting '{0}' takes more than 65,535 bytes in the class file. Split it, or read it from a resource."`,
   where `{0}` is the string's first 20 characters.
 
-Emitted by `vlie-analysis` (`hir/java/string_limits.rs`). Fires at the
+Emitted by `vlie-analysis-java-hir` (`java/string_limits.rs`). Fires at the
 class header when a class has no `J08040` but holds a constant string or
 a concatenation's recipe whose modified UTF-8 encoding exceeds 65,535
 bytes (`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). For a

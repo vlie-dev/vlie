@@ -1,0 +1,30 @@
+[package]
+name = "vlie-ext-wasm-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Integration tests for vlie-ext-wasm"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+salsa = "0.28"
+scoped-tls-hkt = "0.1.5"
+semver = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tracing = { workspace = true }
+vlie-ext-abi = { path = "../../../crates/ext/vlie-ext-abi" }
+vlie-ext-wasm = { path = "../../../crates/ext/vlie-ext-wasm" }
+vlie-test-support = { path = "../vlie-test-support" }
+wasmparser = { version = "0.264", default-features = false, features = ["std", "component-model"] }
+wasmtime = { version = "52.0.1", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wat = "1"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

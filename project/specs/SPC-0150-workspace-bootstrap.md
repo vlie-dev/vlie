@@ -36,8 +36,8 @@ states:
 | Field                | Value                                                                                                                                                                                                      |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                |
-| Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `git_scope.rs`, `interner.rs`, `attach.rs`, `ref_overlay.rs`, `working_set.rs`) |
-| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                |
+| Owning crate         | `vlie-workspace` (`bootstrap/`, `bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `changes.rs`, `interner.rs`, `working_set.rs`), `vlie-workspace-ext` (`extensions.rs`), `vlie-workspace-git` (`delta.rs`, `git_scope.rs`, `attach.rs`, `ref_overlay.rs`) |
+| Related crates       | `vlie-project-model` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                                                                                |
 
 ## Scope
 
@@ -89,7 +89,7 @@ configuration reads and directory enumeration use authorized handles
 (SPC-0140), with size and type checks on the opened files.
 Model-relative source roots, module directories, and attached
 generated-root paths join onto the workspace root via
-`vlie_common::join_path`, which delegates to native `Path::join` on
+`vlie_core::join_path`, which delegates to native `Path::join` on
 ordinary roots (preserving symlink parent traversal) and joins relative
 components with native separators under Windows verbatim (`\\?\`) roots.
 
@@ -207,7 +207,7 @@ flowchart LR
 Preferred `FileId`s carried across sibling attach and seeded bootstrap
 cross a trust boundary and are validated before any VFS allocation:
 
-- **`vlie-common`** defines `FileId`'s 31-bit non-reserved range
+- **`vlie-core`** defines `FileId`'s 31-bit non-reserved range
   (`0..=FileId::MAX_INDEX`, high bit `FileId::RESERVED_BIT` reserved,
   `FileId::INVALID = u32::MAX`) and `SnapshotIdentityNamespace`
   (`MAX_FILE_ID = (1 << 26) - 1`, `SPAN_FACTOR = 16`, `SLACK = 1024`,
@@ -237,7 +237,7 @@ cross a trust boundary and are validated before any VFS allocation:
 
 ### Source-root union and deduplication
 
-`resolve_modules` (`crates/vlie-workspace/src/bootstrap/model.rs`)
+`resolve_modules` (`crates/workspace/vlie-workspace/src/bootstrap/model.rs`)
 unions up to three sources of source roots in priority order, with first
 writer winning for per-path metadata (`path_versions`, `path_modules`,
 `path_compilations`, `path_placements`):
@@ -257,8 +257,8 @@ writer winning for per-path metadata (`path_versions`, `path_modules`,
    (skipping build/VCS output directories) so partial syncs or
    unrecognized layouts never drop recognized Java or Kotlin files
    (REQ-1110). Even in unsynced workspaces,
-   `crates/vlie-vfs/src/exclusion.rs` lets
-   `vlie_common::GENERATED_SOURCE_DIRS` (`target/generated-sources/`,
+   `crates/workspace/vlie-vfs/src/exclusion.rs` lets
+   `vlie_core::GENERATED_SOURCE_DIRS` (`target/generated-sources/`,
    `target/generated-test-sources/`, `build/generated/`,
    `build/generated-src/`) override the built-in `target/` and `build/`
    exclusions so generated sources are indexed.
@@ -421,7 +421,7 @@ Salsa inputs from the resolved roots:
   holds a file. `vlie_salsa::is_generated(db, source)` (a memoized query
   over the file's path and `generated_roots`) is true for such a file
   and for a file under a conventional generated-source directory
-  (`vlie_common::is_generated_source_path`), so unsynced workspaces
+  (`vlie_core::is_generated_source_path`), so unsynced workspaces
   classify the same layouts. The directories are matched below the
   workspace root: `apply_workspace_scan` records each canonical root in
   `ModuleAssignments::workspace_roots`,
@@ -515,7 +515,7 @@ compiled root:
   recomputed on re-index, so files claimed by a complete synced
   compilation, including a merged nested build (REQ-9762), regain full
   classpath diagnostics. At the shared diagnostic emission boundary,
-  `process_diagnostics` in `crates/vlie-analysis/src/composition.rs`,
+  `process_diagnostics` in `crates/analysis/vlie-analysis/src/composition.rs`,
   only the 12 unresolved-symbol and import diagnostics
   (`UnresolvedImport`, `PackageDoesNotExist`,
   `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
@@ -707,7 +707,7 @@ linked or special entry cannot admit an external Git directory.
   directory, shown as 64 lowercase hex digits. It is local to one
   machine.
 - **Cache path**: `RepoGroupId::cache_dir(cache_root)` and
-  `vlie_common::repo_group_cache_dir` compute
+  `vlie_core::repo_group_cache_dir` compute
   `<cache_root>/repos/<hex id>`. They only compute the path. The
   directory holds the group's workspace stores (`SPC-0175`) and, under
   `models/`, the model templates that project sync keeps for the

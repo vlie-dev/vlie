@@ -45,7 +45,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlie-common/src/filesystem/publish.rs` (`publish_workspace_file`, atomic file replacement relative to one opened parent directory). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/vlied/src/lib.rs`), and `crates/vlied/src/command.rs`. |
+| Owning modules | `crates/ide/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/workspace/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/base/vlie-runtime/src/filesystem/publish.rs` (`publish_workspace_file`, atomic file replacement relative to one opened parent directory). `crates/app/vlied`: `crates/app/vlied-output/src/output/baseline.rs` (`suppress_baseline`), `crates/app/vlied-output/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/app/vlied-output/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/app/vlied-output/src/output/gitlab.rs` (GitLab Code Quality), `crates/app/vlied-output/src/agent.rs` (`format_agent`), `crates/app/vlied-engine/src/diagnostics.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`, re-exported from `crates/app/vlied/src/lib.rs`), and `crates/app/vlied/src/command.rs`. |
 
 ## Scope
 
@@ -84,12 +84,12 @@ This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;
 cross-layer dependencies follow the workspace layer hierarchy enforced
-by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
 Every formatter is a pure `&[FileDiagnostic] -> String` function
-dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
+dispatched by `vlied::output::render` (`crates/app/vlied-output/src/output.rs`) on
 `OutputFormat` (`src/cli.rs`), selectable via the global `--format` /
 `-f` option in both single-pass and `--watch` modes (`REQ-8869`,
 `REQ-3230`), and optionally written to a file via
@@ -167,21 +167,21 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   divergent files on stderr (SPC-0750).
 - **Severity vocabulary**: All formats share the four-level LSP
   vocabulary `error`, `warning`, `information`, and `hint`
-  (`severity_plain_label` in `crates/vlied/src/output.rs`), matching
+  (`severity_plain_label` in `crates/app/vlied-output/src/output.rs`), matching
   `.vlie.toml` and `--min-severity` / `--fail-on` (`SPC-0230`). Each
   `FileDiagnostic` carries its effective configured severity;
   diagnostics disabled by config or below `--min-severity` are dropped
   before formatting.
 - **Determinism and ordering (`REQ-3216`)**: No timestamps are emitted.
-  Both `locate_all` (`crates/vlied/src/output.rs`) and `format_agent`
-  (`crates/vlied/src/agent.rs`) resolve byte offsets through
+  Both `locate_all` (`crates/app/vlied-output/src/output.rs`) and `format_agent`
+  (`crates/app/vlied-output/src/agent.rs`) resolve byte offsets through
   `vlie_parser::LineIndex` (`line_col` + `to_utf16_col`) and sort
   diagnostics by `(path, start_line, start_col, code)` with ties broken
   by `(end_line, end_col, message, module)`. Global deterministic
   sorting buffers all diagnostics before printing so no format streams;
   a streaming format must explicitly give up global sort order.
 - **Project-relative paths (`REQ-3217`)**: `relativize`
-  (`crates/vlied/src/diagnostics.rs`) names text read from standard
+  (`crates/app/vlied-engine/src/diagnostics.rs`) names text read from standard
   input `<stdin>`, whatever directory it is checked in, and strips the
   canonicalized `project_root` prefix from each file path (falling back
   to the full path if outside the root). `compact`, `json`, `sarif`,
@@ -189,7 +189,7 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
 - **Column unit (`REQ-3213`, `REQ-3214`)**: All formatters convert line
   byte offsets from `LineIndex::line_col` to **UTF-16 code units** via
   `LineIndex::to_utf16_col` (`line_col_utf16` in
-  `crates/vlied/src/output.rs`), matching the LSP convention on both
+  `crates/app/vlied-output/src/output.rs`), matching the LSP convention on both
   ASCII and non-ASCII source (including multi-byte BMP characters and
   non-BMP surrogate pairs). `json` and `agent` emit 0-indexed line and
   UTF-16 `character` values (including `reportedAt` and
@@ -203,7 +203,7 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   present in every view once as-is, and appends
   ` [only in <sorted, comma-separated names>]` to the message when only
   a subset of views report it (`labelled_message` in
-  `crates/vlied/src/output.rs`). Every format carries this suffix in its
+  `crates/app/vlied-output/src/output.rs`). Every format carries this suffix in its
   message field.
 - **Compilation-level diagnostics (`REQ-9996`)**: A diagnostic belonging
   to a build module's compilation as a whole (such as `-Werror`'s
@@ -217,8 +217,8 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
 - **Schema stability (`REQ-3212`, `REQ-8860`)**: Machine-readable
   formats (`compact`, `json`, `sarif`, `agent`, `github`, `gitlab`) keep
   their diagnostic schemas stable across minor versions, guarded by
-  exact field-key snapshot tests in `crates/vlied/src/output/tests.rs`
-  and `crates/vlied/src/agent/tests.rs`.
+  exact field-key snapshot tests in `crates/app/vlied-output/src/output/tests.rs`
+  and `crates/app/vlied-output/src/agent/tests.rs`.
 
 ### Result limit
 
@@ -303,7 +303,7 @@ pom.xml:1:1:1:1: error: J33002: Warnings found and -Werror specified [module :ap
 ```
 
 One plain-text line per diagnostic (`format_compact` in
-`crates/vlied/src/output.rs`, `REQ-3214`):
+`crates/app/vlied-output/src/output.rs`, `REQ-3214`):
 
 - Shape:
   `file:startLine:startCol:endLine:endCol: severity: code: message` with
@@ -317,7 +317,7 @@ One plain-text line per diagnostic (`format_compact` in
 ### `json` (NDJSON)
 
 One compact JSON object per line (`format_json` in
-`crates/vlied/src/output.rs`):
+`crates/app/vlied-output/src/output.rs`):
 
 ```json
 {
@@ -449,7 +449,7 @@ To capture every finding in a baseline, use `--format json --limit 0`.
 ### `sarif` (SARIF 2.1.0)
 
 One SARIF 2.1.0 JSON document (`format_sarif` in
-`crates/vlied/src/output.rs`, `REQ-3228`). The single-pass check and
+`crates/app/vlied-output/src/output.rs`, `REQ-3228`). The single-pass check and
 `--output` use pretty-printed JSON. A watch on stdout emits one compact
 JSON line for every report, including empty reports. The document has
 the following structure.
@@ -479,7 +479,7 @@ the following structure.
   `"warning"`, and both `information` and `hint` → `"note"`.
 - **Structural verification**: SARIF 2.1.0 output is validated
   structurally by parsing with `serde_json` and pinning exact object
-  field sets in `crates/vlied/src/output/tests.rs` and
+  field sets in `crates/app/vlied-output/src/output/tests.rs` and
   `tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated
   `rules`, `ruleId`, `partialFingerprints`, `level`, `message`, `tags`,
   `module`, `relatedLocations`, and 1-indexed `locations`) rather than
@@ -491,7 +491,7 @@ the following structure.
 ### `agent` (NDJSON, schema version 1)
 
 One compact JSON object per line (`format_agent` in
-`crates/vlied/src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction
+`crates/app/vlied-output/src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction
 runs strictly inside `format_agent` by re-parsing
 `FileDiagnostic::source` for files with complete reports once per call
 (cached by path, language, and live source allocation) with
@@ -550,7 +550,7 @@ null when the diagnostic range lies outside the tree:
 - `expected_tokens`: array of `SyntaxKind` names from
   `diagnostic.context.expected_tokens`; populated at four Kotlin
   prefix-expression parser sites
-  (`crates/vlie-parser/src/parser/kotlin/expressions/03_prefix_parsing.rs`)
+  (`crates/syntax/vlie-parser-kotlin/src/expressions/03_prefix_parsing.rs`)
   and `[]` for all other diagnostics.
 - `recovery`: `{ range: [start, end] }` of the first `ERROR` node
   overlapping or immediately adjacent to `range`, or `null`.
@@ -572,7 +572,7 @@ computes none, so the `fixes` of its batches are `[]`.
 ```
 
 One workflow command per diagnostic in `locate_all` order
-(`format_github` in `crates/vlied/src/output.rs`, `REQ-8857`):
+(`format_github` in `crates/app/vlied-output/src/output.rs`, `REQ-8857`):
 
 - **Level mapping**: `error` → `error`, `warning` → `warning`, and both
   `information` and `hint` → `notice`.
@@ -591,7 +591,7 @@ One workflow command per diagnostic in `locate_all` order
 ### `gitlab` (GitLab Code Quality)
 
 One deterministic JSON array (`output::format_gitlab`, implemented in
-`crates/vlied/src/output/gitlab.rs`, `REQ-8857`), emitting `[]` when
+`crates/app/vlied-output/src/output/gitlab.rs`, `REQ-8857`), emitting `[]` when
 there are no diagnostics or provenance records. The single-pass check
 and `--output` use pretty-printed JSON:
 

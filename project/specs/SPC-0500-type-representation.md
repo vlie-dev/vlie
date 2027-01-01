@@ -195,7 +195,7 @@ pub enum TypeKind<'db> {
 }
 ```
 
-Key structural invariants in `crates/vlie-types/src/kind.rs` and its
+Key structural invariants in `crates/frontend/vlie-types/src/kind.rs` and its
 submodules `kind/capture.rs` (captures), `kind/nullability.rs`
 (nullability operations), `kind/structure.rs` (walks over a type's
 parts) and `kind/warning.rs` (warning enhancements):
@@ -432,10 +432,10 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   annotations (such as JSpecify) become universal enough in the corpus
   that `Unknown` stops producing actionable interop warnings.
 - **Subtyping vs. assignability**: `Nullability::is_subtype_of`
-  (`crates/vlie-types/src/nullability.rs`) and
+  (`crates/frontend/vlie-types/src/nullability.rs`) and
   `SubtypeChecker::check_subtype` reject `Unknown(T) -> NotNull(T)`.
   `SubtypeChecker::check_assignable`
-  (`crates/vlie-infer/src/subtype_checker/mod.rs`) permits
+  (`crates/infer/vlie-ty-subtype/src/subtype_checker/mod.rs`) permits
   `Unknown(T) -> NotNull(T)` as platform coercion when the non-null
   forms are subtypes, excluding `TypeKind::Never`. Because subtyping and
   assignability intentionally disagree on `Unknown(T) -> NotNull(T)`,
@@ -647,7 +647,7 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 
 ### Java operator typing and constant folding
 
-`vlie_types::constant` (`crates/vlie-types/src/constant.rs`) provides
+`vlie_types::constant` (`crates/frontend/vlie-types/src/constant.rs`) provides
 database-free JLS §5.6 numeric promotion, JLS §15 operator typing
 (`unary_promotion`, `binary_promotion`, `unary_result`,
 `binary_result`), and JLS §15.29 compile-time constant representation

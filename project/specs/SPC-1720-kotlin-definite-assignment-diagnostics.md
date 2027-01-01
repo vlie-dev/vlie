@@ -16,7 +16,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
 | Gold fixtures     | `110` (`K21001`: 27, `K21002`: 29, both: 10, `K21003`: 9, other codes only: 7, clean: 28)                                                    |
-| Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
+| Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-syntax-check-kotlin` (`syntax_shape.rs`), `vlie-infer` (`expr.rs`), `vlie-infer-kt-dispatch` (`setter_access.rs`) |
 
 ## Scope
 
@@ -28,7 +28,7 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
 ## Boundary
 
 - `K21001`, and `K21002` for a local or a parameter, run in flow
-  analysis (`crates/vlie-cfg/src/kotlin_flow.rs`) over each function
+  analysis (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`) over each function
   body's CFG (`builder::kotlin_cfg`), reusing the shared `vlie-cfg`
   definite-assignment and finality passes rather than separate
   Kotlin-only dataflow passes because those passes consume only
@@ -68,13 +68,13 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   reports `K21002`.
 - `K21002` for a property, a Java field, an enum entry and the implicit
   `it` runs in type inference
-  (`crates/vlie-infer/src/walk/setter_access.rs`), which resolves the
+  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`), which resolves the
   target of a write.
 - `K21003` runs in two complementary passes: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) checks
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) checks
   simple assignments (`=`) whose CST left-hand-side shape can never be
   an assignable variable, and type inference
-  (`crates/vlie-infer/src/walk/expr.rs` using
+  (`crates/infer/vlie-infer/src/lib.rs` using
   `walk/call.rs::value_lacks_operators`) checks augmented assignments
   (`+=`, `-=`, `*=`, `/=`, `%=`) whose non-lvalue target type provably
   lacks a matching `*Assign` member or in-scope extension operator.
@@ -85,7 +85,7 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
 
 Every implemented code in this theme has default severity `Error`, no
 lint category, and `Counterpart::Kotlinc` in
-`crates/vlie-common/src/diagnostics/kind.rs`.
+`crates/base/vlie-diagnostics/src/diagnostics/kind.rs`.
 
 | Code     | Variant                  | Level | Lint | Counterpart (`kind.rs`)                                                                             | Stage                      |
 | -------- | ------------------------ | ----- | ---- | --------------------------------------------------------------------------------------------------- | -------------------------- |
@@ -151,7 +151,7 @@ lint category, and `Counterpart::Kotlinc` in
 - **Compiler release**: a call of the local's value is a read for a
   compiler from 2.2.0 on (SPC-0180).
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the read
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`); anchored on the read
   expression.
 - **Message template**:
   `"Variable '{0}' is read before it is assigned. Assign it on every path before this use."`
@@ -216,9 +216,9 @@ lint category, and `Counterpart::Kotlinc` in
   receiver doesn't resolve. A property whose getter is hidden and has no
   setter reports `K04002` too, as `kotlinc` does.
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/kotlin_flow.rs`), anchored on the write
+  (`crates/analysis/vlie-cfg/src/kotlin_flow.rs`), anchored on the write
   expression, and type inference
-  (`crates/vlie-infer/src/walk/setter_access.rs`), anchored on the
+  (`crates/infer/vlie-infer-kt-dispatch/src/setter_access.rs`), anchored on the
   property's name.
 - **Message template**:
   `"'{0}' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment."`
@@ -230,7 +230,7 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: Checked in two complementary passes:
   - Syntax analysis (`VariableExpected` in
-    `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits
+    `crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) visits
     every simple assignment (`KT_ASSIGNMENT_STMT` or `KT_BINARY_EXPR`
     carrying `=`) whose left-hand side is one of the definitely
     non-lvalue expression shapes (`KT_LITERAL_EXPR`,
@@ -241,10 +241,10 @@ lint category, and `Counterpart::Kotlinc` in
     `KT_IN_EXPR`, `KT_ELVIS_EXPR`, `KT_RANGE_EXPR`, or
     `KT_COLLECTION_LITERAL_EXPR`).
   - Type inference (`check_kotlin_compound_assignment` in
-    `crates/vlie-infer/src/walk/expr.rs`) visits Kotlin
+    `crates/infer/vlie-infer/src/lib.rs`) visits Kotlin
     `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target
     is a definitely non-lvalue HIR expression and uses
-    `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`),
+    `value_lacks_operators` (`crates/infer/vlie-infer-java-call/src/call.rs`),
     which gates on `walk/resolve.rs::member_closure_complete` (treating
     the class of a Kotlin function type as complete and checking
     `DeclOrigin::Source`, `DeclOrigin::Local`, and
@@ -264,8 +264,8 @@ lint category, and `Counterpart::Kotlinc` in
     `a[i]`), parenthesized LHS (`K01066`), and bare `super` (`K01064`)
     are skipped. (REQ-6603)
 - **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) for simple
-  assignments and type inference (`crates/vlie-infer/src/walk/expr.rs`)
+  (`crates/syntax/vlie-syntax-check-kotlin/src/syntax_shape.rs`) for simple
+  assignments and type inference (`crates/infer/vlie-infer/src/lib.rs`)
   for augmented assignments; anchored on the left-hand-side expression.
 - **Message template**:
   `"The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property."`

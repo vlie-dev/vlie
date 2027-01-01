@@ -75,7 +75,7 @@ K13002 KSupertypeInitializedInInterface.
 - status: approved
 - revised: 2026-12-30
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_mapped_supertypes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedJvmSuperScope.kt,
@@ -108,7 +108,7 @@ NothingToOverride.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_java_class.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_recovery.kt,
@@ -127,7 +127,7 @@ OverridingFinalMember.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-override-specialized-nullability.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseExtraAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseSubclassIsClean.kt,
@@ -187,8 +187,8 @@ overrides that member.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/it/member_signatures.rs,
-  crates/vlie-testsuite/tests/it/compilation_views.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/member_signatures.rs,
+  tests/crates/vlie-testsuite/tests/it/compilation_views.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
@@ -288,7 +288,7 @@ overrides nothing.
 - revised: 2026-12-31
 - verification: behavioural
 - tests:
-  [crates/vlie-analysis/src/semantic/kotlin/inheritance/super_calls.rs,
+  [crates/analysis/vlie-analysis-kotlin/src/semantic/inheritance/super_calls.rs,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_inherited_default_before_compiler_2_1_20.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda.kt,
