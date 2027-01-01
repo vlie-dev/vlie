@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 136 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 139 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -196,14 +196,14 @@ grouped directories under `crates/` plus root `vlie` (omitting
 graph TD
   CLI["root: vlie"]
   AGENT["crates/app: vlie-agent-setup"]
-  APP["crates/app: vlied, vlied-engine, vlied-output, vlie-lsp*, vlie-mcp"]
+  APP["crates/app: vlied, vlied-engine, vlied-format, vlied-logging, vlied-output, vlie-lsp*, vlie-mcp"]
   EXT["crates/ext: vlie-script, vlie-extension-starlark, vlie-extension-wasm, vlie-extension-abi"]
   IDE["crates/ide: vlie-service, vlie-ide-*"]
   ANA["crates/analysis: vlie-analysis*, vlie-cfg-*"]
   INF["crates/infer: vlie-inference-*, vlie-type-*"]
   FRT["crates/frontend: name resolution, HIR, declarations, type model, binary library owners"]
   WSP["crates/workspace: vlie-workspace*, vlie-project-model, vlie-sync-*, vlie-vfs"]
-  SYN["crates/syntax: vlie-parse-queries, vlie-parser-*, vlie-ast-*, vlie-syntax*, vlie-documentation-comment, vlie-formatter"]
+  SYN["crates/syntax: vlie-parse-queries, vlie-parser-*, vlie-ast-*, vlie-lexing, vlie-syntax*, vlie-documentation-comment, vlie-formatter"]
   BAS["crates/base: vlie-runtime, vlie-salsa, vlie-store, vlie-compiler-options, vlie-diagnostics, vlie-core, vlie-config, vlie-ipc, vlie-release-check"]
 
   CLI --> BAS
@@ -254,7 +254,7 @@ Key structural properties of the workspace graph:
   `ExtensionHost`, so `vlie-declaration-index`, `vlie-declarations-kotlin`,
   `vlie-extension-declarations`, and `vlie-inference-bodies` depend on neither
   runtime.
-- `vlie-formatter` and all syntax implementation crates (`vlie-syntax*`,
+- `vlie-formatter` and all syntax implementation crates (`vlie-lexing`, `vlie-syntax*`,
   `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-ast-*`,
   `vlie-documentation-comment`) are Salsa-free; `vlie-parse-queries` alone adds the
   tracked Salsa parse queries (`SPC-0110`, `SPC-0340`).
@@ -286,7 +286,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 136 member crates grouped in ten
+The workspace comprises root `vlie`, 139 member crates grouped in ten
 directories under `crates/<group>/`, and 47 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -317,7 +317,8 @@ together (`default-members`).
 | `vlie-parse-queries` | Tracked full/diet parse and incremental reparse queries. |
 | `vlie-parser-java` | Salsa-free lossless recursive-descent Java CST parser. |
 | `vlie-parser-kotlin` | Salsa-free lossless recursive-descent Kotlin CST parser. |
-| `vlie-syntax` | Salsa-free Java/Kotlin lexers, token cache, event parser core, line index, binary-search positioning, and syntax-check framework. |
+| `vlie-lexing` | Java and Kotlin lexers, incremental token snapshots, lexer faults, and source-text edits. |
+| `vlie-syntax` | Salsa-free event parser core, line index, binary-search positioning, and syntax-check framework. |
 | `vlie-syntax-check-java` | Salsa-free Java CST syntax and version-gate validation checks. |
 | `vlie-syntax-check-kotlin` | Salsa-free Kotlin CST syntax and version-gate validation checks. |
 | `vlie-syntax-kind` | Salsa-free `SyntaxKind` taxonomy and token classification for Java and Kotlin. |
@@ -456,7 +457,9 @@ together (`default-members`).
 | `vlie-lsp-watch` | LSP file watch coverage, path matching, and registration input planning. |
 | `vlie-mcp` | Stream-based Model Context Protocol adapter behind `EvalHost` with no direct analysis dependency (`SPC-0750`). |
 | `vlied` | Engine binary, background daemon server, admin RPC handlers, and `vlie bench workspace` (`SPC-0755`). |
-| `vlied-engine` | Core engine workspace sessions, `check`, `fix`, `fmt`, `refactor`, `script`, watch loop, and LMDB `CostLedger` adapter. |
+| `vlied-engine` | Core engine workspace sessions, `check`, `fix`, `refactor`, `script`, watch loop, and LMDB `CostLedger` adapter. |
+| `vlied-format` | Daemon formatting and import organization for workspace documents. |
+| `vlied-logging` | Daemon and command logging, bounded relay, and request tracing. |
 | `vlied-output` | CLI diagnostic formatters (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), streams, `init`, and `doctor`. |
 
 #### `crates/tools/`
@@ -785,7 +788,7 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 136 crates grouped
+Every workspace crate (the root `vlie` package, all 139 crates grouped
 under `crates/`, and all 47 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
