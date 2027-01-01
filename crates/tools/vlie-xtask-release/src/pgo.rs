@@ -12,11 +12,11 @@
 //! `tests/.cache/check-corpus`. A missing project fails a step: a profile from
 //! a smaller workload would quietly optimize for something else.
 
-mod bolt;
-mod compare;
-mod family;
-mod prepare;
-mod profile;
+pub mod bolt;
+pub mod compare;
+pub mod family;
+pub mod prepare;
+pub mod profile;
 
 use std::path::Path;
 use std::process::ExitCode;

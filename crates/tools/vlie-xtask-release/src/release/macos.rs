@@ -39,7 +39,7 @@ pub(crate) struct SignMacosArgs {
     binaries: PathBuf,
 }
 
-struct Secrets {
+pub struct Secrets {
     certificate: String,
     certificate_password: String,
     team: String,
@@ -75,7 +75,7 @@ pub(super) fn sign(args: &SignMacosArgs) -> Result<()> {
 }
 
 /// All of the secrets, or none. Some of them alone are a mistake.
-fn secrets(values: [String; 5]) -> Result<Option<Secrets>> {
+pub fn secrets(values: [String; 5]) -> Result<Option<Secrets>> {
     let present = values.iter().filter(|value| !value.is_empty()).count();
     if present == 0 {
         return Ok(None);
@@ -190,7 +190,7 @@ impl Keychain {
         Ok(keychain)
     }
 
-    fn identity(&self, team: &str) -> Result<String> {
+    pub fn identity(&self, team: &str) -> Result<String> {
         let found = capture(
             security("find-identity")
                 .args(["-v", "-p", "codesigning"])
@@ -222,7 +222,7 @@ fn security(command: &str) -> Command {
 }
 
 /// The quoted paths that `security list-keychains` prints, one on a line.
-fn search_list(text: &str) -> Vec<String> {
+pub fn search_list(text: &str) -> Vec<String> {
     text.lines()
         .map(|line| line.trim().trim_matches('"').to_owned())
         .filter(|path| !path.is_empty())
@@ -231,7 +231,7 @@ fn search_list(text: &str) -> Vec<String> {
 
 /// The hash of the team's identity in a line such as
 /// `1) <hash> "Developer ID Application: <name> (<team>)"`.
-fn identity<'a>(found: &'a str, team: &str) -> Option<&'a str> {
+pub fn identity<'a>(found: &'a str, team: &str) -> Option<&'a str> {
     let team = format!("({team})");
     found
         .lines()
@@ -305,7 +305,7 @@ fn notarytool(secrets: &Secrets, action: &str, subject: &std::ffi::OsStr) -> Com
 }
 
 /// The status and the ID that `notarytool submit` reports.
-fn submission_result(text: &str) -> (Option<String>, Option<String>) {
+pub fn submission_result(text: &str) -> (Option<String>, Option<String>) {
     let value: Value = serde_json::from_str(text).unwrap_or_default();
     let field = |name: &str| value[name].as_str().map(str::to_owned);
     (field("status"), field("id"))
@@ -374,7 +374,7 @@ fn verify_signature(binary: &Path) -> Result<()> {
         .context("Apple has not notarized the binary")
 }
 
-fn check_details(details: &str) -> Result<()> {
+pub fn check_details(details: &str) -> Result<()> {
     let runtime = Regex::new(r"(?m)^CodeDirectory .*flags=0x[0-9a-f]+\(.*runtime")?;
     ensure!(
         runtime.is_match(details),
@@ -406,5 +406,3 @@ fn make_executable(_binary: &Path) -> Result<()> {
     bail!("macOS binaries are signed on macOS")
 }
 
-#[cfg(test)]
-mod tests;

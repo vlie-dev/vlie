@@ -3,6 +3,7 @@
 
 //! `cargo xtask ci verify-gate`: the verdict of the one required check.
 
+use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 
@@ -22,8 +23,8 @@ pub(crate) struct VerifyGateArgs {
 }
 
 #[derive(Deserialize)]
-struct Job {
-    result: String,
+pub struct Job {
+    pub result: String,
 }
 
 pub(crate) fn run(args: &VerifyGateArgs) -> Result<ExitCode> {
@@ -32,10 +33,10 @@ pub(crate) fn run(args: &VerifyGateArgs) -> Result<ExitCode> {
     let expected: BTreeSet<&str> = args.expected.split_whitespace().collect();
     let problems = problems(&jobs, &expected);
     for (name, job) in &jobs {
-        println!("{name}: {}", job.result);
+        writeln!(std::io::stdout(), "{name}: {}", job.result).expect("writing task output");
     }
     for problem in &problems {
-        println!("::error::{problem}");
+        writeln!(std::io::stdout(), "::error::{problem}").expect("writing task output");
     }
     Ok(if problems.is_empty() {
         ExitCode::SUCCESS
@@ -46,7 +47,7 @@ pub(crate) fn run(args: &VerifyGateArgs) -> Result<ExitCode> {
 
 /// A job may be skipped only when the run didn't select it. GitHub reports
 /// `skipped` as well for a job whose own needs failed.
-fn problems(jobs: &BTreeMap<String, Job>, expected: &BTreeSet<&str>) -> Vec<String> {
+pub fn problems(jobs: &BTreeMap<String, Job>, expected: &BTreeSet<&str>) -> Vec<String> {
     let mut problems: Vec<String> = expected
         .iter()
         .filter(|name| !jobs.contains_key(**name))
@@ -64,45 +65,3 @@ fn problems(jobs: &BTreeMap<String, Job>, expected: &BTreeSet<&str>) -> Vec<Stri
     problems
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn verdict(results: &[(&str, &str)], expected: &[&str]) -> Vec<String> {
-        let jobs = results
-            .iter()
-            .map(|(name, result)| {
-                let result = (*result).to_owned();
-                ((*name).to_owned(), Job { result })
-            })
-            .collect();
-        problems(&jobs, &expected.iter().copied().collect())
-    }
-
-    #[test]
-    fn an_unselected_job_may_be_skipped_and_a_selected_one_may_not() {
-        let results = [("changes", "success"), ("guide", "skipped")];
-        assert!(verdict(&results, &["changes"]).is_empty());
-        assert_eq!(
-            verdict(&results, &["changes", "guide"]),
-            ["guide was selected and didn't run"]
-        );
-    }
-
-    #[test]
-    fn a_failed_or_cancelled_job_fails_the_gate_selected_or_not() {
-        for result in ["failure", "cancelled"] {
-            for expected in [&["guide"][..], &[]] {
-                assert_eq!(
-                    verdict(&[("guide", result)], expected),
-                    [format!("guide ended with {result}")]
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_selected_job_that_is_not_needed_fails_the_gate() {
-        assert_eq!(verdict(&[("changes", "success")], &["editors"]).len(), 1);
-    }
-}

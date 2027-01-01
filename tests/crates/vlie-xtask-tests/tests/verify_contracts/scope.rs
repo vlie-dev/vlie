@@ -292,6 +292,7 @@ fn named_by_rust_sources(root: &Path) -> Result<BTreeSet<String>> {
     let sorting = [
         "crates/tools/vlie-xtask-verify/src/verify",
         "crates/tools/vlie-xtask/src/ci/select.rs",
+        "tests/crates/vlie-xtask-tests/tests/xtask_contracts/ci_select.rs",
         "crates/tools/vlie-xtask-verify/src/contribution",
         "tests/crates/vlie-xtask-tests/tests/it/verification_scope.rs",
         "tests/crates/vlie-xtask-tests/tests/it/verification_jobs.rs",

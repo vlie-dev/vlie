@@ -9,10 +9,6 @@ publish.workspace = true
 description = "Cargo xtask command dispatcher for development automation without linking analysis crates."
 default-run = "xtask"
 
-# What the tests start: CI installs it in this crate's job only.
-[package.metadata.vlie]
-test-tools = ["rust"]
-
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
@@ -46,8 +42,3 @@ toml = "1"
 url = "2"
 zip = { workspace = true }
 
-[dev-dependencies]
-flate2 = "1"
-tar = "0.4"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-which = "8"

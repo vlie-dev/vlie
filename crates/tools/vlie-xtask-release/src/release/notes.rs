@@ -72,7 +72,7 @@ pub fn run(args: NotesArgs) -> Result<()> {
     }
 }
 
-pub(super) fn notes(changelog: &str, version: &str) -> Result<String> {
+pub fn notes(changelog: &str, version: &str) -> Result<String> {
     let v = regex::escape(version);
     let heading = Regex::new(&format!(r"(?m)^## (?:\[{v}\]|{v})(?: - [\d-]+)?$"))?;
     let found = heading
@@ -90,7 +90,7 @@ pub(super) fn notes(changelog: &str, version: &str) -> Result<String> {
     Ok(body.to_owned())
 }
 
-pub(super) fn verification(tag: &str, repo: &str, run_url: &str) -> String {
+pub fn verification(tag: &str, repo: &str, run_url: &str) -> String {
     format!(
         "### Verify this release\n\nEvery archive, VSIX and Linux package has a CycloneDX SBOM (`.cdx.json`; a `.deb` or `.rpm` shares its glibc archive's) and signed attestations from [this workflow run]({run_url}), listed at https://github.com/{repo}/attestations.\n\nVerify one download (GitHub CLI 2.68 or later):\n\n\x60\x60\x60sh\ngh attestation verify <asset> --repo {repo} --source-ref refs/tags/{tag}\n\x60\x60\x60\n\nVerify every asset, its checksum and its SBOM from a directory holding all of them and `SHA256SUMS`:\n\n\x60\x60\x60sh\ntools/verify-release.sh {tag} <directory> {repo}\n\x60\x60\x60"
     )
@@ -475,7 +475,7 @@ fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
 
 /// Fails unless every file that carries the version has this one, and the
 /// changelog has its notes.
-pub(super) fn check(root: &Path, v: &Version) -> Result<()> {
+pub fn check(root: &Path, v: &Version) -> Result<()> {
     let mut stale = Vec::new();
     for (path, expected) in manifests(root, v)? {
         let text = read_text(&path)?;
@@ -526,5 +526,3 @@ fn lock_carries(text: &str, v: &Version) -> Result<bool> {
     }))
 }
 
-#[cfg(test)]
-mod tests;

@@ -20,7 +20,7 @@ use super::platforms::PLATFORMS;
 pub const SUMS: &str = "SHA256SUMS";
 
 #[derive(Args)]
-pub(crate) struct ChecksumsArgs {
+pub struct ChecksumsArgs {
     /// The folder with the server archives.
     directory: PathBuf,
     /// The version in the names of the eight archives, whose checksums are
@@ -32,7 +32,7 @@ pub(crate) struct ChecksumsArgs {
     check: bool,
 }
 
-pub(super) fn run(args: &ChecksumsArgs) -> Result<()> {
+pub fn run(args: &ChecksumsArgs) -> Result<()> {
     if let Some(version) = &args.version {
         write(&args.directory, version)
     } else {
@@ -42,7 +42,7 @@ pub(super) fn run(args: &ChecksumsArgs) -> Result<()> {
 }
 
 /// Writes a `.sha256` file beside each archive, and `SHA256SUMS` for all.
-fn write(directory: &Path, version: &str) -> Result<()> {
+pub fn write(directory: &Path, version: &str) -> Result<()> {
     let mut expected: Vec<String> = PLATFORMS.iter().map(|p| p.archive(version)).collect();
     expected.sort();
     let found = names(directory, &[".tar.gz", ".zip"])?;
@@ -79,7 +79,7 @@ pub fn check(directory: &Path) -> Result<BTreeMap<String, String>> {
 }
 
 /// Checks one file against the record that names exactly it.
-pub(super) fn check_file(directory: &Path, name: &str) -> Result<()> {
+pub fn check_file(directory: &Path, name: &str) -> Result<()> {
     let sums = read(directory)?;
     let expected = sums
         .get(name)
@@ -99,7 +99,7 @@ fn read(directory: &Path) -> Result<BTreeMap<String, String>> {
 
 /// The checksum of each name. Every line must be `<sha256>  <name>`, as
 /// `sha256sum` writes it for a file in the current folder.
-pub(super) fn parse(text: &str) -> Result<BTreeMap<String, String>> {
+pub fn parse(text: &str) -> Result<BTreeMap<String, String>> {
     let mut sums = BTreeMap::new();
     for line in text.lines() {
         let record = line.split_once("  ").filter(|(digest, name)| {
@@ -127,7 +127,7 @@ pub fn record(directory: &Path, name: &str) -> Result<String> {
     Ok(format!("{}  {name}\n", sha256(&directory.join(name))?))
 }
 
-pub(super) fn sha256(path: &Path) -> Result<String> {
+pub fn sha256(path: &Path) -> Result<String> {
     let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut hasher = Sha256::new();
     io::copy(&mut file, &mut hasher).with_context(|| format!("reading {}", path.display()))?;
@@ -139,7 +139,7 @@ pub(super) fn sha256(path: &Path) -> Result<String> {
 }
 
 /// The names in `directory` that end with one of `extensions`, sorted.
-pub(super) fn names(directory: &Path, extensions: &[&str]) -> Result<Vec<String>> {
+pub fn names(directory: &Path, extensions: &[&str]) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in
         fs::read_dir(directory).with_context(|| format!("listing {}", directory.display()))?
@@ -153,28 +153,3 @@ pub(super) fn names(directory: &Path, extensions: &[&str]) -> Result<Vec<String>
     Ok(names)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn archives(version: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for platform in &PLATFORMS {
-            fs::write(dir.path().join(platform.archive(version)), platform.name).unwrap();
-        }
-        dir
-    }
-
-    #[test]
-    fn a_changed_or_missing_file_fails_the_check() {
-        let dir = archives("1.2.3");
-        write(dir.path(), "1.2.3").unwrap();
-        let archive = dir.path().join("vlie-1.2.3-win32-x64.zip");
-        fs::write(&archive, "tampered").unwrap();
-        assert!(check(dir.path()).is_err());
-        assert!(check_file(dir.path(), "vlie-1.2.3-win32-x64.zip").is_err());
-        check_file(dir.path(), "vlie-1.2.3-darwin-x64.tar.gz").unwrap();
-        fs::remove_file(&archive).unwrap();
-        assert!(check(dir.path()).is_err());
-    }
-}

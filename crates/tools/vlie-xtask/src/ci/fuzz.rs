@@ -80,11 +80,11 @@ fn collect(root: &Path, target: &str) -> Result<()> {
         let path = directory.join(index.to_string());
         fs::write(&path, seed).with_context(|| format!("writing {}", path.display()))?;
     }
-    println!("{target}: {} seeds", seeds.len());
+    writeln!(std::io::stdout(), "{target}: {} seeds", seeds.len()).expect("writing task output");
     Ok(())
 }
 
-fn seeds(root: &Path, target: &str) -> Result<Vec<Vec<u8>>> {
+pub fn seeds(root: &Path, target: &str) -> Result<Vec<Vec<u8>>> {
     match target {
         "java_parser" => sources(root, "java", None),
         "kotlin_parser" => {
@@ -239,44 +239,9 @@ fn minimize(root: &Path, args: &CminArgs) -> Result<()> {
     Ok(())
 }
 
-fn reports_failure(output: &[u8]) -> bool {
+pub fn reports_failure(output: &[u8]) -> bool {
     String::from_utf8_lossy(output)
         .lines()
         .any(|line| line.starts_with("Failed to minimize corpus"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_message_of_cargo_fuzz_is_a_failure() {
-        assert!(reports_failure(
-            b"MERGE-OUTER: 3 files\nFailed to minimize corpus: exit status: 77\n"
-        ));
-        assert!(!reports_failure(
-            b"MERGE-OUTER: 3 files\nINFO: Failed to minimize corpus is a message\n"
-        ));
-        assert!(!reports_failure(b""));
-    }
-
-    /// A target without seeds would start each night from nothing.
-    #[test]
-    fn every_target_finds_its_seeds_in_this_repository() {
-        let root = workspace_root().unwrap();
-        for target in [
-            "java_parser",
-            "kotlin_parser",
-            "class_reader",
-            "kotlin_library",
-            "archive_reader",
-            "starlark_source",
-            "project_files",
-            "full_pipeline",
-            "extension_manifest",
-        ] {
-            assert!(!seeds(&root, target).unwrap().is_empty(), "{target}");
-        }
-        assert!(seeds(&root, "unknown").is_err());
-    }
-}

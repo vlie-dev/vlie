@@ -11,14 +11,14 @@
 //! compare with. `build` builds what the unit jobs build and measures nothing,
 //! to fill their compiler cache.
 
-mod combine;
-mod export;
-mod measure;
-mod model;
+pub mod combine;
+pub mod export;
+pub mod measure;
+pub mod model;
 mod plan;
-mod render;
-mod reuse;
-mod source;
+pub mod render;
+pub mod reuse;
+pub mod source;
 
 use anyhow::{Result, ensure};
 use clap::{Args, Subcommand};

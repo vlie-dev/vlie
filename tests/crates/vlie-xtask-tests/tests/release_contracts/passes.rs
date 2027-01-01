@@ -1,9 +1,10 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
 
-use super::*;
+use vlie_xtask_release::release::passes::*;
+use serde_json::Value;
 use vlie_xtask_core::workspace::workspace_root;
 
 const COMBINATIONS: [Passes; 4] = [

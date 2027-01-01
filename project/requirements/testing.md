@@ -177,7 +177,7 @@ diagnostic code numbering.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/tools/vlie-xtask/src/ci/prepare_env.rs]
+- tests: [tests/crates/vlie-xtask-tests/tests/xtask_contracts/prepare_env.rs]
 
 CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when
 byte-stable gold output matters.
@@ -248,7 +248,7 @@ against a stored baseline is a local goal, measured with
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/tools/vlie-xtask/src/ci/fuzz.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/xtask_contracts/fuzz.rs,
   fuzz/fuzz_targets/java_parser.rs,
   tests/crates/vlie-xtask-tests/tests/it/fuzz_workflow.rs,
   fuzz/fuzz_targets/kotlin_parser.rs]
@@ -1081,11 +1081,12 @@ states how coverage is reported.
 - status: approved
 - revised: 2027-01-01
 - verification: behavioural
-- tests: [crates/tools/vlie-xtask/src/ci/coverage/combine.rs,
+- tests: [tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_combine.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_plan_api.rs,
-  crates/tools/vlie-xtask/src/ci/coverage/render.rs,
-  crates/tools/vlie-xtask/src/ci/coverage/reuse.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_render.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_reuse.rs,
   crates/tools/vlie-xtask/src/ci/coverage/source.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/coverage_source.rs,
   tests/crates/vlie-xtask-tests/tests/it/report_api.rs,
   tests/crates/vlie-xtask-tests/tests/it/coverage_commands.rs,
   tests/crates/vlie-xtask-tests/tests/it/workflow_rules.rs]
@@ -1140,7 +1141,7 @@ written for that path.
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [tests/crates/vlie-xtask-tests/tests/verify_contracts/archives.rs,
-  crates/tools/vlie-xtask/src/ci/gate.rs,
+  tests/crates/vlie-xtask-tests/tests/xtask_contracts/gate.rs,
   tests/crates/vlie-testsuite/tests/it/main.rs,
   tests/crates/vlie-xtask-tests/tests/it/test_jobs_workflow.rs]
 

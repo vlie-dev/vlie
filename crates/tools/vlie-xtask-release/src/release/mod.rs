@@ -10,23 +10,23 @@ pub mod checksums;
 #[cfg(target_os = "linux")]
 pub mod first_use;
 pub mod installer_smoke;
-mod linux;
-mod macos;
+pub mod linux;
+pub mod macos;
 pub mod notes;
-mod npm;
-mod pair;
-pub(crate) mod passes;
+pub mod npm;
+pub mod pair;
+pub mod passes;
 pub mod pgo_train;
 pub mod platforms;
-mod publish;
-mod readiness;
+pub mod publish;
+pub mod readiness;
 pub mod sbom;
-mod server;
+pub mod server;
 pub mod smoke;
-pub(crate) mod tools;
+pub mod tools;
 pub mod version;
 mod vsix;
-mod zip_archive;
+pub mod zip_archive;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -141,7 +141,7 @@ pub(crate) fn capture(command: &mut Command) -> Result<String> {
     Ok(text.trim_end().to_owned())
 }
 
-fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
+pub fn output(root: &Path, program: &str, args: &[&str]) -> Result<String> {
     let output = Command::new(program)
         .args(args)
         .current_dir(root)
@@ -191,7 +191,7 @@ fn private_directory(prefix: &str) -> tempfile::Builder<'_, 'static> {
 }
 
 /// The `file:` URI of an absolute path.
-fn file_uri(path: &Path) -> Result<String> {
+pub fn file_uri(path: &Path) -> Result<String> {
     Url::from_file_path(path)
         .map(String::from)
         .map_err(|()| anyhow!("cannot turn {} into a file URI", path.display()))

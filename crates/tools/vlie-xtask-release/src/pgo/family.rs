@@ -33,13 +33,13 @@ const LIST_ON_WINDOWS: &str = "Get-CimInstance Win32_Process | Where-Object Crea
      ([DateTimeOffset]$_.CreationDate).ToUnixTimeSeconds() }";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Process {
-    pub(super) id: u32,
-    parent: u32,
+pub struct Process {
+    pub id: u32,
+    pub parent: u32,
     /// Its process group, or 0 where there are none.
-    group: u32,
+    pub group: u32,
     /// The Unix time of its start, in seconds.
-    started: i64,
+    pub started: i64,
 }
 
 impl Process {
@@ -49,27 +49,35 @@ impl Process {
 }
 
 /// A command and every process that is known to come from it.
-pub(super) struct Family {
+pub struct Family {
     /// The command itself comes first.
     members: Vec<Process>,
 }
 
 impl Family {
     /// The family of a command that was started just now.
-    pub(super) fn of(id: u32) -> Self {
+    pub fn of(id: u32) -> Self {
         let command = Process {
             id,
             parent: 0,
             group: 0,
             started: Timestamp::now().as_second(),
         };
-        Self {
-            members: vec![command],
-        }
+        Self::from_process(command)
+    }
+
+    /// Tracks a command from a process snapshot.
+    pub fn from_process(command: Process) -> Self {
+        Self { members: vec![command] }
+    }
+
+    /// All observed members of the command family, including exited parents.
+    pub fn members(&self) -> &[Process] {
+        &self.members
     }
 
     /// Adds the new members among `all` processes of the system.
-    pub(super) fn observe(&mut self, all: &[Process]) {
+    pub fn observe(&mut self, all: &[Process]) {
         // Another process has the id of a member that ended.
         let replaced = |member: &Process| {
             all.iter()
@@ -95,7 +103,7 @@ impl Family {
 
     /// Ends every member that still runs, after the command itself has ended,
     /// and returns their ids.
-    pub(super) fn end(&mut self, list: impl Fn() -> Result<Vec<Process>>) -> Result<Vec<u32>> {
+    pub fn end(&mut self, list: impl Fn() -> Result<Vec<Process>>) -> Result<Vec<u32>> {
         let deadline = Instant::now() + END_LIMIT;
         let mut ended = Vec::new();
         loop {
@@ -144,7 +152,7 @@ fn kill(ids: &[u32]) -> Result<()> {
 }
 
 /// Every process of the system that still runs.
-pub(super) fn list() -> Result<Vec<Process>> {
+pub fn list() -> Result<Vec<Process>> {
     let mut command = if cfg!(windows) {
         let mut command = Command::new("powershell");
         command.args(["-NoProfile", "-NonInteractive", "-Command", LIST_ON_WINDOWS]);
@@ -158,7 +166,7 @@ pub(super) fn list() -> Result<Vec<Process>> {
     parse(&capture(&mut command).context("listing the processes")?)
 }
 
-fn parse(text: &str) -> Result<Vec<Process>> {
+pub fn parse(text: &str) -> Result<Vec<Process>> {
     let mut found = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let process = parse_line(line).with_context(|| format!("not a process: {line}"))?;
@@ -189,86 +197,3 @@ fn parse_line(line: &str) -> Result<Option<Process>> {
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const fn process(id: u32, parent: u32, group: u32, started: i64) -> Process {
-        Process {
-            id,
-            parent,
-            group,
-            started,
-        }
-    }
-
-    fn family(id: u32, started: i64) -> Family {
-        Family {
-            members: vec![process(id, 0, 0, started)],
-        }
-    }
-
-    fn ids(family: &Family) -> Vec<u32> {
-        family.members.iter().map(|member| member.id).collect()
-    }
-
-    #[test]
-    fn a_member_stays_known_after_its_parent_ended() {
-        let mut family = family(10, 100);
-        family.observe(&[
-            process(12, 11, 12, 103),
-            process(11, 10, 5, 101),
-            process(10, 5, 5, 100),
-            // One of the user, and the caller with its other children.
-            process(40, 1, 40, 102),
-            process(5, 1, 5, 50),
-            process(6, 5, 5, 101),
-        ]);
-        assert_eq!(ids(&family), [10, 11, 12]);
-        // The daemon has another parent now. It starts a worker, and a process
-        // of its group whose own parent is gone.
-        family.observe(&[
-            process(12, 1, 12, 104),
-            process(13, 12, 12, 110),
-            process(14, 1, 12, 111),
-        ]);
-        assert_eq!(ids(&family), [10, 11, 12, 13, 14]);
-    }
-
-    #[test]
-    fn a_reused_id_makes_no_relative() {
-        // Windows names a parent that ended before the member got its id.
-        let mut windows = family(10, 100);
-        windows.observe(&[process(20, 10, 0, 40), process(10, 5, 0, 100)]);
-        assert_eq!(ids(&windows), [10]);
-        // The command ended, and another process has its id and children.
-        let mut later = family(10, 100);
-        later.observe(&[process(10, 1, 10, 500), process(21, 10, 10, 501)]);
-        assert_eq!(ids(&later), [10]);
-    }
-
-    #[test]
-    fn the_lists_of_both_systems_are_read() {
-        let unix = "    1     0     1 Ss   Thu Jan  1 00:00:05 2026\n\
-                    \x20  77     1    77 Z    Thu Dec 31 15:29:28 2026\n\
-                    \x20 275     1    77 Sl+  Thu Dec 31 15:29:28 2026\n";
-        assert_eq!(
-            parse(unix).unwrap(),
-            [
-                process(1, 0, 1, 1_767_225_605),
-                process(275, 1, 77, 1_798_730_968)
-            ]
-        );
-        assert_eq!(
-            parse("4 0 0 R 1798730968\r\n\r\n").unwrap(),
-            [process(4, 0, 0, 1_798_730_968)]
-        );
-        assert!(parse("ps: illegal option").is_err());
-    }
-
-    #[test]
-    fn this_process_is_in_the_list() {
-        let own = std::process::id();
-        assert!(list().unwrap().iter().any(|process| process.id == own));
-    }
-}

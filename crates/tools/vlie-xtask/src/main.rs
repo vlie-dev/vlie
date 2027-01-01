@@ -14,21 +14,13 @@
 //! crates.
 
 #![expect(
-    clippy::print_stdout,
-    reason = "xtask is a command-line binary that reports task output to stdout"
-)]
-#![expect(
     clippy::print_stderr,
     reason = "xtask is a command-line binary that reports task diagnostics to stderr"
 )]
 
-#[cfg(test)]
-use vlie_test_support as _;
+use vlie_xtask::{ci, nightly, exit_code};
 
-mod ci;
-mod nightly;
-
-use std::process::{Command as Process, ExitCode, ExitStatus};
+use std::process::{Command as Process, ExitCode};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -228,16 +220,6 @@ fn forward(package: &str, job: &str, forwarded: Forwarded) -> Result<ExitCode> {
     Ok(exit_code(status))
 }
 
-/// The status a child ended with, as this process's own.
-fn exit_code(status: ExitStatus) -> ExitCode {
-    #[cfg(unix)]
-    let signal = std::os::unix::process::ExitStatusExt::signal(&status);
-    #[cfg(not(unix))]
-    let signal = None::<i32>;
-    // A shell reports a child that a signal ended as 128 and the signal.
-    let code = status.code().or(signal.map(|signal| 128 + signal));
-    ExitCode::from(code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1))
-}
 
 fn release_result(result: Result<()>) -> Result<ExitCode> {
     match result {
@@ -249,22 +231,3 @@ fn release_result(result: Result<()>) -> Result<ExitCode> {
     }
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    fn run(script: &str) -> ExitCode {
-        let status = Process::new("sh").args(["-c", script]).status();
-        exit_code(status.expect("a shell"))
-    }
-
-    /// The caller of a forwarded job sees the job's own status, and of a job
-    /// that a signal ended, 128 and the signal, as from a shell.
-    #[test]
-    fn a_forwarded_job_keeps_its_exit_status() {
-        for code in [0, 1, 2, 101, 255] {
-            assert_eq!(run(&format!("exit {code}")), ExitCode::from(code));
-        }
-        assert_eq!(run("kill -TERM $$"), ExitCode::from(143));
-    }
-}

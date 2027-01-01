@@ -16,7 +16,7 @@
 //! because a profile of less work would optimize for something else.
 
 mod scenarios;
-mod sources;
+pub mod sources;
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -100,7 +100,7 @@ const BOLT: &[&str] = &[
 ];
 
 /// Per-command and per-RPC timeout shared across all training scenarios.
-pub(super) const TIMEOUT: Duration = Duration::from_secs(1800);
+pub const TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// How long the BOLT runtime may write the profile of one run. It took over a
 /// minute for `vavr` on ARM64.
@@ -126,52 +126,52 @@ enum PgoTrainCommand {
 }
 
 #[derive(Args, Clone, Default)]
-pub(crate) struct FilterArgs {
+pub struct FilterArgs {
     /// Select only the BOLT training subset.
     #[arg(long)]
-    pub(crate) bolt: bool,
+    pub bolt: bool,
     /// Select every other project of each kind.
     #[arg(long)]
-    pub(crate) half: bool,
+    pub half: bool,
     /// Restrict to one language category.
     #[arg(long, value_enum)]
-    pub(crate) language: Option<Language>,
+    pub language: Option<Language>,
     /// Select a single training project by name.
     #[arg(long)]
-    pub(crate) project: Option<String>,
+    pub project: Option<String>,
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Language {
+pub enum Language {
     Java,
     Kotlin,
     Mixed,
 }
 
 #[derive(Args, Default)]
-pub(crate) struct RunArgs {
+pub struct RunArgs {
     /// Path to the `vlied` executable to train.
-    pub(crate) binary: PathBuf,
+    pub binary: PathBuf,
     /// Directory where per-scenario raw LLVM profiles are written.
     #[arg(long)]
-    pub(crate) profiles: Option<PathBuf>,
+    pub profiles: Option<PathBuf>,
     /// Use one thread per engine and train projects in parallel.
     #[arg(long)]
-    pub(crate) parallel: bool,
+    pub parallel: bool,
     /// Fixed profile path written by a static BOLT-instrumented binary.
     /// Each run overwrites it, so projects train one at a time.
     #[arg(long, conflicts_with_all = ["parallel", "profiles"])]
-    pub(crate) static_profile: Option<PathBuf>,
+    pub static_profile: Option<PathBuf>,
     /// Path to `merge-fdata` used to validate static BOLT profiles.
     #[arg(long)]
-    pub(crate) merge_fdata: Option<PathBuf>,
+    pub merge_fdata: Option<PathBuf>,
     #[command(flatten)]
-    pub(crate) filter: FilterArgs,
+    pub filter: FilterArgs,
 }
 
 /// One of the three workload scenarios executed per training project.
 #[derive(Clone, Copy)]
-pub(super) enum Scenario {
+pub enum Scenario {
     /// Command-line `check`, `fmt`, `outline`, `def`, `refs`, `hover`, and `symbols`.
     Cli,
     /// Language server session covering diagnostics, navigation, completion, and edits.
@@ -181,7 +181,7 @@ pub(super) enum Scenario {
 }
 
 /// The folder of each scenario's raw profiles.
-pub(crate) const SCENARIOS: [&str; 3] = [
+pub const SCENARIOS: [&str; 3] = [
     Scenario::Cli.as_str(),
     Scenario::Lsp.as_str(),
     Scenario::Mcp.as_str(),
@@ -206,7 +206,7 @@ impl fmt::Display for Scenario {
 }
 
 /// Errors raised while running a training scenario.
-pub(super) enum TrainError {
+pub enum TrainError {
     /// Fatal failure that aborts the training run.
     Failure(anyhow::Error),
     /// Retryable static-BOLT profile validation failure.
@@ -248,7 +248,7 @@ fn run_inner(args: &PgoTrainArgs) -> Result<()> {
 }
 
 /// Runs the training workload.
-pub(crate) fn train(args: &RunArgs) -> Result<()> {
+pub fn train(args: &RunArgs) -> Result<()> {
     let names = selected(&args.filter)?;
     let repo_root = workspace_root()?;
     let corpus = match std::env::var_os("VLIE_PGO_CORPUS") {
@@ -258,7 +258,7 @@ pub(crate) fn train(args: &RunArgs) -> Result<()> {
     Trainer::new(repo_root, corpus, args)?.run(&names)
 }
 
-pub(crate) fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
+pub fn selected(filter: &FilterArgs) -> Result<Vec<&'static str>> {
     let step = if filter.half { 2 } else { 1 };
     let mut names: Vec<&'static str> = PROJECTS
         .iter()
@@ -296,7 +296,7 @@ fn callers() -> BTreeSet<String> {
 /// Whether a process other than `callers` names `binary` in its command line.
 /// `pgrep` exits with 1 when it finds none, and any other failure is an error:
 /// a profile that is still being written must not count as complete.
-fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool> {
+pub fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool> {
     let name = binary
         .to_str()
         .with_context(|| format!("the path {} is not UTF-8", binary.display()))?;
@@ -319,7 +319,7 @@ fn runs(pgrep: &Path, binary: &Path, callers: &BTreeSet<String>) -> Result<bool>
 
 /// Waits until the writer of `profile` has ended, and returns how long that
 /// took.
-fn wait_for_writer(
+pub fn wait_for_writer(
     profile: &Path,
     limit: Duration,
     pause: Duration,
@@ -382,12 +382,12 @@ impl Drop for ConfigGuard {
 }
 
 /// Coordinator that executes the PGO and BOLT training scenarios across projects.
-pub(super) struct Trainer {
-    pub(super) repo_root: PathBuf,
-    pub(super) binary: PathBuf,
+pub struct Trainer {
+    pub repo_root: PathBuf,
+    pub binary: PathBuf,
     corpus: PathBuf,
     profiles: Option<PathBuf>,
-    pub(super) bolt: bool,
+    pub bolt: bool,
     parallel: bool,
     static_profile: Option<PathBuf>,
     merge_fdata: Option<PathBuf>,
@@ -396,7 +396,7 @@ pub(super) struct Trainer {
 }
 
 impl Trainer {
-    fn new(repo_root: PathBuf, corpus: PathBuf, args: &RunArgs) -> Result<Self> {
+    pub fn new(repo_root: PathBuf, corpus: PathBuf, args: &RunArgs) -> Result<Self> {
         if args.static_profile.is_some() && args.merge_fdata.is_none() {
             bail!("--static-profile requires --merge-fdata");
         }
@@ -425,8 +425,13 @@ impl Trainer {
         })
     }
 
+    /// Directory receiving the raw scenario profiles, when profiling is enabled.
+    pub fn profiles(&self) -> Option<&Path> {
+        self.profiles.as_deref()
+    }
+
     /// Environment overrides applied to child processes for `scenario` and `cache`.
-    pub(super) fn env(
+    pub fn env(
         &self,
         scenario: Scenario,
         cache: &Path,
@@ -454,7 +459,7 @@ impl Trainer {
     /// writes the complete profile to one fixed path after the binary exits,
     /// then exits too. A profile taken earlier is cut off, and the next run
     /// would overwrite this one.
-    pub(super) fn collect(&self) -> std::result::Result<(), TrainError> {
+    pub fn collect(&self) -> std::result::Result<(), TrainError> {
         let Some(path) = &self.static_profile else {
             return Ok(());
         };
@@ -495,7 +500,7 @@ impl Trainer {
     }
 
     /// Execute `vlied --oneshot <args>` and fail on unexpected exit status or usage output.
-    pub(super) fn command<I, S>(
+    pub fn command<I, S>(
         &self,
         env: &[(&'static str, OsString)],
         args: I,
@@ -572,7 +577,7 @@ impl Trainer {
         Ok(())
     }
 
-    fn scenario(&self, root: &Path, files: &[Source], scenario: Scenario) -> Result<()> {
+    pub fn scenario(&self, root: &Path, files: &[Source], scenario: Scenario) -> Result<()> {
         for attempt in 1..=3 {
             match self.starts(root, files, scenario) {
                 Ok(()) => return Ok(()),
@@ -684,5 +689,3 @@ impl Trainer {
     }
 }
 
-#[cfg(test)]
-mod tests;

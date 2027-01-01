@@ -23,8 +23,6 @@ use vlie_xtask_core::workspace::workspace_root;
 
 use super::{canonical_path, private_directory, wait_until};
 
-#[cfg(test)]
-mod tests;
 
 const PROJECTS: &[&str] = &["maven", "gradle"];
 const SCRIPT: &str =
@@ -56,7 +54,7 @@ pub fn run(args: &AcceptanceArgs) -> Result<()> {
     run_scenario(&assets, &args.version)
 }
 
-pub(crate) fn check_project(
+pub fn check_project(
     binary: &Path,
     project: &Path,
     env_vars: &BTreeMap<String, OsString>,
@@ -149,7 +147,7 @@ pub(crate) fn check_project(
     Ok(())
 }
 
-pub(crate) fn check_mcp(
+pub fn check_mcp(
     binary: &Path,
     project: &Path,
     env_vars: &BTreeMap<String, OsString>,
@@ -320,7 +318,7 @@ fn run_scenario(assets: &Path, version: &str) -> Result<()> {
     )
 }
 
-pub(crate) fn run_scenario_with<FP, FM>(
+pub fn run_scenario_with<FP, FM>(
     assets: &Path,
     version: &str,
     root: &Path,

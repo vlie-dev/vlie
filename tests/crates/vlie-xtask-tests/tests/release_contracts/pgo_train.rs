@@ -1,7 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_xtask_release::release::pgo_train::*;
+use std::{collections::BTreeSet, ffi::OsString, fs, path::Path, process::{Command, Stdio}, time::Duration};
+use anyhow::{Context as _, Result, bail};
 
 fn empty_filter() -> FilterArgs {
     FilterArgs {
@@ -30,8 +32,7 @@ fn trainer_env_returns_only_training_overrides() -> Result<()> {
     let trainer = Trainer::new(dir.path().to_path_buf(), dir.path().to_path_buf(), &args)?;
     let env = trainer.env(Scenario::Lsp, &cache)?;
     let expected_profile = trainer
-        .profiles
-        .as_ref()
+        .profiles()
         .context("profiles resolved")?
         .join("lsp")
         .join("vlie-%m.profraw")
@@ -372,7 +373,7 @@ fn trainer_retries_and_exhausts_unusable_static_bolt_profiles() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn only_a_rename_may_be_refused() -> Result<()> {
-    use crate::release::server::{Framing, JsonRpcServer};
+    use vlie_xtask_release::release::server::{Framing, JsonRpcServer};
 
     let script = r#"while read -r request; do
   id=${request#*\"id\":}

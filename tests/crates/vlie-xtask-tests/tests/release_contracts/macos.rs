@@ -1,7 +1,8 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_xtask_release::release::macos::*;
+
 
 #[test]
 fn the_secrets_are_all_set_or_none_is() {

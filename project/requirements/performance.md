@@ -1642,10 +1642,11 @@ files changed and time of both.
 - revised: 2026-12-28
 - verification: evaluation
 - tests:
-  [crates/tools/vlie-xtask-release/src/release/first_use/tests.rs,
+  [tests/crates/vlie-xtask-tests/tests/release_contracts/first_use.rs,
   tests/crates/vlie-xtask-tests/tests/it/report_api.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_first_use.rs,
-  .github/workflows/first-use.yml, .github/workflows/release-verify.yml]
+  .github/workflows/first-use.yml,
+  .github/workflows/release-verify.yml]
 
 The first-use benchmark MUST measure installation, trust, project sync,
 first syntax diagnostics and first correct semantic diagnostics from an

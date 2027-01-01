@@ -3,8 +3,5 @@
 
 //! Release packaging and PGO orchestration.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod pgo;
 pub mod release;

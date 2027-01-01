@@ -82,7 +82,7 @@ pub(crate) fn run(args: &TrackArgs) -> Result<()> {
 
 /// The numbers of the open issues, the oldest first. GitHub lists pull requests
 /// as issues too.
-fn open_issues(issues: &[Value]) -> Vec<u64> {
+pub fn open_issues(issues: &[Value]) -> Vec<u64> {
     let mut numbers: Vec<u64> = issues
         .iter()
         .filter(|issue| issue.get("pull_request").is_none())
@@ -92,7 +92,7 @@ fn open_issues(issues: &[Value]) -> Vec<u64> {
     numbers
 }
 
-fn failed_text(failed: &Failures, commit: &str, url: &str) -> String {
+pub fn failed_text(failed: &Failures, commit: &str, url: &str) -> String {
     let mut text = format!(
         "[The nightly run]({url}) of {commit} failed.\n\n| Part | Result |\n| --- | --- |\n"
     );
@@ -152,37 +152,3 @@ fn create_label(github: &GitHub) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_text_holds_only_names_of_jobs() {
-        let text = |part: &str| {
-            let needs = json!({ part: {"result": "@someone [x](y)"} }).to_string();
-            failed_text(
-                &parts::failures(&needs).unwrap(),
-                "abc",
-                "https://example.org/1",
-            )
-        };
-        let guide = text("guide");
-        assert!(guide.contains("| `guide` | failed |"), "{guide}");
-        assert!(!guide.contains('@'), "{guide}");
-        assert!(guide.contains("stops the nightly build"), "{guide}");
-        for part in ["oracle", "fuzz"] {
-            let text = text(part);
-            assert!(text.contains("don't keep the commit"), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_pull_request_with_the_label_is_not_the_issue() {
-        let issues = [
-            json!({"number": 9}),
-            json!({"number": 3, "pull_request": {}}),
-            json!({"number": 5}),
-        ];
-        assert_eq!(open_issues(&issues), [5, 9]);
-    }
-}

@@ -59,7 +59,7 @@ pub fn run(args: InstallerSmokeArgs) -> Result<ExitCode> {
 
 /// The repository named on the command line, else by the workflow, else the
 /// one the workspace manifest declares.
-fn repository(argument: Option<String>, workflow: Option<String>) -> Result<String> {
+pub fn repository(argument: Option<String>, workflow: Option<String>) -> Result<String> {
     if let Some(named) = argument.or(workflow.filter(|name| !name.is_empty())) {
         return Ok(named);
     }
@@ -307,20 +307,3 @@ fn run_container_smoke(draft: &Draft, image: &str, xtask: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installers_smoke_repository_prefers_the_argument_then_the_workflow() {
-        let some = |name: &str| Some(name.to_owned());
-        for (argument, workflow, expected) in [
-            (some("me/fork"), some("other/vlie"), "me/fork"),
-            (None, some("other/vlie"), "other/vlie"),
-            (None, some(""), "vlie-dev/vlie"),
-            (None, None, "vlie-dev/vlie"),
-        ] {
-            assert_eq!(repository(argument, workflow).unwrap(), expected);
-        }
-    }
-}

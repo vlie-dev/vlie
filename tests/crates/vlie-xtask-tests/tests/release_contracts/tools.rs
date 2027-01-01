@@ -1,7 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use vlie_xtask_release::release::tools::*;
+use vlie_xtask_release::release::{passes::Passes, platforms::PLATFORMS};
+use vlie_xtask_core::workspace::workspace_root;
 
 /// The same mistake in the workflow of this repository. Only a build that is
 /// trained installs tools for it.

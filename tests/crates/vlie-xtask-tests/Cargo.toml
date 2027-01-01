@@ -44,9 +44,11 @@ toml = "1"
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-xtask-test-stores = { path = "../../../crates/tools/vlie-xtask-test-stores" }
 vlie-xtask-guide = { path = "../../../crates/tools/vlie-xtask-guide" }
+vlie-xtask = { path = "../../../crates/tools/vlie-xtask" }
 vlie-xtask-core = { path = "../../../crates/tools/vlie-xtask-core" }
 vlie-xtask-release = { path = "../../../crates/tools/vlie-xtask-release" }
 vlie-xtask-verify = { path = "../../../crates/tools/vlie-xtask-verify" }
 ungrammar = "1.16"
+uuid = "1"
 which = "8"
 zip = { workspace = true }

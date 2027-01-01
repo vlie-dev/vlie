@@ -77,7 +77,7 @@ pub(super) fn run(args: &PublishNpmArgs) -> Result<()> {
 }
 
 /// A stable release is `latest`, and any other `next` (REQ-6064, REQ-0957).
-fn dist_tag(release: &str) -> Result<&'static str> {
+pub fn dist_tag(release: &str) -> Result<&'static str> {
     Ok(if version::parse(release)?.pre.is_empty() {
         "latest"
     } else {
@@ -112,7 +112,7 @@ fn served(package: &str) -> Result<Vec<u8>> {
     fs::read(directory.path().join(name)).with_context(|| format!("reading {name}"))
 }
 
-fn retry<T>(wait: Duration, mut check: impl FnMut() -> Result<T>) -> Result<T> {
+pub fn retry<T>(wait: Duration, mut check: impl FnMut() -> Result<T>) -> Result<T> {
     for attempt in 1.. {
         let error = match check() {
             Ok(value) => return Ok(value),
@@ -130,33 +130,3 @@ fn retry<T>(wait: Duration, mut check: impl FnMut() -> Result<T>) -> Result<T> {
     unreachable!("the last attempt returns")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_stable_release_is_the_latest() {
-        assert_eq!(dist_tag("1.0.0").unwrap(), "latest");
-        assert_eq!(dist_tag("0.0.5-pre-alpha").unwrap(), "next");
-        assert!(dist_tag("1.0").is_err());
-    }
-
-    #[test]
-    fn a_check_is_repeated_ten_times() {
-        let mut calls = 0;
-        let value = retry(Duration::ZERO, || {
-            calls += 1;
-            ensure!(calls == 3, "not yet");
-            Ok("served")
-        });
-        assert_eq!(value.unwrap(), "served");
-        assert_eq!(calls, 3);
-        let mut calls = 0;
-        let result: Result<()> = retry(Duration::ZERO, || {
-            calls += 1;
-            bail!("never")
-        });
-        assert!(result.is_err());
-        assert_eq!(calls, 10);
-    }
-}

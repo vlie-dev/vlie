@@ -1,9 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::unix::fs::PermissionsExt;
 
-use super::*;
+use vlie_xtask_release::release::first_use::*;
+use std::{fs, process::Command, time::{Duration, Instant}};
+use anyhow::Result;
+use serde_json::{Value, json};
+use vlie_xtask_release::release::{file_uri, server::{Framing, JsonRpcServer}};
 
 #[test]
 fn first_use_gate_checks_cached_budget_and_syntax_order() {

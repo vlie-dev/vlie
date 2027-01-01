@@ -6,16 +6,16 @@
 //! A workflow holds the graph of its jobs, and each step with logic of its own
 //! is a subcommand here, which the workflow runs as the `mise` task `ci:<name>`.
 
-mod caches;
-mod coverage;
-mod exact_build;
-mod fuzz;
-mod gate;
-mod hikaricp;
-mod oracle;
-mod prepare_env;
-mod select;
-mod test_crates;
+pub mod caches;
+pub mod coverage;
+pub mod exact_build;
+pub mod fuzz;
+pub mod gate;
+pub mod hikaricp;
+pub mod oracle;
+pub mod prepare_env;
+pub mod select;
+pub mod test_crates;
 
 use std::process::ExitCode;
 
@@ -25,7 +25,7 @@ use clap::{Args, Subcommand};
 use vlie_xtask_core::report;
 
 #[derive(Args)]
-pub(crate) struct CiArgs {
+pub struct CiArgs {
     #[command(subcommand)]
     command: CiCommand,
 }
@@ -57,7 +57,7 @@ enum CiCommand {
     Report(report::CiReportArgs),
 }
 
-pub(crate) fn run(args: CiArgs) -> Result<ExitCode> {
+pub fn run(args: CiArgs) -> Result<ExitCode> {
     match args.command {
         CiCommand::Select(args) => select::run(&args)?,
         CiCommand::ExactBuild(args) => exact_build::run(&args)?,

@@ -40,7 +40,7 @@ const SETUP: &str = "./.github/actions/setup-mise";
 const SETUP_EDITOR: &str = "./.github/actions/setup-editor";
 
 #[derive(Args)]
-pub(crate) struct CheckToolsArgs {
+pub struct CheckToolsArgs {
     /// The passes of the release build, whose training needs tools of its own.
     #[command(flatten)]
     passes: Passes,
@@ -48,17 +48,17 @@ pub(crate) struct CheckToolsArgs {
 
 /// A tool that a job installs on a runner.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Install {
+pub struct Install {
     /// The workflow, the job, and its matrix row.
-    job: String,
+    pub job: String,
     /// The runner's platform, as mise names it.
-    platform: &'static str,
-    tool: String,
+    pub platform: &'static str,
+    pub tool: String,
     /// The folder whose `mise.toml` pins the tool.
-    directory: String,
+    pub directory: String,
 }
 
-pub(super) fn run(args: &CheckToolsArgs) -> Result<()> {
+pub fn run(args: &CheckToolsArgs) -> Result<()> {
     let installs = check(&workspace_root()?, args.passes)?;
     let tools: BTreeSet<_> = installs
         .iter()
@@ -72,7 +72,7 @@ pub(super) fn run(args: &CheckToolsArgs) -> Result<()> {
 
 /// Every install of the release workflows with these passes, or all that have
 /// no build.
-fn check(root: &Path, passes: Passes) -> Result<Vec<Install>> {
+pub fn check(root: &Path, passes: Passes) -> Result<Vec<Install>> {
     let mut installs = Vec::new();
     for name in WORKFLOWS {
         let path = root.join(format!(".github/workflows/{name}.yml"));
@@ -231,7 +231,7 @@ fn mise_platform(runner: &str) -> Result<&'static str> {
 
 /// Fails unless the lock file has a checked download of each pinned version of
 /// the tool for the runner.
-fn available(root: &Path, install: &Install) -> Result<()> {
+pub fn available(root: &Path, install: &Install) -> Result<()> {
     let directory = root.join(&install.directory);
     // A job can name one of the versions that the folder pins. The `@` of an
     // npm scope is no version.
@@ -320,7 +320,7 @@ fn pins(root: &Path, directory: &Path, tool: &str) -> Result<(PathBuf, Vec<Strin
 }
 
 /// The JDKs that `<directory>/mise.toml` pins. The first runs the builds.
-pub(crate) fn pinned_jdks(directory: &Path) -> Result<Vec<String>> {
+pub fn pinned_jdks(directory: &Path) -> Result<Vec<String>> {
     let config = read_toml(&directory.join("mise.toml"))?;
     config
         .get("tools")
@@ -345,5 +345,3 @@ fn read_toml(path: &Path) -> Result<toml::Table> {
     toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
 }
 
-#[cfg(test)]
-mod tests;

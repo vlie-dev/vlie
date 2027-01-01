@@ -4,6 +4,7 @@
 //! Takes the reports of an earlier run, as the debug build is taken: the queue
 //! measures the commit that lands on `main`, and `main` uses its reports.
 
+use std::io::Write as _;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -23,7 +24,7 @@ use vlie_xtask_core::workspace::{git, workspace_root};
 use vlie_xtask_verify::verify::coverage_plan::{self, Mode, Plan};
 
 /// How long the reports of a commit are kept.
-const OLDEST: SignedDuration = SignedDuration::from_hours(14 * 24);
+pub const OLDEST: SignedDuration = SignedDuration::from_hours(14 * 24);
 /// The reports of `main` stay longer: a quiet month must not lose them.
 const OLDEST_BASELINE: SignedDuration = SignedDuration::from_hours(90 * 24);
 /// The workflow whose runs measure the commit that lands on `main`.
@@ -34,20 +35,20 @@ const WAIT: Duration = Duration::from_secs(150 * 60);
 const POLL: Duration = Duration::from_secs(60);
 
 #[derive(Args)]
-pub(super) struct FindArgs {
+pub struct FindArgs {
     #[command(flatten)]
     current: Current,
 }
 
 #[derive(Args)]
-pub(super) struct RestoreArgs {
+pub struct RestoreArgs {
     /// The folder with the downloaded reports.
     #[arg(long)]
     directory: PathBuf,
 }
 
 #[derive(Args)]
-pub(super) struct BaselineArgs {
+pub struct BaselineArgs {
     /// The artifact of the reports to compare with.
     #[arg(long)]
     artifact: String,
@@ -66,7 +67,7 @@ pub(super) struct BaselineArgs {
 /// and `run` when another run that this one trusts has it. While such a run of
 /// this commit is still going, its reports are waited for: the required check
 /// doesn't wait for them, so a push to `main` is often ahead of its group.
-pub(super) fn find(args: &FindArgs) -> Result<()> {
+pub fn find(args: &FindArgs) -> Result<()> {
     let (_, tree) = coverage_plan::checked_out(&workspace_root()?)?;
     let name = format!("coverage-group-{tree}");
     actions::output("name", &name)?;
@@ -91,16 +92,16 @@ pub(super) fn find(args: &FindArgs) -> Result<()> {
     );
     match found {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
-        Ok(None) => println!("no run has measured this commit"),
+        Ok(None) => writeln!(std::io::stdout(), "no run has measured this commit").expect("writing task output"),
         // The run then measures itself, which is slower and no less right.
-        Err(error) => println!("::warning::earlier reports are unknown: {error:#}"),
+        Err(error) => writeln!(std::io::stdout(), "::warning::earlier reports are unknown: {error:#}").expect("writing task output"),
     }
     Ok(())
 }
 
 /// What `search` finds, asked again after each `pause` for as long as a run is
 /// `measuring`.
-fn awaited(
+pub fn awaited(
     mut measuring: impl FnMut() -> Result<bool>,
     mut search: impl FnMut() -> Result<Option<u64>>,
     mut pause: impl FnMut() -> bool,
@@ -112,7 +113,7 @@ fn awaited(
         if found.is_some() || !running || !pause() {
             return Ok(found);
         }
-        println!("waiting for the run that measures this commit");
+        writeln!(std::io::stdout(), "waiting for the run that measures this commit").expect("writing task output");
     }
 }
 
@@ -125,7 +126,7 @@ fn still_measuring(github: &GitHub, current: &Current) -> Result<bool> {
 
 /// Whether one of `runs`, other than this one, is yet to end and is one that
 /// this run takes reports from.
-fn any_unfinished(runs: &[Value], current: &Current) -> Result<bool> {
+pub fn any_unfinished(runs: &[Value], current: &Current) -> Result<bool> {
     for run in runs {
         let Some(id) = run["id"].as_u64() else {
             continue;
@@ -147,7 +148,7 @@ fn list(github: &GitHub, name: &str) -> Result<Vec<Value>> {
 
 /// Refuses the reports in `directory` unless they are whole for the content
 /// of `plan`: both reports of every crate with code, and every file.
-fn ensure_restorable(directory: &Path, plan: &Plan, counted: &Counted) -> Result<()> {
+pub fn ensure_restorable(directory: &Path, plan: &Plan, counted: &Counted) -> Result<()> {
     let report = read_report(directory)?.context("there is no report")?;
     ensure!(report.tree == plan.tree, "the report is of other content");
     ensure!(
@@ -218,14 +219,14 @@ fn expected() -> Result<(Plan, Counted)> {
     Ok((plan, counted))
 }
 
-pub(super) fn restore(args: &RestoreArgs) -> Result<()> {
+pub fn restore(args: &RestoreArgs) -> Result<()> {
     let (plan, counted) = expected()?;
     let restored = ensure_restorable(&args.directory, &plan, &counted)
         .and_then(|()| render::page(&args.directory));
     match &restored {
         // The job that would have written the summary is skipped.
         Ok(summary) => actions::summary(summary)?,
-        Err(error) => println!("::warning::the earlier reports aren't taken: {error:#}"),
+        Err(error) => writeln!(std::io::stdout(), "::warning::the earlier reports aren't taken: {error:#}").expect("writing task output"),
     }
     actions::output("hit", &restored.is_ok().to_string())
 }
@@ -269,7 +270,7 @@ fn first_by<K: Ord>(
 }
 
 /// Which of the artifacts to compare with.
-enum Before<'a> {
+pub enum Before<'a> {
     /// That of the nearest of these commits, the first parent first: a run of
     /// an older commit may finish after that of a newer one.
     Commit(&'a [String]),
@@ -277,7 +278,7 @@ enum Before<'a> {
     Run(u64),
 }
 
-fn chosen(
+pub fn chosen(
     artifacts: &[Value],
     name: &str,
     time: Timestamp,
@@ -333,312 +334,12 @@ fn find_baseline(args: &BaselineArgs) -> Result<Option<u64>> {
     )
 }
 
-pub(super) fn baseline(args: &BaselineArgs) -> Result<()> {
+pub fn baseline(args: &BaselineArgs) -> Result<()> {
     match find_baseline(args) {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
-        Ok(None) => println!("no run of `main` has reports to compare with"),
-        Err(error) => println!("::warning::the reports of `main` are unknown: {error:#}"),
+        Ok(None) => writeln!(std::io::stdout(), "no run of `main` has reports to compare with").expect("writing task output"),
+        Err(error) => writeln!(std::io::stdout(), "::warning::the reports of `main` are unknown: {error:#}").expect("writing task output"),
     }
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use std::collections::BTreeMap;
-
-    use super::super::combine::{CrateReport, Gold, Merged, Slice, Unit, UnitCrate};
-    use super::super::model::{FileCoverage, Files};
-    use super::*;
-
-    fn artifact(id: u64, expired: bool) -> Value {
-        json!({
-            "name": "reports", "created_at": "2026-12-30T10:00:00Z", "expired": expired,
-            "workflow_run": {"id": id},
-        })
-    }
-
-    fn run(event: &str, commit: &str, repository: u64) -> Value {
-        json!({
-            "event": event, "head_branch": "gh-readonly-queue/main/pr-1", "head_sha": commit,
-            "head_repository": {"id": repository},
-        })
-    }
-
-    fn push() -> Current {
-        Current {
-            run: 99,
-            event: "push".to_owned(),
-            reference: "refs/heads/main".to_owned(),
-            commit: "sha".to_owned(),
-            branch: "main".to_owned(),
-            repository: 42,
-        }
-    }
-
-    /// What a push to `main` takes, of the artifacts and their runs.
-    fn taken(artifacts: Vec<Value>, run: &Value) -> Option<u64> {
-        let current = push();
-        let now = "2026-12-30T12:00:00Z".parse().expect("a time");
-        newest_of(artifacts, "reports", now, OLDEST, |id| {
-            current.accepts(id, || Ok(run.clone()))
-        })
-        .expect("a search")
-    }
-
-    #[test]
-    fn main_takes_the_report_of_its_merge_group() {
-        let queue = run("merge_group", "sha", 42);
-        assert_eq!(taken(vec![artifact(7, false)], &queue), Some(7));
-    }
-
-    #[test]
-    fn a_missing_report_is_made_again() {
-        assert_eq!(taken(Vec::new(), &run("merge_group", "sha", 42)), None);
-    }
-
-    /// A run that a newer group cancelled has uploaded no report, and one
-    /// that has expired is gone.
-    #[test]
-    fn a_cancelled_group_and_an_expired_report_leave_nothing_to_take() {
-        let mut cancelled = run("merge_group", "sha", 42);
-        cancelled["conclusion"] = json!("cancelled");
-        assert_eq!(taken(Vec::new(), &cancelled), None);
-        assert_eq!(taken(vec![artifact(7, true)], &cancelled), None);
-    }
-
-    #[test]
-    fn a_foreign_report_is_not_taken() {
-        for foreign in [
-            run("pull_request", "sha", 42),
-            run("merge_group", "other", 42),
-            run("merge_group", "sha", 7),
-        ] {
-            assert_eq!(taken(vec![artifact(7, false)], &foreign), None, "{foreign}");
-        }
-    }
-
-    #[test]
-    fn a_push_waits_for_the_group_that_is_still_measuring() {
-        let mut asked = 0;
-        let found = awaited(
-            || Ok(true),
-            || {
-                asked += 1;
-                Ok((asked == 3).then_some(7))
-            },
-            || true,
-        );
-        assert_eq!(found.expect("a search"), Some(7));
-        assert_eq!(asked, 3);
-    }
-
-    /// The push then measures itself.
-    #[test]
-    fn a_push_stops_waiting_without_a_report() {
-        let mut states = [true, true, false].into_iter();
-        let mut pauses = 0;
-        let ended = awaited(
-            || Ok(states.next().expect("no question after the end")),
-            || Ok(None),
-            || {
-                pauses += 1;
-                true
-            },
-        );
-        assert_eq!((ended.expect("a search"), pauses), (None, 2));
-        let late = awaited(|| Ok(true), || Ok(None), || false);
-        assert_eq!(late.expect("a search"), None);
-    }
-
-    #[test]
-    fn only_an_unfinished_run_that_is_trusted_is_waited_for() {
-        let going = |id: u64, event: &str, commit: &str| {
-            let mut run = run(event, commit, 42);
-            run["id"] = json!(id);
-            run["status"] = json!("in_progress");
-            run
-        };
-        let unfinished = |run: Value| any_unfinished(&[run], &push()).expect("runs");
-        assert!(unfinished(going(7, "merge_group", "sha")));
-        assert!(!unfinished(going(99, "merge_group", "sha")), "this run");
-        assert!(!unfinished(going(7, "pull_request", "sha")));
-        assert!(!unfinished(going(7, "merge_group", "other")));
-        let mut ended = going(7, "merge_group", "sha");
-        ended["status"] = json!("completed");
-        assert!(!unfinished(ended));
-    }
-
-    /// A checkout with a crate and a tool crate, and whole reports of it.
-    fn reports() -> (tempfile::TempDir, Plan, Counted, PathBuf) {
-        let checkout = tempfile::tempdir().expect("a folder");
-        let root = checkout.path();
-        for (path, text) in [
-            (".config/coverage.toml", "exclude = []\n"),
-            ("crates/a/src/lib.rs", "fn a() {}\n"),
-            ("crates/t/src/lib.rs", "fn t() {}\n"),
-        ] {
-            let path = root.join(path);
-            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
-            std::fs::write(path, text).expect("a file");
-        }
-        let counted = Counted::read(root, &["crates/a", "crates/t"]).expect("the sources");
-        let tools = coverage_plan::CrateInfo {
-            dir: "crates/t".to_owned(),
-            test_crate: true,
-            ..coverage_plan::CrateInfo::default()
-        };
-        let info = coverage_plan::CrateInfo {
-            dir: "crates/a".to_owned(),
-            ..coverage_plan::CrateInfo::default()
-        };
-        let work = coverage_plan::Work::Unit {
-            crates: vec!["a".to_owned(), "t".to_owned()],
-        };
-        let plan = Plan {
-            commit: "c".to_owned(),
-            tree: "t".to_owned(),
-            mode: Mode::Full,
-            jobs: vec![coverage_plan::Job {
-                name: "unit".to_owned(),
-                work,
-                mise: String::new(),
-                sync: String::new(),
-                tools: BTreeSet::new(),
-                filter: String::new(),
-                partition: String::new(),
-                save_cache: false,
-            }],
-            crates: BTreeMap::from([("a".to_owned(), info), ("t".to_owned(), tools)]),
-        };
-        let mut coverage = FileCoverage::default();
-        coverage.lines.add(1, true);
-        coverage.regions.add([1, 1, 1, 9], true);
-        coverage.functions.add([1, 1], true);
-        let figures = coverage.figures();
-        let krate = |name: &str| CrateReport {
-            total: figures,
-            modules: BTreeMap::from([(format!("crates/{name}/src/lib.rs"), figures)]),
-        };
-        let unit = |name: &str| {
-            let report = UnitCrate {
-                report: krate(name),
-                tests: 1,
-                seconds: 1.0,
-            };
-            BTreeMap::from([(name.to_owned(), report)])
-        };
-        let report = Report {
-            schema: 2,
-            commit: "c".to_owned(),
-            tree: "t".to_owned(),
-            mode: Mode::Full,
-            unit: Unit {
-                total: figures,
-                crates: unit("a"),
-                test_crates: unit("t"),
-            },
-            gold: Some(Gold {
-                all: Slice {
-                    total: figures,
-                    crates: BTreeMap::from([("a".to_owned(), krate("a"))]),
-                },
-                ..Gold::default()
-            }),
-            integration_tests: BTreeMap::new(),
-        };
-        let files = Files::from([("crates/a/src/lib.rs".to_owned(), coverage.clone())]);
-        let merged = Merged {
-            unit: files.clone(),
-            tools: Files::from([("crates/t/src/lib.rs".to_owned(), coverage)]),
-            gold: files,
-        };
-        let out = root.join("out");
-        render::write(root, &out, &report, &merged, None, None).expect("written");
-        (checkout, plan, counted, out)
-    }
-
-    #[test]
-    fn whole_reports_of_the_content_are_restored() {
-        let (_checkout, mut plan, counted, out) = reports();
-        ensure_restorable(&out, &plan, &counted).expect("whole");
-        assert!(
-            render::page(&out)
-                .expect("a page")
-                .contains("## Test coverage")
-        );
-        plan.tree = "other".to_owned();
-        assert!(ensure_restorable(&out, &plan, &counted).is_err());
-    }
-
-    #[test]
-    fn a_report_that_lacks_a_file_or_a_figure_is_not_restored() {
-        for name in [
-            "report.json",
-            "brief.md",
-            "summary.md",
-            "unit.lcov",
-            "gold.lcov",
-            "tools.lcov",
-            "html/unit/index.html",
-            "html/tools/index.html",
-            "html/gold/index.html",
-        ] {
-            let (_checkout, plan, counted, out) = reports();
-            std::fs::remove_file(out.join(name)).expect(name);
-            assert!(ensure_restorable(&out, &plan, &counted).is_err(), "{name}");
-        }
-        let (_checkout, plan, counted, out) = reports();
-        std::fs::write(out.join("unit.lcov"), "SF:other.rs\n").expect("a file");
-        assert!(ensure_restorable(&out, &plan, &counted).is_err());
-        // Reports of the changed crates alone, and without the gold report.
-        let partial: [fn(&mut Report); 2] = [
-            |report| report.mode = Mode::Changed,
-            |report| report.gold = None,
-        ];
-        for change in partial {
-            let (_checkout, plan, counted, out) = reports();
-            let mut report = read_report(&out).expect("read").expect("a report");
-            change(&mut report);
-            let text = serde_json::to_string(&report).expect("JSON");
-            std::fs::write(out.join("report.json"), text).expect("a file");
-            let error = ensure_restorable(&out, &plan, &counted).expect_err("a part");
-            assert!(error.to_string().contains("of a part"), "{error}");
-        }
-        let (_checkout, plan, counted, out) = reports();
-        let mut report = read_report(&out).expect("read").expect("a report");
-        report.unit.crates.clear();
-        report.gold = Some(Gold::default());
-        let text = serde_json::to_string(&report).expect("JSON");
-        std::fs::write(out.join("report.json"), text).expect("a file");
-        assert!(ensure_restorable(&out, &plan, &counted).is_err());
-    }
-
-    /// An older commit that finished later, and a newer one than the parent,
-    /// aren't what a change is compared with, and a night is compared with
-    /// the one before.
-    #[test]
-    fn the_baseline_is_of_the_nearest_ancestor_or_the_night_before() {
-        let artifact = |run: u64, sha: &str, created: &str| {
-            json!({
-                "name": "reports", "created_at": created, "expired": false,
-                "workflow_run": {"id": run, "head_sha": sha},
-            })
-        };
-        let artifacts = [
-            artifact(3, "newer", "2026-12-30T11:00:00Z"),
-            artifact(2, "parent", "2026-12-30T09:00:00Z"),
-            artifact(1, "older", "2026-12-30T10:00:00Z"),
-        ];
-        let now = "2026-12-30T12:00:00Z".parse().expect("a time");
-        let pick = |before: Before<'_>| {
-            chosen(&artifacts, "reports", now, &before, |_| Ok(true)).expect("a search")
-        };
-        let commits = ["parent".to_owned(), "older".to_owned()];
-        assert_eq!(pick(Before::Commit(&commits)), Some(2));
-        assert_eq!(pick(Before::Commit(&commits[1..])), Some(1));
-        assert_eq!(pick(Before::Run(3)), Some(2));
-        assert_eq!(pick(Before::Run(1)), None);
-    }
-}

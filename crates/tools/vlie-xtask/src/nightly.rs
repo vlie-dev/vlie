@@ -8,13 +8,13 @@
 //! no part failed that has to pass: `package` makes its files, `publish` uploads
 //! them, and `prune` deletes older builds.
 
-mod decide;
-mod gate;
-mod package;
-mod parts;
-mod prune;
-mod publish;
-mod track;
+pub mod decide;
+pub mod gate;
+pub mod package;
+pub mod parts;
+pub mod prune;
+pub mod publish;
+pub mod track;
 
 use std::process::ExitCode;
 
@@ -27,7 +27,7 @@ use vlie_xtask_core::report;
 const BUILD_INFO: &str = "build-info.json";
 
 #[derive(Args)]
-pub(crate) struct NightlyArgs {
+pub struct NightlyArgs {
     #[command(subcommand)]
     command: NightlyCommand,
 }
@@ -50,7 +50,7 @@ enum NightlyCommand {
     Track(track::TrackArgs),
 }
 
-pub(crate) fn run(args: NightlyArgs) -> Result<ExitCode> {
+pub fn run(args: NightlyArgs) -> Result<ExitCode> {
     match args.command {
         NightlyCommand::Gate(args) => gate::run(&args)?,
         NightlyCommand::Decide(args) => decide::run(&args)?,

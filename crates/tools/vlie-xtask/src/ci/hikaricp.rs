@@ -4,6 +4,7 @@
 //! `cargo xtask ci prepare-hikaricp`: the project that the determinism check
 //! reads, with the model that a real sync captures.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -39,7 +40,7 @@ pub(crate) struct PrepareHikaricpArgs {
 pub(crate) fn run(args: &PrepareHikaricpArgs) -> Result<()> {
     let root = workspace_root()?;
     if root.join(PREPARED).is_file() {
-        println!("the project is prepared");
+        writeln!(std::io::stdout(), "the project is prepared").expect("writing task output");
         return Ok(());
     }
     let settings = tempfile::Builder::new()
@@ -57,7 +58,7 @@ pub(crate) fn run(args: &PrepareHikaricpArgs) -> Result<()> {
         if status.success() && root.join(PREPARED).is_file() {
             return Ok(());
         }
-        println!("::warning::attempt {attempt} of {ATTEMPTS} to prepare the project failed");
+        writeln!(std::io::stdout(), "::warning::attempt {attempt} of {ATTEMPTS} to prepare the project failed").expect("writing task output");
         if attempt < ATTEMPTS {
             std::thread::sleep(Duration::from_secs(u64::from(attempt) * 15));
         }
@@ -67,7 +68,7 @@ pub(crate) fn run(args: &PrepareHikaricpArgs) -> Result<()> {
 
 /// Central can limit a runner's address, so every attempt after the first asks
 /// its mirror.
-fn command(corpus: &Path, attempt: u32, settings: &Path) -> Command {
+pub fn command(corpus: &Path, attempt: u32, settings: &Path) -> Command {
     let mut command = Command::new(corpus);
     command.args(["check-corpus", "--project", "hikaricp", "--prepare"]);
     if attempt > 1 {
@@ -77,21 +78,3 @@ fn command(corpus: &Path, attempt: u32, settings: &Path) -> Command {
     command
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_repeated_attempt_asks_the_mirror() {
-        let maven = |attempt| {
-            let command = command(Path::new("corpus"), attempt, Path::new("/tmp/mirror.xml"));
-            let mut variables = command.get_envs();
-            variables
-                .find_map(|(name, value)| (name == "MAVEN_ARGS").then(|| value.unwrap().to_owned()))
-        };
-        assert_eq!(maven(1), None);
-        for attempt in [2, 3] {
-            assert_eq!(maven(attempt).unwrap(), "--settings=/tmp/mirror.xml");
-        }
-    }
-}

@@ -4,6 +4,7 @@
 //! `cargo xtask ci test-crates`: run the archived tests of the crates that share
 //! a CI job.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -13,19 +14,19 @@ use clap::Args;
 use vlie_xtask_core::workspace::workspace_root;
 
 #[derive(Args)]
-pub(crate) struct TestCratesArgs {
+pub struct TestCratesArgs {
     /// The crates, separated by spaces.
     #[arg(long, env = "CRATES")]
-    crates: String,
+    pub crates: String,
     /// The folder of the archives, `nextest-<crate>.tar.zst`.
     #[arg(long, env = "ARCHIVES")]
-    archives: PathBuf,
+    pub archives: PathBuf,
     /// The nextest filterset that picks the tests. Empty picks all.
     #[arg(long, env = "FILTER", default_value = "")]
-    filter: String,
+    pub filter: String,
     /// The part of the picked tests to run, as `slice:1/3`. Empty runs all.
     #[arg(long, env = "PARTITION", default_value = "")]
-    partition: String,
+    pub partition: String,
 }
 
 /// Runs every crate, so the failures of one don't hide those of the next.
@@ -35,13 +36,13 @@ pub(crate) fn run(args: &TestCratesArgs) -> Result<ExitCode> {
     let crates: Vec<_> = args.crates.split_whitespace().collect();
     ensure!(!crates.is_empty(), "no crate is named");
     for krate in crates {
-        println!("::group::{krate}");
+        writeln!(std::io::stdout(), "::group::{krate}").expect("writing task output");
         let status = command(&root, args, krate)
             .status()
             .context("running cargo-nextest")?;
-        println!("::endgroup::");
+        writeln!(std::io::stdout(), "::endgroup::").expect("writing task output");
         if !status.success() {
-            println!("::error::the tests of {krate} failed");
+            writeln!(std::io::stdout(), "::error::the tests of {krate} failed").expect("writing task output");
             failed.push(krate);
         }
     }
@@ -53,7 +54,7 @@ pub(crate) fn run(args: &TestCratesArgs) -> Result<ExitCode> {
 }
 
 /// The `ci` profile runs the picked tests of the archive past a failure.
-fn command(root: &Path, args: &TestCratesArgs, krate: &str) -> Command {
+pub fn command(root: &Path, args: &TestCratesArgs, krate: &str) -> Command {
     let mut command = Command::new("cargo-nextest");
     command
         .args([
@@ -84,29 +85,3 @@ fn command(root: &Path, args: &TestCratesArgs, krate: &str) -> Command {
     command
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_job_runs_its_part_of_the_archive_or_all_of_it() {
-        let arguments = |filter: &str, partition: &str| {
-            let args = TestCratesArgs {
-                crates: "vlie-cfg-queries".to_owned(),
-                archives: PathBuf::from("/archives"),
-                filter: filter.to_owned(),
-                partition: partition.to_owned(),
-            };
-            let command = command(Path::new("/repo"), &args, "vlie-cfg-queries");
-            let arguments: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
-            arguments.join(" ")
-        };
-        let all = "nextest run --profile ci --workspace-remap . --archive-file \
-                   /archives/nextest-vlie-cfg.tar.zst";
-        assert_eq!(arguments("", ""), all);
-        assert_eq!(
-            arguments("not (test(/bazel/))", "slice:1/3"),
-            format!("{all} --filterset not (test(/bazel/)) --partition slice:1/3")
-        );
-    }
-}

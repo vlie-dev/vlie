@@ -57,7 +57,7 @@ pub(crate) fn run(args: &DecideArgs) -> Result<()> {
 }
 
 /// Why the failures stop the publication, if they do.
-fn refusal(failures: &Failures, may_fail: &[&str]) -> Option<String> {
+pub fn refusal(failures: &Failures, may_fail: &[&str]) -> Option<String> {
     let blocking = parts::blocking(failures, may_fail);
     (!blocking.is_empty()).then(|| {
         format!(
@@ -79,7 +79,7 @@ fn approval(failures: &Failures) -> String {
 }
 
 /// The nightly build that `commit` is published as.
-fn published<'a>(commit: &str, tags: &'a [Value], releases: &[Value]) -> Option<&'a str> {
+pub fn published<'a>(commit: &str, tags: &'a [Value], releases: &[Value]) -> Option<&'a str> {
     tags.iter()
         .filter(|tag| tag["object"]["sha"] == commit)
         .filter_map(|tag| tag["ref"].as_str()?.strip_prefix("refs/tags/"))
@@ -91,45 +91,3 @@ fn published<'a>(commit: &str, tags: &'a [Value], releases: &[Value]) -> Option<
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn failed(part: &str) -> Failures {
-        parts::failures(&json!({ part: {"result": "failure"} }).to_string()).unwrap()
-    }
-
-    /// Emptying the list is all that the strict rule needs.
-    #[test]
-    fn without_a_list_every_failure_stops_the_publication() {
-        for part in MAY_FAIL {
-            assert_eq!(refusal(&failed(part), MAY_FAIL), None, "{part}");
-            assert!(refusal(&failed(part), &[]).is_some(), "{part}");
-        }
-        assert_eq!(refusal(&Failures::new(), &[]), None);
-    }
-
-    #[test]
-    fn a_commit_is_published_once() {
-        let tag = |name: &str, commit: &str| json!({"ref": format!("refs/tags/{name}"), "object": {"sha": commit}});
-        let release = |name: &str, draft: bool| json!({"tag_name": name, "draft": draft});
-        let tags = [
-            tag("nightly-20261230", "abc"),
-            tag("nightly-20261231", "def"),
-            tag("nightly-latest", "fed"),
-        ];
-        let releases = [
-            release("nightly-20261230", false),
-            release("nightly-20261231", true),
-            release("nightly-latest", false),
-        ];
-        assert_eq!(published("abc", &tags, &releases), Some("nightly-20261230"));
-        // A draft, another tag, and a commit without a tag.
-        for commit in ["def", "fed", "123"] {
-            assert_eq!(published(commit, &tags, &releases), None, "{commit}");
-        }
-        assert_eq!(published("abc", &tags, &[]), None);
-    }
-}

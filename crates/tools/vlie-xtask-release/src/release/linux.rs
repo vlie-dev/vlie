@@ -21,10 +21,10 @@ use vlie_xtask_core::workspace::workspace_root;
 /// The oldest glibc the packages install on: the one of the `ubuntu-22.04`
 /// runners that build the glibc archives. Packaging declares it, and the
 /// container check requires the refusal of an older system to name it.
-const GLIBC: &str = "2.35";
+pub const GLIBC: &str = "2.35";
 
 /// What the packages depend on, so what a binary may need.
-const LIBRARIES: [&str; 6] = [
+pub const LIBRARIES: [&str; 6] = [
     "libc.so.6",
     "libm.so.6",
     "libdl.so.2",
@@ -39,14 +39,14 @@ const PREVIOUS: &str = "0.0.0";
 /// The current releases of the distributions, whose packages must work. To
 /// move to a newer image, take its digest from
 /// `docker buildx imagetools inspect <image>`.
-const CURRENT: [&str; 3] = [
+pub const CURRENT: [&str; 3] = [
     "debian:stable@sha256:ff3b1776d1a6a29b419a61ce259cbdfbaf39bf72f4341127efe214cf96d16dbf",
     "ubuntu:latest@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd",
     "fedora:latest@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c",
 ];
 /// The newest releases with a glibc older than [`GLIBC`], which must refuse
 /// the packages.
-const OLDER: [&str; 2] = [
+pub const OLDER: [&str; 2] = [
     "debian:11@sha256:6f519a81440354a85eb592c5f32109ab80605f6b892455983a6f618bf87fabe9",
     "almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047",
 ];
@@ -127,7 +127,7 @@ fn package_as(
 
 /// Fails for an executable that needs more than the packages declare, which
 /// would install and then not start.
-fn check_dependencies(dynamic: &str, symbols: &str) -> Result<()> {
+pub fn check_dependencies(dynamic: &str, symbols: &str) -> Result<()> {
     for line in dynamic.lines().filter(|line| line.contains("(NEEDED)")) {
         let library = line
             .split_once('[')
@@ -168,7 +168,7 @@ fn glibc(text: &str) -> Option<Vec<u32>> {
 
 /// The configuration of `nfpm`. Its text is YAML, and JSON is YAML too, so each
 /// value is written as JSON.
-fn nfpm_config(arch: &str, release: &str, stage: &Path) -> Result<String> {
+pub fn nfpm_config(arch: &str, release: &str, stage: &Path) -> Result<String> {
     let package_arch = match arch {
         "x64" => "amd64",
         "arm64" => "arm64",
@@ -276,7 +276,7 @@ pub(super) fn verify(args: &VerifyLinuxPackagesArgs) -> Result<()> {
     Ok(())
 }
 
-fn format_of(image: &str) -> &'static str {
+pub fn format_of(image: &str) -> &'static str {
     if image.starts_with("fedora:") || image.starts_with("almalinux:") {
         "rpm"
     } else {
@@ -284,85 +284,3 @@ fn format_of(image: &str) -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::Value;
-
-    use super::*;
-
-    fn needed(library: &str) -> String {
-        format!(" 0x0000000000000001 (NEEDED)             Shared library: [{library}]\n")
-    }
-
-    #[test]
-    fn a_binary_needs_only_what_the_packages_declare() {
-        let known: String = LIBRARIES.iter().map(|name| needed(name)).collect();
-        let dynamic = known + &needed("ld-linux-x86-64.so.2");
-        let symbols =
-            "  0x0010:   Name: GLIBC_2.35  Flags: none\n  Name: GLIBC_2.4  Name: GLIBC_2.2.5";
-        check_dependencies(&dynamic, symbols).unwrap();
-        check_dependencies("", "").unwrap();
-        assert!(check_dependencies(&needed("libssl.so.3"), "").is_err());
-        for newer in ["GLIBC_2.36", "GLIBC_2.35.1", "GLIBC_3.0", "GLIBC_2.100"] {
-            assert!(check_dependencies("", newer).is_err(), "{newer}");
-        }
-    }
-
-    #[test]
-    fn the_configuration_declares_the_dependencies_and_the_files() {
-        let text = nfpm_config("x64", "0.1.0-pre-alpha", Path::new("/stage")).unwrap();
-        let config: Value = oneyaml::from_str(&text).unwrap();
-        assert_eq!(config["arch"], "amd64");
-        assert_eq!(config["version"], "0.1.0~pre.alpha");
-        assert_eq!(
-            config["overrides"]["deb"]["depends"][0],
-            format!("libc6 (>= {GLIBC})")
-        );
-        assert_eq!(
-            config["overrides"]["rpm"]["depends"][0],
-            format!("glibc >= {GLIBC}")
-        );
-        let contents = config["contents"].as_array().unwrap();
-        let targets = |packager: &str| {
-            contents
-                .iter()
-                .filter(|entry| {
-                    entry["packager"]
-                        .as_str()
-                        .is_none_or(|name| name == packager)
-                })
-                .map(|entry| entry["dst"].as_str().unwrap())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            targets("deb"),
-            [
-                "/usr/bin/vlie",
-                "/usr/bin/vlied",
-                "/usr/share/doc/vlie/copyright",
-                "/usr/share/doc/vlie/THIRD-PARTY-NOTICES.txt",
-            ]
-        );
-        assert_eq!(
-            targets("rpm"),
-            [
-                "/usr/bin/vlie",
-                "/usr/bin/vlied",
-                "/usr/share/licenses/vlie",
-                "/usr/share/licenses/vlie/LICENSE",
-                "/usr/share/licenses/vlie/THIRD-PARTY-NOTICES.txt",
-            ]
-        );
-        assert!(nfpm_config("x86", "0.1.0", Path::new("/stage")).is_err());
-    }
-
-    #[test]
-    fn each_image_is_pinned_by_its_digest() {
-        for image in CURRENT.iter().chain(&OLDER) {
-            let (name, digest) = image.split_once("@sha256:").unwrap();
-            assert!(name.contains(':') && digest.len() == 64, "{image}");
-        }
-        assert_eq!(CURRENT.map(format_of), ["deb", "deb", "rpm"]);
-        assert_eq!(OLDER.map(format_of), ["deb", "rpm"]);
-    }
-}

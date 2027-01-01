@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(unix)]
@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use serde_json::{Value, json};
 
 #[cfg(unix)]
-use super::{check_mcp, check_project, run_scenario_with};
+use vlie_xtask_release::release::acceptance::{check_mcp, check_project, run_scenario_with};
 #[cfg(unix)]
 use vlie_test_support::write_executable;
 

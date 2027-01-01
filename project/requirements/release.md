@@ -186,7 +186,7 @@ extension.
 - revised: 2026-12-26
 - verification: evaluation
 - tests: [crates/tools/vlie-xtask-release/src/release/acceptance.rs,
-  crates/tools/vlie-xtask-release/src/release/acceptance/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/acceptance.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
   editors/vscode/scripts/e2e.ts]
 
@@ -330,12 +330,12 @@ let users verify the published files.
 - revised: 2026-12-31
 - verification: static
 - tests: [tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs,
-  crates/tools/vlie-xtask-release/src/release/sbom/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/sbom.rs,
   tests/crates/vlie-xtask-tests/tests/it/release/sbom_public.rs,
-  crates/tools/vlie-xtask-release/src/release/notes/tests.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/notes.rs,
   tests/crates/vlie-xtask-tests/tests/it/release.rs,
   editors/vscode/test/release-workflow.test.ts,
-  crates/tools/vlie-xtask-release/src/release/installer_smoke.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/installer_smoke.rs,
   tests/crates/vlie-xtask-tests/tests/it/installers.rs,
   tests/crates/vlie-xtask-tests/tests/it/installers/channels.rs,
   tests/crates/vlie-xtask-tests/tests/it/installers/smoke.rs]
@@ -458,7 +458,7 @@ from shipping unnoticed.
 - tests: [.github/workflows/release-acceptance.yml,
   .github/workflows/release-package.yml,
   .github/workflows/release-prepare.yml,
-  crates/tools/vlie-xtask-release/src/release/linux.rs,
+  tests/crates/vlie-xtask-tests/tests/release_contracts/linux.rs,
   tests/crates/vlie-xtask-tests/tests/it/linux_packages.rs,
   tests/crates/vlie-xtask-tests/tests/it/release_workflow.rs]
 

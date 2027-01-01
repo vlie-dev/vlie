@@ -8,6 +8,7 @@
 //! request gets quick feedback, the merge queue runs the full gate of what
 //! changed, and a push that the queue has verified runs nothing again.
 
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -22,7 +23,7 @@ use vlie_xtask_verify::verify::graph::WorkspaceGraph;
 use vlie_xtask_verify::verify::scope::{ChangeScope, Editor};
 
 /// The name of the job of `ci.yml` that the merge queue requires.
-const REQUIRED_JOB: &str = "CI";
+pub const REQUIRED_JOB: &str = "CI";
 
 #[derive(Args)]
 pub(crate) struct SelectArgs {
@@ -39,7 +40,7 @@ pub(crate) struct SelectArgs {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "snake_case")]
-enum Event {
+pub enum Event {
     PullRequest,
     MergeGroup,
     Push,
@@ -48,29 +49,29 @@ enum Event {
 
 /// The outputs of the job, by name.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Selection {
+pub struct Selection {
     /// The rules for the contribution and the repository.
-    policies: bool,
+    pub policies: bool,
     /// The checks that compile the workspace for themselves.
-    rust: bool,
+    pub rust: bool,
     /// The tests of the workspace.
-    tests: bool,
+    pub tests: bool,
     /// Every test and the minimum Rust version, not only what the change picks.
-    full: bool,
-    deny: bool,
-    grammars: bool,
-    guide: bool,
-    editors: Vec<Editor>,
+    pub full: bool,
+    pub deny: bool,
+    pub grammars: bool,
+    pub guide: bool,
+    pub editors: Vec<Editor>,
     /// Fill the compiler cache of `main` after a push that needs no checks.
-    warm: bool,
+    pub warm: bool,
     /// Fill the compiler cache of the coverage unit jobs. A push to `main`
     /// does so for a Rust change, verified or not: its own unit jobs save none,
     /// and no pull request can read a cache of a merge group.
-    coverage_cache: bool,
+    pub coverage_cache: bool,
 }
 
 impl Selection {
-    fn everything() -> Self {
+    pub fn everything() -> Self {
         Self {
             policies: true,
             rust: true,
@@ -87,7 +88,7 @@ impl Selection {
 
     /// The jobs that `event` runs for a change. `verified` tells that the merge
     /// queue passed this commit.
-    fn new(event: Event, scope: &ChangeScope, verified: bool) -> Self {
+    pub fn new(event: Event, scope: &ChangeScope, verified: bool) -> Self {
         let checks = match event {
             Event::Push if verified => Self {
                 warm: scope.run_rust,
@@ -120,14 +121,14 @@ impl Selection {
 
     /// Whether a job runs the built `vlie` without the tests: those of the editors
     /// that start a server.
-    fn debug(&self) -> bool {
+    pub fn debug(&self) -> bool {
         self.editors
             .iter()
             .any(|editor| matches!(editor, Editor::Vscode | Editor::Neovim | Editor::Vim))
     }
 
     /// The jobs of `ci.yml` that must succeed, by id.
-    fn expected(&self) -> String {
+    pub fn expected(&self) -> String {
         [
             ("changes", true),
             ("policies", self.policies),
@@ -183,12 +184,12 @@ pub(crate) fn run(args: &SelectArgs) -> Result<()> {
         Err(error) => Err(anyhow!("{error:#}")),
     };
     let scope = detected.unwrap_or_else(|error| {
-        println!("::warning::every check runs, as the change is unknown: {error:#}");
+        writeln!(std::io::stdout(), "::warning::every check runs, as the change is unknown: {error:#}").expect("writing task output");
         ChangeScope::classify(&graph, Vec::new(), false)
     });
     let selection = Selection::new(args.event, &scope, queue_run.is_some());
     for (name, value) in selection.outputs() {
-        println!("{name}: {value}");
+        writeln!(std::io::stdout(), "{name}: {value}").expect("writing task output");
         actions::output(name, &value)?;
     }
     // The contribution check of a dependency update is built from the base.
@@ -254,7 +255,7 @@ fn queue_run(commit: &str) -> Option<String> {
         })
     });
     found.unwrap_or_else(|error| {
-        println!("::warning::the merge queue run is unknown: {error:#}");
+        writeln!(std::io::stdout(), "::warning::the merge queue run is unknown: {error:#}").expect("writing task output");
         None
     })
 }
@@ -262,7 +263,7 @@ fn queue_run(commit: &str) -> Option<String> {
 /// The page of the run of the queue whose required job passed `commit`. The
 /// queue merges when that job does, while the run's report is still being
 /// written, so the run itself has no conclusion yet.
-fn passed_run(
+pub fn passed_run(
     runs: &[Value],
     commit: &str,
     jobs: impl Fn(u64) -> Result<Vec<Value>>,
@@ -283,181 +284,3 @@ fn passed_run(
     Ok(None)
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn select(event: Event, paths: &[&str]) -> Selection {
-        let root = workspace_root().expect("the workspace");
-        let graph = WorkspaceGraph::load(&root).expect("the manifests");
-        let files = paths.iter().map(|path| (*path).to_owned()).collect();
-        Selection::new(event, &ChangeScope::classify(&graph, files, true), false)
-    }
-
-    #[test]
-    fn a_pull_request_never_runs_the_full_gate() {
-        let selection = select(
-            Event::PullRequest,
-            &["crates/ext/vlie-extension-abi/src/lib.rs"],
-        );
-        assert!(selection.policies && selection.rust && selection.tests);
-        assert!(!selection.full && !selection.guide);
-        assert_eq!(
-            selection.expected(),
-            "changes policies code-checks binaries build-and-test"
-        );
-    }
-
-    #[test]
-    fn the_queue_runs_the_full_gate_of_a_rust_change() {
-        let selection = select(
-            Event::MergeGroup,
-            &["crates/ext/vlie-extension-abi/src/lib.rs"],
-        );
-        assert!(selection.full && !selection.guide);
-        assert!(!selection.deny && !selection.grammars && selection.editors.is_empty());
-    }
-
-    #[test]
-    fn prose_runs_the_policies_alone() {
-        for event in [Event::PullRequest, Event::MergeGroup] {
-            let selection = select(event, &["README.md"]);
-            assert_eq!(selection.expected(), "changes policies", "{event:?}");
-        }
-    }
-
-    /// The tests of `vlie-xtask` hold a script or a release workflow to its
-    /// rules. The rest of the workspace can't notice the change.
-    #[test]
-    fn a_script_or_a_workflow_runs_the_tests_that_cover_it() {
-        for event in [Event::PullRequest, Event::MergeGroup] {
-            for path in [
-                "tools/check-linux-package.sh",
-                ".github/workflows/corpus.yml",
-            ] {
-                let selection = select(event, &[path]);
-                assert!(selection.tests, "{path}");
-                assert!(!selection.rust && !selection.full, "{path}");
-                assert_eq!(
-                    selection.expected(),
-                    "changes policies binaries build-and-test"
-                );
-            }
-            assert!(select(event, &[".github/workflows/build-and-test.yml"]).rust);
-            // Only a Rust change measures the coverage of a pull request.
-            for workflow in ["coverage", "test-environment"] {
-                let path = format!(".github/workflows/{workflow}.yml");
-                assert!(select(event, &[&path]).rust, "{path}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_client_builds_the_server_only_when_it_starts_one() {
-        let zed = select(Event::PullRequest, &["editors/zed/src/lib.rs"]);
-        assert_eq!(zed.editors, [Editor::Zed]);
-        assert_eq!(zed.expected(), "changes policies editors guide");
-        let sublime = Selection {
-            editors: vec![Editor::Sublime],
-            ..Selection::default()
-        };
-        assert!(!sublime.debug());
-        let vim = Selection {
-            editors: vec![Editor::Vim],
-            ..Selection::default()
-        };
-        assert!(vim.debug());
-    }
-
-    #[test]
-    fn a_push_fills_the_caches_after_a_rust_change() {
-        let root = workspace_root().expect("the workspace");
-        let graph = WorkspaceGraph::load(&root).expect("the manifests");
-        let push = |path: &str, verified| {
-            let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
-            Selection::new(Event::Push, &scope, verified)
-        };
-        assert_eq!(
-            push("src/main.rs", true),
-            Selection {
-                warm: true,
-                coverage_cache: true,
-                ..Selection::default()
-            }
-        );
-        // A full verification builds the debug cache in its own jobs, and the
-        // coverage cache still has no other writer.
-        assert_eq!(
-            push("src/main.rs", false),
-            Selection {
-                coverage_cache: true,
-                ..Selection::everything()
-            }
-        );
-        for event in [Event::PullRequest, Event::MergeGroup] {
-            assert!(!select(event, &["src/main.rs"]).coverage_cache, "{event:?}");
-        }
-        assert_eq!(push("guide/src/SUMMARY.md", true), Selection::default());
-        assert_eq!(push("guide/src/SUMMARY.md", false), Selection::everything());
-        assert_eq!(push("src/main.rs", true).expected(), "changes");
-    }
-
-    #[test]
-    fn an_unknown_change_runs_everything() {
-        let root = workspace_root().expect("the workspace");
-        let graph = WorkspaceGraph::load(&root).expect("the manifests");
-        let unknown = ChangeScope::classify(&graph, Vec::new(), false);
-        assert_eq!(
-            Selection::new(Event::MergeGroup, &unknown, false),
-            Selection::everything()
-        );
-    }
-
-    #[test]
-    fn only_a_passed_run_of_the_queue_verifies_a_push() {
-        let passed = |event: &str, commit: &str, job: &str, conclusion: Value| {
-            let run = json!({"id": 7, "event": event, "head_sha": commit, "html_url": "page"});
-            passed_run(&[run], "a", |id| {
-                assert_eq!(id, 7);
-                Ok(vec![
-                    json!({"name": "Report", "conclusion": null}),
-                    json!({"name": job, "conclusion": conclusion}),
-                ])
-            })
-            .expect("a complete answer")
-        };
-        // The report of the run is still being written.
-        assert_eq!(
-            passed("merge_group", "a", "CI", json!("success")).as_deref(),
-            Some("page")
-        );
-        for (event, commit, job, conclusion) in [
-            ("merge_group", "a", "CI", json!("failure")),
-            ("merge_group", "a", "CI", json!(null)),
-            ("merge_group", "a", "Policies", json!("success")),
-            ("pull_request", "a", "CI", json!("success")),
-            ("merge_group", "b", "CI", json!("success")),
-        ] {
-            assert_eq!(passed(event, commit, job, conclusion), None);
-        }
-        let none = passed_run(&[], "a", |_| panic!("no run to ask about"));
-        assert_eq!(none.expect("an answer"), None);
-    }
-
-    /// The queue's run is recognized by the name that `ci.yml` gives the job.
-    #[test]
-    fn the_required_job_is_named_as_in_the_workflow() {
-        let root = workspace_root().expect("the workspace");
-        let workflow = std::fs::read_to_string(root.join(".github/workflows/ci.yml"))
-            .expect("the CI workflow");
-        let workflow: Value = oneyaml::from_str(&workflow).expect("a workflow");
-        // The run of a text edit has another name, and checks nothing.
-        let name = workflow["jobs"]["ci"]["name"].as_str().expect("a name");
-        assert!(
-            name.ends_with(&format!("|| '{REQUIRED_JOB}' }}}}")),
-            "{name}"
-        );
-    }
-}

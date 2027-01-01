@@ -12,6 +12,7 @@
 //! build is taken only from a run that GitHub reports for the same commit, in
 //! this repository, and from an event as trusted as the current one.
 
+use std::io::Write as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -29,12 +30,12 @@ use vlie_xtask_core::workspace::workspace_root;
 use vlie_xtask_verify::verify::graph::WorkspaceGraph;
 use vlie_xtask_verify::verify::jobs::{TestJobsArgs, plan_with_programs};
 
-const PREFIX: &str = "debug-build-v2-";
+pub const PREFIX: &str = "debug-build-v2-";
 /// What describes a build, in the artifact with its programs and in the one
 /// that proves that all of them were uploaded.
-const MANIFEST: &str = "build.json";
+pub const MANIFEST: &str = "build.json";
 /// The artifacts of a build live for a day. Its test jobs must end before that.
-const OLDEST: SignedDuration = SignedDuration::from_hours(18);
+pub const OLDEST: SignedDuration = SignedDuration::from_hours(18);
 const PROGRAMS: [&str; 3] = ["vlie", "vlied", "xtask"];
 /// What a build with the tests adds: the gold runners, and the program that
 /// prepares the project of the determinism check.
@@ -42,7 +43,7 @@ const TEST_PROGRAMS: [&str; 1] = ["vlie-corpus"];
 const GOLD_RUNNERS: [&str; 2] = ["layers", "diagnostics"];
 
 #[derive(Args)]
-pub(crate) struct ExactBuildArgs {
+pub struct ExactBuildArgs {
     #[command(subcommand)]
     command: ExactBuildCommand,
 }
@@ -71,21 +72,21 @@ struct FindArgs {
 
 /// The run that looks for a build.
 #[derive(Args)]
-pub(super) struct Current {
+pub struct Current {
     #[arg(long, env = "GITHUB_RUN_ID")]
-    pub(super) run: u64,
+    pub run: u64,
     #[arg(long, env = "GITHUB_EVENT_NAME")]
-    pub(super) event: String,
+    pub event: String,
     #[arg(long, env = "GITHUB_REF")]
-    pub(super) reference: String,
+    pub reference: String,
     /// The commit the run is about: the head of a pull request, not its merge.
     #[arg(long, env = "HEAD_SHA")]
-    pub(super) commit: String,
+    pub commit: String,
     #[arg(long, env = "HEAD_BRANCH")]
-    pub(super) branch: String,
+    pub branch: String,
     /// The id of the repository that has the branch.
     #[arg(long, env = "HEAD_REPO")]
-    pub(super) repository: u64,
+    pub repository: u64,
 }
 
 #[derive(Args)]
@@ -120,21 +121,21 @@ struct MakeArgs {
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
-struct Manifest {
-    name: String,
+pub struct Manifest {
+    pub name: String,
     /// The run that has the test archives.
-    run: u64,
+    pub run: u64,
     /// The files of the build, from its folder.
-    files: Vec<String>,
+    pub files: Vec<String>,
 }
 
-pub(crate) fn run(args: &ExactBuildArgs) -> Result<()> {
+pub fn run(args: &ExactBuildArgs) -> Result<()> {
     match &args.command {
         ExactBuildCommand::Find(args) => find(args),
         ExactBuildCommand::Restore(args) => {
             let run = restore(&args.directory, &args.name);
             if let Err(error) = &run {
-                println!("no exact build: {error:#}");
+                writeln!(std::io::stdout(), "no exact build: {error:#}").expect("writing task output");
             }
             let hits = u8::from(run.is_ok());
             actions::summary(&format!("Exact build hits: {hits}; misses: {}", 1 - hits))?;
@@ -146,7 +147,7 @@ pub(crate) fn run(args: &ExactBuildArgs) -> Result<()> {
 
 /// Hashes the commit with what the build takes from the machine: the tests hold
 /// the path of the checkout, and the libraries of the image.
-fn build_name(commit: &str, tests: bool, full: bool, variable: impl Fn(&str) -> String) -> String {
+pub fn build_name(commit: &str, tests: bool, full: bool, variable: impl Fn(&str) -> String) -> String {
     let mut hash = Sha256::new();
     hash.update(format!("{commit}\n{tests}\n{full}\n"));
     for name in [
@@ -179,9 +180,9 @@ fn find(args: &FindArgs) -> Result<()> {
     let github = GitHub::from_env()?;
     match newest(&github, &name, &args.current, Timestamp::now()) {
         Ok(Some(run)) => actions::output("run", &run.to_string())?,
-        Ok(None) => println!("no run has built this commit"),
+        Ok(None) => writeln!(std::io::stdout(), "no run has built this commit").expect("writing task output"),
         // The build then runs here, which is slower and no less right.
-        Err(error) => println!("::warning::earlier builds are unknown: {error:#}"),
+        Err(error) => writeln!(std::io::stdout(), "::warning::earlier builds are unknown: {error:#}").expect("writing task output"),
     }
     Ok(())
 }
@@ -197,7 +198,7 @@ fn newest(github: &GitHub, name: &str, current: &Current, time: Timestamp) -> Re
 
 /// The run of the newest of `artifacts` that is named `name`, younger than
 /// `oldest`, and whose run `accepts` takes.
-pub(super) fn newest_of(
+pub fn newest_of(
     mut artifacts: Vec<Value>,
     name: &str,
     time: Timestamp,
@@ -219,7 +220,7 @@ pub(super) fn newest_of(
     Ok(None)
 }
 
-pub(super) fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bool {
+pub fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration) -> bool {
     let created = artifact["created_at"]
         .as_str()
         .and_then(|created| created.parse::<Timestamp>().ok());
@@ -229,7 +230,7 @@ pub(super) fn is_fresh(artifact: &Value, time: Timestamp, oldest: SignedDuration
 
 impl Current {
     /// Whether this run takes what the run `id` made, which `describe` reads.
-    pub(super) fn accepts(
+    pub fn accepts(
         &self,
         id: u64,
         describe: impl FnOnce() -> Result<Value>,
@@ -240,7 +241,7 @@ impl Current {
     /// Whether `run`, as GitHub's API describes it, built the same commit for
     /// an event that this run trusts. A pull request can upload anything under
     /// any name, so only a run of the same request takes its builds.
-    fn trusts(&self, run: &Value) -> bool {
+    pub fn trusts(&self, run: &Value) -> bool {
         let same_commit = run["head_sha"] == self.commit.as_str()
             && run["head_repository"]["id"].as_u64() == Some(self.repository);
         let same_branch = run["head_branch"] == self.branch.as_str();
@@ -260,7 +261,7 @@ impl Current {
 
 /// Checks that the build in `directory` is `name` and complete, and returns the
 /// run that has its archives. An artifact drops the file modes.
-fn restore(directory: &Path, name: &str) -> Result<u64> {
+pub fn restore(directory: &Path, name: &str) -> Result<u64> {
     let path = directory.join(MANIFEST);
     let text =
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
@@ -291,7 +292,7 @@ fn make_executable(_path: &Path) -> Result<()> {
 
 /// `cargo test` builds test harnesses. Build the ordinary executables that
 /// front ends, gold runners, and the separate integration test crates need.
-fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
+pub fn program_build_args(root: &Path, tests: bool) -> Result<Vec<String>> {
     let mut packages = BTreeSet::from([
         "vlie".to_owned(),
         "vlied".to_owned(),
@@ -406,7 +407,7 @@ fn make(args: &MakeArgs) -> Result<()> {
             },
             &built.programs,
         )?;
-        print!("{outputs}");
+        write!(std::io::stdout(), "{outputs}").expect("writing task output");
         std::fs::write(jobs.join("outputs"), outputs).context("writing the test jobs")?;
         files.push("test-jobs/outputs".to_owned());
     }
@@ -435,13 +436,13 @@ fn captured(mut command: Command, root: &Path, name: &str) -> Result<Vec<u8>> {
 
 /// What Cargo says it built.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Built {
+pub struct Built {
     /// Normal binaries, distinct from their test harnesses.
-    programs: BTreeMap<String, PathBuf>,
+    pub programs: BTreeMap<String, PathBuf>,
     /// Integration-test binaries, including the gold runners.
-    runners: BTreeMap<String, PathBuf>,
-    compiled: usize,
-    fresh: usize,
+    pub runners: BTreeMap<String, PathBuf>,
+    pub compiled: usize,
+    pub fresh: usize,
 }
 
 #[derive(Deserialize)]
@@ -468,7 +469,7 @@ struct Profile {
 }
 
 impl Built {
-    fn parse(messages: &[u8]) -> Result<Self> {
+    pub fn parse(messages: &[u8]) -> Result<Self> {
         let mut built = Self::default();
         for message in serde_json::Deserializer::from_slice(messages).into_iter() {
             let message: Message = message.context("reading Cargo's messages")?;
@@ -505,224 +506,3 @@ impl Built {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn current(event: &str, reference: &str, branch: &str) -> Current {
-        Current {
-            run: 99,
-            event: event.to_owned(),
-            reference: reference.to_owned(),
-            commit: "sha".to_owned(),
-            branch: branch.to_owned(),
-            repository: 42,
-        }
-    }
-
-    fn earlier(event: &str, branch: &str) -> Value {
-        json!({
-            "event": event, "head_branch": branch, "head_sha": "sha",
-            "head_repository": {"id": 42},
-        })
-    }
-
-    #[test]
-    fn main_takes_the_build_of_the_queue_and_never_one_of_a_pull_request() {
-        let main = current("push", "refs/heads/main", "main");
-        assert!(main.trusts(&earlier("merge_group", "gh-readonly-queue/main/pr-1")));
-        for event in ["push", "schedule", "workflow_dispatch"] {
-            assert!(main.trusts(&earlier(event, "main")), "{event}");
-            assert!(!main.trusts(&earlier(event, "topic")), "{event}");
-        }
-        // A fork can name its branch `main`.
-        assert!(!main.trusts(&earlier("pull_request", "main")));
-    }
-
-    #[test]
-    fn a_pull_request_takes_only_its_own_builds() {
-        let request = current("pull_request", "refs/pull/1/merge", "topic");
-        assert!(request.trusts(&earlier("pull_request", "topic")));
-        assert!(!request.trusts(&earlier("pull_request", "other")));
-        assert!(!request.trusts(&earlier("push", "topic")));
-        let mut fork = earlier("pull_request", "topic");
-        fork["head_repository"]["id"] = json!(7);
-        assert!(!request.trusts(&fork));
-        let mut older = earlier("pull_request", "topic");
-        older["head_sha"] = json!("old");
-        assert!(!request.trusts(&older));
-    }
-
-    #[test]
-    fn the_queue_and_a_branch_take_builds_of_their_own_event() {
-        let branch = "gh-readonly-queue/main/pr-1";
-        let queue = current("merge_group", &format!("refs/heads/{branch}"), branch);
-        assert!(queue.trusts(&earlier("merge_group", branch)));
-        assert!(!queue.trusts(&earlier("pull_request", branch)));
-        let manual = current("workflow_dispatch", "refs/heads/topic", "topic");
-        assert!(manual.trusts(&earlier("workflow_dispatch", "topic")));
-        assert!(!manual.trusts(&earlier("pull_request", "topic")));
-        assert!(!manual.trusts(&json!({})));
-    }
-
-    #[test]
-    fn a_build_near_its_expiry_is_not_taken() {
-        let time: Timestamp = "2026-12-30T20:00:00Z".parse().expect("a time");
-        let artifact =
-            |created: &str, expired: bool| json!({"created_at": created, "expired": expired});
-        assert!(is_fresh(
-            &artifact("2026-12-30T03:00:00Z", false),
-            time,
-            OLDEST
-        ));
-        assert!(!is_fresh(
-            &artifact("2026-12-30T01:00:00Z", false),
-            time,
-            OLDEST
-        ));
-        assert!(!is_fresh(
-            &artifact("2026-12-30T19:00:00Z", true),
-            time,
-            OLDEST
-        ));
-        assert!(!is_fresh(&json!({"expired": false}), time, OLDEST));
-    }
-
-    /// The queue and `main` agree on the name, so it can't hold the reference.
-    #[test]
-    fn the_name_holds_everything_but_the_reference() {
-        let name = |commit: &str, tests, full, flags: &str| {
-            build_name(commit, tests, full, |variable| match variable {
-                "RUSTFLAGS" => flags.to_owned(),
-                "GITHUB_REF" => panic!("the reference is in the name"),
-                _ => String::new(),
-            })
-        };
-        let build = name("a", true, true, "-D warnings");
-        assert!(build.starts_with(PREFIX));
-        assert_eq!(build, name("a", true, true, "-D warnings"));
-        for other in [
-            name("b", true, true, "-D warnings"),
-            name("a", false, true, "-D warnings"),
-            name("a", true, false, "-D warnings"),
-            name("a", true, true, ""),
-        ] {
-            assert_ne!(build, other);
-        }
-    }
-
-    #[test]
-    fn a_build_that_is_incomplete_or_another_one_is_not_restored() {
-        let directory = tempfile::tempdir().expect("a folder");
-        let root = directory.path();
-        let manifest = |files: &[&str]| {
-            let manifest = Manifest {
-                name: "name".to_owned(),
-                run: 7,
-                files: files.iter().map(|file| (*file).to_owned()).collect(),
-            };
-            let text = serde_json::to_string(&manifest).expect("JSON");
-            std::fs::write(root.join(MANIFEST), text).expect("a manifest");
-        };
-        assert!(restore(root, "name").is_err(), "without a manifest");
-        manifest(&["vlie", "test-jobs/outputs"]);
-        std::fs::write(root.join("vlie"), "binary").expect("a program");
-        assert!(restore(root, "name").is_err(), "without the jobs");
-        std::fs::create_dir(root.join("test-jobs")).expect("a folder");
-        std::fs::write(root.join("test-jobs/outputs"), "crates=[]").expect("the jobs");
-        assert!(restore(root, "other").is_err(), "another build");
-        assert_eq!(restore(root, "name").expect("a build"), 7);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mode = std::fs::metadata(root.join("vlie")).expect("a file");
-            assert_ne!(mode.permissions().mode() & 0o111, 0);
-        }
-        std::fs::write(root.join("vlie"), "").expect("an empty program");
-        assert!(restore(root, "name").is_err(), "an empty program");
-    }
-
-    #[test]
-    fn the_programs_are_the_binaries_and_the_named_tests() {
-        let message = |name: &str, kind: &str, test: bool, fresh: bool| {
-            json!({
-                "reason": "compiler-artifact", "package_id": "path+file:///repo#1",
-                "target": {"name": name, "kind": [kind]}, "profile": {"test": test},
-                "fresh": fresh, "executable": format!("/target/{name}-{kind}-{test}"),
-            })
-        };
-        let messages = [
-            message("vlie", "bin", false, false),
-            message("vlie", "bin", true, false),
-            message("layers", "test", true, true),
-            message("vlie", "test", true, false),
-            message("xtask-test-stub", "bin", false, false),
-            message("tool", "example", false, false),
-            json!({"reason": "build-script-executed", "package_id": "registry+x#1"}),
-            json!({
-                "reason": "compiler-artifact", "package_id": "registry+x#1", "fresh": false,
-                "target": {"name": "serde", "kind": ["lib"]}, "profile": {"test": false},
-                "executable": null,
-            }),
-            json!({"reason": "build-finished", "success": true}),
-        ];
-        let text: String = messages.iter().map(|m| format!("{m}\n")).collect();
-        let built = Built::parse(text.as_bytes()).expect("Cargo's messages");
-        assert_eq!((built.compiled, built.fresh), (5, 1));
-        assert_eq!(
-            built.programs,
-            BTreeMap::from([
-                ("vlie".to_owned(), PathBuf::from("/target/vlie-bin-false")),
-                (
-                    "xtask-test-stub".to_owned(),
-                    PathBuf::from("/target/xtask-test-stub-bin-false")
-                ),
-            ])
-        );
-        assert_eq!(
-            built.runners["layers"],
-            PathBuf::from("/target/layers-test-true")
-        );
-        assert_eq!(
-            built.runners["vlie"],
-            PathBuf::from("/target/vlie-test-true")
-        );
-        let root = workspace_root().expect("the workspace");
-        assert_eq!(
-            program_build_args(&root, false).expect("ordinary build"),
-            [
-                "build",
-                "--locked",
-                "--bins",
-                "-p",
-                "vlie",
-                "-p",
-                "vlie-xtask",
-                "-p",
-                "vlied"
-            ]
-        );
-        assert_eq!(
-            program_build_args(&root, true).expect("test build"),
-            [
-                "build",
-                "--locked",
-                "--bins",
-                "-p",
-                "vlie",
-                "-p",
-                "vlie-oracle",
-                "-p",
-                "vlie-source-conformance-corpus",
-                "-p",
-                "vlie-xtask",
-                "-p",
-                "vlie-xtask-tests",
-                "-p",
-                "vlied"
-            ]
-        );
-    }
-}

@@ -147,7 +147,7 @@ fn str_field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("missing {key}"))
 }
 
-fn array(value: &Value) -> Result<&Vec<Value>> {
+pub fn array(value: &Value) -> Result<&Vec<Value>> {
     value.as_array().context("expected JSON array")
 }
 
@@ -213,14 +213,14 @@ fn normal(dep: &Value) -> bool {
         .is_some_and(|kinds| kinds.iter().any(|kind| kind["kind"].is_null()))
 }
 
-fn parse_tree(text: &str) -> Result<BTreeSet<(String, String)>> {
+pub fn parse_tree(text: &str) -> Result<BTreeSet<(String, String)>> {
     Ok(Regex::new(r"(?m)^(\S+) v(\S+)")?
         .captures_iter(text)
         .map(|m| (m[1].to_owned(), m[2].to_owned()))
         .collect())
 }
 
-fn server(
+pub fn server(
     metadata: &Value,
     resolve: &Value,
     version: &str,
@@ -324,7 +324,7 @@ fn server(
 }
 
 /// Adds the checksum of each crate outside the workspace from `Cargo.lock`.
-fn lock_checksums(bom: &mut Value, lock: &str) -> Result<()> {
+pub fn lock_checksums(bom: &mut Value, lock: &str) -> Result<()> {
     let lock: toml::Value = toml::from_str(lock)?;
     let mut checksums = BTreeMap::new();
     for pkg in lock
@@ -357,7 +357,7 @@ fn lock_checksums(bom: &mut Value, lock: &str) -> Result<()> {
     serial(bom)
 }
 
-fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Result<Value> {
+pub fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Result<Value> {
     let subject = format!("vlie-vscode-{platform}");
     let server_ref = str_field(&server["metadata"]["component"], "bom-ref")?;
     let server_version = str_field(&server["metadata"]["component"], "version")?;
@@ -405,5 +405,3 @@ fn vsix(server: &Value, lock: &Value, version: &str, platform: &str) -> Result<V
     document(&subject, version, components, dependencies)
 }
 
-#[cfg(test)]
-mod tests;

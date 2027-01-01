@@ -18,7 +18,7 @@ use vlie_xtask_core::report;
 /// counts as in [`failures`].
 ///
 /// Without an entry, a build is published only when every part passed.
-pub(super) const MAY_FAIL: &[&str] = &[
+pub const MAY_FAIL: &[&str] = &[
     "corpora",
     "coverage",
     "first-use",
@@ -31,7 +31,7 @@ pub(super) const MAY_FAIL: &[&str] = &[
 
 /// How a part ended that didn't succeed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub enum Failure {
     Failed,
     /// GitHub cancels a job that reaches its time limit as well.
     Cancelled,
@@ -39,7 +39,7 @@ pub(super) enum Failure {
 }
 
 impl Failure {
-    pub(super) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
@@ -49,7 +49,7 @@ impl Failure {
 }
 
 /// The parts that didn't succeed, by the names of their jobs.
-pub(super) type Failures = BTreeMap<String, Failure>;
+pub type Failures = BTreeMap<String, Failure>;
 
 /// Reads the `needs` context of a job.
 ///
@@ -57,7 +57,7 @@ pub(super) type Failures = BTreeMap<String, Failure>;
 /// failure of its own, those parts stand for it: one that ran to its end with a
 /// figure outside its limit has failed as well. A report that was stopped, or
 /// that broke before it named anything, is a failure of its own.
-pub(super) fn failures(needs: &str) -> Result<Failures> {
+pub fn failures(needs: &str) -> Result<Failures> {
     #[derive(Deserialize)]
     struct Job {
         result: String,
@@ -102,7 +102,7 @@ fn is_job(name: &str) -> bool {
 }
 
 /// The failures that stop the publication when `may_fail` may fail.
-pub(super) fn blocking<'a>(failures: &'a Failures, may_fail: &[&str]) -> Vec<&'a str> {
+pub fn blocking<'a>(failures: &'a Failures, may_fail: &[&str]) -> Vec<&'a str> {
     failures
         .keys()
         .map(String::as_str)
@@ -111,7 +111,7 @@ pub(super) fn blocking<'a>(failures: &'a Failures, may_fail: &[&str]) -> Vec<&'a
 }
 
 /// The failures as one line, for the output of a job: `corpora=failed`.
-pub(super) fn to_line(failures: &Failures) -> String {
+pub fn to_line(failures: &Failures) -> String {
     failures
         .iter()
         .map(|(name, failure)| format!("{name}={}", failure.name()))
@@ -121,7 +121,7 @@ pub(super) fn to_line(failures: &Failures) -> String {
 
 /// Reads what [`to_line`] wrote. A failure that stops the publication has no
 /// place in it.
-pub(super) fn from_line(line: &str) -> Result<Failures> {
+pub fn from_line(line: &str) -> Result<Failures> {
     let mut failures = Failures::new();
     for entry in line.split_whitespace() {
         let (name, failure) = entry
@@ -142,62 +142,3 @@ pub(super) fn from_line(line: &str) -> Result<Failures> {
     Ok(failures)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_result_but_success_is_a_failure() {
-        let needs = r#"{"a": {"result": "success"}, "b": {"result": "failure"},
-            "c": {"result": "cancelled"}, "d": {"result": "skipped"}, "e": {"result": "other"}}"#;
-        assert_eq!(
-            to_line(&failures(needs).unwrap()),
-            "b=failed c=cancelled d=skipped e=failed"
-        );
-        for needs in ["{}", "", r#"{"a | @b": {"result": "success"}}"#] {
-            assert!(failures(needs).is_err(), "{needs}");
-        }
-    }
-
-    #[test]
-    fn the_parts_that_the_report_names_stand_for_it() {
-        let line = |result: &str, failed: &str| {
-            let needs = serde_json::json!({
-                "corpora": {"result": "cancelled", "outputs": {}},
-                "memory": {"result": "success", "outputs": {}},
-                "report": {"result": result, "outputs": {"failed": failed}},
-            });
-            failures(&needs.to_string()).map(|failures| to_line(&failures))
-        };
-        assert_eq!(
-            line("failure", "corpora memory").unwrap(),
-            "corpora=cancelled memory=failed"
-        );
-        for (result, failed, own) in [
-            ("failure", "", "failed"),
-            ("failure", "memory report", "failed"),
-            ("cancelled", "memory", "cancelled"),
-            ("skipped", "", "skipped"),
-        ] {
-            let expected = format!("corpora=cancelled report={own}");
-            assert_eq!(line(result, failed).unwrap(), expected, "{result} {failed}");
-        }
-        assert!(line("failure", "a|b").is_err());
-    }
-
-    #[test]
-    fn a_line_holds_only_what_may_fail() {
-        for line in ["", "corpora=failed oracle=cancelled", "memory=skipped"] {
-            assert_eq!(to_line(&from_line(line).unwrap()), line);
-        }
-        for line in [
-            "build-and-test=failed",
-            "report=failed",
-            "corpora",
-            "corpora=@someone",
-            "corpora=",
-        ] {
-            assert!(from_line(line).is_err(), "{line}");
-        }
-    }
-}

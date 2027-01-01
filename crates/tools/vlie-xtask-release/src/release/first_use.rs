@@ -27,23 +27,21 @@ use vlie_xtask_core::actions;
 use vlie_xtask_core::filesystem::copy_tree;
 use vlie_xtask_core::workspace::workspace_root;
 
-#[cfg(test)]
-mod tests;
 
 const PROJECTS: [&str; 3] = ["maven", "gradle", "android"];
 const LIMIT: f64 = 60.0;
-const TIMEOUT: Duration = Duration::from_secs(300);
-type Environment = BTreeMap<OsString, OsString>;
+pub const TIMEOUT: Duration = Duration::from_secs(300);
+pub type Environment = BTreeMap<OsString, OsString>;
 
 /// Arguments for `cargo xtask release-first-use`.
 #[derive(Args)]
 pub struct FirstUseArgs {
     /// Directory holding the assembled release assets.
-    assets: PathBuf,
+    pub assets: PathBuf,
     /// Release version without leading `v`.
-    version: String,
+    pub version: String,
     /// JSON phase timing report.
-    report: PathBuf,
+    pub report: PathBuf,
 }
 
 fn command(binary: &Path, environment: &Environment, cwd: &Path) -> Command {
@@ -60,7 +58,7 @@ fn wait(command: &mut Command, capture: bool) -> Result<String> {
     wait_for(command, capture, TIMEOUT)
 }
 
-fn wait_for(command: &mut Command, capture: bool, timeout: Duration) -> Result<String> {
+pub fn wait_for(command: &mut Command, capture: bool, timeout: Duration) -> Result<String> {
     let mut output = if capture {
         let file = tempfile::tempfile()?;
         command.stdout(Stdio::from(file.try_clone()?));
@@ -93,7 +91,7 @@ fn wait_for(command: &mut Command, capture: bool, timeout: Duration) -> Result<S
     Ok(text)
 }
 
-fn stop_daemon(binary: &Path, project: &Path, environment: &Environment) -> Result<()> {
+pub fn stop_daemon(binary: &Path, project: &Path, environment: &Environment) -> Result<()> {
     let status = wait(
         command(binary, environment, project).args(["daemon", "status", "--format", "json"]),
         true,
@@ -131,7 +129,7 @@ fn stop_daemon(binary: &Path, project: &Path, environment: &Environment) -> Resu
     Ok(())
 }
 
-fn diagnostic_matches(diagnostics: &Value, code: &str, line: u64) -> bool {
+pub fn diagnostic_matches(diagnostics: &Value, code: &str, line: u64) -> bool {
     diagnostics.as_array().is_some_and(|items| {
         items.len() == 1
             && items.iter().all(|d| {
@@ -146,7 +144,7 @@ fn diagnostic_matches(diagnostics: &Value, code: &str, line: u64) -> bool {
     })
 }
 
-fn validate(report: &Value) -> Result<()> {
+pub fn validate(report: &Value) -> Result<()> {
     let time = |key: &str| {
         report[key]
             .as_f64()
@@ -232,7 +230,7 @@ fn send(server: &mut JsonRpcServer, message: Value) -> Result<()> {
     server.send(fields)
 }
 
-fn session(
+pub fn session(
     server: &mut JsonRpcServer,
     project: &Path,
     started: Instant,
@@ -458,14 +456,14 @@ fn trial_environment(home: &Path, daemon: &Path, caches: &Path) -> Result<Enviro
     Ok(environment)
 }
 
-struct Trial<'a> {
-    name: &'a str,
-    mode: &'a str,
-    assets: &'a Path,
-    version: &'a str,
-    base: &'a Path,
-    caches: &'a Path,
-    fixtures: &'a Path,
+pub struct Trial<'a> {
+    pub name: &'a str,
+    pub mode: &'a str,
+    pub assets: &'a Path,
+    pub version: &'a str,
+    pub base: &'a Path,
+    pub caches: &'a Path,
+    pub fixtures: &'a Path,
 }
 
 fn trial(input: &Trial<'_>, report: &mut Value) -> Result<()> {
@@ -541,7 +539,7 @@ fn trial(input: &Trial<'_>, report: &mut Value) -> Result<()> {
 
 /// Measures every trial, and passes the summary of those that ran to
 /// `summarize`, also when one of them failed.
-fn report_rows(
+pub fn report_rows(
     args: &FirstUseArgs,
     fixtures: &Path,
     measure: impl FnMut(&Trial<'_>, &mut Value) -> Result<()>,
@@ -616,7 +614,7 @@ fn measure_rows(
 
 /// The trials as a table, and below it the error of each that failed. A phase
 /// that a trial didn't reach has a dash.
-fn markdown(reports: &[Value]) -> String {
+pub fn markdown(reports: &[Value]) -> String {
     let mut text = "### First use of an installed release\n\n\
         | Project | Caches | Installed | First syntax error | Synced | First correct diagnostic | Result |\n\
         | --- | --- | --- | --- | --- | --- | --- |\n"
