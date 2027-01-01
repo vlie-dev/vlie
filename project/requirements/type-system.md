@@ -24,7 +24,7 @@ for equality in constant time.
 - status: approved
 - revised: 2026-12-27
 - verification: static
-- tests: [crates/frontend/vlie-type-model/src/kind/tests.rs,
+- tests: [tests/crates/vlie-type-tests/tests/type_kind_model.rs,
   tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs]
 
 The type representation MUST keep `Nullability::Unknown` as a third
@@ -104,7 +104,7 @@ projection.
 - status: approved
 - revised: 2026-12-31
 - verification: static
-- tests: [crates/frontend/vlie-type-model/src/infer_ty.rs]
+- tests: [tests/crates/vlie-type-tests/tests/infer_ty_model.rs]
 
 An inference-only `InferTy` value MUST NOT be stored in a Salsa output.
 
@@ -338,7 +338,7 @@ one declared without `fun` included.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 When a wildcard instantiates a type parameter that declares more than
@@ -351,7 +351,7 @@ bound (JLS 5.1.10).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST yield the bound itself as a plain applied type for a type
@@ -364,7 +364,7 @@ declared bound, and never a one-element intersection.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Capture MUST apply each declared bound with wildcard arguments of its
@@ -377,7 +377,7 @@ parameter such as `B extends MapperBuilder<M, B>` terminates.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolated_members-through-multi-bound-type-param-are.kt,
   tests/diagnostics/java/09-generics-and-type-arguments/LambdaParamOfMultiBoundTypeParam_negative.java]
 
@@ -401,7 +401,7 @@ union of its components' closures.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/infer/vlie-inference-bodies/src/lib.rs,
+- tests: [tests/crates/vlie-inference-tests/tests/it/body_inference.rs,
   tests/diagnostics/java/09-generics-and-type-arguments/WildcardReceiverCapturesMultiBound_negative.java]
 
 Member lookup on an intersection-typed receiver MUST search each
@@ -682,7 +682,7 @@ inference variable (JLS 5.1.10), as for
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/infer/vlie-inference-constraints/src/lib.rs,
-  crates/infer/vlie-type-views/src/java_view.rs,
+  tests/crates/vlie-inference-tests/tests/it/java_type_views.rs,
   tests/crates/vlie-type-tests/tests/it/cross_language_mapping.rs,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-member-platform-arguments.kt,
   tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-generic-setter-flexible-listener.kt,

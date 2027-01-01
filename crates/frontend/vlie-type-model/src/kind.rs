@@ -471,5 +471,3 @@ fn is_kotlin_value_class(db: &dyn vlie_salsa::Db, class: TypeId<'_>) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests;
