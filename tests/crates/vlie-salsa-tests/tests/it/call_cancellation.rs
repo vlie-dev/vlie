@@ -44,3 +44,20 @@ fn attach_after_cancel_cancels_immediately_and_finish_clears_tokens() {
     call.attach(&late);
     assert!(late.cancellation_token().is_cancelled());
 }
+
+#[test]
+fn cancellation_is_local_and_late_interrupts_do_not_cancel_the_next_call() {
+    let first = VlieDatabase::new();
+    let second = VlieDatabase::new();
+    let call = CallCancellation::default();
+    call.attach(&first);
+    call.cancel();
+    assert!(first.cancellation_token().is_cancelled());
+    assert!(!second.cancellation_token().is_cancelled());
+    assert!(call.finish());
+    let completed = CallCancellation::default();
+    completed.attach(&second);
+    assert!(!completed.finish());
+    completed.cancel();
+    assert!(!second.cancellation_token().is_cancelled());
+}

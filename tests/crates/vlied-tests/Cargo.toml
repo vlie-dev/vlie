@@ -50,6 +50,7 @@ vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
 vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
 vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
+vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }

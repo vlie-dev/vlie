@@ -121,13 +121,6 @@ fn ask_daemon(endpoint: &Endpoint, request: &Control) -> Result<ControlReply, St
 mod tests {
     use super::*;
 
-    #[test]
-    fn standalone_workers_have_no_daemon_buffers() {
-        let root = Path::new("missing-workspace");
-        assert!(worker_text_sources(None, root).unwrap().is_empty());
-        assert!(worker_editor_buffers(None, root).unwrap().is_empty());
-    }
-
     fn with_reply<T>(reply: Option<ControlReply>, call: impl FnOnce(&Endpoint) -> T) -> T {
         #[cfg(unix)]
         let dir = {

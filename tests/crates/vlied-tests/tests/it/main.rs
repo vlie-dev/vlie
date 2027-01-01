@@ -35,7 +35,9 @@ mod transport_listen;
 mod transport_pipes;
 mod transport_streams;
 mod watch_output_engine;
+mod worker_client_engine;
 mod working_set_engine;
+mod workspace_session_engine;
 mod worktrees;
 
 use std::path::{Path, PathBuf};
