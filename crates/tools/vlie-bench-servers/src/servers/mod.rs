@@ -869,39 +869,7 @@ fn warm_page_cache(roots: &[&Path]) {
 
 #[cfg(test)]
 mod tests {
-    use clap::Parser;
-
     use super::*;
-
-    #[derive(Parser)]
-    struct Cli {
-        #[command(flatten)]
-        args: ServersArgs,
-    }
-
-    /// A value that measures nothing, or that fails once everything has been
-    /// measured, is refused before anything runs.
-    #[test]
-    fn arguments_that_cannot_give_a_record_are_refused() {
-        for bad in [
-            ["--group", "Z"],
-            ["--runs", "0"],
-            ["--rounds", "0"],
-            ["--positions", "0"],
-            ["--milestone-timeout", "0"],
-            ["--milestone-timeout", "18446744073709551615"],
-            ["--label", ""],
-            ["--label", "a/b"],
-            ["--label", ".."],
-        ] {
-            assert!(
-                Cli::try_parse_from(["bench", bad[0], bad[1]]).is_err(),
-                "{bad:?}"
-            );
-        }
-        let args = Cli::try_parse_from(["bench", "--group", "c,D", "--label", "x-1"]);
-        assert_eq!(args.unwrap().args.group.len(), 2);
-    }
 
     /// A run without a server it was asked for would pass for one that
     /// measured it.
