@@ -5,7 +5,7 @@ use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 
 use vlie_xtask_release::release::first_use::*;
 use std::{fs, process::Command, time::{Duration, Instant}};
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use serde_json::{Value, json};
 use vlie_xtask_release::release::{canonical_path, file_uri, server::{Framing, JsonRpcServer}};
 
