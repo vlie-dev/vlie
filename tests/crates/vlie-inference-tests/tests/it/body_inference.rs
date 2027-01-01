@@ -9,7 +9,7 @@ use vlie_hir_queries::{
     DefKind, FunctionLoc, InferenceResult, file_functions, function_body, validate_body,
 };
 use vlie_inference_bodies::*;
-use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb, TypeId};
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TestDb};
 use vlie_type_model::{PrimitiveType, TypeKind};
 use vlie_type_views::kotlin_view;
 
@@ -640,7 +640,7 @@ fn a_test_compilation_reads_main_signatures_through_its_platform() {
             .expect("Channel resolves");
     let test_channel_fim = vlie_name_resolution::file_import_map(db, test_use);
     assert_eq!(
-        member_parameters::implementation_return_substitutable(
+        vlie_type_relations::member_parameters::implementation_return_substitutable(
             db,
             &test_channel_fim,
             test_channel,

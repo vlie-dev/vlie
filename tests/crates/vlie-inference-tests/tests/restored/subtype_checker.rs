@@ -1201,7 +1201,7 @@ fn sam_shape_counts_mixed_language_primitive_overrides() {
     ] {
         let owner = id(kotlin, name);
         assert_eq!(
-            crate::infer_compat::member_parameters::erased_parameter_names(
+            vlie_type_relations::member_parameters::erased_parameter_names(
                 db.db(),
                 ClassViewKey::POOL,
                 owner,
@@ -2306,7 +2306,8 @@ fn a_read_only_collection_is_no_mutable_one() {
     let db = db.db();
     let view = ClassViewKey::POOL;
     let string = crate::infer_compat::kotlin_view::builtin(db, view, "String");
-    let builtin = |name| vlie_declaration_index::kotlin_builtin_type_id(db, name).expect("a builtin");
+    let builtin =
+        |name| vlie_declaration_index::kotlin_builtin_type_id(db, name).expect("a builtin");
     let mut chk = SubtypeChecker::new(db, view);
     for (package, java, read_only, mutable, arity) in [
         ("java.lang", "Iterable", "Iterable", "MutableIterable", 1),
@@ -2360,7 +2361,8 @@ fn a_suspend_function_type_is_its_suspend_function_class() {
     let view = ClassViewKey::POOL;
     let string = crate::infer_compat::kotlin_view::builtin(db, view, "String");
     let any = crate::infer_compat::kotlin_view::builtin(db, view, "Any");
-    let builtin = |name| vlie_declaration_index::kotlin_builtin_type_id(db, name).expect("a builtin");
+    let builtin =
+        |name| vlie_declaration_index::kotlin_builtin_type_id(db, name).expect("a builtin");
     let class = |name, param, ret| {
         applied_ty(
             db,
@@ -3030,7 +3032,8 @@ fn common_supertype_kotlin_rules_tops_no_widening_and_rigid_type_variables() {
     // `Nothing?` as an argument makes the joined argument nullable, whichever
     // class spells it.
     let holder = |element| applied_ty(db, id("Holder"), &[TypeArg::Invariant(element)]);
-    let nothing = vlie_declaration_index::kotlin_builtin_type_id_in_view(db, kt_view, "Nothing").unwrap();
+    let nothing =
+        vlie_declaration_index::kotlin_builtin_type_id_in_view(db, kt_view, "Nothing").unwrap();
     for bottom in [
         never_nullable(db),
         nullable_ty(applied_ty(db, nothing, &[]), db),

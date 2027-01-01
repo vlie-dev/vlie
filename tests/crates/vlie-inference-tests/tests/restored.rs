@@ -69,12 +69,10 @@ mod infer_compat {
     }
 
     pub mod refinements {
-        pub use vlie_inference_context::refinements::facts::*;
         pub use vlie_inference_context::refinements::*;
         pub use vlie_inference_refinements::facts::*;
         pub use vlie_inference_refinements::*;
         pub mod join {
-            pub use vlie_inference_context::refinements::join::*;
             pub use vlie_inference_refinements::join::*;
         }
     }
