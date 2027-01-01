@@ -327,11 +327,12 @@ pub fn workspace_bin(pkg: &str, bin: &str) -> PathBuf {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| matches!(n, "debug" | "release" | "debugging" | "dist"))
         })
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| workspace.join("target").join("debug"));
+        .map(Path::to_path_buf);
     if std::env::var_os("VLIE_TEST_EXACT_ARCHIVE").is_some() {
+        let profile_dir = profile_dir.expect("the test archive executable has no Cargo profile directory");
         return archived_workspace_binary(&profile_dir, bin);
     }
+    let profile_dir = profile_dir.unwrap_or_else(|| workspace.join("target").join("debug"));
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     verified_workspace_binary(&cargo, workspace, &profile_dir, pkg, bin)
 }
@@ -451,11 +452,37 @@ exit 1
 
     #[test]
     fn an_exact_archive_uses_its_external_executable() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(format!("example{}", std::env::consts::EXE_SUFFIX));
-        std::fs::write(&path, b"archive executable").unwrap();
-        assert_eq!(archived_workspace_binary(dir.path(), "example"), path);
-        assert!(std::panic::catch_unwind(|| archived_workspace_binary(dir.path(), "missing")).is_err());
+        const CHILD: &str = "VLIE_TEST_ARCHIVE_PROBE";
+        let executable = std::env::current_exe().unwrap();
+        let name = format!("example{}", std::env::consts::EXE_SUFFIX);
+        if std::env::var_os(CHILD).is_some() {
+            let profile = executable.parent().unwrap().parent().unwrap();
+            assert_eq!(workspace_bin("fixture", "example"), profile.join(&name));
+            assert!(std::panic::catch_unwind(|| workspace_bin("fixture", "missing")).is_err());
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let profile = directory.path().join("target/debug");
+        let deps = profile.join("deps");
+        fs::create_dir_all(&deps).unwrap();
+        let probe = deps.join(executable.file_name().unwrap());
+        if fs::hard_link(&executable, &probe).is_err() {
+            fs::copy(&executable, &probe).unwrap();
+        }
+        fs::write(profile.join(&name), b"archive executable").unwrap();
+        let output = std::process::Command::new(probe)
+            .args(["--exact", "tests::an_exact_archive_uses_its_external_executable"])
+            .env(CHILD, "1")
+            .env("VLIE_TEST_EXACT_ARCHIVE", "1")
+            .env("CARGO", directory.path().join("no-cargo"))
+            .env_remove("NEXTEST_BIN_EXE_example")
+            .env_remove("CARGO_BIN_EXE_example")
+            .env_remove("NEXTEST_BIN_EXE_missing")
+            .env_remove("CARGO_BIN_EXE_missing")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"), "{output:?}");
     }
 
     #[test]
