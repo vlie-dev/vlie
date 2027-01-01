@@ -38,7 +38,7 @@ fn item<'a>(found: &'a Completions, label: &str) -> &'a CompletionItem {
 /// what follows the last import completes as any other name.
 #[test]
 fn a_name_after_the_last_import_is_no_import() {
-    use AvailabilityLevel::*;
+    use vlie_salsa::AvailabilityLevel::*;
     for (language, text, needle, expected) in [
         (Language::Kotlin, "import p.Box\n\nfu", "\nfu", "fun"),
         (Language::Kotlin, "import p.*\nfu", "\nfu", "fun"),
