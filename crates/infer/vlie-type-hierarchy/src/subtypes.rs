@@ -253,6 +253,3 @@ fn classpath_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, Vec<Ty
     }
     Arc::new(index)
 }
-
-#[cfg(test)]
-mod tests;

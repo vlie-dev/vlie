@@ -5,7 +5,12 @@ use parking_lot::Mutex;
 use vlie_core::FileId;
 use vlie_salsa::{FqName, Language, TestDb};
 
-use super::*;
+use std::sync::Arc;
+use vlie_declaration_index::ClassViewKey;
+use vlie_declaration_types::DeclKind;
+use vlie_item_tree::Modifiers;
+use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_type_hierarchy::{direct_supertypes, known_subtypes, kotlin_sealed_subtypes};
 
 fn source<'db>(db: &'db dyn Db, file: FileId, name: &str) -> TypeId<'db> {
     TypeId::new(

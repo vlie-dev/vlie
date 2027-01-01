@@ -1539,7 +1539,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/infer/vlie-type-hierarchy/src/subtypes/tests.rs]
+  tests/crates/vlie-inference-tests/tests/it/known_subtypes.rs]
 
 `typeHierarchy/subtypes` MUST list every direct subtype of the item
 declared in the workspace, local and anonymous classes and Kotlin object
