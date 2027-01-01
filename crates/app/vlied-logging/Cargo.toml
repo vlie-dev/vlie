@@ -19,6 +19,7 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["json"] }
 vlie = { path = "../../.." }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
@@ -32,5 +33,4 @@ windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile = "3"
-vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
