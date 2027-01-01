@@ -219,6 +219,7 @@ fn retention(name: &str) -> Option<&'static [u64]> {
             &[
                 "${{ steps.exact.outputs.name }}",
                 "cache-use-",
+                "compiler-subjects",
                 "release-binaries-",
             ],
         ),

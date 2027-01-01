@@ -698,13 +698,17 @@ tree:
   (`--kotlin-testdata --suite mixed`). It downloads the release builds
   of `vlie`, `vlied`, `vlie-corpus`, and `vlie-oracle` that the run's
   `binaries.yml` made, and calls `binaries.yml` itself only when it is
-  started by hand (`standalone`). `mise run ci:oracle-matrix`
-  (`crates/tools/vlie-xtask/src/ci/oracle.rs`) lists the jobs.
-  `--shard K/N` makes a `--kotlin-testdata` run take every `N`th
-  matching test, starting with the `K`th, in file-name order; CI runs
-  `kotlin` in 8 shards and `mixed` in 2 on separate runners, because one
-  `kotlinc` run per test doesn't fit a job's time limit. A dispatch with
-  a `subpath` runs each suite in one shard. Each job fails when the
+  started by hand (`standalone`). The selection job downloads the pinned
+  Kotlin compiler fixture roots and invokes `--subject-plan` to partition
+  the same eligible pure Kotlin and mixed fixtures that the oracle stages.
+  Up to eight Kotlin and two mixed jobs cover contiguous path ranges, named
+  for the actual diagnostic subjects they contain. `mise run ci:oracle-matrix
+  --subjects <include.json>` selects the requested suites. Every job receives
+  its exact fixture manifest through the `compiler-subjects` artifact and
+  runs `--only-tests` against the original roots, preserving report names.
+  A dispatch with a `subpath` runs each suite in one named job. Manual
+  `--shard K/N` still takes every `N`th matching fixture, starting with the
+  `K`th, in file-name order. Each job fails when the
   oracle does, and uploads its log and JSON report as one artifact
   (`oracle-<suite>-<K>-of-<N>`), which is kept for 14 days.
 

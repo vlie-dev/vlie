@@ -15,7 +15,7 @@
 //! generated projects, and checked in parallel against `kotlinc` and `vlie`.
 
 use std::io::Write as _;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +32,7 @@ use vlie_sync_dispatch::sync::{
 use walkdir::WalkDir;
 
 pub mod runs;
+pub mod subjects;
 
 use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
 
@@ -63,9 +64,7 @@ impl KotlinSuite {
 
 /// The share of the matching tests one `--kotlin-testdata` run takes, written
 /// `K/N` on the command line: the run takes every `N`th matching test,
-/// starting with the `K`th, in file-name order. CI runs the `N` shards on
-/// separate machines because one runner can't fit the pure-Kotlin suite's
-/// one compiler run per test in a job's time limit.
+/// starting with the `K`th, in file-name order.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Shard {
     /// Zero-based: shard `K` of the command line is `index` `K - 1`.
@@ -105,6 +104,14 @@ impl std::fmt::Display for Shard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}/{}", self.index + 1, self.count)
     }
+}
+
+/// Selects matching compiler fixtures by shard or an explicit list of report names.
+#[derive(Clone, Copy)]
+pub struct Selection<'a> {
+    pub suite: KotlinSuite,
+    pub shard: Shard,
+    pub only: Option<&'a BTreeSet<String>>,
 }
 
 /// One staged Kotlin compiler test ready to compile with `kotlinc` and check
@@ -161,10 +168,21 @@ pub fn run(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
+    run_selected(paths, Selection { suite, shard, only: None }, kotlinc_home, vlie, work, out)
+}
+
+pub(super) fn run_selected(
+    paths: &[PathBuf],
+    selection: Selection<'_>,
+    kotlinc_home: &Path,
+    vlie: &Path,
+    work: &Path,
+    out: &Path,
+) -> Result<()> {
     let _lock = super::clear_work(work)?;
 
     let stdlib = kotlin_stdlib(kotlinc_home)?;
-    run_with(&stdlib, paths, suite, shard, vlie, work, out)
+    run_with_selection(&stdlib, paths, selection, vlie, work, out)
 }
 
 /// [`run`] against the given Kotlin installation.
@@ -177,11 +195,23 @@ pub fn run_with(
     work: &Path,
     out: &Path,
 ) -> Result<()> {
+    run_with_selection(stdlib, paths, Selection { suite, shard, only: None }, vlie, work, out)
+}
+
+fn run_with_selection(
+    stdlib: &KotlinStdlib,
+    paths: &[PathBuf],
+    selection: Selection<'_>,
+    vlie: &Path,
+    work: &Path,
+    out: &Path,
+) -> Result<()> {
+    let Selection { suite, shard, .. } = selection;
     let StagedTests {
         tests,
         skipped,
         invalid,
-    } = stage_tests(paths, suite, shard, work, stdlib)?;
+    } = stage_selection(paths, selection, work, stdlib)?;
     if tests.is_empty() && invalid.is_empty() {
         bail!("no matching Kotlin compiler tests under the given paths");
     }
@@ -289,13 +319,58 @@ pub fn stage_tests(
     work: &Path,
     stdlib: &KotlinStdlib,
 ) -> Result<StagedTests> {
+    stage_selection(paths, Selection { suite, shard, only: None }, work, stdlib)
+}
+
+/// Stages precisely the selected report names, rejecting stale or wrong-suite names.
+pub fn stage_selection(
+    paths: &[PathBuf],
+    selection: Selection<'_>,
+    work: &Path,
+    stdlib: &KotlinStdlib,
+) -> Result<StagedTests> {
+    let Selection { suite, shard, only } = selection;
+    anyhow::ensure!(only.is_none() || shard == Shard::ALL, "an explicit test list cannot be sharded");
     let mut tests = Vec::new();
     let mut invalid = Vec::new();
     let mut skipped = BTreeMap::new();
     let toml = all_lints_toml();
-    let prefixes = input_prefixes(paths);
     let mut matching = 0usize;
+    let mut seen = BTreeSet::new();
+    visit_tests(paths, |test_rel, bundle| {
+        if let Some(reason) = skip_reason(&bundle, suite) {
+            *skipped.entry(reason).or_default() += 1;
+            return Ok(());
+        }
+        let ordinal = matching;
+        matching += 1;
+        if !shard.takes(ordinal) || only.is_some_and(|names| !names.contains(&test_rel)) {
+            return Ok(());
+        }
+        if only.is_some() && !seen.insert(test_rel.clone()) {
+            bail!("duplicate Kotlin compiler test: {test_rel}");
+        }
+        if stdlib.annotations.is_none() && needs_annotations(&bundle) {
+            invalid.push(test_rel);
+            return Ok(());
+        }
+        let project_dir = work.join("projects").join(format!("t{}", tests.len()));
+        let test = stage_one_bundle(&project_dir, &test_rel, bundle, stdlib, &toml)?;
+        tests.push(test);
+        Ok(())
+    })?;
+    if let Some(names) = only {
+        anyhow::ensure!(&seen == names, "selected Kotlin compiler tests missing or outside the suite: {:?}", names.difference(&seen).collect::<Vec<_>>());
+    }
+    Ok(StagedTests { tests, skipped, invalid })
+}
 
+/// Discovers report names and parses bundles identically for planning and execution.
+fn visit_tests(
+    paths: &[PathBuf],
+    mut visit: impl FnMut(String, KotlinTestBundle) -> Result<()>,
+) -> Result<()> {
+    let prefixes = input_prefixes(paths);
     for (input, prefix) in paths.iter().zip(&prefixes) {
         let base = if input.is_file() {
             input.parent().unwrap_or(Path::new("."))
@@ -308,42 +383,15 @@ pub fn stage_tests(
             if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("kt") {
                 continue;
             }
-            let raw =
-                fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-            let default_name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Test.kt");
+            let raw = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+            let default_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("Test.kt");
             let bundle = parse_kotlin_testdata(&raw, default_name);
-            if let Some(reason) = skip_reason(&bundle, suite) {
-                *skipped.entry(reason).or_default() += 1;
-                continue;
-            }
-            let ordinal = matching;
-            matching += 1;
-            if !shard.takes(ordinal) {
-                continue;
-            }
-
             let rel = path.strip_prefix(base).unwrap_or(path);
             let test_rel = format!("{prefix}{}", rel.to_string_lossy().replace('\\', "/"));
-
-            if stdlib.annotations.is_none() && needs_annotations(&bundle) {
-                invalid.push(test_rel);
-                continue;
-            }
-
-            let project_dir = work.join("projects").join(format!("t{}", tests.len()));
-            let test = stage_one_bundle(&project_dir, &test_rel, bundle, stdlib, &toml)?;
-            tests.push(test);
+            visit(test_rel, bundle)?;
         }
     }
-
-    Ok(StagedTests {
-        tests,
-        skipped,
-        invalid,
-    })
+    Ok(())
 }
 
 /// Why neither tool runs `bundle` in a run of `suite`, or `None` when both do.

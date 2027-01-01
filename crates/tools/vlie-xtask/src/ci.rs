@@ -49,7 +49,7 @@ enum CiCommand {
     PrepareHikaricp(hikaricp::PrepareHikaricpArgs),
     /// Collect the seeds of a fuzz target, or minimize its corpus.
     Fuzz(fuzz::FuzzArgs),
-    /// List the shards of a compiler oracle run.
+    /// List named subjects of a compiler oracle run.
     OracleMatrix(oracle::OracleMatrixArgs),
     /// Measure and report what the tests cover.
     Coverage(coverage::CoverageArgs),

@@ -482,7 +482,7 @@ description = "Minimize the corpus of a fuzz target"
 
 [tasks."ci:oracle-matrix"]
 run = "{{vars.xtask}} ci oracle-matrix"
-description = "List the shards of a compiler oracle run"
+description = "List named subjects of a compiler oracle run"
 
 [tasks."ci:coverage"]
 run = "{{vars.xtask}} ci coverage"

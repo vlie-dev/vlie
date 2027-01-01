@@ -311,3 +311,43 @@ fn staged_friend_bundle_records_friend_compilations_and_skips_non_jvm_kmp() {
     assert_eq!(comps[1].friend_compilations, vec!["m1"]);
     assert!(comps[1].kmp_depends_on.is_empty());
 }
+
+#[test]
+fn named_subjects_partition_the_matching_fixtures_without_renaming_them() {
+    let scratch = tempfile::tempdir().unwrap();
+    let inputs = ["tests", "testsWithStdLib", "testsWithJvmBackend"].map(|root| {
+        let root = scratch.path().join(root);
+        for folder in ["annotations", "resolve"] {
+            let path = root.join(folder);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("pure.kt"), "fun f() = 0\n").unwrap();
+            fs::write(path.join("mixed.kt"), "// FILE: J.java\npublic class J {}\n// FILE: K.kt\nclass K : J()\n").unwrap();
+            fs::write(path.join("js.kt"), "// TARGET_BACKEND: JS_IR\nfun js() {}\n").unwrap();
+        }
+        root
+    });
+    let stdlib = fake_stdlib(scratch.path());
+    let whole = stage_tests(&inputs, KotlinSuite::All, Shard::ALL, &scratch.path().join("whole"), &stdlib).unwrap();
+    let expected: std::collections::BTreeSet<_> = whole.tests.into_iter().map(|test| test.name).collect();
+    assert_eq!(expected.len(), 12);
+    let out = scratch.path().join("plan");
+    let plan = subjects::plan(&inputs, &out).unwrap();
+    assert_eq!(plan.iter().filter(|part| part.suite == "mixed").count(), 2);
+    let mut seen = std::collections::BTreeSet::new();
+    for part in plan {
+        assert!(part.name.contains("tests"));
+        assert!(part.name.contains("resolve") || part.name.contains("annotations"));
+        assert_eq!(part.shard, "1/1");
+        let selection = subjects::read_selection(&out.join(part.only)).unwrap();
+        let suite = if part.suite == "mixed" { KotlinSuite::Mixed } else { KotlinSuite::Kotlin };
+        let staged = stage_selection(&inputs, Selection { suite, shard: Shard::ALL, only: Some(&selection) }, &scratch.path().join(part.tag), &stdlib).unwrap();
+        let actual: std::collections::BTreeSet<_> = staged.tests.iter().map(|test| test.name.clone()).collect();
+        assert_eq!(actual, selection);
+        for name in actual {
+            assert!(seen.insert(name), "fixture appeared in two subjects");
+        }
+    }
+    assert_eq!(seen, expected);
+    let stale = std::collections::BTreeSet::from(["tests/missing.kt".to_owned()]);
+    assert!(stage_selection(&inputs, Selection { suite: KotlinSuite::Kotlin, shard: Shard::ALL, only: Some(&stale) }, &scratch.path().join("stale"), &stdlib).is_err());
+}

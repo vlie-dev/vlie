@@ -136,6 +136,12 @@ pub struct OracleArgs {
     /// `N` runs on separate machines cover the suite once between them.
     #[arg(long, default_value_t = kotlin_testdata::Shard::ALL, requires = "kotlin_testdata")]
     shard: kotlin_testdata::Shard,
+    /// Write named CI subject groups and their exact fixture manifests without running compilers.
+    #[arg(long, requires = "kotlin_testdata", conflicts_with = "only_tests")]
+    subject_plan: Option<PathBuf>,
+    /// Run exactly the report names in a compiler subject manifest.
+    #[arg(long, requires = "kotlin_testdata")]
+    only_tests: Option<PathBuf>,
     /// Analyze each file on its own: one generated project per file for Vlie
     /// and one compiler run per file. On by default with `--kotlin-testdata`,
     /// because each compiler test is written to compile alone.
@@ -171,6 +177,10 @@ impl OracleArgs {
 }
 
 pub fn run(args: &OracleArgs) -> Result<()> {
+    if let Some(out) = &args.subject_plan {
+        kotlin_testdata::subjects::plan(&args.paths, out)?;
+        return Ok(());
+    }
     let root = workspace_root()?;
     let vlie = find_vlie(&root, args.vlie.as_deref())?;
     let out = args.report_path(&root);
@@ -193,10 +203,11 @@ pub fn run(args: &OracleArgs) -> Result<()> {
         let work = root.join("target/oracle/kotlin-testdata");
         let version = crate::jdk::pins(&root)?.kotlinc.version;
         let kotlinc = reference_kotlinc(&version)?;
-        return kotlin_testdata::run(
+        let only = args.only_tests.as_deref().map(kotlin_testdata::subjects::read_selection).transpose()?;
+        let selection = kotlin_testdata::Selection { suite: args.suite, shard: args.shard, only: only.as_ref() };
+        return kotlin_testdata::run_selected(
             &args.paths,
-            args.suite,
-            args.shard,
+            selection,
             &kotlinc,
             &vlie,
             &work,
