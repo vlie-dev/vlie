@@ -1013,6 +1013,7 @@ the ingestion boundary.
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests: [crates/workspace/vlie-sync-core/src/capture/collect.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_collection.rs,
   crates/workspace/vlie-sync-core/src/capture/exchange.rs,
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
   crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
@@ -1033,7 +1034,7 @@ a build whose javac reported nothing.
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/workspace/vlie-sync-core/src/capture_policy.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
   crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
   crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,

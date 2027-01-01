@@ -278,6 +278,7 @@ module and write the modules that succeeded.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-core/src/options.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
@@ -298,6 +299,7 @@ per-run flag override.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-dispatch/src/sync/mod.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
@@ -378,6 +380,7 @@ it runs on a modern JDK.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
@@ -394,6 +397,7 @@ executable bit, warn, and retry.
 - verification: behavioural
 - tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
   crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
@@ -401,7 +405,7 @@ executable bit, warn, and retry.
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
   tests/crates/vlie-project-tests/tests/it/private_network.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
-  crates/workspace/vlie-sync-core/src/download.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/download_reports.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-tests/tests/it/private_network.rs,
@@ -437,6 +441,7 @@ suggest `gradle wrapper` or a Maven installation.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
@@ -1090,7 +1095,7 @@ element.
   crates/workspace/vlie-sync-bazel/src/incremental_tests.rs,
   crates/workspace/vlie-sync-bazel/src/tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
-  crates/workspace/vlie-sync-core/src/capture_policy.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_kotlin_sync.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-workspace-tests/tests/it/bazel_bootstrap.rs]
@@ -1204,7 +1209,8 @@ once the sibling's `compile` phase ran.
   tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/options.rs,
   tests/crates/vlied-tests/tests/it/init_output.rs,
-  crates/workspace/vlie-sync-core/src/tool.rs]
+  crates/workspace/vlie-sync-core/src/tool.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/tool_execution.rs]
 
 Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user
 explicitly enables `sync.maven.daemon`. An available daemon launcher
@@ -1226,6 +1232,7 @@ Maven version different from the project's wrapper.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-core/src/environment.rs,
+  tests/crates/vlie-project-tests/tests/it/sync_core_api/environment_contract.rs,
   tests/crates/vlie-project-tests/tests/it/private_network.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/private_network.rs]
