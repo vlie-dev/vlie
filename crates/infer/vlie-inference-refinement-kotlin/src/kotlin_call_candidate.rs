@@ -5,20 +5,20 @@
 //! takes the arguments, and whether it is as specific as another one.
 
 use vlie_binary_declarations::KotlinValueParam;
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::ExprId;
+use vlie_item_tree::Modifiers;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::{Candidate, OwnTypeParams};
-use vlie_inference_overload_applicability::solve::{self, Problem};
+use vlie_inference_overload_applicability::call_constraints::{self, Problem};
 use vlie_type_relations::SubtypeChecker;
 
-use vlie_inference_candidate_mapping_kotlin::kotlin_call::ConvertedParameters;
 use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::{
     CandidateMapping, effective_kotlin_parameters, map_candidate_arguments,
 };
+use vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::ConvertedParameters;
 
 /// The declaration and its call-site view in a Kotlin overload set. The
 /// signature retains the chosen result's implicit-return dependency and the
@@ -62,7 +62,7 @@ impl<'db> KotlinCandidate<'db> {
                 let witnesses = call.map_or_else(
                     || witnesses.to_vec(),
                     |call| {
-                        vlie_inference_type_attribution::overload::kotlin_witness_substitution(
+                        vlie_inference_type_attribution::application_diagnostics::kotlin_witness_substitution(
                             ctx, call, own, witnesses,
                         )
                     },
@@ -76,7 +76,11 @@ impl<'db> KotlinCandidate<'db> {
             extension_receiver.is_some_and(|ty| ty.has_error(ctx.db));
         let extension_receiver = extension_receiver.map(|ty| {
             if ty.has_error(ctx.db) {
-                vlie_inference_receiver_lookup::extension::receiver_class(ctx, &signature.name).unwrap_or(ty)
+                vlie_inference_receiver_lookup::extension_declarations::receiver_class(
+                    ctx,
+                    &signature.name,
+                )
+                .unwrap_or(ty)
             } else {
                 ty
             }
@@ -88,9 +92,11 @@ impl<'db> KotlinCandidate<'db> {
             &signature.type_params,
         ) && formal.mentions_type_param_of(ctx.db, own.owner)
         {
-            signature.called_on = Some(vlie_inference_functional::call::capture_extension_receiver(
-                ctx, call, formal, actual,
-            ));
+            signature.called_on = Some(
+                vlie_inference_functional::receiver_call_constraints::capture_extension_receiver(
+                    ctx, call, formal, actual,
+                ),
+            );
         }
         let vararg_index = parameters
             .as_ref()
@@ -166,7 +172,8 @@ impl<'db> KotlinCandidate<'db> {
         {
             return false;
         }
-        let Some((owner, _)) = vlie_inference_context::utils::called_member(ctx, &self.signature.name)
+        let Some((owner, _)) =
+            vlie_inference_context::utils::called_member(ctx, &self.signature.name)
         else {
             return true;
         };
@@ -176,7 +183,11 @@ impl<'db> KotlinCandidate<'db> {
         self.dispatch_receiver.is_none()
             || self.extension_receiver.is_some()
             || self.signature.method_name == vlie_item_tree::CONSTRUCTOR_NAME
-            || !crate::kotlin_call::overrides_java_method(ctx, owner, &self.signature.name)
+            || !crate::kotlin_candidate_members::overrides_java_method(
+                ctx,
+                owner,
+                &self.signature.name,
+            )
     }
 
     fn specificity_params(&self, compare_converted: bool) -> Option<&[Type<'db>]> {
@@ -229,7 +240,7 @@ impl<'db> KotlinCandidate<'db> {
     ) -> bool {
         let db = ctx.db;
         let mut rigid = rustc_hash::FxHashSet::clone(
-            vlie_inference_functional::resolve::rigid_type_param_owners(ctx),
+            vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx),
         );
         if let Some(own) = &self.signature.type_params {
             rigid.insert(own.owner);
@@ -285,7 +296,8 @@ fn platform_primitive_is_less_specific<'db>(
         return false;
     }
     specific.nullability(db) == Nullability::Unknown
-        && vlie_inference_receiver_lookup::kotlin_call::number_or_box(db, specific).is_some()
+        && vlie_inference_receiver_lookup::kotlin_member_signatures::number_or_box(db, specific)
+            .is_some()
 }
 
 /// Compare Kotlin signature types, including declared extension receivers,
@@ -346,8 +358,8 @@ pub fn extension_receiver<'db>(
         signature.name,
         ResolvedName::Local(_) | ResolvedName::Captured { .. }
     ) && let Some(InferTy::Resolved(ty)) = match call {
-        Some(call) => vlie_inference_candidate_mapping_kotlin::call::value_callee_type(ctx, call, &signature.name),
-        None => vlie_inference_candidate_mapping_kotlin::call::declared_value_callee_type(ctx, &signature.name),
+        Some(call) => vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type(ctx, call, &signature.name),
+        None => vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_value_callee_type(ctx, &signature.name),
     } && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
     {
         (*receiver)?
@@ -378,7 +390,9 @@ fn declaration_metadata<'db>(
     let local = owner
         .zip(member_index)
         .filter(|(owner, _)| vlie_hir_queries::is_local_or_anonymous(ctx.db, *owner))
-        .and_then(|(owner, index)| vlie_hir_queries::local_or_anon_member_method(ctx.db, owner, index));
+        .and_then(|(owner, index)| {
+            vlie_hir_queries::local_or_anon_member_method(ctx.db, owner, index)
+        });
     let source = vlie_inference_context::utils::source_function(ctx, name)
         .or_else(|| local.as_ref().map(|function| (ctx.file, function)));
     let modifiers = if let Some((_, function)) = source {
@@ -416,7 +430,11 @@ fn declaration_metadata<'db>(
                 .context_params
                 .iter()
                 .map(|param| {
-                    vlie_inference_context::context::resolve_type_ref_impl(ctx.db, fim, &param.type_ref)
+                    vlie_inference_context::context::resolve_type_ref_impl(
+                        ctx.db,
+                        fim,
+                        &param.type_ref,
+                    )
                 })
                 .collect()
         }

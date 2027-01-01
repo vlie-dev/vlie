@@ -322,7 +322,7 @@ misses and breaks the invariant.
 
 Method search covers the receiver type's own methods and those it
 inherits (JLS 15.12.2.1). `CallMembers`
-(`crates/infer/vlie-inference-invocation-java/src/call.rs`) gates
+(`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`) gates
 `lookup_method_in_type` per declaring class (`contributes`) rather than
 by membership in `members_over_type_closure`'s deduplicated set, because
 the deduplicated set keeps one method per signature and a shallower

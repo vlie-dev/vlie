@@ -83,7 +83,12 @@ pub fn complete_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }) {
         target = target.or_null(ctx.db);
     }
-    crate::call::finalize_nested_kotlin_args_against_params::<Walk>(ctx, &[target], false, &[expr]);
+    crate::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
+        ctx,
+        &[target],
+        false,
+        &[expr],
+    );
     ctx.in_progress
         .expr_tys
         .get(expr)

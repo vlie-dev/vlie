@@ -112,7 +112,7 @@ pub fn contextual_lambda_type<'db>(
     use vlie_type_relations::subtype_checker::integer_literal::is_integer_type;
 
     let exits = ctx.lambda_value_exits.get(&lambda)?;
-    let target = crate::call::callback_return_type(ctx, formal)?;
+    let target = crate::qualified_call_candidates::callback_return_type(ctx, formal)?;
     let TypeKind::Function {
         receiver,
         params,
@@ -134,7 +134,8 @@ pub fn contextual_lambda_type<'db>(
     let mut has_literal = false;
     let mut checker = vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view);
     for &exit in exits.returns.iter().chain(&exits.tails) {
-        let ty = vlie_inference_receiver_lookup::overload::arg_type(ctx, &given_type(ctx, exit));
+        let ty =
+            vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &given_type(ctx, exit));
         has_literal |= matches!(ty.kind(ctx.db), TypeKind::IntegerLiteral(_));
         if !checker.is_subtype(ty, target) {
             return None;
@@ -169,7 +170,7 @@ pub fn finish_contextual_lambda<'db>(
     let Some(adapted) = contextual_lambda_type(ctx, lambda, formal, actual) else {
         return;
     };
-    let Some(target) = crate::call::callback_return_type(ctx, formal) else {
+    let Some(target) = crate::qualified_call_candidates::callback_return_type(ctx, formal) else {
         return;
     };
     let TypeKind::Function { ret, .. } = adapted.kind(ctx.db) else {
@@ -180,7 +181,8 @@ pub fn finish_contextual_lambda<'db>(
         return;
     };
     for exit in exits.returns.into_iter().chain(exits.tails) {
-        let given = vlie_inference_receiver_lookup::overload::arg_type(ctx, &given_type(ctx, exit));
+        let given =
+            vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &given_type(ctx, exit));
         if matches!(given.kind(ctx.db), TypeKind::IntegerLiteral(_)) {
             ctx.in_progress
                 .contextual_integer_types
@@ -222,13 +224,16 @@ pub fn record_contextual_type<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId
     {
         return;
     }
-    let vlie_inference_context::context::Expected::Type(InferTy::Resolved(target)) = ctx.expected() else {
+    let vlie_inference_context::context::Expected::Type(InferTy::Resolved(target)) = ctx.expected()
+    else {
         return;
     };
     let target = target.with_top_nullability(ctx.db, Nullability::NotNull);
-    if !vlie_type_relations::subtype_checker::integer_literal::is_integer_type(ctx.db, target, false)
-        && !vlie_type_relations::subtype_checker::integer_literal::is_integer_type(ctx.db, target, true)
-    {
+    if !vlie_type_relations::subtype_checker::integer_literal::is_integer_type(
+        ctx.db, target, false,
+    ) && !vlie_type_relations::subtype_checker::integer_literal::is_integer_type(
+        ctx.db, target, true,
+    ) {
         return;
     }
     let InferTy::Resolved(given) = given_type(ctx, expr) else {

@@ -43,7 +43,9 @@ impl<'db> InferenceContext<'db> {
     ) -> Option<vlie_item_tree::Modifiers> {
         match owner.origin(self.db) {
             vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. } => {
-                match vlie_hir_queries::local_or_anon_members(self.db, owner)?.get(member_index as usize)? {
+                match vlie_hir_queries::local_or_anon_members(self.db, owner)?
+                    .get(member_index as usize)?
+                {
                     vlie_item_tree::MemberItem::Method(m) => Some(m.modifiers),
                     _ => None,
                 }
@@ -51,7 +53,12 @@ impl<'db> InferenceContext<'db> {
             _ => self
                 .type_decl(owner)
                 .member(self.db, member_index)
-                .filter(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))
+                .filter(|m| {
+                    matches!(
+                        m.kind,
+                        vlie_declaration_types::MemberDeclKind::Method { .. }
+                    )
+                })
                 .map(|m| m.modifiers),
         }
     }
@@ -76,7 +83,7 @@ impl<'db> InferenceContext<'db> {
         loc: &vlie_declaration_types::ItemLoc,
         member_index: u32,
     ) -> FunctionLoc<'db> {
-        vlie_inference_interface::provider::declared_member_function(
+        vlie_inference_interface::body_inference_hooks::declared_member_function(
             self.db,
             self.view,
             file,
@@ -95,18 +102,23 @@ impl<'db> InferenceContext<'db> {
         file: vlie_salsa::SourceFile,
         callee: FunctionLoc<'db>,
     ) -> Option<vlie_type_model::Type<'db>> {
-        let ty = vlie_inference_interface::provider::fn_inferred_return_type(self.db, callee)?;
-        Some(vlie_inference_interface::provider::as_viewed(
+        let ty = vlie_inference_interface::body_inference_hooks::fn_inferred_return_type(
+            self.db, callee,
+        )?;
+        Some(vlie_inference_interface::body_inference_hooks::as_viewed(
             self.db, self.view, file, ty,
         ))
     }
 
     /// The omitted return type of the Kotlin function `callee`, as
-    /// [`vlie_inference_interface::provider::fn_inferred_return_type`] infers it, recorded as read by this
+    /// [`vlie_inference_interface::body_inference_hooks::fn_inferred_return_type`] infers it, recorded as read by this
     /// body.
-    pub fn implicit_return_type(&self, callee: FunctionLoc<'db>) -> Option<vlie_type_model::Type<'db>> {
+    pub fn implicit_return_type(
+        &self,
+        callee: FunctionLoc<'db>,
+    ) -> Option<vlie_type_model::Type<'db>> {
         self.record_implicit_return(callee);
-        vlie_inference_interface::provider::fn_inferred_return_type(self.db, callee)
+        vlie_inference_interface::body_inference_hooks::fn_inferred_return_type(self.db, callee)
     }
 
     /// Record that this body's types use the omitted return type of the
@@ -209,7 +221,8 @@ impl<'db> InferenceContext<'db> {
                 // the target and so is the expression it wraps.
                 let mut chain = vec![target];
                 let mut current = target;
-                while let vlie_hir_queries::Expr::Annotated { expr, .. } = &bwsm.body.exprs[current] {
+                while let vlie_hir_queries::Expr::Annotated { expr, .. } = &bwsm.body.exprs[current]
+                {
                     chain.push(*expr);
                     current = *expr;
                 }
@@ -533,9 +546,13 @@ impl<'db> InferenceContext<'db> {
             return environment.result.clone();
         }
         match self.stage {
-            InferenceStage::Types => vlie_inference_interface::provider::inference_cyclic(self.db, owner),
+            InferenceStage::Types => {
+                vlie_inference_interface::body_inference_hooks::inference_cyclic(self.db, owner)
+            }
             InferenceStage::Complete | InferenceStage::Validate => {
-                vlie_inference_interface::provider::completed_lexical_ancestor(self.db, owner)
+                vlie_inference_interface::body_inference_hooks::completed_lexical_ancestor(
+                    self.db, owner,
+                )
             }
         }
     }

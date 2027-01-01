@@ -13,7 +13,9 @@ use crate::refinements_conditions::{equality_non_null_subject, null_comparison_s
 use crate::refinements_facts::non_null_facts;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::refinements::{collect_assigned_targets, common_facts};
-use vlie_inference_refinements::{NarrowTarget, Narrowing, NarrowingVec, excludes_null, place_read};
+use vlie_inference_refinements::{
+    NarrowTarget, Narrowing, NarrowingVec, excludes_null, place_read,
+};
 
 /// What one entry's conditions, or one of them, tell.
 #[derive(Default)]
@@ -112,7 +114,9 @@ pub fn of_entry<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         let mut operands = Vec::new();
         vlie_hir_queries::each_pat_expr(&ctx.bwsm.body, pat, |expr| operands.push(expr));
         for operand in operands {
-            vlie_inference_receiver_lookup::flow::settle_unstable_comparison_operand(ctx, operand);
+            vlie_inference_receiver_lookup::operand_types::settle_unstable_comparison_operand(
+                ctx, operand,
+            );
         }
     }
     let ctx = &*ctx;
@@ -187,7 +191,10 @@ fn of_boolean<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> EntryFacts<'db> {
     match &ctx.bwsm.body.pats[condition] {
         Pat::Literal(condition) => {
-            let (matched, failed) = vlie_inference_type_attribution::flow::narrowings_of::<Walk>(ctx, *condition);
+            let (matched, failed) =
+                vlie_inference_type_attribution::operand_attribution::narrowings_of::<Walk>(
+                    ctx, *condition,
+                );
             EntryFacts { matched, failed }
         }
         _ => EntryFacts::default(),
@@ -260,7 +267,10 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 && let Expr::Literal(literal) = &ctx.bwsm.body.exprs[*value]
                 && let LiteralKind::Bool(expected) = literal.kind
             {
-                let (pos, neg) = vlie_inference_type_attribution::flow::narrowings_of::<Walk>(ctx, subject);
+                let (pos, neg) =
+                    vlie_inference_type_attribution::operand_attribution::narrowings_of::<Walk>(
+                        ctx, subject,
+                    );
                 let (matched_facts, failed_facts) = if expected { (pos, neg) } else { (neg, pos) };
                 facts.matched.extend(matched_facts);
                 if crate::refinements_facts::is_non_null_bool(ctx, subject) {
@@ -281,10 +291,9 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         all.value.matched.extend(contract.on_null.iter().cloned());
                     }
                     if let Some(value_target) =
-                        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<Walk>(
-                            ctx,
-                            place_read(&ctx.bwsm.body, *value),
-                        )
+                        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<
+                            Walk,
+                        >(ctx, place_read(&ctx.bwsm.body, *value))
                     {
                         if let Some(imp) = ctx.refinements.implications_for(&value_target) {
                             all.value.matched.extend(imp.on_null.iter().cloned());
@@ -321,7 +330,7 @@ fn of_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 .type_ref_resolutions
                 .get(&vlie_hir_queries::TypeRefSource::Pattern { pat });
             let written = recorded.copied().unwrap_or_else(|| {
-                vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+                vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                     ctx,
                     type_ref,
                     ctx.pat_position(pat),

@@ -14,8 +14,8 @@
 //! `DeprecatedTypeUseCheck`'s concern.
 
 use smol_str::SmolStr;
-use vlie_core::Language;
 use vlie_binary_declarations::Deprecation;
+use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_name_resolution::ResolvedName;
@@ -258,7 +258,8 @@ fn report_unreadable<'db>(ctx: &mut InferenceContext<'db>, uses: &[(ExprId<'db>,
             Used::Type(tid) | Used::Constructor(tid, _) => *tid,
             Used::Member(..) => continue,
         };
-        let Some(reason) = vlie_declaration_index::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db))
+        let Some(reason) =
+            vlie_declaration_index::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db))
         else {
             continue;
         };
@@ -457,7 +458,9 @@ fn report_preview_api<'db>(
         ),
     };
     let kind = match preview {
-        vlie_binary_declarations::PreviewApi::Preview if disabled => DiagnosticKind::PreviewApiDisabled,
+        vlie_binary_declarations::PreviewApi::Preview if disabled => {
+            DiagnosticKind::PreviewApiDisabled
+        }
         vlie_binary_declarations::PreviewApi::Reflective if reflective_on => {
             DiagnosticKind::PreviewApiReflectiveUse
         }
@@ -537,7 +540,7 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
                 .method_ref(&id)
                 .is_some_and(|site| site.class_type_qualifier);
             if !has_cst_class_type {
-                let resolved = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+                let resolved = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                     ctx,
                     tr,
                     ctx.expr_position(id),
@@ -703,7 +706,11 @@ fn same_outermost_class(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
         return false;
     };
     let tree = ctx.declarations(sf);
-    let outermost = vlie_declaration_index::compute_fqn(file, tree, &vlie_declaration_types::ItemLoc::top_level(loc.top_level));
+    let outermost = vlie_declaration_index::compute_fqn(
+        file,
+        tree,
+        &vlie_declaration_types::ItemLoc::top_level(loc.top_level),
+    );
     let fqn = owner.fqn(ctx.db);
     fqn.package == outermost.package
         && fqn
@@ -731,7 +738,9 @@ fn use_site_deprecated(ctx: &InferenceContext<'_>) -> bool {
         if let Some(member) = vlie_hir_queries::inner_member_item(ctx.db, func) {
             let deprecated = match &member {
                 vlie_item_tree::MemberItem::Method(m) => has_deprecated_annotation(&m.annotations),
-                vlie_item_tree::MemberItem::Constructor(c) => has_deprecated_annotation(&c.annotations),
+                vlie_item_tree::MemberItem::Constructor(c) => {
+                    has_deprecated_annotation(&c.annotations)
+                }
                 _ => false,
             };
             if deprecated {

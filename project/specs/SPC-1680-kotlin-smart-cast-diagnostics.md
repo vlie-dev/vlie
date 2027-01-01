@@ -148,7 +148,7 @@ lint category, and `Counterpart::Kotlinc` in
 - `resolve::member_callee_cast`
   (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`) and
   `invoke::invoke_member_callee`
-  (`crates/infer/vlie-inference-refinement-kotlin/src/invoke.rs`) check a member
+  (`crates/infer/vlie-inference-refinement-kotlin/src/property_invoke_candidates.rs`) check a member
   property called as a value, bare (`f()`), through `this` (`this.f()`),
   or through a qualified receiver (`c.f()`). A stable one is called at
   its narrowed type. An unstable one holds a deferred `CalleeCast`

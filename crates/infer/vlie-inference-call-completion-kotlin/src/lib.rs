@@ -6,32 +6,30 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-/// Module `bare_call`.
-pub mod bare_call;
+/// Bare call applicability.
+pub mod bare_call_applicability;
 /// Module `branch_join`.
 pub mod branch_join;
-/// Module `call`.
-pub mod call;
-/// Module `convention`.
-pub mod convention;
-/// Module `delegate`.
-pub mod delegate;
-/// Module `extension`.
-pub mod extension;
 /// Least upper bound of inferred branch types.
 pub mod branch_type_join;
-/// Module `func`.
-pub mod func;
-/// Module `implicit_it`.
-pub mod implicit_it;
-/// Module `invoke`.
-pub mod invoke;
-/// Module `java_call`.
-pub mod java_call;
+/// Call result completion.
+pub mod call_result_completion;
+/// Delegate operator selection.
+pub mod delegate_operator_selection;
+/// Extension applicability.
+pub mod extension_applicability;
+/// Function value dispatch.
+pub mod function_value_dispatch;
+/// Implicit parameter candidates.
+pub mod implicit_parameter_candidates;
+/// Invocation and lambda attribution.
+pub mod invocation_and_lambda_attribution;
+/// Invoke modifier checks.
+pub mod invoke_modifier_checks;
+/// Java invocation completion.
+pub mod java_invocation_completion;
 /// Module `java_nullability_sam`.
 pub mod java_nullability_sam;
-/// Module `kotlin_call`.
-pub mod kotlin_call;
 /// Module `kotlin_call_applicability`.
 pub mod kotlin_call_applicability;
 /// Module `kotlin_call_callee`.
@@ -42,5 +40,7 @@ pub mod kotlin_call_diagnostics;
 pub mod kotlin_call_postponed;
 /// Module `kotlin_call_selection`.
 pub mod kotlin_call_selection;
+/// Kotlin receiver completion.
+pub mod kotlin_receiver_completion;
 /// Module `unstable_smartcast`.
 pub mod unstable_smartcast;

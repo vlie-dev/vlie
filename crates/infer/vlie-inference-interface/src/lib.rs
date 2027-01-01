@@ -4,6 +4,6 @@
 //! Shared inference query interface and work accounting.
 
 /// Link-time cold-path callbacks into body inference.
-pub mod provider;
+pub mod body_inference_hooks;
 /// Counters recording inference and type-system activity.
 pub mod counters;

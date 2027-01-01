@@ -9,12 +9,14 @@
 //! in `ctx.call_contract_narrowings`).
 
 use smol_str::SmolStr;
-use vlie_core::FileId;
-use vlie_declaration_types::{ContractCond, ContractEffect, ContractParam, ContractReturn, ItemLoc, MemberDeclKind};
-use vlie_item_tree::{Item, TypeRef, map_kotlin_call_args};
 use vlie_binary_declarations::KotlinValueParam;
+use vlie_core::FileId;
+use vlie_declaration_types::{
+    ContractCond, ContractEffect, ContractParam, ContractReturn, ItemLoc, MemberDeclKind,
+};
 use vlie_hir_queries::{Expr, ExprId};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_item_tree::{Item, TypeRef, map_kotlin_call_args};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -59,7 +61,7 @@ pub fn apply_return_contracts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let Some(kt_params) = contract_source_value_params(ctx, &source) else {
         return;
     };
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(ctx, expr_id);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, expr_id);
     let Some(arg_to_param) =
         map_kotlin_call_args(&kt_params, args.len(), &arg_names, last_argument)
     else {
@@ -327,14 +329,19 @@ fn eval_contract_cond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 };
                 let is_type = holds ^ *negated;
                 if let Some(arg_expr) = arg_expr {
-                    let ty =
-                        vlie_inference_functional::bare_type::complete(ctx, &ctx.expr_ty(arg_expr), ty);
+                    let ty = vlie_inference_functional::bare_type::complete(
+                        ctx,
+                        &ctx.expr_ty(arg_expr),
+                        ty,
+                    );
                     if is_type {
                         out.extend(crate::refinements_facts::type_facts::<Walk>(
                             ctx, arg_expr, ty,
                         ));
                     } else if let Some(target) =
-                        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<Walk>(
+                        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<
+                            Walk,
+                        >(
                             ctx,
                             crate::refinements_facts::place_read(&ctx.bwsm.body, arg_expr),
                         )
@@ -361,7 +368,10 @@ fn eval_contract_cond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 let Some(arg_expr) = param_expr(*param, receiver, param_to_arg) else {
                     continue;
                 };
-                let (pos, neg) = vlie_inference_type_attribution::flow::narrowings_of::<Walk>(ctx, arg_expr);
+                let (pos, neg) =
+                    vlie_inference_type_attribution::operand_attribution::narrowings_of::<Walk>(
+                        ctx, arg_expr,
+                    );
                 out.extend(if holds { pos } else { neg });
             }
         }
@@ -415,16 +425,17 @@ fn implicit_receiver_target<'db>(
     source: &ContractSource<'db>,
 ) -> Option<(NarrowTarget<'db>, Type<'db>)> {
     let resolved = contract_source_name(ctx, expr_id, source);
-    let recv_ty = vlie_inference_candidate_mapping_kotlin::bare_call::implicit_receiver_of(ctx, expr_id, &resolved)
+    let recv_ty = vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::implicit_receiver_of(ctx, expr_id, &resolved)
         .or_else(|| {
             ctx.in_progress
                 .dispatch_receiver_types
                 .get(&expr_id)
                 .copied()
         })?;
-    let recv = vlie_inference_invocation_java::receivers_tower::lexical_receivers(ctx, expr_id)
-        .into_iter()
-        .find(|r| r.ty == recv_ty)?;
+    let recv =
+        vlie_inference_receiver_lookup::lexical_receiver_tower::lexical_receivers(ctx, expr_id)
+            .into_iter()
+            .find(|r| r.ty == recv_ty)?;
     let target = ctx
         .refinements
         .representative(&NarrowTarget::Receiver(recv.id));
@@ -447,12 +458,14 @@ fn substitute_class_and_check_leaks<'db>(
             ty = substitute_owner_type_params(ctx.db, class, ty, &owner_args, None);
         }
         if ty.has_type_param(ctx.db) {
-            ty = vlie_inference_functional::resolve::EnclosingTypes::of(ctx, class, recv_ty)
-                .substitute(ctx.db, ty);
+            ty = vlie_inference_functional::body_scope_type_lookup::EnclosingTypes::of(
+                ctx, class, recv_ty,
+            )
+            .substitute(ctx.db, ty);
         }
     }
     if ty.has_type_param(ctx.db) {
-        let rigid = vlie_inference_functional::resolve::rigid_type_param_owners(ctx);
+        let rigid = vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx);
         if std::iter::successors(Some(class), |owner| {
             vlie_declaration_index::enclosing_class_type_id_in(ctx.db, ctx.view, *owner)
         })
@@ -509,8 +522,12 @@ fn resolve_contract_type<'db>(
                     member_index,
                     target_type,
                 )?;
-                let method_owner =
-                    vlie_hir_queries::method_type_param_owner(ctx.db, ctx.file, owner, member_index);
+                let method_owner = vlie_hir_queries::method_type_param_owner(
+                    ctx.db,
+                    ctx.file,
+                    owner,
+                    member_index,
+                );
                 (ty, method_owner, Some(owner))
             }
         }
@@ -525,7 +542,7 @@ fn resolve_contract_type<'db>(
         && !explicit_type_args.is_empty()
         && let Some(method_owner) = method_tp_owner
     {
-        let explicit = vlie_inference_invocation_java::overload::explicit_type_arg_types(
+        let explicit = vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types(
             ctx,
             explicit_type_args,
             ctx.expr_position(expr_id),
@@ -562,8 +579,11 @@ fn resolve_getter_contract_type<'db>(
     target_type: &TypeRef,
 ) -> Option<Type<'db>> {
     let decl = ctx.type_decl(owner);
-    let source =
-        vlie_inference_overload_applicability::extension_property::source_property(ctx, owner, member_index);
+    let source = vlie_inference_overload_applicability::source_extension_property::source_property(
+        ctx,
+        owner,
+        member_index,
+    );
     let (own, params, imports) = if let Some((file, loc, index, property)) = source {
         let own = (!property.type_params.is_empty()).then(|| {
             vlie_declaration_index::source_method_type_param_owner(
@@ -648,8 +668,12 @@ fn resolve_getter_contract_type<'db>(
             owner,
             member_index,
         };
-        let candidate = vlie_inference_context::state::Candidate::extension_property(ctx, &name, dispatch)?;
-        let solved = vlie_inference_overload_applicability::delegate::receiver_solution(ctx, &candidate, receiver)?;
+        let candidate =
+            vlie_inference_context::state::Candidate::extension_property(ctx, &name, dispatch)?;
+        let solved =
+            vlie_inference_overload_applicability::delegate_receiver_solving::receiver_solution(
+                ctx, &candidate, receiver,
+            )?;
         ty = substitute_owner_type_params(ctx.db, own, ty, &solved, None);
     }
     let receiver = dispatch.unwrap_or(receiver);
@@ -713,7 +737,8 @@ fn call_receiver_type<'db>(
             .copied()
             .filter(|t| !t.has_error(ctx.db))
             .or_else(|| {
-                vlie_inference_invocation_java::receivers::kotlin_this(ctx, expr_id, None).map(|(_, ty)| ty)
+                vlie_inference_receiver_lookup::receiver_scope::kotlin_this(ctx, expr_id, None)
+                    .map(|(_, ty)| ty)
             })
     }
 }

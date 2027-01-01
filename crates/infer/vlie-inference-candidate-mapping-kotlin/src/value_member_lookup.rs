@@ -14,17 +14,17 @@ use vlie_inference_context::context::InferenceContext;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
 use vlie_declaration_types::FieldScope;
-use vlie_inference_invocation_java::resolve::capture_receiver;
-use vlie_inference_invocation_java::resolve::field_type_through_receiver;
-use vlie_inference_invocation_java::resolve::inherited_field_accessible;
-use vlie_inference_invocation_java::resolve::kotlin_member_hidden;
-use vlie_inference_invocation_java::resolve::path_candidates;
-use vlie_inference_invocation_java::resolve::project_wildcard_args;
-use vlie_inference_invocation_java::resolve::substitute_receiver_args;
-use vlie_inference_invocation_java::resolve::type_args_as_solved;
-use vlie_inference_functional::resolve::is_kotlin_property;
-use vlie_inference_functional::resolve::resolve_member_type_ref;
-use vlie_inference_functional::resolve::value_candidate;
+use vlie_inference_functional::body_scope_type_lookup::is_kotlin_property;
+use vlie_inference_functional::body_scope_type_lookup::resolve_member_type_ref;
+use vlie_inference_functional::body_scope_type_lookup::value_candidate;
+use vlie_inference_invocation_java::member_access_and_type_resolution::capture_receiver;
+use vlie_inference_invocation_java::member_access_and_type_resolution::field_type_through_receiver;
+use vlie_inference_invocation_java::member_access_and_type_resolution::inherited_field_accessible;
+use vlie_inference_invocation_java::member_access_and_type_resolution::kotlin_member_hidden;
+use vlie_inference_invocation_java::member_access_and_type_resolution::path_candidates;
+use vlie_inference_invocation_java::member_access_and_type_resolution::project_wildcard_args;
+use vlie_inference_invocation_java::member_access_and_type_resolution::substitute_receiver_args;
+use vlie_inference_invocation_java::member_access_and_type_resolution::type_args_as_solved;
 use vlie_inference_overload_applicability::member_type_lookup::member_type_from_index;
 use vlie_inference_type_attribution::member_type_projection::InheritedField;
 use vlie_inference_type_attribution::member_type_projection::SelectedField;
@@ -146,8 +146,8 @@ pub fn lookup_field_in_type<'db>(
     field_name: &str,
     scope: FieldScope,
 ) -> Option<(Type<'db>, u32)> {
-    use vlie_item_tree::MemberItem;
     use vlie_declaration_index::class_item_for_fqn;
+    use vlie_item_tree::MemberItem;
 
     let file_id = match tid.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
@@ -164,8 +164,10 @@ pub fn lookup_field_in_type<'db>(
             let ty = match member {
                 MemberItem::Field(f) => resolve_body_class_signature_type(ctx, tid, &f.type_ref),
                 MemberItem::Property(p) => {
-                    vlie_inference_invocation_java::property::body_class_property_type(ctx, tid, p)
-                        .unwrap_or_else(|| Type::new_error(ctx.db))
+                    vlie_inference_invocation_java::property_cycles::body_class_property_type(
+                        ctx, tid, p,
+                    )
+                    .unwrap_or_else(|| Type::new_error(ctx.db))
                 }
                 _ => return None,
             };
@@ -237,7 +239,12 @@ pub fn lookup_field_in_type<'db>(
             {
                 (
                     &p.name,
-                    vlie_inference_invocation_java::property::read_type_ref(ctx, Some(tid), file_id, p),
+                    vlie_inference_invocation_java::property_cycles::read_type_ref(
+                        ctx,
+                        Some(tid),
+                        file_id,
+                        p,
+                    ),
                 )
             }
             MemberItem::EnumConstant(ec) if scope != FieldScope::InstanceOnly => {
@@ -269,8 +276,10 @@ pub fn lookup_field_in_type<'db>(
             let resolved_ty = match ty {
                 Some(tr) => {
                     let resolved =
-                        vlie_inference_receiver_lookup::property::omitted_member_type(ctx, tid, idx as u32, tr)
-                            .unwrap_or_else(|| resolve_member_type_ref(ctx, tid, &owner_fim, tr));
+                        vlie_inference_receiver_lookup::property_declarations::omitted_member_type(
+                            ctx, tid, idx as u32, tr,
+                        )
+                        .unwrap_or_else(|| resolve_member_type_ref(ctx, tid, &owner_fim, tr));
                     if matches!(member, MemberItem::Field(_)) {
                         vlie_type_nullability_java::enhance_java_field_type(
                             ctx.nullability_scope(),
@@ -290,7 +299,7 @@ pub fn lookup_field_in_type<'db>(
                         _ => None,
                     })
                     .and_then(|(loc, p)| {
-                        vlie_inference_functional::property::inferred_property_type(
+                        vlie_inference_functional::property_type_inference::inferred_property_type(
                             ctx, sf, &loc, idx as u32, p,
                         )
                     })
@@ -306,8 +315,11 @@ pub fn lookup_field_in_type<'db>(
             .type_decl(tid)
             .member(ctx.db, vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX)
             .is_some()
-        && let InferTy::Resolved(ty) =
-            member_type_from_index(ctx, tid, vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX)
+        && let InferTy::Resolved(ty) = member_type_from_index(
+            ctx,
+            tid,
+            vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX,
+        )
     {
         return Some((ty, vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX));
     }
@@ -484,7 +496,9 @@ pub fn select_field_for_use<'db>(
             if !is_kotlin_property(ctx, part, index) {
                 saw_field = true;
             }
-            if vlie_name_resolution::is_kotlin_member_available(ctx.db, part, index, ctx.file, use_site) {
+            if vlie_name_resolution::is_kotlin_member_available(
+                ctx.db, part, index, ctx.file, use_site,
+            ) {
                 hidden_fallback.get_or_insert_with(|| selected(part, receiver_t, ty, index, true));
             }
         }
@@ -505,7 +519,7 @@ pub fn select_field_for_use<'db>(
     let ordered = if is_java {
         supers.to_vec()
     } else {
-        vlie_inference_receiver_lookup::call::overriders_first(ctx, &supers, &|class| {
+        vlie_inference_receiver_lookup::call_site::overriders_first(ctx, &supers, &|class| {
             declares_value_named(ctx, class, name)
         })
     };
@@ -519,7 +533,12 @@ pub fn select_field_for_use<'db>(
         let Some((ty, index)) = lookup_field_in_type(ctx, *owner, name, scope) else {
             continue;
         };
-        if vlie_inference_type_attribution::call::replaced_by_delegation(ctx, *base, &ordered, (*owner, index)) {
+        if vlie_inference_type_attribution::invocation_types::replaced_by_delegation(
+            ctx,
+            *base,
+            &ordered,
+            (*owner, index),
+        ) {
             continue;
         }
         let is_property = !is_java && is_kotlin_property(ctx, *owner, index);
@@ -539,7 +558,9 @@ pub fn select_field_for_use<'db>(
         if !is_property {
             saw_field = true;
         }
-        if vlie_name_resolution::is_kotlin_member_available(ctx.db, *owner, index, ctx.file, use_site) {
+        if vlie_name_resolution::is_kotlin_member_available(
+            ctx.db, *owner, index, ctx.file, use_site,
+        ) {
             hidden_fallback.get_or_insert_with(|| selected(*owner, super_ty, ty, index, true));
         }
     }
@@ -577,8 +598,9 @@ pub fn select_field_on_receiver_for_use<'db>(
 ) -> Option<SelectedField<'db>> {
     let mut hidden_fallback = None;
     let mut selected: Option<SelectedField<'db>> = None;
-    for site in vlie_inference_functional::receivers::member_classes(ctx, receiver_t) {
-        let site_scope = vlie_inference_receiver_lookup::receiver_scope::narrow_field_scope(ctx, site, scope);
+    for site in vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver_t) {
+        let site_scope =
+            vlie_inference_receiver_lookup::receiver_scope::narrow_field_scope(ctx, site, scope);
         let Some(field) = select_field_for_use(ctx, site, name, site_scope, use_site) else {
             continue;
         };
@@ -632,7 +654,7 @@ pub fn unresolved_read<'db>(
     );
     let mut kind = vlie_diagnostics::DiagnosticKind::KUnresolvedReference;
     for function in &functions {
-        kind = crate::call::unfit_extension(ctx, expr_id, function)?;
+        kind = crate::candidate_preparation::unfit_extension(ctx, expr_id, function)?;
     }
     Some(kind)
 }

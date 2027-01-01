@@ -22,7 +22,12 @@ fn db() -> TestDb {
 }
 
 fn first_function(db: &dyn Db, file: vlie_salsa::SourceFile) -> vlie_hir_queries::FunctionLoc<'_> {
-    vlie_hir_queries::FunctionLoc::of_member(db, file.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0)
+    vlie_hir_queries::FunctionLoc::of_member(
+        db,
+        file.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    )
 }
 
 fn make_binding_id<'db>() -> BindingId<'db> {
@@ -96,9 +101,10 @@ fn type_tests_record_both_polarities() {
         let imports = vlie_name_resolution::import_map::file_import_map(db, file);
         let ty = nullable_object(db);
         let ctx = InferenceContext::new(db, func, hir, imports);
-        let (yes, no) = vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
-            vlie_inference_bodies::drive::WorklistWalk,
-        >(&ctx, ctx.bwsm.body.body_expr.unwrap(), |_| Some(ty));
+        let (yes, no) =
+            vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
+                vlie_inference_bodies::worklist_walk::WorklistWalk,
+            >(&ctx, ctx.bwsm.body.body_expr.unwrap(), |_| Some(ty));
         let (included, excluded) = if negated { (no, yes) } else { (yes, no) };
         let x = NarrowTarget::Local(make_binding_id());
         assert_eq!(included, [(x.clone(), Narrowing::IsType(ty))], "{source}");
@@ -158,7 +164,8 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
     assert!(!b_inner.is_within(&root_a));
 
     // Clearing `a.inner` clears `a.inner` and `a.inner.text`, leaving `a.other` and `b.inner`.
-    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> =
+        InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
     map.narrow_target(&a_inner, Narrowing::NotNull);
     map.narrow_target(&a_inner_text, Narrowing::NotNull);
     map.narrow_target(&a_other, Narrowing::NotNull);
@@ -177,7 +184,9 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
     // Root remapping preserves segments without recursion.
     let remapped = a_inner_text
         .map_root(|root| match root {
-            vlie_hir_queries::NarrowRoot::Local(id) if *id == a => Some(vlie_hir_queries::NarrowRoot::Local(b)),
+            vlie_hir_queries::NarrowRoot::Local(id) if *id == a => {
+                Some(vlie_hir_queries::NarrowRoot::Local(b))
+            }
             _ => None,
         })
         .expect("root remapped");
@@ -198,7 +207,8 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
 #[test]
 fn narrow_and_clear() {
     let db = db();
-    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> =
+        InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
     let b = make_binding_id();
     let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
     map.narrow_target(&NarrowTarget::Local(b), Narrowing::IsType(ty));
@@ -212,7 +222,8 @@ fn narrow_and_clear() {
 #[test]
 fn not_null_narrowing_strips_nullable() {
     let db = db();
-    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> =
+        InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
     let b = make_binding_id();
     map.narrow_target(&NarrowTarget::Local(b), Narrowing::NotNull);
     let nullable = nullable_object(db.db());
@@ -457,7 +468,8 @@ fn type_excludes_null_checks_compound_types_and_bounds() {
 #[test]
 fn save_restore_top() {
     let db = db();
-    let mut map: InferenceFlow<'_> = InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
+    let mut map: InferenceFlow<'_> =
+        InferenceFlow::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
     let b = make_binding_id();
     map.defer_continuation();
     map.narrow_target(&NarrowTarget::Local(b), Narrowing::NotNull);
@@ -804,8 +816,10 @@ fn variable_implications_loop_entry_clears_written_targets_across_layers() {
 
     // Clear loop-mutated target x at loop entry, enter loop, record a break
     // exit where an additional implication is added, and join at loop exit.
-    let loop_id: vlie_hir_queries::ExprId<'_> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0));
-    let break_id: vlie_hir_queries::ExprId<'_> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(1));
+    let loop_id: vlie_hir_queries::ExprId<'_> =
+        la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0));
+    let break_id: vlie_hir_queries::ExprId<'_> =
+        la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(1));
     let break_only = binding_id(4);
     let empty_transparent: FxHashSet<vlie_hir_queries::ExprId<'_>> = FxHashSet::default();
 
@@ -1080,8 +1094,12 @@ fn typealias_nullable_nothing_comparison_narrows_subject() {
     ));
     assert!(!vlie_inference_refinements::is_null_only_type(db, nothing));
 
-    let func =
-        vlie_hir_queries::FunctionLoc::of_member(db, file.file_id(db), vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let func = vlie_hir_queries::FunctionLoc::of_member(
+        db,
+        file.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let hir = vlie_hir_queries::function_body(db, func);
     let mut ctx = InferenceContext::new(db, func, hir, imports);
     let body_expr = ctx.bwsm.body.body_expr.expect("body expr");
@@ -1091,9 +1109,10 @@ fn typealias_nullable_nothing_comparison_narrows_subject() {
     ctx.in_progress
         .record_expr(rhs, InferTy::Resolved(alias_nullable_nothing));
 
-    let (positive, negative) = vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
-        vlie_inference_bodies::drive::WorklistWalk,
-    >(&ctx, body_expr, |_| None);
+    let (positive, negative) =
+        vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
+            vlie_inference_bodies::worklist_walk::WorklistWalk,
+        >(&ctx, body_expr, |_| None);
     let x = NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0)));
     assert!(positive.contains(&(x.clone(), Narrowing::NotNull)));
     assert!(negative.contains(&(x, Narrowing::Null)));
@@ -1136,7 +1155,7 @@ fn true_or_rhs_does_not_leak_rhs_negative_narrowings() {
         let body_expr = ctx.bwsm.body.body_expr.expect("body expr");
         let (positive, negative) =
             vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
-                vlie_inference_bodies::drive::WorklistWalk,
+                vlie_inference_bodies::worklist_walk::WorklistWalk,
             >(&ctx, body_expr, |e| kotlin_string(&ctx, e));
         assert!(
             positive.is_empty(),

@@ -299,7 +299,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 ### K10003 NoInformationForTypeParameter
 
 - Trigger: `resolve_generic_method`
-  (`crates/infer/vlie-inference-invocation-java/src/call.rs`) finds a type
+  (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`) finds a type
   parameter with `sol.informed[i] == false` (no information from call
   arguments or the expected return type) and no expected-type frame
   (`ctx.current_expected.is_none`). When a nested call completes in
@@ -326,7 +326,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   check `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`);
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`);
   deferred diagnostics emit in expression-ID order from
   `InferenceContext::fixup` (`crates/infer/vlie-inference-context/src/lib.rs`)
   after recording partial nested instantiations. FIR
@@ -338,7 +338,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   `sol.inconsistent == true` with `sol.violates_declared_bound == false`
   (conflicting constraints from the call's arguments or target, or an
   occurs-check failure), and `report_inference_failure`
-  (`crates/infer/vlie-inference-invocation-java/src/call.rs`) emits `K10004` at
+  (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`) emits `K10004` at
   the call range, which for a safe call holds its receiver. Skipped when
   an argument that is not joined into the enclosing solve is itself a
   generic call without written type arguments, as `list("a")` in
@@ -354,7 +354,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   (REQ-6054)
 - Message:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`,
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`,
   solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs` and
   `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`); FIR
   `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
@@ -378,7 +378,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   satisfy the bound (SPC-0530, SPC-0570).
 - Message:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`,
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`,
   solved in `crates/infer/vlie-inference-type-attribution/src/lib.rs`,
   `crates/infer/vlie-inference-constraints-kotlin/src/lib.rs`,
   `crates/infer/vlie-inference-constraints-kotlin/src/bounds_check.rs`, and

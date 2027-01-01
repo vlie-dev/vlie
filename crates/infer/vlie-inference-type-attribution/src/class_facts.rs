@@ -19,7 +19,7 @@ use vlie_type_model::{InferTy, InferVarFlavour, InferVarId, Type, TypeKind};
 
 use vlie_inference_context::context::{InferenceContext, LivePclaFrame};
 
-use vlie_inference_context::drive::Step;
+use vlie_inference_context::expression_walk::Step;
 
 /// Record the facts that hold where the body declares `class`, and what `it`
 /// names there.
@@ -39,7 +39,8 @@ pub fn record<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         };
         // A reassignable receiver cannot preserve a fact about one of
         // its properties, even if its own type stays the same.
-        matches!(target, NarrowTarget::Local(_)) || !crate::member_type_projection::closure_reassigns(ctx, local)
+        matches!(target, NarrowTarget::Local(_))
+            || !crate::member_type_projection::closure_reassigns(ctx, local)
     });
     if aliases.is_empty() {
         ctx.class_aliases.remove(&class);
@@ -96,7 +97,9 @@ fn attribute_postponed_members<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     class: InnerClass,
 ) {
     const MAX_LIVE_PCLA_DEPTH: usize = 32;
-    if vlie_inference_context::utils::is_java(ctx) || ctx.live_pcla_ancestors.len() >= MAX_LIVE_PCLA_DEPTH {
+    if vlie_inference_context::utils::is_java(ctx)
+        || ctx.live_pcla_ancestors.len() >= MAX_LIVE_PCLA_DEPTH
+    {
         return;
     }
     if ctx.live_pcla_ancestors.is_empty() && !has_open_pcla_vars(ctx, class) {
@@ -357,7 +360,8 @@ pub fn assume<'db>(ctx: &mut InferenceContext<'db>) {
         }
         let declaring = ctx.enclosing_inference(site.owner);
         ctx.enclosing_has_captures |= declaring.has_capture_candidates();
-        if ctx.stage != vlie_inference_context::InferenceStage::Types && declaring.has_capture_candidates()
+        if ctx.stage != vlie_inference_context::InferenceStage::Types
+            && declaring.has_capture_candidates()
         {
             let captures = if let Some(environment) = ctx.enclosing_overrides.get(&site.owner) {
                 environment.captures.clone()
@@ -478,7 +482,7 @@ pub fn schedule_statements<'db>(
         while let Some((_, class)) = classes.pop_if(|(before, _)| *before > index) {
             stack.push(Step::DeclareClass(class));
         }
-        vlie_inference_context::drive::sched_stmt(stack, stmt);
+        vlie_inference_context::expression_walk::sched_stmt(stack, stmt);
     }
     for (_, class) in classes.into_iter().rev() {
         stack.push(Step::DeclareClass(class));

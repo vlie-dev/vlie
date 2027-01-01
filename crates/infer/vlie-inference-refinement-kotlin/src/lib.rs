@@ -6,49 +6,49 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-/// Module `assign_plugin`.
-pub mod assign_plugin;
-/// Module `bare_call`.
-pub mod bare_call;
-/// Module `call`.
-pub mod call;
+/// Assignment plugin receiver fit.
+pub mod assignment_plugin_receiver_fit;
+/// Bare candidate mapping.
+pub mod bare_candidate_mapping;
 /// Module `contract_returns`.
 pub mod contract_returns;
 /// Module `equality`.
 pub mod equality;
-/// Module `extension`.
-pub mod extension;
-/// Module `extension_property`.
-pub mod extension_property;
-/// Kotlin flow refinements, assignment invalidation and alias tracking.
-pub mod smart_cast_invalidation;
+/// Extension member lookup.
+pub mod extension_member_lookup;
+/// Extension overload mapping.
+pub mod extension_overload_mapping;
+/// Extension property receiver fit.
+pub mod extension_property_receiver_fit;
 /// Module `flow_match`.
 pub mod flow_match;
-/// Module `func`.
-pub mod func;
-/// Module `invoke`.
-pub mod invoke;
-/// Module `java_property`.
-pub mod java_property;
-/// Module `kotlin_call`.
-pub mod kotlin_call;
+/// Java property value.
+pub mod java_property_value;
 /// Module `kotlin_call_candidate`.
 pub mod kotlin_call_candidate;
-/// Module `loops`.
-pub mod loops;
-/// Module `operator_selection`.
-pub mod operator_selection;
-/// Module `property`.
-pub mod property;
-/// Module `receivers`.
-pub mod receivers;
+/// Kotlin candidate members.
+pub mod kotlin_candidate_members;
+/// Lambda candidate mapping.
+pub mod lambda_candidate_mapping;
+/// Loop control facts.
+pub mod loop_control_facts;
+/// Operator extension lookup.
+pub mod operator_extension_lookup;
+/// Property assignment types.
+pub mod property_assignment_types;
+/// Property invoke candidates.
+pub mod property_invoke_candidates;
+/// Receiver call candidates.
+pub mod receiver_call_candidates;
 /// Module `refinements_conditions`.
 pub mod refinements_conditions;
 /// Module `refinements_facts`.
 pub mod refinements_facts;
-/// Kotlin smart-cast application to places and callees.
-pub mod smart_cast_application;
 /// Module `setter_access`.
 pub mod setter_access;
+/// Kotlin smart-cast application to places and callees.
+pub mod smart_cast_application;
+/// Kotlin flow refinements, assignment invalidation and alias tracking.
+pub mod smart_cast_invalidation;
 /// Module `when_facts`.
 pub mod when_facts;

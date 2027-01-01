@@ -28,7 +28,8 @@ pub fn complete<'db>(
         return written;
     }
     let mut completed = vec![TypeArg::Star; count];
-    let generic = vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, *base);
+    let generic =
+        vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, *base);
     let supertypes =
         vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, generic);
     let complete_from = |class: Type<'db>, completed: &mut [TypeArg<'db>]| {
@@ -60,7 +61,7 @@ pub fn complete<'db>(
             }
         }
     };
-    let classes = crate::receivers::member_classes(ctx, *operand);
+    let classes = vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, *operand);
     for &class in &classes {
         complete_from(class, &mut completed);
     }

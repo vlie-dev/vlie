@@ -91,19 +91,19 @@ use vlie_test_support as _;
 pub mod call_entry;
 mod changed_signature;
 mod detached_java;
-pub mod drive;
 pub mod entry;
 pub mod expr;
 mod java_argument;
 mod moved_calls;
 mod new_overload;
+pub mod worklist_walk;
 
-/// Match and switch exhaustiveness flow facts.
-pub use vlie_inference_refinement_kotlin::flow_match;
-/// Compiler-independent semantic type observations.
-pub use vlie_inference_lowering_facts::type_records;
 /// Inference and type-system work counters.
 pub use vlie_inference_interface::counters;
+/// Compiler-independent semantic type observations.
+pub use vlie_inference_lowering_facts::type_records;
+/// Match and switch exhaustiveness flow facts.
+pub use vlie_inference_refinement_kotlin::flow_match;
 /// Value-based and identity-requiring type predicates.
 pub use vlie_type_hierarchy::identity;
 
@@ -118,10 +118,12 @@ pub use vlie_inference_context::{
     CoercionKind, InferenceStage, LoweringInvocation, LoweringLambdaReceiver,
     LoweringReferenceSite, is_subtype_in_scope,
 };
-pub use vlie_inference_expressions::convention::operator_functions;
-pub use vlie_inference_invocation_java::extension::{ImplicitReceivers, implicit_receivers_at};
 pub use vlie_inference_dataframe_kotlin::dataframe_enabled;
-pub use vlie_type_views::{canonicalize_identities_in_view, is_kotlin_function_type, primitive_of};
+pub use vlie_inference_dataframe_kotlin::schema_properties;
+pub use vlie_inference_expressions::iteration_and_component_conventions::operator_functions;
+pub use vlie_inference_invocation_java::implicit_receiver_queries::{
+    ImplicitReceivers, implicit_receivers_at,
+};
 pub use vlie_type_display::{TypePart, TypePrinter};
 pub use vlie_type_hierarchy::{
     KnownSubtypes, KotlinSealedSubtypes, body_class_named, bound_is_erroneous,
@@ -131,16 +133,7 @@ pub use vlie_type_hierarchy::{
     resolve_name_in_body_any, resolve_type_ref_with_owner, supertypes_resolved,
     type_parameter_upper_bounds, warm_subtypes, workspace_subtypes,
 };
-pub use vlie_type_relations::inline_argument::{InlineCallee, inline_argument_kind};
-pub use vlie_type_relations::functional::is_functional_interface;
-pub use vlie_type_relations::member_parameters::{
-    MemberParameters, MemberRef, adapt_member_type, clash_parameters,
-    erased_parameter_names, erased_parameter_names_given, implementation_return_substitutable,
-    kotlin_member_type, member_field_type,
-    member_parameters, member_throws, method_type_param_names, parameter_erasure,
-    parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
-    same_parameter_erasures, type_variable_parameters,
-};
+pub use vlie_type_nullability_java::java_null_marked;
 pub use vlie_type_overrides::{
     Comparer, DelegatedMember, InheritedConflict, InheritedConflictReason, InheritedImplementation,
     InheritedMethod, InheritedMethodClosure, MemberOverrides, MemberSlot, OverrideTable,
@@ -148,17 +141,24 @@ pub use vlie_type_overrides::{
     TableParameter, UnimplementedAbstract, deprecation_checked_overrides,
     first_unimplemented_abstract, inherited_interface_conflicts,
     inherited_interface_implementations, inherited_method_closure, intersection_conflict,
-    kotlin_super_candidates, overridden_methods, override_table,
-    parameterized_collisions,
+    kotlin_super_candidates, overridden_methods, override_table, parameterized_collisions,
 };
-pub use vlie_type_nullability_java::java_null_marked;
-pub use vlie_inference_dataframe_kotlin::schema_properties;
+pub use vlie_type_relations::functional::is_functional_interface;
+pub use vlie_type_relations::inline_argument::{InlineCallee, inline_argument_kind};
+pub use vlie_type_relations::member_parameters::{
+    MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
+    erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
+    member_field_type, member_parameters, member_throws, method_type_param_names,
+    parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
+    same_parameter_erasures, type_variable_parameters,
+};
 pub use vlie_type_relations::subtype_checker::undeclared_jvm_interfaces;
 pub use vlie_type_relations::{
     ReturnSubstitution, SubtypeChecker, boxed_primitive_of, is_unconditional_pattern_match,
     is_unconditionally_exact_primitive, pattern_subtype_applicable, tests_castable_type,
     tests_non_reifiable_type, tests_unconditional_pattern,
 };
+pub use vlie_type_views::{canonicalize_identities_in_view, is_kotlin_function_type, primitive_of};
 
 /// Whether a Kotlin `for` in the body of `func` can loop over `iterable` of type `ty`.
 pub fn for_loop_takes<'db>(
@@ -168,9 +168,9 @@ pub fn for_loop_takes<'db>(
     iterable: vlie_hir_queries::ExprId<'db>,
     ty: vlie_type_model::Type<'db>,
 ) -> bool {
-    vlie_inference_expressions::convention::for_loop_takes::<crate::drive::WorklistWalk>(
-        db, func, inference, iterable, ty,
-    )
+    vlie_inference_expressions::iteration_and_component_conventions::for_loop_takes::<
+        crate::worklist_walk::WorklistWalk,
+    >(db, func, inference, iterable, ty)
 }
 
 /// Checks each callable candidate's applicability to `call` in `func`.
@@ -181,21 +181,23 @@ pub fn callables_applicable_to_call<'db>(
     receiver: Option<vlie_type_model::Type<'db>>,
     candidates: &[(
         vlie_hir_queries::MemberId<'db>,
-        vlie_inference_receiver_lookup::extension::ExtensionKind,
+        vlie_inference_receiver_lookup::extension_declarations::ExtensionKind,
     )],
 ) -> Vec<bool> {
-    vlie_inference_expressions::extension::callables_applicable_to_call::<crate::drive::WorklistWalk>(
-        db, func, call, receiver, candidates,
-    )
+    vlie_inference_expressions::callable_applicability::callables_applicable_to_call::<
+        crate::worklist_walk::WorklistWalk,
+    >(db, func, call, receiver, candidates)
 }
-pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
 pub use vlie_inference_candidate_mapping_kotlin::function_throws::function_type_throws;
-pub use vlie_inference_refinement_kotlin::extension::{ExtensionOverload, extensions_accepting};
-pub use vlie_inference_references_kotlin::extension::extension_overloads;
-pub use vlie_inference_receiver_lookup::extension::ExtensionKind;
+pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
+pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
+pub use vlie_inference_references_kotlin::extension_overload_candidates::extension_overloads;
+pub use vlie_inference_refinement_kotlin::extension_overload_mapping::{
+    ExtensionOverload, extensions_accepting,
+};
 
 inventory::submit! {
-    vlie_inference_interface::provider::BodyInferenceProvider {
+    vlie_inference_interface::body_inference_hooks::BodyInferenceProvider {
         anonymous_supertype: |db, func, anon_index| {
             inference_cyclic(db, func).anonymous_supertype(anon_index)
         },
@@ -213,32 +215,32 @@ inventory::submit! {
 }
 
 inventory::submit! {
-    vlie_inference_context::provider::LoweringInferenceProvider {
+    vlie_inference_context::walk_query_hooks::LoweringInferenceProvider {
         body_inference_with_facts,
     }
 }
 
 inventory::submit! {
-    vlie_inference_context::provider::CallbackThrownProvider {
+    vlie_inference_context::walk_query_hooks::CallbackThrownProvider {
         callback_thrown: vlie_inference_diagnostics::checked::callback_thrown,
     }
 }
 
 inventory::submit! {
-    vlie_inference_context::provider::SamSignatureProvider {
+    vlie_inference_context::walk_query_hooks::SamSignatureProvider {
         sam_function_shape: |ty, ctx| {
-            vlie_inference_overload_applicability::functional::function_type(ty, ctx)
+            vlie_inference_overload_applicability::functional_descriptors::function_type(ty, ctx)
                 .map(|f| (f.receiver, f.params, f.ret, f.suspend))
         },
     }
 }
 
 inventory::submit! {
-    vlie_inference_context::provider::ResolveHooksProvider {
-        resolve_type_ref_in_body_scope: vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope,
-        kotlin_member_hidden: vlie_inference_invocation_java::resolve::kotlin_member_hidden,
+    vlie_inference_context::walk_query_hooks::ResolveHooksProvider {
+        resolve_type_ref_in_body_scope: vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope,
+        kotlin_member_hidden: vlie_inference_invocation_java::member_access_and_type_resolution::kotlin_member_hidden,
         resolve_narrow_target: |ctx, expr| {
-            vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<crate::drive::WorklistWalk>(
+            vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<crate::worklist_walk::WorklistWalk>(
                 ctx, expr,
             )
         },
@@ -496,7 +498,8 @@ fn is_property_body<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     if let Some(step) = func.inner_step(db) {
         return matches!(
             step.member,
-            vlie_hir_queries::InnerMember::Property(_) | vlie_hir_queries::InnerMember::Accessor { .. }
+            vlie_hir_queries::InnerMember::Property(_)
+                | vlie_hir_queries::InnerMember::Accessor { .. }
         );
     }
     db.lookup_file(func.file(db)).is_some_and(|file| {
@@ -566,8 +569,8 @@ pub fn implicit_read_reports_cycle<'db>(
     // At this point any chain of forwarded types terminates. A property
     // value is also present in the enclosing class initialization body.
     let reader = reader.declared(db);
-    let class_init =
-        reader.inner_path(db).is_none() && reader.owner(db) == vlie_hir_queries::BodyOwner::ClassInit;
+    let class_init = reader.inner_path(db).is_none()
+        && reader.owner(db) == vlie_hir_queries::BodyOwner::ClassInit;
     if !class_init && !is_property_body(db, reader) {
         return false;
     }
@@ -665,7 +668,8 @@ pub(crate) fn omitted_property_body<'db>(
     loc: &vlie_declaration_types::ItemLoc,
     member_index: u32,
 ) -> Option<FunctionLoc<'db>> {
-    let (loc, index) = vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
+    let (loc, index) =
+        vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
     let tree = vlie_declaration_index::declarations_in(db, view.declared(), file);
     let top_level = match tree.items.get(loc.top_level as usize) {
         Some(vlie_item_tree::Item::Property(property)) if loc.nesting.is_empty() => Some(property),
@@ -684,7 +688,9 @@ pub(crate) fn omitted_property_body<'db>(
     if property.type_ref.is_some() {
         return None;
     }
-    vlie_inference_receiver_lookup::property::typing_body(db, file, &loc, index, property)
+    vlie_inference_receiver_lookup::property_declarations::typing_body(
+        db, file, &loc, index, property,
+    )
 }
 
 /// The type of the member at `member_index` of `owner`, a field or setter
@@ -724,7 +730,8 @@ pub(crate) fn declared_member_function<'db>(
     member_index: u32,
 ) -> FunctionLoc<'db> {
     omitted_property_body(db, view, file, loc, member_index).unwrap_or_else(|| {
-        let (loc, index) = vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
+        let (loc, index) =
+            vlie_declaration_index::declared_member_loc(db, view, file, loc, member_index);
         FunctionLoc::of_member(db, file.file_id(db), loc, index)
     })
 }
@@ -1071,8 +1078,9 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
         let index = func.member(db).unwrap_or_default();
         return (property.stored_type_ref().is_none() || property.type_ref.is_none())
             && func.item_loc(db).is_some_and(|loc| {
-                vlie_inference_receiver_lookup::property::typing_body(db, file, loc, index, property)
-                    == Some(func)
+                vlie_inference_receiver_lookup::property_declarations::typing_body(
+                    db, file, loc, index, property,
+                ) == Some(func)
             });
     }
     func.function_item(db, tree)
@@ -1723,12 +1731,16 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     out.extend(implicit_return_type_diagnostics(db, file));
     out.extend(type_parameter_misuse_diagnostics(db, file));
     for func in file_functions(db, file) {
-        out.extend(inference(db, func).diagnostics_at(vlie_hir_queries::body_base_offset(db, func)));
+        out.extend(
+            inference(db, func).diagnostics_at(vlie_hir_queries::body_base_offset(db, func)),
+        );
     }
     // A Java field initializer is checked against the field's type like any
     // assignment (JLS 8.3.2), so it is inferred for its diagnostics too.
     for func in vlie_hir_queries::file_field_initializers(db, file) {
-        out.extend(inference(db, func).diagnostics_at(vlie_hir_queries::body_base_offset(db, func)));
+        out.extend(
+            inference(db, func).diagnostics_at(vlie_hir_queries::body_base_offset(db, func)),
+        );
     }
     // J06007 for a type a signature of a Java local or anonymous class
     // names, which no class path of the semantic validator reaches.
@@ -1752,10 +1764,10 @@ pub fn type_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// expression, so a local, a property of the companion object, a class or,
 /// before a dot, a package of its name is what the expression reads.
 fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
-    use vlie_item_tree::Modifiers;
-    use vlie_item_tree::queries::item_tree;
     use vlie_diagnostics::DiagnosticKind;
     use vlie_hir_queries::Expr;
+    use vlie_item_tree::Modifiers;
+    use vlie_item_tree::queries::item_tree;
 
     if !file.language(db).is_kotlin() {
         return Vec::new();
@@ -1893,8 +1905,8 @@ fn heads_package_path<'db>(
 /// both. K10001 also reports at the calls that reach a cycle, in any Kotlin body,
 /// one with a declared return type included ([`poisoned_call_diagnostics`]).
 fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
-    use vlie_item_tree::queries::item_tree;
     use vlie_diagnostics::{Diagnostic, DiagnosticKind};
+    use vlie_item_tree::queries::item_tree;
 
     if !file.language(db).is_kotlin() {
         return Vec::new();
@@ -1946,7 +1958,9 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
             // its `throw` body need not spell.
             Some(ty)
                 if ty.is_nothing(db)
-                    && !fun_item.modifiers.contains(vlie_item_tree::Modifiers::OVERRIDE) =>
+                    && !fun_item
+                        .modifiers
+                        .contains(vlie_item_tree::Modifiers::OVERRIDE) =>
             {
                 if let Some(range) = body_range(func, fun_item.ast_id) {
                     out.push(Diagnostic::new(DiagnosticKind::KImplicitNothingType, range));
@@ -2134,14 +2148,9 @@ pub fn kotlin_nameable_parameters<'db>(
     candidates: &[(vlie_salsa::TypeId<'db>, u32)],
     typed: rowan::TextRange,
 ) -> Option<Vec<Vec<usize>>> {
-    vlie_inference_expressions::named_arguments::nameable_parameters::<crate::drive::WorklistWalk>(
-        db,
-        func,
-        &inference(db, func),
-        expr,
-        candidates,
-        typed,
-    )
+    vlie_inference_expressions::named_arguments::nameable_parameters::<
+        crate::worklist_walk::WorklistWalk,
+    >(db, func, &inference(db, func), expr, candidates, typed)
 }
 
 /// Size this crate's memo capacities for `budget`.
@@ -2161,11 +2170,16 @@ mod tests {
     use super::*;
     use vlie_hir_queries::{DefKind, function_body, validate_body};
     use vlie_salsa::{DeclOrigin, TestDb};
-    use vlie_type_views::kotlin_view;
     use vlie_type_model::{PrimitiveType, TypeKind};
+    use vlie_type_views::kotlin_view;
 
     fn func_loc<'db>(db: &'db dyn Db, sf: vlie_salsa::SourceFile) -> FunctionLoc<'db> {
-        FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0)
+        FunctionLoc::of_member(
+            db,
+            sf.file_id(db),
+            vlie_declaration_types::ItemLoc::top_level(0),
+            0,
+        )
     }
 
     fn func_loc_at<'db>(
@@ -2303,7 +2317,10 @@ mod tests {
         let result = inference(db.db(), func);
         let ty = result.contextual_integer_type(expr).unwrap();
         assert!(ty.is_bare(db.db(), vlie_salsa::WellKnownType::KotlinLong));
-        assert_eq!(ty.nullability(db.db()), vlie_type_model::Nullability::NotNull);
+        assert_eq!(
+            ty.nullability(db.db()),
+            vlie_type_model::Nullability::NotNull
+        );
         assert!(
             result
                 .expr_types
@@ -2600,10 +2617,9 @@ class A {
     /// disk cache keys on the hash, so a fixed one would serve the stubs of
     /// the jar before `mise run fixtures-jar` last rebuilt it.
     fn fixture_jar_entry() -> vlie_salsa::JarEntry {
-        content_hashed_jar_entry(
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar"),
-        )
+        content_hashed_jar_entry(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar",
+        ))
     }
 
     fn content_hashed_jar_entry(jar: std::path::PathBuf) -> vlie_salsa::JarEntry {
@@ -2800,18 +2816,21 @@ class A {
             [vlie_diagnostics::DiagnosticKind::UnresolvedMethod],
             "main compiles against its own `Association` stub"
         );
-        let test_info = vlie_declaration_index::resolve_type_id_from(db, test_file, "io.sctp", "TestInfo")
-            .expect("TestInfo resolves");
+        let test_info =
+            vlie_declaration_index::resolve_type_id_from(db, test_file, "io.sctp", "TestInfo")
+                .expect("TestInfo resolves");
         let overridden =
             overridden_methods(db, test_file, test_info).expect("TestInfo supertype closure reads");
         assert!(
             overridden.get(&0).is_some_and(|v| !v.is_empty()),
             "TestInfo.streamNumber must override platform MessageInfo.streamNumber through main's Info"
         );
-        let test_channel = vlie_declaration_index::resolve_type_id_from(db, test_file, "io.sctp", "TestChannel")
-            .expect("TestChannel resolves");
-        let channel_tid = vlie_declaration_index::resolve_type_id_from(db, test_file, "io.sctp", "Channel")
-            .expect("Channel resolves");
+        let test_channel =
+            vlie_declaration_index::resolve_type_id_from(db, test_file, "io.sctp", "TestChannel")
+                .expect("TestChannel resolves");
+        let channel_tid =
+            vlie_declaration_index::resolve_type_id_from(db, test_file, "io.sctp", "Channel")
+                .expect("Channel resolves");
         let test_channel_fim = vlie_name_resolution::file_import_map(db, test_use);
         assert_eq!(
             member_parameters::implementation_return_substitutable(
@@ -2834,7 +2853,8 @@ class A {
         db.seal_workspace();
         let check = |db: &dyn Db, expected: &str| {
             let view = vlie_declaration_index::ClassViewKey::of_file(db, child);
-            let class = vlie_declaration_index::resolve_type_id_from(db, child, "", "Child").unwrap();
+            let class =
+                vlie_declaration_index::resolve_type_id_from(db, child, "", "Child").unwrap();
             let set = inherited_method_closure(db, view, class);
             assert!(set.complete);
             assert!(std::sync::Arc::ptr_eq(
@@ -2858,7 +2878,8 @@ class A {
         db.seal_workspace();
         let complete = |db: &dyn Db, method: &str| {
             let view = vlie_declaration_index::ClassViewKey::of_file(db, child);
-            let class = vlie_declaration_index::resolve_type_id_from(db, child, "", "Child").unwrap();
+            let class =
+                vlie_declaration_index::resolve_type_id_from(db, child, "", "Child").unwrap();
             let set = inherited_method_closure(db, view, class);
             assert!(set.methods.iter().any(|m| m.name.as_str() == method));
             set.complete
@@ -3364,7 +3385,7 @@ class A {
     /// `CALL_EXPR`'s own direct token children, but the parser nests the
     /// keyword one level deeper inside a `THIS_EXPR`/`SUPER_EXPR` node for
     /// the bare (non-qualified) form, so the scan never matched and the
-    /// generic "unrecognized shape → receiver.invoke::<crate::drive::WorklistWalk>()" fallback treated the
+    /// generic "unrecognized shape → receiver.invoke::<crate::worklist_walk::WorklistWalk>()" fallback treated the
     /// whole `this(...)`/`super(...)` as a synthetic invoke call on a `this`/
     /// `super` receiver — misreporting `invoke` (and, once that was fixed,
     /// `this`/`super` themselves) as an unresolved method on every
@@ -4304,7 +4325,9 @@ class A {
         // semantic layer).
         use vlie_type_model::PrimitiveType;
         let db = vlie_salsa::TestDb::default();
-        let mut table = vlie_inference_context::table::InferenceTable::new(vlie_declaration_index::ClassViewKey::POOL);
+        let mut table = vlie_inference_context::table::InferenceTable::new(
+            vlie_declaration_index::ClassViewKey::POOL,
+        );
         let int_ty = vlie_type_model::InferTy::Resolved(vlie_type_model::Type::new_primitive(
             db.db(),
             PrimitiveType::Int,
@@ -6041,7 +6064,10 @@ class A {
         let [multi, single, recursive, unbounded] = uppers.as_slice() else {
             panic!("expected four captures, got {uppers:?}");
         };
-        fn applied<'db>(db: &'db dyn Db, ty: vlie_type_model::Type<'db>) -> vlie_salsa::TypeId<'db> {
+        fn applied<'db>(
+            db: &'db dyn Db,
+            ty: vlie_type_model::Type<'db>,
+        ) -> vlie_salsa::TypeId<'db> {
             let TypeKind::Applied { base, .. } = ty.kind(db) else {
                 panic!("expected an applied type, got {:?}", ty.kind(db));
             };
@@ -7838,8 +7864,10 @@ class A {
                 vlie_type_model::Nullability::NotNull,
             )
         };
-        let mut checker =
-            vlie_type_relations::SubtypeChecker::new(db.db(), vlie_declaration_index::ClassViewKey::POOL);
+        let mut checker = vlie_type_relations::SubtypeChecker::new(
+            db.db(),
+            vlie_declaration_index::ClassViewKey::POOL,
+        );
         let common = checker.common_supertype(applied("A"), applied("B"));
         let common_base = match common.kind(db.db()) {
             TypeKind::Applied { base, .. } => *base,
@@ -8395,13 +8423,22 @@ fun check() {
 
         // Check `DeepRecursiveFunction`'s bytecode constructor parameter directly:
         // `suspend DeepRecursiveScope<T, R>.(T) -> R`.
-        let deep_recursive =
-            vlie_declaration_index::resolve_type_id_in_view(db, view, "kotlin", "DeepRecursiveFunction")
-                .expect("kotlin.DeepRecursiveFunction");
+        let deep_recursive = vlie_declaration_index::resolve_type_id_in_view(
+            db,
+            view,
+            "kotlin",
+            "DeepRecursiveFunction",
+        )
+        .expect("kotlin.DeepRecursiveFunction");
         let ctor_idx = vlie_declaration_index::type_decl_in(db, view, deep_recursive)
             .members(db)
             .iter()
-            .find(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }))
+            .find(|m| {
+                matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Constructor { .. }
+                )
+            })
             .expect("DeepRecursiveFunction constructor")
             .member_index;
         let ctor_params = member_parameters(db, &fim, deep_recursive, deep_recursive, ctor_idx)
@@ -8697,7 +8734,12 @@ fun check(s0: S0, s2: S2, sext: SExt) {
         let db = test_db.db();
         let file_id = use_sf.file_id(db);
         // `Use` is item 1 (`Scope` is item 0); `check` is member 1 (`after` is member 0).
-        let check_loc = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(1), 1);
+        let check_loc = FunctionLoc::of_member(
+            db,
+            file_id,
+            vlie_declaration_types::ItemLoc::top_level(1),
+            1,
+        );
         let result = inference(db, check_loc);
         assert!(
             !result
@@ -8856,7 +8898,12 @@ fun check(s0: S0, s2: S2, sext: SExt) {
         let printer = TypePrinter::new(db);
 
         // `ok` is top-level item 3 (`Box`=0, `Box?.value`=1, `Box?.count`=2, `ok`=3, `bad`=4).
-        let ok_loc = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(3), 0);
+        let ok_loc = FunctionLoc::of_member(
+            db,
+            file_id,
+            vlie_declaration_types::ItemLoc::top_level(3),
+            0,
+        );
         let ok_result = inference(db, ok_loc);
         assert!(
             !ok_result
@@ -8890,12 +8937,18 @@ fun check(s0: S0, s2: S2, sext: SExt) {
             panic!("expected extension function `Box?.value`");
         };
         assert!(
-            vlie_declaration_index::type_decl_in(db, view, ok_member.owner).is_kotlin_file_facade(db),
+            vlie_declaration_index::type_decl_in(db, view, ok_member.owner)
+                .is_kotlin_file_facade(db),
             "expected top-level extension `Box?.value`, got member of {:?}",
             ok_member.owner.fqn(db)
         );
 
-        let bad_loc = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(4), 0);
+        let bad_loc = FunctionLoc::of_member(
+            db,
+            file_id,
+            vlie_declaration_types::ItemLoc::top_level(4),
+            0,
+        );
         let bad_result = inference(db, bad_loc);
         assert!(
             bad_result
@@ -8939,7 +8992,8 @@ fun check(s0: S0, s2: S2, sext: SExt) {
             .iter()
             .any(|(_, def)| match def.kind {
                 DefKind::Property(m) => {
-                    m.owner == color && m.index == vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX
+                    m.owner == color
+                        && m.index == vlie_declaration_types::SYNTHETIC_ENUM_ENTRIES_INDEX
                 }
                 _ => false,
             });
@@ -9080,7 +9134,8 @@ fun check(s0: S0, s2: S2, sext: SExt) {
         let (body_y, expr_y) = (entries[1].writes[0].body, entries[1].writes[0].expr);
 
         let int_ty = vlie_type_model::Type::new_primitive(db, vlie_type_model::PrimitiveType::Int);
-        let long_ty = vlie_type_model::Type::new_primitive(db, vlie_type_model::PrimitiveType::Long);
+        let long_ty =
+            vlie_type_model::Type::new_primitive(db, vlie_type_model::PrimitiveType::Long);
 
         // 2-cycle: `x` alternates Int <-> Long across S1 and S2; `y` stays Int.
         captures.record_type(body_x, expr_x, Some(int_ty));

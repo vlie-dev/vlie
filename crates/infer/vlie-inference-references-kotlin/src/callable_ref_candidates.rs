@@ -4,12 +4,12 @@
 //! Candidate collection for Kotlin callable references (`::f`, `x::f`, `T::f`,
 //! properties, extensions, and constructors).
 
-use vlie_item_tree::{Item, MemberItem, Modifiers, TypeRef};
 use vlie_binary_declarations::KotlinValueParam;
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::ExprId;
-use vlie_inference_candidate_mapping_kotlin::java_property::JavaPropertyOps as _;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_item_tree::{Item, MemberItem, Modifiers, TypeRef};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
@@ -109,17 +109,22 @@ pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_
     if site.receiver.is_none() && site.type_ref.is_none() {
         let pos = ctx.expr_position(site.expr_id);
         let any_type =
-            vlie_inference_functional::resolve::resolve_qualifier_as_type_id(ctx, site.method_name, pos);
-        let avail_type = vlie_inference_functional::resolve::resolve_callable_name_as_type_id(
-            ctx,
-            site.method_name,
-            pos,
-        );
+            vlie_inference_functional::body_scope_type_lookup::resolve_qualifier_as_type_id(
+                ctx,
+                site.method_name,
+                pos,
+            );
+        let avail_type =
+            vlie_inference_functional::body_scope_type_lookup::resolve_callable_name_as_type_id(
+                ctx,
+                site.method_name,
+                pos,
+            );
         if any_type.is_some() && avail_type.is_none() {
             return true;
         }
         if let Some(class) = avail_type
-            && vlie_inference_invocation_java::call::class_has_only_api_unavailable_constructors(ctx, class)
+            && vlie_inference_invocation_java::receiver_and_constructor_selection::class_has_only_api_unavailable_constructors(ctx, class)
         {
             return true;
         }
@@ -131,7 +136,11 @@ pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_
         );
     }
     let Some((raw_self_ty, is_bound)) =
-        vlie_inference_invocation_java::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
+        vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier(
+            ctx,
+            site.expr_id,
+            site.resolved_receiver,
+        )
     else {
         return false;
     };
@@ -151,20 +160,29 @@ pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_
         vlie_declaration_types::FieldScope::Any
     };
     let check_owner = |owner: TypeId<'db>| {
-        if vlie_inference_candidate_mapping_kotlin::call::declared_methods_named(ctx, owner, site.method_name)
-            .into_iter()
-            .any(|idx| {
-                !vlie_name_resolution::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
-            })
-        {
-            return true;
-        }
-        if let Some((_, idx)) = vlie_inference_candidate_mapping_kotlin::value_member_lookup::lookup_field_in_type(
+        if vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_methods_named(
             ctx,
             owner,
             site.method_name,
-            field_scope,
-        ) && !vlie_name_resolution::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
+        )
+        .into_iter()
+        .any(|idx| {
+            !vlie_name_resolution::is_kotlin_member_available(
+                ctx.db, owner, idx, ctx.file, use_site,
+            )
+        }) {
+            return true;
+        }
+        if let Some((_, idx)) =
+            vlie_inference_candidate_mapping_kotlin::value_member_lookup::lookup_field_in_type(
+                ctx,
+                owner,
+                site.method_name,
+                field_scope,
+            )
+            && !vlie_name_resolution::is_kotlin_member_available(
+                ctx.db, owner, idx, ctx.file, use_site,
+            )
         {
             return true;
         }
@@ -189,7 +207,7 @@ pub fn has_api_hidden_target<'db>(ctx: &InferenceContext<'db>, site: &RefSite<'_
         }
         if let Some(nested) =
             vlie_type_hierarchy::supertypes::nested_type_in(ctx.db, ctx.view, *base, site.method_name)
-            && vlie_inference_invocation_java::call::class_has_only_api_unavailable_constructors(ctx, nested)
+            && vlie_inference_invocation_java::receiver_and_constructor_selection::class_has_only_api_unavailable_constructors(ctx, nested)
         {
             return true;
         }
@@ -224,7 +242,11 @@ pub fn declared_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return collect_unqualified(ctx, site.expr_id, site.method_name);
     }
     let Some((raw_self_ty, is_bound)) =
-        vlie_inference_invocation_java::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
+        vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier(
+            ctx,
+            site.expr_id,
+            site.resolved_receiver,
+        )
     else {
         return CallableCandidates {
             candidates: Vec::new(),
@@ -243,7 +265,7 @@ pub fn declared_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let mode = if is_bound {
         ReceiverMode::Value
     } else if self_ty.nullability(ctx.db) != Nullability::Nullable
-        && vlie_inference_functional::resolve::is_singleton_classifier(ctx, self_ty)
+        && vlie_inference_functional::body_scope_type_lookup::is_singleton_classifier(ctx, self_ty)
     {
         ReceiverMode::Singleton
     } else {
@@ -309,7 +331,7 @@ fn collect_unqualified<'db>(
     let names = crate::callable_ref_mod::referenced_names(ctx, expr_id, name);
     let mut candidates = Vec::new();
     if let Some(first @ (ResolvedName::Local(_) | ResolvedName::Captured { .. })) = names.first() {
-        if !vlie_inference_receiver_lookup::call::is_local_function_declaration(ctx, first) {
+        if !vlie_inference_receiver_lookup::call_site::is_local_function_declaration(ctx, first) {
             // References to local variables (`val f = ...; ::f`) are unsupported
             // in Kotlin and must not be treated as function declarations.
             return CallableCandidates {
@@ -323,8 +345,9 @@ fn collect_unqualified<'db>(
             if matches!(
                 resolved,
                 ResolvedName::Local(_) | ResolvedName::Captured { .. }
-            ) && vlie_inference_receiver_lookup::call::is_local_function_declaration(ctx, resolved)
-            {
+            ) && vlie_inference_receiver_lookup::call_site::is_local_function_declaration(
+                ctx, resolved,
+            ) {
                 if let Some(cand) = local_function_candidate(ctx, resolved) {
                     candidates.push(cand);
                 } else {
@@ -342,17 +365,18 @@ fn collect_unqualified<'db>(
         };
     }
 
-    let mut candidates_complete = vlie_inference_receiver_lookup::receiver_scope::implicit_receivers(ctx, expr_id)
-        .into_iter()
-        .all(|ty| class_members_complete(ctx, ty));
+    let mut candidates_complete =
+        vlie_inference_receiver_lookup::receiver_scope::implicit_receivers(ctx, expr_id)
+            .into_iter()
+            .all(|ty| class_members_complete(ctx, ty));
 
     // The scope resolver cannot read the attributed receiver of a function
     // literal. Search these receivers in the same lexical tower used by
     // ordinary implicit member calls. Their substituted parameter types
     // retain the enclosing body's open variables.
-    for receiver in
-        vlie_inference_invocation_java::receivers_tower::scoped_receivers_before(ctx, expr_id, &names)
-    {
+    for receiver in vlie_inference_receiver_lookup::lexical_receiver_tower::scoped_receivers_before(
+        ctx, expr_id, &names,
+    ) {
         if !receiver.resolves_members {
             continue;
         }
@@ -392,14 +416,15 @@ fn collect_unqualified<'db>(
         }
     }
 
-    let constructor_failure = vlie_inference_functional::resolve::resolve_callable_name_as_type_id(
-        ctx,
-        name,
-        ctx.expr_position(expr_id),
-    )
-    .and_then(|class| {
-        collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates)
-    });
+    let constructor_failure =
+        vlie_inference_functional::body_scope_type_lookup::resolve_callable_name_as_type_id(
+            ctx,
+            name,
+            ctx.expr_position(expr_id),
+        )
+        .and_then(|class| {
+            collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates)
+        });
 
     CallableCandidates {
         candidates,
@@ -415,7 +440,9 @@ fn class_members_complete<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>)
     matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
         && !receiver.has_error(ctx.db)
         && !receiver.has_infer_var(ctx.db)
-        && vlie_inference_type_attribution::member_type_projection::supertypes_fully_resolved(ctx, receiver)
+        && vlie_inference_type_attribution::member_type_projection::supertypes_fully_resolved(
+            ctx, receiver,
+        )
 }
 
 fn is_unreadable_callable<'db>(ctx: &InferenceContext<'db>, resolved: &ResolvedName<'db>) -> bool {
@@ -482,19 +509,27 @@ fn collect_qualified_members<'db>(
     else {
         return;
     };
-    let supers =
-        vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver);
-    let mut members = vlie_inference_candidate_mapping_kotlin::kotlin_call::receiver_members(
-        ctx,
-        *base,
-        receiver_args,
-        Some(lookup_receiver),
-        &supers,
-        method_name,
+    let supers = vlie_type_hierarchy::supertypes::parameterized_supertypes(
+        ctx.db,
+        ctx.view,
+        lookup_receiver,
     );
+    let mut members =
+        vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::receiver_members(
+            ctx,
+            *base,
+            receiver_args,
+            Some(lookup_receiver),
+            &supers,
+            method_name,
+        );
     if members.is_empty()
         && let Some(java_recv) =
-            vlie_inference_candidate_mapping_kotlin::mapped_members::java_receiver(ctx, lookup_receiver, method_name)
+            vlie_inference_candidate_mapping_kotlin::mapped_members::java_receiver(
+                ctx,
+                lookup_receiver,
+                method_name,
+            )
         && let TypeKind::Applied {
             base: java_base,
             args: java_args,
@@ -503,19 +538,22 @@ fn collect_qualified_members<'db>(
     {
         let java_supers =
             vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, java_recv);
-        members = vlie_inference_candidate_mapping_kotlin::kotlin_call::receiver_members(
-            ctx,
-            *java_base,
-            java_args,
-            Some(java_recv),
-            &java_supers,
-            method_name,
-        );
+        members =
+            vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::receiver_members(
+                ctx,
+                *java_base,
+                java_args,
+                Some(java_recv),
+                &java_supers,
+                method_name,
+            );
     }
     for member in members {
         let is_static = crate::callable_ref_mod::member_of(ctx, &member.candidate.name)
             .is_some_and(|(owner, idx)| {
-                vlie_inference_receiver_lookup::func::member_is_static_ref(ctx, owner, idx)
+                vlie_inference_receiver_lookup::callback_signatures::member_is_static_ref(
+                    ctx, owner, idx,
+                )
             });
         if mode == ReceiverMode::Value && is_static {
             continue;
@@ -529,9 +567,9 @@ fn collect_qualified_members<'db>(
             CallableKind::Function,
             false,
         );
-        candidate.ret = candidate
-            .ret
-            .map(|ty| vlie_inference_context::context::substitute_enclosing(ctx.db, member.outer, ty));
+        candidate.ret = candidate.ret.map(|ty| {
+            vlie_inference_context::context::substitute_enclosing(ctx.db, member.outer, ty)
+        });
         candidate.signature_known = compute_signature_known(
             ctx.db,
             candidate.ret.probe(),
@@ -557,16 +595,20 @@ fn collect_qualified_properties<'db>(
         ReceiverMode::Value => vlie_declaration_types::FieldScope::InstanceOnly,
         ReceiverMode::Type | ReceiverMode::Singleton => vlie_declaration_types::FieldScope::Any,
     };
-    if let Some((resolved, ty)) = vlie_inference_candidate_mapping_kotlin::receivers::member_property_for_use(
-        ctx,
-        lookup_receiver,
-        name,
-        field_scope,
-        vlie_declaration_index::KotlinApiUseSite::Reference,
-    ) {
+    if let Some((resolved, ty)) =
+        vlie_inference_candidate_mapping_kotlin::member_property_receiver::member_property_for_use(
+            ctx,
+            lookup_receiver,
+            name,
+            field_scope,
+            vlie_declaration_index::KotlinApiUseSite::Reference,
+        )
+    {
         let member = crate::callable_ref_mod::member_of(ctx, &resolved);
         let is_static = member.is_some_and(|(owner, idx)| {
-            vlie_inference_type_attribution::member_type_projection::is_class_static_value(ctx, owner, idx)
+            vlie_inference_type_attribution::member_type_projection::is_class_static_value(
+                ctx, owner, idx,
+            )
         });
         let receiver_param = (mode == ReceiverMode::Type && !is_static).then_some(receiver);
         out.push(property_candidate(
@@ -580,12 +622,12 @@ fn collect_qualified_properties<'db>(
         return;
     }
     let receiver_param = (mode == ReceiverMode::Type).then_some(receiver);
-    if let Some(java_prop) = vlie_inference_candidate_mapping_kotlin::java_property::find(
+    if let Some(java_prop) = vlie_inference_candidate_mapping_kotlin::java_property_lookup::find(
         ctx,
         expr_id,
         lookup_receiver,
         name,
-        vlie_inference_receiver_lookup::java_property::Getters::Any,
+        vlie_inference_receiver_lookup::java_accessor_shapes::Getters::Any,
     ) {
         let ty = java_prop.ty(ctx);
         let mutable = java_prop.is_writable(ctx, expr_id).unwrap_or(false);
@@ -611,9 +653,12 @@ fn collect_qualified_extensions<'db, Walk: vlie_inference_context::ExprWalk<'db>
 ) {
     let receiver_param = (mode == ReceiverMode::Type).then_some(receiver);
     let bound_recv = (mode != ReceiverMode::Type).then_some(receiver);
-    let ext_names = crate::call::extensions_in_scope(ctx, expr_id, name, receiver);
+    let ext_names =
+        crate::qualified_call_candidates::extensions_in_scope(ctx, expr_id, name, receiver);
     for ext_name in &ext_names {
-        let Some(cand) = vlie_inference_candidate_mapping_kotlin::extension::candidate(ctx, expr_id, ext_name) else {
+        let Some(cand) = vlie_inference_candidate_mapping_kotlin::extension_candidate::candidate(
+            ctx, expr_id, ext_name,
+        ) else {
             *candidates_complete = false;
             continue;
         };
@@ -626,13 +671,17 @@ fn collect_qualified_extensions<'db, Walk: vlie_inference_context::ExprWalk<'db>
             true,
         ));
     }
-    if let Some(prop) = vlie_inference_candidate_mapping_kotlin::extension_property::on_receiver_for_use::<Walk>(
-        ctx,
-        expr_id,
-        name,
-        receiver,
-        vlie_declaration_index::KotlinApiUseSite::Reference,
-    ) {
+    if let Some(prop) =
+        vlie_inference_candidate_mapping_kotlin::extension_property_lookup::on_receiver_for_use::<
+            Walk,
+        >(
+            ctx,
+            expr_id,
+            name,
+            receiver,
+            vlie_declaration_index::KotlinApiUseSite::Reference,
+        )
+    {
         out.push(property_candidate(
             ctx,
             crate::callable_ref_mod::member_of(ctx, &prop.name),
@@ -655,7 +704,7 @@ fn collect_nested_constructors<'db>(
         return None;
     };
     let nested = vlie_type_hierarchy::supertypes::nested_type_in(ctx.db, ctx.view, *base, name)?;
-    let is_inner = vlie_inference_receiver_lookup::call::is_kotlin_inner_class(ctx, nested);
+    let is_inner = vlie_inference_receiver_lookup::call_site::is_kotlin_inner_class(ctx, nested);
     if mode == ReceiverMode::Value && !is_inner {
         return None;
     }
@@ -711,12 +760,17 @@ pub fn from_function_candidate<'db>(
         _ => None,
     };
     let (param_meta, vararg_is_element) =
-        vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::effective_kotlin_parameters(ctx, &candidate.name)
-            .map_or((None, false), |(p, elem)| (Some(p), elem));
+        vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::effective_kotlin_parameters(
+            ctx,
+            &candidate.name,
+        )
+        .map_or((None, false), |(p, elem)| (Some(p), elem));
     let suspend = (kind == CallableKind::Function)
         && crate::callable_ref_mod::is_suspend(ctx, &candidate.name).unwrap_or(false);
     let extension_receiver = if is_extension {
-        vlie_inference_refinement_kotlin::kotlin_call_candidate::extension_receiver(ctx, None, &candidate)
+        vlie_inference_refinement_kotlin::kotlin_call_candidate::extension_receiver(
+            ctx, None, &candidate,
+        )
     } else {
         None
     };
@@ -777,7 +831,11 @@ fn unqualified_property_candidate<'db>(
         return None;
     }
     let InferTy::Resolved(ty) =
-        vlie_inference_overload_applicability::member_type_lookup::member_type_from_index(ctx, owner, member_index)
+        vlie_inference_overload_applicability::member_type_lookup::member_type_from_index(
+            ctx,
+            owner,
+            member_index,
+        )
     else {
         return None;
     };
@@ -812,7 +870,8 @@ fn property_is_mutable<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db
             if let Some(Item::Property(p)) = tree.items.get(index as usize) {
                 return p.is_var;
             }
-        } else if let Some(cls) = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db))
+        } else if let Some(cls) =
+            vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db))
             && let Some(MemberItem::Property(p)) = cls.members.get(index as usize)
         {
             return p.is_var;

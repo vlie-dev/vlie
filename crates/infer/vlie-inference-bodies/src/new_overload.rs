@@ -6,26 +6,26 @@
 //! A call that means `old` won over every other overload already, so the
 //! selection among `old` and the new one alone tells whether it still does.
 
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
-use vlie_inference_overload_applicability::overload::CallSelectionOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_inference_overload_applicability::overload_selection::CallSelectionOps as _;
 
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 
 use vlie_core::FileId;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{Modifiers, Name};
 use vlie_hir_queries::{Expr, ExprId, MemberId};
+use vlie_item_tree::{Modifiers, Name};
 use vlie_name_resolution::{ImportTarget, ResolvedName, StaticImport};
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use crate::{ChangedSignatures, NewOverload};
+use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::CallSelection;
 use vlie_inference_context::state::{Candidate, Receiver, Site};
-use vlie_inference_functional::receivers::class_with_members_of;
-use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
 
 /// The calls and method references of the body that no longer mean the method
 /// they mean once `changes` adds its overloads, in the order the body holds
@@ -113,7 +113,9 @@ pub struct Call<'a, 'db> {
 impl<'db> Reference<'db> {
     /// The reference `id`, which writes a qualifier.
     fn qualified(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> Self {
-        match vlie_inference_invocation_java::func::method_ref_qualifier(ctx, id, None) {
+        match vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier(
+            ctx, id, None,
+        ) {
             Some((ty, bound)) => Self::Qualified {
                 ty: Some(ty),
                 unbound: !bound,
@@ -233,22 +235,26 @@ impl<'a, 'db> Call<'a, 'db> {
         candidates: Vec<Candidate<'db>>,
         args: &[ExprId<'db>],
     ) -> KotlinSelection<'db> {
-        let types = vlie_inference_invocation_java::overload::explicit_type_args_at(ctx, self.id);
+        let types =
+            vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, self.id);
         let arguments: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         if args == self.args {
-            return KotlinSelection::of_candidates::<crate::drive::WorklistWalk>(
+            return KotlinSelection::of_candidates::<crate::worklist_walk::WorklistWalk>(
                 ctx, candidates, self.id, &arguments, args, &types,
             );
         }
         // The written call maps its own arguments, and `args` aren't those.
-        let candidates = vlie_inference_refinement_kotlin::kotlin_call::with_explicit_type_args(
-            ctx, candidates, self.id, &types,
-        );
+        let candidates =
+            vlie_inference_refinement_kotlin::kotlin_candidate_members::with_explicit_type_args(
+                ctx, candidates, self.id, &types,
+            );
         let arguments: Vec<_> = arguments
             .iter()
-            .map(|ty| vlie_inference_receiver_lookup::overload::arg_type(ctx, ty))
+            .map(|ty| vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, ty))
             .collect();
-        KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, &arguments, args)
+        KotlinSelection::among::<crate::worklist_walk::WorklistWalk>(
+            ctx, candidates, &arguments, args,
+        )
     }
 
     /// Whether the call invokes the first of `candidates` alone when it is
@@ -267,7 +273,8 @@ impl<'a, 'db> Call<'a, 'db> {
                 .kotlin_selection(ctx, candidates.to_vec(), args)
                 .settles_on_first(ctx);
         }
-        let types = vlie_inference_invocation_java::overload::explicit_type_args_at(ctx, self.id);
+        let types =
+            vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, self.id);
         let arguments: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         CallSelection::of_candidates(ctx, candidates.to_vec(), &arguments, args, &types)
             .settles_on_first()
@@ -278,7 +285,9 @@ impl<'a, 'db> Call<'a, 'db> {
         let InferTy::Resolved(function) = ctx.expr_ty(self.id) else {
             return None;
         };
-        vlie_inference_candidate_mapping_kotlin::callable_ref_target::function_parameters(ctx, function)
+        vlie_inference_candidate_mapping_kotlin::callable_ref_target::function_parameters(
+            ctx, function,
+        )
     }
 
     /// Whether the reference names its method by a class, whose methods it
@@ -349,7 +358,9 @@ impl<'a, 'db> Call<'a, 'db> {
         };
         match (first, ty.kind(ctx.db)) {
             (Some(&first), TypeKind::Applied { base, .. }) => {
-                vlie_inference_functional::func::proper_may_be_subclass_of(ctx, first, *base)
+                vlie_inference_functional::reference_targets::proper_may_be_subclass_of(
+                    ctx, first, *base,
+                )
             }
             (first, _) => first.is_some(),
         }
@@ -393,7 +404,10 @@ impl<'a, 'db> Call<'a, 'db> {
         // An extension yields to a member that takes the call, and so does a
         // top-level function.
         let extension = !vlie_inference_context::utils::is_java(ctx)
-            && vlie_inference_type_attribution::call::is_extension_function(ctx, &member_name(self.target));
+            && vlie_inference_type_attribution::invocation_types::is_extension_function(
+                ctx,
+                &member_name(self.target),
+            );
         let has_old = |ty: Type<'db>| {
             !extension && class_with_members_of(ctx, ty, self.target.owner).is_some()
         };
@@ -435,7 +449,7 @@ impl<'a, 'db> Call<'a, 'db> {
             return ty.map(|ty| (ty, site)).into_iter().collect();
         }
         if vlie_inference_context::utils::is_java(ctx) {
-            vlie_inference_functional::resolve::implicit_receiver_candidates(ctx)
+            vlie_inference_functional::body_scope_type_lookup::implicit_receiver_candidates(ctx)
                 .into_iter()
                 .map(|ty| (ty, Site::ImplicitSelf))
                 .collect()
@@ -547,16 +561,18 @@ impl<'a, 'db> Call<'a, 'db> {
                 None => (Level::All, name),
                 Some(_) => continue,
             };
-            for member in vlie_name_resolution::members_imported_from(ctx.db, file, import.class, member) {
+            for member in
+                vlie_name_resolution::members_imported_from(ctx.db, file, import.class, member)
+            {
                 if is_method(ctx, member) {
                     found.push((level.cmp(&new), member_name(member)));
                 }
             }
         }
         if !vlie_inference_context::utils::is_java(ctx) {
-            for function in
-                vlie_inference_references_kotlin::callable_ref_mod::referenced_names(ctx, self.id, name)
-            {
+            for function in vlie_inference_references_kotlin::callable_ref_mod::referenced_names(
+                ctx, self.id, name,
+            ) {
                 let level = match function {
                     ResolvedName::Member {
                         owner,
@@ -583,11 +599,15 @@ impl<'a, 'db> Call<'a, 'db> {
         self.receiver.is_none()
             && !vlie_inference_context::utils::is_java(ctx)
             && self.name_after(overload).is_some_and(|name| {
-                vlie_inference_references_kotlin::callable_ref_mod::referenced_names(ctx, self.id, name)
-                    .iter()
-                    .any(|found| {
-                        vlie_inference_receiver_lookup::call::is_local_function_declaration(ctx, found)
-                    })
+                vlie_inference_references_kotlin::callable_ref_mod::referenced_names(
+                    ctx, self.id, name,
+                )
+                .iter()
+                .any(|found| {
+                    vlie_inference_receiver_lookup::call_site::is_local_function_declaration(
+                        ctx, found,
+                    )
+                })
             })
     }
 
@@ -610,7 +630,10 @@ impl<'a, 'db> Call<'a, 'db> {
         else {
             return false;
         };
-        let rivals: Vec<_> = vlie_inference_invocation_java::func::reference_candidates(ctx, self.id, name)
+        let rivals: Vec<_> =
+            vlie_inference_invocation_java::functional_argument_checks::reference_candidates(
+                ctx, self.id, name,
+            )
             .into_iter()
             .filter(|name| !is_followed(changes, name))
             .collect();
@@ -653,8 +676,13 @@ fn settles_on_first<'db>(
     if vlie_inference_context::utils::is_java(ctx) {
         CallSelection::among(ctx, candidates, arguments, &[]).settles_on_first()
     } else {
-        KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, arguments, &[])
-            .settles_on_first(ctx)
+        KotlinSelection::among::<crate::worklist_walk::WorklistWalk>(
+            ctx,
+            candidates,
+            arguments,
+            &[],
+        )
+        .settles_on_first(ctx)
     }
 }
 
@@ -668,8 +696,12 @@ fn applies<'db>(
         let found = CallSelection::among(ctx, candidates, arguments, &[]);
         found.applicable_candidate().is_some()
     } else {
-        let found =
-            KotlinSelection::among::<crate::drive::WorklistWalk>(ctx, candidates, arguments, &[]);
+        let found = KotlinSelection::among::<crate::worklist_walk::WorklistWalk>(
+            ctx,
+            candidates,
+            arguments,
+            &[],
+        );
         found.applicable_candidate().is_some()
     }
 }
@@ -751,10 +783,11 @@ fn level_of_function(ctx: &InferenceContext<'_>, file: FileId, name: &str) -> Le
     if ctx.fim().explicit.contains_key(name) {
         return Level::Named;
     }
-    let package = ctx
-        .db
-        .lookup_file(file)
-        .map(|file| vlie_item_tree::queries::item_tree(ctx.db, file).package.clone());
+    let package = ctx.db.lookup_file(file).map(|file| {
+        vlie_item_tree::queries::item_tree(ctx.db, file)
+            .package
+            .clone()
+    });
     if package.as_ref() == Some(&ctx.fim().package) {
         Level::Package
     } else {

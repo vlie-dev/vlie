@@ -472,7 +472,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   take part in call selection without reporting `K06004`. (REQ-8512)
 - Message:
   `"Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`,
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`,
   `crates/infer/vlie-inference-receiver-lookup/src/lib.rs`,
   `crates/infer/vlie-inference-diagnostics/src/dsl_scope.rs`); FIR
   `UNRESOLVED_REFERENCE` at an explicit use, `DSL_SCOPE_VIOLATION` at a
@@ -501,7 +501,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   name or a nested-type access). (REQ-5856)
 - Message:
   `"Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`,
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`,
   `crates/infer/vlie-inference-receiver-lookup/src/lib.rs`); FIR
   `NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE` or
   `UNRESOLVED_REFERENCE` at an instance selector.
@@ -527,7 +527,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   intersection is not flagged. (REQ-5857)
 - Message:
   `"Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke' operator is found. Remove the call parentheses, or provide an 'invoke' operator."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`);
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`);
   FIR `FUNCTION_EXPECTED`, `UNRESOLVED_REFERENCE`, or `NONE_APPLICABLE`
   for a failed lookup of an invokable value.
 
@@ -731,8 +731,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.
 - Emission: inference (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs` for
-  a property access, `crates/infer/vlie-inference-invocation-java/src/call.rs` and
-  `crates/infer/vlie-inference-refinement-kotlin/src/invoke.rs` for a call); FIR
+  a property access, `crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs` and
+  `crates/infer/vlie-inference-refinement-kotlin/src/property_invoke_candidates.rs` for a call); FIR
   `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
 
 ### K06012 CallableReferenceLhsNotAClass
@@ -788,21 +788,21 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06015 ConventionCallAmbiguity
 
 - Trigger: `lookup_operator`
-  (`crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`) resolves a
+  (`crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`) resolves a
   convention over the receiver's `members_over_type_closure`, one
   candidate per distinct owner, and finds two or more with the required
   arity.
 - Delegate facet (`check_delegate_contract` in
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`):
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`):
   `provideDelegate` arity 2, `getValue` arity 2, and for a `var`,
   `setValue` arity 3; a `vararg` candidate counts as applicable.
 - For-loop facet (`check_for_loop_convention_ambiguity` in
-  `crates/infer/vlie-inference-call-completion-kotlin/src/convention.rs`):
+  `crates/infer/vlie-inference-call-completion-kotlin/src/invoke_modifier_checks.rs`):
   `iterator` arity 0 over the iterable, then `hasNext` and `next` arity
   0 over `iterator`'s return type, all from the one synthetic `iterator`
   call; an ambiguous or unresolvable `iterator` stops the chain.
 - Destructuring facet (`check_componentn_convention_ambiguity` in
-  `crates/infer/vlie-inference-call-completion-kotlin/src/convention.rs`): each
+  `crates/infer/vlie-inference-call-completion-kotlin/src/invoke_modifier_checks.rs`): each
   `componentN` arity 0, checked per position.
 - Scope-fallback and classpath boundary: Every candidate from
   `members_over_type_closure` is a verified member of the receiver's
@@ -821,8 +821,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   where `{0}` names `getValue`, `setValue`, `provideDelegate`,
   `iterator`, `hasNext`, `next`, or `componentN`.
 - Emission: inference
-  (`crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`, invoked by
-  `crates/infer/vlie-inference-call-completion-kotlin/src/convention.rs`); FIR
+  (`crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`, invoked by
+  `crates/infer/vlie-inference-call-completion-kotlin/src/invoke_modifier_checks.rs`); FIR
   `DELEGATE_SPECIAL_FUNCTION_AMBIGUITY`, `ITERATOR_AMBIGUITY`,
   `HAS_NEXT_FUNCTION_AMBIGUITY`, `NEXT_AMBIGUITY`,
   `COMPONENT_FUNCTION_AMBIGUITY`.
@@ -876,7 +876,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06017 AmbiguousContextArgument
 
 - Trigger: `check_ambiguous_context_argument`
-  (`crates/infer/vlie-inference-invocation-java/src/call.rs`), invoked after
+  (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`), invoked after
   selecting a bare, member, or ordinary extension call through a lambda
   receiver, counts for each of the resolved callee's `context_params`
   how many of the nearest enclosing function's or method's own
@@ -888,7 +888,7 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   more levels away are not read; zero matches does not fire. (REQ-5867)
 - Message:
   `"Ambiguous context argument: more than one context receiver matches. Disambiguate the context parameters."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`);
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`);
   FIR `AMBIGUOUS_CONTEXT_ARGUMENT`,
   `AMBIGUOUS_CALL_WITH_IMPLICIT_CONTEXT_RECEIVER` (Kotlin 2.4+).
 

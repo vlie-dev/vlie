@@ -38,7 +38,11 @@ pub fn switch_is_enhanced_in<'db>(
     };
     let view = ClassViewKey::of_file(db, func.file(db));
     infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-        vlie_name_resolution::completion::selector_type_is_enhanced(db, view, ty.capture_upper_bound(db))
+        vlie_name_resolution::completion::selector_type_is_enhanced(
+            db,
+            view,
+            ty.capture_upper_bound(db),
+        )
     })
 }
 
@@ -73,7 +77,8 @@ impl<'db> vlie_name_resolution::ResolutionFacts<'db> for WalkFacts<'_, 'db> {
             if idx >= self.ctx.bwsm.body.exprs.len() {
                 return false;
             }
-            let vlie_hir_queries::Expr::Match { scrutinee, .. } = &self.ctx.bwsm.body.exprs[switch] else {
+            let vlie_hir_queries::Expr::Match { scrutinee, .. } = &self.ctx.bwsm.body.exprs[switch]
+            else {
                 return false;
             };
             let Some(ty) = self.ctx.in_progress.expr_tys.get(*scrutinee) else {
@@ -92,7 +97,7 @@ impl<'db> vlie_name_resolution::ResolutionFacts<'db> for WalkFacts<'_, 'db> {
             db,
             func,
             switch,
-            vlie_inference_interface::provider::inference_cyclic(db, func).as_ref(),
+            vlie_inference_interface::body_inference_hooks::inference_cyclic(db, func).as_ref(),
         )
     }
 }

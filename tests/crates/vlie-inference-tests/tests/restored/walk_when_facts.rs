@@ -60,7 +60,12 @@ fn when_null_subject_populates_matched_null_narrowing() {
     );
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db, func);
     let fim = file_import_map(db, sf);
     let mut ctx = InferenceContext::new(db, func, bwsm, fim);
@@ -84,7 +89,9 @@ fn when_null_subject_populates_matched_null_narrowing() {
         .find(|(_, b)| b.name == "x")
         .map(|(id, _)| id)
         .expect("binding `x`");
-    let facts = of_entry::<vlie_inference_bodies::drive::WorklistWalk>(&mut ctx, when_expr, subject, arm_pat);
+    let facts = of_entry::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
+        &mut ctx, when_expr, subject, arm_pat,
+    );
     assert!(
         facts
             .matched

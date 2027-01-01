@@ -4,15 +4,17 @@
 //! Kotlin call shape and applicability diagnostics.
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_item_tree::ArgumentMappingError;
 use vlie_hir_queries::{ExprId, HirNode, each_child};
+use vlie_item_tree::ArgumentMappingError;
 use vlie_type_model::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::kotlin_call_selection::KotlinSelection;
+use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::{
+    CandidateMapping, candidate_is_java,
+};
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::{CandidateMapping, candidate_is_java};
-use vlie_inference_receiver_lookup::overload::arg_type;
+use vlie_inference_receiver_lookup::overload_inputs::arg_type;
 
 /// What a Kotlin call selects among its candidates.
 pub enum KotlinChoice<'a, 'db> {
@@ -63,11 +65,12 @@ pub fn kotlin_choice<'a, 'db>(
     if selection.applicable_signature_has_error(ctx)
         || receiver.is_some_and(|ty| {
             ty.has_error(ctx.db)
-                || vlie_inference_type_attribution::receiver_bounds::has_incomplete_members(ctx, ty)
+                || vlie_inference_receiver_lookup::receiver_bounds::has_incomplete_members(ctx, ty)
         })
         || arg_tys.iter().any(|ty| {
             let ty = arg_type(ctx, ty);
-            ty.has_error(ctx.db) || vlie_inference_context::utils::type_contains_any_postponed(ctx, ty)
+            ty.has_error(ctx.db)
+                || vlie_inference_context::utils::type_contains_any_postponed(ctx, ty)
         })
         || applicable.iter().any(bounded_by_sibling)
     {
@@ -194,14 +197,20 @@ fn report_kt_call_application<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // so a cleanly resolved
         // inapplicable callable reference reports K11003 here.
         if first.signature.is_generic() && single_mapped {
-            let witnesses = vlie_inference_invocation_java::overload::explicit_type_args_at(ctx, expr_id);
+            let witnesses =
+                vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(
+                    ctx, expr_id,
+                );
             let instantiated = first.signature.type_args_fit()
                 && !witnesses.is_empty()
                 && witnesses.iter().all(|witness| !witness.has_error(ctx.db));
             let classpath_ref_mismatch = first.signature.declared_in_class_file(ctx)
-                && args
-                    .iter()
-                    .any(|a| matches!(ctx.bwsm.body.exprs[*a], vlie_hir_queries::Expr::MethodRef { .. }));
+                && args.iter().any(|a| {
+                    matches!(
+                        ctx.bwsm.body.exprs[*a],
+                        vlie_hir_queries::Expr::MethodRef { .. }
+                    )
+                });
             if !instantiated && !classpath_ref_mismatch {
                 return false;
             }
@@ -290,7 +299,9 @@ pub fn diagnose_kt_nullability_arg_errors<'db>(
             })
         ) {
             if ctx.check_enabled(vlie_diagnostics::DiagnosticKind::KNullForNonNullType)
-                && vlie_inference_receiver_lookup::flow::report_null_for_non_null(ctx, arg, param)
+                && vlie_inference_receiver_lookup::operand_types::report_null_for_non_null(
+                    ctx, arg, param,
+                )
             {
                 reported = true;
             }
@@ -307,8 +318,8 @@ pub fn diagnose_kt_nullability_arg_errors<'db>(
         }
         let actual_nn = vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, actual);
         let param_nn = Type::new(ctx.db, param.kind(ctx.db).clone(), Nullability::NotNull);
-        let mut checker =
-            vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view).with_sam_rule(ctx.sam_rule());
+        let mut checker = vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view)
+            .with_sam_rule(ctx.sam_rule());
         if !checker.is_assignable(actual_nn, param_nn) {
             continue;
         }
@@ -360,7 +371,7 @@ pub fn diagnose_refused_java_named_arguments<'db>(
     if !refused.iter().any(|name| candidate_is_java(ctx, name)) {
         return false;
     }
-    let arg_names = vlie_inference_receiver_lookup::call::call_arg_names(ctx, expr_id);
+    let arg_names = vlie_inference_receiver_lookup::call_site::call_arg_names(ctx, expr_id);
     let Some(arg_index) = arg_names.iter().position(Option::is_some) else {
         return false;
     };
@@ -736,8 +747,10 @@ pub fn kt_arguments_are_judged<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     // when its qualifier and candidate set resolved cleanly; unresolved
     // references or incomplete qualifiers skip K11003.
     if args.iter().any(|a| {
-        matches!(&ctx.bwsm.body.exprs[*a], vlie_hir_queries::Expr::MethodRef { .. })
-            && !vlie_inference_references_kotlin::callable_ref_mod::is_judgeable::<Walk>(ctx, *a)
+        matches!(
+            &ctx.bwsm.body.exprs[*a],
+            vlie_hir_queries::Expr::MethodRef { .. }
+        ) && !vlie_inference_references_kotlin::callable_ref_mod::is_judgeable::<Walk>(ctx, *a)
     }) {
         return false;
     }
@@ -767,7 +780,10 @@ pub fn kt_arguments_are_judged<'db, Walk: vlie_inference_context::ExprWalk<'db>>
             && !args.get(i).is_some_and(|a| {
                 ctx.nested_calls.contains_key(a)
                     || crate::kotlin_call_postponed::has_nested_branch_call::<Walk>(ctx, *a)
-                    || matches!(ctx.bwsm.body.exprs[*a], vlie_hir_queries::Expr::MethodRef { .. })
+                    || matches!(
+                        ctx.bwsm.body.exprs[*a],
+                        vlie_hir_queries::Expr::MethodRef { .. }
+                    )
             })
     }) {
         return false;
@@ -777,9 +793,12 @@ pub fn kt_arguments_are_judged<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     // skipped for K11003; a direct callable-reference argument already passed
     // `callable_ref::is_judgeable` above.
     if arg_types.iter().enumerate().any(|(i, t)| {
-        let is_method_ref = args
-            .get(i)
-            .is_some_and(|a| matches!(ctx.bwsm.body.exprs[*a], vlie_hir_queries::Expr::MethodRef { .. }));
+        let is_method_ref = args.get(i).is_some_and(|a| {
+            matches!(
+                ctx.bwsm.body.exprs[*a],
+                vlie_hir_queries::Expr::MethodRef { .. }
+            )
+        });
         !is_method_ref && mentions_function_type::<Walk>(ctx.db, *t)
     }) {
         return false;
@@ -875,7 +894,9 @@ fn arg_subtree_has_error_expr<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             // receiver child is still inspected.
             let is_judgeable_root_method_ref = id == arg
                 && matches!(body.exprs[id], vlie_hir_queries::Expr::MethodRef { .. })
-                && vlie_inference_references_kotlin::callable_ref_mod::is_judgeable::<Walk>(ctx, id);
+                && vlie_inference_references_kotlin::callable_ref_mod::is_judgeable::<Walk>(
+                    ctx, id,
+                );
             if !ctx.nested_calls.contains_key(&id)
                 && !crate::kotlin_call_postponed::has_nested_branch_call::<Walk>(ctx, id)
                 && !is_judgeable_root_method_ref

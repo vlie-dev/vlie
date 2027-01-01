@@ -12,11 +12,13 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_refinements::{NarrowTarget, place_read};
 
-use vlie_inference_invocation_java::receivers::kotlin_this;
-use vlie_inference_invocation_java::receivers_tower::lexical_receivers;
-use vlie_inference_invocation_java::resolve::path_candidates;
-use vlie_inference_functional::receivers::class_with_members_of;
-use vlie_inference_functional::resolve::{implicit_receiver_candidates, value_candidate};
+use vlie_inference_functional::body_scope_type_lookup::{
+    implicit_receiver_candidates, value_candidate,
+};
+use vlie_inference_invocation_java::member_access_and_type_resolution::path_candidates;
+use vlie_inference_receiver_lookup::lexical_receiver_tower::lexical_receivers;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
+use vlie_inference_receiver_lookup::receiver_scope::kotlin_this;
 use vlie_inference_type_attribution::member_type_projection::path_scope;
 
 /// Use the same key for guards, reads, contracts and writes, including writes
@@ -39,7 +41,9 @@ pub fn resolve_narrow_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             return Some(NarrowTarget::Receiver(selected));
         }
         Expr::Path(path) if path.segments.len() == 1 => {
-            if let Some(it) = vlie_inference_functional::implicit_it::implicit_it(ctx, expr) {
+            if let Some(it) =
+                vlie_inference_functional::implicit_parameter_context::implicit_it(ctx, expr)
+            {
                 return Some(NarrowTarget::ImplicitIt(it.lambda));
             }
             let name = &path.segments[0];
@@ -50,7 +54,7 @@ pub fn resolve_narrow_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     // A prepass can identify local writes directly in the
                     // scope tree. Only a member needs the receiver tower.
                     if let Some(local) = ctx.resolve_local(expr)
-                        && vlie_inference_functional::resolve::is_local_read(
+                        && vlie_inference_functional::body_scope_type_lookup::is_local_read(
                             ctx,
                             &ResolvedName::Local(local),
                         )
@@ -59,12 +63,17 @@ pub fn resolve_narrow_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     }
                     let candidates = path_candidates(ctx, path_scope(ctx, expr), name);
                     resolved = if !candidates.first().is_some_and(|candidate| {
-                        vlie_inference_functional::resolve::is_local_read(ctx, candidate)
+                        vlie_inference_functional::body_scope_type_lookup::is_local_read(
+                            ctx, candidate,
+                        )
                     }) && let Some(
-                        crate::extension_property::ImplicitProperty::Declared(found, _),
-                    ) =
-                        crate::extension_property::before::<Walk>(ctx, expr, name, &candidates)
-                    {
+                        crate::extension_property_lookup::ImplicitProperty::Declared(found, _),
+                    ) = crate::extension_property_lookup::before::<Walk>(
+                        ctx,
+                        expr,
+                        name,
+                        &candidates,
+                    ) {
                         found
                     } else {
                         value_candidate(ctx, &candidates)
@@ -72,7 +81,7 @@ pub fn resolve_narrow_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     &resolved
                 }
             };
-            if !vlie_inference_functional::resolve::is_read_candidate(ctx, value) {
+            if !vlie_inference_functional::body_scope_type_lookup::is_read_candidate(ctx, value) {
                 return None;
             }
             match value {
@@ -127,7 +136,8 @@ fn classifier_target<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Narr
     let tid = vlie_declaration_index::canonical_in_view(ctx.db, ctx.view, tid);
     let receiver = if matches!(
         ctx.type_decl(tid).kind(ctx.db),
-        vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+        vlie_declaration_types::DeclKind::Object
+            | vlie_declaration_types::DeclKind::CompanionObject
     ) || tid.is(ctx.db, vlie_salsa::WellKnownType::KotlinUnit)
     {
         PropertyReceiver::Dispatch(tid)
@@ -182,7 +192,10 @@ fn declared_place_name<'db>(
 pub fn root_binding<'db>(
     ctx: &InferenceContext<'db>,
     place: &NarrowTarget<'db>,
-) -> Option<(vlie_hir_queries::FunctionLoc<'db>, vlie_hir_queries::BindingId<'db>)> {
+) -> Option<(
+    vlie_hir_queries::FunctionLoc<'db>,
+    vlie_hir_queries::BindingId<'db>,
+)> {
     match place {
         NarrowTarget::Local(binding) => Some((ctx.func, *binding)),
         NarrowTarget::Captured { owner, binding } => Some((*owner, *binding)),
@@ -316,7 +329,7 @@ impl<'db> CalledOn<'db> {
             }
             ResolvedName::Extension {
                 receiver: owner, ..
-            } => vlie_inference_invocation_java::receivers::declared_extension(ctx)
+            } => vlie_inference_receiver_lookup::receiver_scope::declared_extension(ctx)
                 .filter(|extension| class_with_members_of(ctx, extension.ty, owner).is_some())
                 .map_or_else(
                     || PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
@@ -395,7 +408,9 @@ fn field_receiver_type<'db>(
     owner: TypeId<'db>,
 ) -> Type<'db> {
     vlie_inference_receiver_lookup::receiver_scope::class_qualifier(ctx, receiver)
-        .and_then(|class| vlie_inference_receiver_lookup::receiver_scope::companion_value(ctx, class))
+        .and_then(|class| {
+            vlie_inference_receiver_lookup::receiver_scope::companion_value(ctx, class)
+        })
         .filter(|companion| class_with_members_of(ctx, *companion, owner).is_some())
         .unwrap_or_else(|| value_type(ctx, receiver))
 }
@@ -425,7 +440,7 @@ pub fn receiver_chain_stability<'db, Walk: vlie_inference_context::ExprWalk<'db>
     leaf_name: &smol_str::SmolStr,
 ) -> ChainStability {
     let receiver_type = field_receiver_type(ctx, receiver, leaf_owner);
-    let leaf = vlie_inference_functional::resolve::member_property_stability(
+    let leaf = vlie_inference_functional::body_scope_type_lookup::member_property_stability(
         ctx,
         leaf_owner,
         leaf_member,
@@ -481,7 +496,7 @@ pub fn receiver_chain_stability<'db, Walk: vlie_inference_context::ExprWalk<'db>
                 else {
                     return ChainStability::Untrackable;
                 };
-                match vlie_inference_functional::resolve::member_property_stability(
+                match vlie_inference_functional::body_scope_type_lookup::member_property_stability(
                     ctx,
                     owner,
                     member_index,
@@ -535,8 +550,8 @@ pub fn receiver_chain_stability<'db, Walk: vlie_inference_context::ExprWalk<'db>
                         return ChainStability::Untrackable;
                     };
                     let implicit =
-                        vlie_inference_invocation_java::resolve::implicit_receiver_for_owner(ctx, owner);
-                    match vlie_inference_functional::resolve::member_property_stability(
+                        vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_owner(ctx, owner);
+                    match vlie_inference_functional::body_scope_type_lookup::member_property_stability(
                         ctx,
                         owner,
                         member_index,
@@ -616,11 +631,11 @@ pub fn is_stable_sink<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     member_index,
                 },
             ) => matches!(
-                vlie_inference_functional::resolve::member_property_stability(
+                vlie_inference_functional::body_scope_type_lookup::member_property_stability(
                     ctx,
                     *owner,
                     *member_index,
-                    vlie_inference_invocation_java::resolve::implicit_receiver_for_owner(ctx, *owner),
+                    vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_owner(ctx, *owner),
                 ),
                 Some(Ok(()))
             ),

@@ -20,7 +20,7 @@ use smol_str::SmolStr;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId, JavacSite};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Type, TypeArg, TypeKind};
 
@@ -259,7 +259,8 @@ fn explicit_type_arguments<'db>(
     let Some(arguments) = ctx.java_sites().explicit_type_arguments(&id) else {
         return;
     };
-    let Some(type_params) = vlie_hir_queries::method_type_param_owner(ctx.db, ctx.file, owner, index)
+    let Some(type_params) =
+        vlie_hir_queries::method_type_param_owner(ctx.db, ctx.file, owner, index)
     else {
         return;
     };
@@ -267,7 +268,7 @@ fn explicit_type_arguments<'db>(
         if !type_param_requires_identity(ctx.db, ctx.view, type_params, argument.index) {
             continue;
         }
-        let ty = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+        let ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
             ctx,
             &argument.type_ref,
             ctx.expr_position(id),

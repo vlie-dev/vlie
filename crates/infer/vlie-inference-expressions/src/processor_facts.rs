@@ -13,8 +13,8 @@
 //! methods of a receiver (REQ-1473). Kotlin never runs a Java processor, so
 //! only Java inference calls it.
 
-use vlie_extension_declarations::extensions::{ClassFact, LocalKind, java_declarations};
 use vlie_declaration_types::ItemLoc;
+use vlie_extension_declarations::extensions::{ClassFact, LocalKind, java_declarations};
 use vlie_item_tree::TypeRef;
 use vlie_salsa::TypeId;
 use vlie_type_model::{Type, TypeKind};
@@ -40,7 +40,10 @@ fn base<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<TypeId<'db>> 
 
 /// The class a dotted qualified name names, from the code under inference.
 fn class_named<'db>(ctx: &InferenceContext<'db>, qualified: &str) -> Option<TypeId<'db>> {
-    let mut segments: Vec<vlie_item_tree::Name> = qualified.split('.').map(vlie_item_tree::Name::new).collect();
+    let mut segments: Vec<vlie_item_tree::Name> = qualified
+        .split('.')
+        .map(vlie_item_tree::Name::new)
+        .collect();
     let name = segments.pop()?;
     let tr = TypeRef::named(segments, name);
     base(ctx.db, resolve_type_ref_impl(ctx.db, ctx.fim(), &tr))
@@ -68,7 +71,7 @@ pub fn inferred_local(
     }
     let resolved = base(
         ctx.db,
-        vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(ctx, written, at),
+        vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, at),
     )?;
     locals
         .iter()
@@ -80,7 +83,10 @@ pub fn inferred_local(
 /// inference.
 fn own_class_facts<'a>(
     ctx: &'a InferenceContext<'_>,
-) -> Option<(&'a vlie_extension_declarations::extensions::JavaDeclarations, ItemLoc)> {
+) -> Option<(
+    &'a vlie_extension_declarations::extensions::JavaDeclarations,
+    ItemLoc,
+)> {
     let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
     Some((
         java_declarations(ctx.db, file),
@@ -126,7 +132,8 @@ pub fn sneaky_throws<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<TypeId<'db>
 /// annotation's name means what it means to a plugin (`WrittenNames`).
 fn local_or_anon_sneaky_throws<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<TypeId<'db>>> {
     let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
-    let registered = vlie_extension_declarations::extensions::extension_sneaky_throws_annotations(ctx.db, file);
+    let registered =
+        vlie_extension_declarations::extensions::extension_sneaky_throws_annotations(ctx.db, file);
     if registered.is_empty() {
         return None;
     }
@@ -178,7 +185,7 @@ fn local_or_anon_sneaky_throws<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<T
 /// `written`, a type a plugin wrote for the class under inference, resolved
 /// in that class's file and enclosing/body scope.
 fn resolve_in_declaring_file<'db>(ctx: &InferenceContext<'db>, written: &TypeRef) -> Type<'db> {
-    vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(ctx, written, None)
+    vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, None)
 }
 
 /// When an extension class's method is tried for a call: before the
@@ -227,13 +234,13 @@ pub fn extension_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .collect();
         let result = crate::invocation_attribution::lookup_method_in_type::<Walk>(
             ctx,
-            &vlie_inference_functional::call::ReceiverCall {
+            &vlie_inference_functional::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args: &ext_args,
                 arg_tys: &ext_arg_tys,
                 type_args,
-                pass: vlie_inference_type_attribution::call::Pass::Final,
+                pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
             },
             class,
             &[],
@@ -276,8 +283,10 @@ fn is_public_static(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: u32) -
     vlie_declaration_index::type_decl(ctx.db, owner)
         .member(ctx.db, index)
         .is_some_and(|m| {
-            matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
-                && m.visibility == vlie_item_tree::Visibility::Public
+            matches!(
+                m.kind,
+                vlie_declaration_types::MemberDeclKind::Method { .. }
+            ) && m.visibility == vlie_item_tree::Visibility::Public
                 && m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
         })
 }
@@ -291,7 +300,10 @@ fn has_public_static(ctx: &InferenceContext<'_>, class: TypeId<'_>, name: &str) 
         .iter()
         .any(|m| {
             m.name.as_str() == name
-                && matches!(&m.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
+                && matches!(
+                    &m.kind,
+                    vlie_declaration_types::MemberDeclKind::Method { .. }
+                )
                 && m.visibility == vlie_item_tree::Visibility::Public
                 && m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
         })
@@ -335,13 +347,13 @@ pub fn delegated_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         );
         let result = crate::invocation_attribution::lookup_method_in_type::<Walk>(
             ctx,
-            &vlie_inference_functional::call::ReceiverCall {
+            &vlie_inference_functional::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args,
                 arg_tys: &arg_tys,
                 type_args,
-                pass: vlie_inference_type_attribution::call::Pass::Final,
+                pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
             },
             base,
             &targs,
@@ -350,15 +362,20 @@ pub fn delegated_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .map(|result| {
             // Selection is diagnosed as for a call on the delegate's type,
             // the methods the class doesn't gain still left out.
-            let call = vlie_inference_functional::call::ReceiverCall {
+            let call = vlie_inference_functional::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args,
                 arg_tys: &arg_tys,
                 type_args,
-                pass: vlie_inference_type_attribution::call::Pass::Final,
+                pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
             };
-            crate::invocation_attribution::finish_receiver_call::<Walk>(ctx, &call, delegate.ty, result)
+            crate::invocation_attribution::finish_receiver_call::<Walk>(
+                ctx,
+                &call,
+                delegate.ty,
+                result,
+            )
         });
         ctx.hidden_members = previous_hidden;
         result
@@ -391,7 +408,11 @@ pub fn helper_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     // Read only once a local class with a method of the name is in reach.
     let names = std::cell::OnceCell::new();
-    let names = || names.get_or_init(|| vlie_extension_declarations::extensions::WrittenNames::new(ctx.db, file));
+    let names = || {
+        names.get_or_init(|| {
+            vlie_extension_declarations::extensions::WrittenNames::new(ctx.db, file)
+        })
+    };
     let mut best: Option<(u32, TypeId<'db>)> = None;
     let mut func = Some(ctx.func);
     while let Some(f) = func {
@@ -431,7 +452,9 @@ pub fn helper_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if !is_helper || best.is_some_and(|(at, _)| at > start) {
                 continue;
             }
-            if let Some(tid) = vlie_hir_queries::local_class_type_id(ctx.db, &body.body, f, index as u32) {
+            if let Some(tid) =
+                vlie_hir_queries::local_class_type_id(ctx.db, &body.body, f, index as u32)
+            {
                 best = Some((start, tid));
             }
         }
@@ -447,13 +470,13 @@ pub fn helper_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let arg_tys: Vec<_> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
     crate::invocation_attribution::lookup_method_in_type::<Walk>(
         ctx,
-        &vlie_inference_functional::call::ReceiverCall {
+        &vlie_inference_functional::receiver_call_constraints::ReceiverCall {
             expr_id,
             method_name,
             args,
             arg_tys: &arg_tys,
             type_args,
-            pass: vlie_inference_type_attribution::call::Pass::Final,
+            pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
         },
         helper,
         &[],

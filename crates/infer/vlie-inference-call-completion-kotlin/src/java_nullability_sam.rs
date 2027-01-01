@@ -7,9 +7,9 @@
 
 use smol_str::SmolStr;
 use vlie_core::{KotlinVersion, KotlincChange};
-use vlie_item_tree::TypeRef;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId};
+use vlie_item_tree::TypeRef;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
@@ -46,7 +46,7 @@ pub fn infer_sam_constructor_call<'db>(
         None
     };
     let mut sam_class = if !type_args.is_empty() {
-        let witnesses = vlie_inference_invocation_java::overload::explicit_type_arg_types(
+        let witnesses = vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types(
             ctx,
             type_args,
             ctx.expr_position(expr_id),
@@ -165,7 +165,8 @@ fn check_sam_constructor_flexibility<'db>(
     let InferTy::Resolved(target) = ctx.table.shallow_resolve(constructed.clone()) else {
         return false;
     };
-    let Some((_, expected_ret)) = vlie_inference_receiver_lookup::func::extract_sam_signature(target, ctx)
+    let Some((_, expected_ret)) =
+        vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(target, ctx)
     else {
         return false;
     };
@@ -181,7 +182,8 @@ fn check_sam_constructor_flexibility<'db>(
     // These interfaces annotate no result, so kotlinc reads it as `T!` and
     // takes the declared type of a read under an unstable smart cast.
     let platform_ret = expected_ret.with_platform_occurrence(db);
-    let expected_ret = vlie_type_hierarchy::kotlin_nullability::non_null(db, ctx.view, expected_ret);
+    let expected_ret =
+        vlie_type_hierarchy::kotlin_nullability::non_null(db, ctx.view, expected_ret);
     let mut returned = Vec::new();
     collect_lambda_returned_exprs(ctx, *lambda_expr, body, &mut returned);
     let prohibit = versions.kotlin_feature_enabled(

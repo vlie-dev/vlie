@@ -17,25 +17,25 @@
 
 use smol_str::SmolStr;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::Modifiers;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BinaryOp, CompoundAssignOperator, Expr, ExprId};
-use vlie_inference_candidate_mapping_kotlin::java_property::JavaPropertyOps as _;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_item_tree::Modifiers;
 use vlie_name_resolution::{ConventionName, ResolvedName};
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
-use crate::{operator_call, operator_selection};
+use crate::{operator_attribution, operator_overload_selection};
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_relations::SubtypeChecker;
 
-use crate::operator_call::IndexedWrite;
+use crate::operator_attribution::IndexedWrite;
+use crate::operator_overload_selection::{Selected, Selection};
 use crate::operator_report::{self, Reported};
-use crate::operator_selection::{Selected, Selection};
-use vlie_inference_functional::call::ReceiverCall;
-use vlie_inference_receiver_lookup::operator_call::WriteKind;
-use vlie_inference_type_attribution::operator_selection::Miss;
+use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_lookup::intrinsic_operator_shapes::WriteKind;
+use vlie_inference_type_attribution::operator_lookup_result::Miss;
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
 /// value`, selects. Nothing is recorded when neither operator applies or
@@ -60,25 +60,29 @@ pub fn record_kotlin_compound_assignment<'db, Walk: vlie_inference_context::Expr
         target,
         receiver: ctx.expr_ty(target),
         args: [value],
-        arg_tys: operator_selection::argument_types(ctx, &[value]),
+        arg_tys: operator_overload_selection::argument_types(ctx, &[value]),
         op,
     };
-    if operator_selection::is_unknown(ctx.db, &assignment.receiver) {
+    if operator_overload_selection::is_unknown(ctx.db, &assignment.receiver) {
         return None;
     }
     let diagnostics = ctx.in_progress.diagnostics.len();
-    let stored =
-        if operator_call::is_built_in(ctx, value_name, &assignment.receiver, &assignment.args) {
-            operator_call::settle_built_in_operands(
-                ctx,
-                value_name,
-                &assignment.receiver,
-                &assignment.args,
-            );
-            Some(assignment.take_built_in::<Walk>(ctx))
-        } else {
-            assignment.take_declared::<Walk>(ctx, assign_name, value_name)
-        };
+    let stored = if operator_attribution::is_built_in(
+        ctx,
+        value_name,
+        &assignment.receiver,
+        &assignment.args,
+    ) {
+        operator_attribution::settle_built_in_operands(
+            ctx,
+            value_name,
+            &assignment.receiver,
+            &assignment.args,
+        );
+        Some(assignment.take_built_in::<Walk>(ctx))
+    } else {
+        assignment.take_declared::<Walk>(ctx, assign_name, value_name)
+    };
     if reported {
         ctx.in_progress.diagnostics.truncate(diagnostics);
     }
@@ -104,7 +108,7 @@ impl<'db> Assignment<'db> {
             args: &self.args,
             arg_tys: &self.arg_tys,
             type_args: &[],
-            pass: vlie_inference_type_attribution::call::Pass::Final,
+            pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
         }
     }
 
@@ -117,13 +121,14 @@ impl<'db> Assignment<'db> {
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Value);
         let value = ctx.expr_ty(self.args[0]);
-        let stored = vlie_inference_functional::flow::binary_op_combine(
-            ctx,
-            self.expr_id,
-            self.receiver.clone(),
-            value,
-            self.op,
-        );
+        let stored =
+            vlie_inference_functional::numeric_and_condition_attribution::binary_op_combine(
+                ctx,
+                self.expr_id,
+                self.receiver.clone(),
+                value,
+                self.op,
+            );
         self.write_back::<Walk>(ctx, stored.clone());
         stored
     }
@@ -134,7 +139,7 @@ impl<'db> Assignment<'db> {
         if let Some(local) = ctx.resolve_local(self.target)
             && let Some(ty) = ctx.binding_types.get(&local)
         {
-            return vlie_inference_receiver_lookup::overload::arg_type(ctx, ty);
+            return vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, ty);
         }
         if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get(&self.target) {
             return pending.declared;
@@ -145,7 +150,7 @@ impl<'db> Assignment<'db> {
         if let Some(declared) = self.declared_member_property_type(ctx) {
             return declared;
         }
-        vlie_inference_receiver_lookup::overload::arg_type(ctx, &self.receiver)
+        vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &self.receiver)
     }
 
     /// Declared type of a smart-cast member or extension property target.
@@ -184,29 +189,35 @@ impl<'db> Assignment<'db> {
             receiver: owner,
             member_index,
         };
-        if let Some(prop) =
-            vlie_inference_context::state::Candidate::extension_property(ctx, &resolved_ext, dispatch)
-        {
+        if let Some(prop) = vlie_inference_context::state::Candidate::extension_property(
+            ctx,
+            &resolved_ext,
+            dispatch,
+        ) {
             let ext_recv = match &ctx.bwsm.body.exprs[self.target] {
-                Expr::FieldAccess { receiver, .. } => Some(vlie_inference_receiver_lookup::overload::arg_type(
+                Expr::FieldAccess { receiver, .. } => Some(vlie_inference_receiver_lookup::overload_inputs::arg_type(
                     ctx,
                     &ctx.expr_ty(*receiver),
                 )),
-                _ => vlie_inference_candidate_mapping_kotlin::extension_property::implicit_receiver_of(
+                _ => vlie_inference_candidate_mapping_kotlin::extension_property_lookup::implicit_receiver_of(
                     ctx,
                     self.target,
                     &resolved_ext,
                 ),
             }?;
-            let ty = vlie_inference_candidate_mapping_kotlin::delegate::extension_probe(ctx, &prop, ext_recv)?.probe();
+            let ty =
+                vlie_inference_candidate_mapping_kotlin::delegate_extension_probe::extension_probe(
+                    ctx, &prop, ext_recv,
+                )?
+                .probe();
             return (!ty.has_error(ctx.db)).then_some(ty);
         }
         let receiver_ty = match &ctx.bwsm.body.exprs[self.target] {
             Expr::FieldAccess { receiver, .. } => {
-                vlie_inference_receiver_lookup::overload::arg_type(ctx, &ctx.expr_ty(*receiver))
+                vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &ctx.expr_ty(*receiver))
             }
             _ => dispatch.unwrap_or_else(|| {
-                vlie_inference_invocation_java::resolve::implicit_receiver_for_property(
+                vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_property(
                     ctx,
                     owner,
                     member_index,
@@ -219,7 +230,7 @@ impl<'db> Assignment<'db> {
             member_index,
             receiver_ty,
         );
-        let resolved = vlie_inference_receiver_lookup::overload::arg_type(ctx, &ty);
+        let resolved = vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &ty);
         (!resolved.has_error(ctx.db)).then_some(resolved)
     }
 
@@ -233,10 +244,11 @@ impl<'db> Assignment<'db> {
         value_name: ConventionName,
     ) -> Option<InferTy<'db>> {
         let (assign_call, value_call) = (self.call(assign_name), self.call(value_name));
-        let target_ty = vlie_inference_receiver_lookup::overload::arg_type(ctx, &self.receiver);
+        let target_ty =
+            vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &self.receiver);
         let only = built_in(ctx, target_ty, self.op);
         let select = |name: &ReceiverCall<'_, 'db>| {
-            operator_selection::select::<Walk>(ctx, name, self.target, &self.receiver)
+            operator_overload_selection::select::<Walk>(ctx, name, self.target, &self.receiver)
         };
         let assign = match only {
             Some(CompoundAssignOperator::Value) => None,
@@ -283,14 +295,15 @@ impl<'db> Assignment<'db> {
                 let return_target = if !self.has_indexed_set_write(ctx) {
                     let written = self.written_type(ctx);
                     let probed = function.probe_result_type(ctx, &value_call, Some(written));
-                    let probed_ty = vlie_inference_receiver_lookup::overload::arg_type(ctx, &probed);
+                    let probed_ty =
+                        vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &probed);
                     if !ctx.reads_if(|| assignable(ctx, probed_ty, written)) {
                         if !probed_ty.has_error(ctx.db)
                             && !probed_ty.has_solver_state(ctx.db)
                             && !written.has_error(ctx.db)
                             && !written.has_solver_state(ctx.db)
                         {
-                            let range = operator_call::operator_range(ctx, self.expr_id);
+                            let range = operator_attribution::operator_range(ctx, self.expr_id);
                             if !range.is_empty() {
                                 let printer = ctx.type_printer();
                                 let (found, expected) = (
@@ -310,8 +323,8 @@ impl<'db> Assignment<'db> {
                 } else {
                     None
                 };
-                operator_call::record(ctx, self.expr_id, &function);
-                let stored = operator_call::result_type_with_target::<Walk>(
+                operator_attribution::record(ctx, self.expr_id, &function);
+                let stored = operator_attribution::result_type_with_target::<Walk>(
                     ctx,
                     &value_call,
                     &receiver,
@@ -334,10 +347,15 @@ impl<'db> Assignment<'db> {
                     }
                     _ => (&assign_call, &assign),
                 };
-                operator_call::report_at_operator::<Walk>(ctx, call, &self.receiver, missed);
+                operator_attribution::report_at_operator::<Walk>(ctx, call, &self.receiver, missed);
             }
             (None, Some(value)) => {
-                operator_call::report_at_operator::<Walk>(ctx, &value_call, &self.receiver, &value);
+                operator_attribution::report_at_operator::<Walk>(
+                    ctx,
+                    &value_call,
+                    &self.receiver,
+                    &value,
+                );
             }
             (None, None) => {}
         }
@@ -359,7 +377,7 @@ impl<'db> Assignment<'db> {
             Some(written) => ctx.reads_if(|| {
                 assignable(
                     ctx,
-                    vlie_inference_receiver_lookup::overload::arg_type(ctx, &stored),
+                    vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &stored),
                     written,
                 )
             }),
@@ -372,12 +390,12 @@ impl<'db> Assignment<'db> {
         match self.reassignable::<Walk>(ctx, stored) {
             Some(false) => self.take_assign::<Walk>(ctx, assign, assign_name),
             Some(true) => {
-                let range = operator_call::operator_range(ctx, self.expr_id);
+                let range = operator_attribution::operator_range(ctx, self.expr_id);
                 vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::report_kotlin_overload(
                     ctx,
                     DiagnosticKind::KOverloadResolutionAmbiguity,
                     range,
-                    &format!("{}=", vlie_inference_receiver_lookup::flow::binary_symbol(self.op)),
+                    &format!("{}=", vlie_inference_receiver_lookup::operand_types::binary_symbol(self.op)),
                 );
             }
             None => {}
@@ -390,7 +408,9 @@ impl<'db> Assignment<'db> {
         function: Selected<'db>,
         assign_name: ConventionName,
     ) {
-        if let Some(range) = vlie_inference_context::pcla::unfixed_explicit_receiver(ctx, self.target) {
+        if let Some(range) =
+            vlie_inference_context::pcla::unfixed_explicit_receiver(ctx, self.target)
+        {
             vlie_inference_context::pcla::report_stub_receiver(ctx, range);
         }
         let base =
@@ -400,7 +420,7 @@ impl<'db> Assignment<'db> {
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
         function.settle_arguments::<Walk>(ctx, &self.call(assign_name));
-        operator_call::record(ctx, self.expr_id, &function);
+        operator_attribution::record(ctx, self.expr_id, &function);
         if let Some(resolved) = function.resolved_name() {
             vlie_inference_nullability_kotlin::check_enhanced_dispatch_receiver(
                 ctx,
@@ -416,8 +436,8 @@ impl<'db> Assignment<'db> {
             );
         }
         let call = self.call(assign_name);
-        let java = operator_selection::is_java_method(ctx, &function);
-        let result = operator_call::result_type::<Walk>(ctx, &call, &receiver, function);
+        let java = operator_overload_selection::is_java_method(ctx, &function);
+        let result = operator_attribution::result_type::<Walk>(ctx, &call, &receiver, function);
         self.check_assign_result(ctx, assign_name, &result, java);
     }
 
@@ -430,14 +450,14 @@ impl<'db> Assignment<'db> {
         result: &InferTy<'db>,
         java: bool,
     ) {
-        if operator_selection::is_unknown(ctx.db, result) {
+        if operator_overload_selection::is_unknown(ctx.db, result) {
             return;
         }
-        let result = vlie_inference_receiver_lookup::overload::arg_type(ctx, result);
+        let result = vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, result);
         if result.has_error(ctx.db) || result.has_solver_state(ctx.db) {
             return;
         }
-        let range = operator_call::operator_range(ctx, self.expr_id);
+        let range = operator_attribution::operator_range(ctx, self.expr_id);
         if range.is_empty() || vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, result) {
             return;
         }
@@ -482,7 +502,7 @@ impl<'db> Assignment<'db> {
                 Selection::Absent(Miss::Arguments(_)) => Selection::Absent(Miss::Receiver),
                 selection => selection,
             };
-            let at = Reported::at(operator_call::operator_range(ctx, self.expr_id));
+            let at = Reported::at(operator_attribution::operator_range(ctx, self.expr_id));
             write.settle::<Walk>(ctx, selection, at, WriteKind::WriteBack, None);
         }
     }
@@ -491,7 +511,7 @@ impl<'db> Assignment<'db> {
     /// judged by an operator `set` overload (so `plus` may return a type
     /// accepted by `set` that differs from the type `get` returns).
     fn has_indexed_set_write(&self, ctx: &InferenceContext<'db>) -> bool {
-        let Some((base, _)) = operator_call::index_target(ctx, self.target) else {
+        let Some((base, _)) = operator_attribution::index_target(ctx, self.target) else {
             return false;
         };
         !matches!(
@@ -516,7 +536,7 @@ impl<'db> Assignment<'db> {
                 _ => break,
             };
         }
-        if operator_call::index_target(ctx, target).is_some() {
+        if operator_attribution::index_target(ctx, target).is_some() {
             let Some(write) = IndexedWrite::of(ctx, target, self.expr_id, stored) else {
                 return Some(true);
             };
@@ -561,7 +581,9 @@ fn is_var<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>, member_index: u3
     if let Some(members) = vlie_hir_queries::local_or_anon_members(ctx.db, owner) {
         return match members.get(member_index as usize)? {
             vlie_item_tree::MemberItem::Property(prop) => Some(prop.is_var),
-            vlie_item_tree::MemberItem::Field(field) => Some(!field.modifiers.contains(Modifiers::FINAL)),
+            vlie_item_tree::MemberItem::Field(field) => {
+                Some(!field.modifiers.contains(Modifiers::FINAL))
+            }
             _ => None,
         };
     }
@@ -596,7 +618,7 @@ fn assignable<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, target_ty: Ty
     let mut checker = SubtypeChecker::with_rigid(
         ctx.db,
         ctx.view,
-        vlie_inference_functional::resolve::rigid_type_param_owners(ctx).clone(),
+        vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
     );
     checker.is_assignable(result, target_ty)
 }

@@ -430,12 +430,17 @@ fn read_as_member_in_view<'db, R>(
         .collect();
     let class_names = reading.class_names();
     let resolve_partial = |r: &TypeRef| {
-        let declared =
-            vlie_inference_interface::provider::omitted_member_type(db, view, owner, member_index, r)
-                .map_or_else(
-                    || reading.resolve_declared(r, &class_names, &method_names, method_owner),
-                    |(_, ty)| ty,
-                );
+        let declared = vlie_inference_interface::body_inference_hooks::omitted_member_type(
+            db,
+            view,
+            owner,
+            member_index,
+            r,
+        )
+        .map_or_else(
+            || reading.resolve_declared(r, &class_names, &method_names, method_owner),
+            |(_, ty)| ty,
+        );
         reading.instantiate(declared)
     };
     let resolve = |r: &TypeRef| resolve_partial(r).filter(|ty| !mentions_error(db, *ty));
@@ -486,9 +491,10 @@ impl<'db> OwnerReading<'db> {
         let owner_imports = match owner.origin(db) {
             DeclOrigin::Source(file)
             | DeclOrigin::Local { file, .. }
-            | DeclOrigin::Anonymous { file, .. } => {
-                Some(vlie_name_resolution::file_import_map(db, db.lookup_file(file)?))
-            }
+            | DeclOrigin::Anonymous { file, .. } => Some(vlie_name_resolution::file_import_map(
+                db,
+                db.lookup_file(file)?,
+            )),
             _ => None,
         };
         let class_names = vlie_declaration_index::type_decl_in(db, view, owner)
@@ -647,12 +653,17 @@ pub fn member_field_type<'db>(
         }
     };
     let reading = OwnerReading::new(db, view, *class, owner)?;
-    let declared =
-        vlie_inference_interface::provider::omitted_member_type(db, view, owner, member_index, &declared)
-            .map_or_else(
-                || reading.resolve_declared(&declared, &reading.class_names(), &[], None),
-                |(_, ty)| ty,
-            );
+    let declared = vlie_inference_interface::body_inference_hooks::omitted_member_type(
+        db,
+        view,
+        owner,
+        member_index,
+        &declared,
+    )
+    .map_or_else(
+        || reading.resolve_declared(&declared, &reading.class_names(), &[], None),
+        |(_, ty)| ty,
+    );
     let ty = reading
         .instantiate(declared)
         .filter(|ty| !mentions_error(db, *ty))?;
@@ -976,7 +987,13 @@ pub fn erased_parameter_names_given<'db>(
         .params
         .iter()
         .map(|r| {
-            match vlie_inference_interface::provider::omitted_member_type(db, view, owner, member_index, r) {
+            match vlie_inference_interface::body_inference_hooks::omitted_member_type(
+                db,
+                view,
+                owner,
+                member_index,
+                r,
+            ) {
                 Some((_, ty)) => eraser.erase_type(ty),
                 None => eraser.erase_ref(r, 0, None),
             }
@@ -1698,11 +1715,13 @@ mod tests {
 
         let db = tdb.db();
         let view = vlie_declaration_index::ClassViewKey::of_file(db, kt_file);
-        let java_owner =
-            vlie_declaration_index::resolve_type_id_in_view(db, view, "p", "Readable").expect("p.Readable");
-        let kt_owner = vlie_declaration_index::resolve_type_id_in_view(db, view, "", "Row").expect("Row");
+        let java_owner = vlie_declaration_index::resolve_type_id_in_view(db, view, "p", "Readable")
+            .expect("p.Readable");
+        let kt_owner =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "", "Row").expect("Row");
         let from_method_owner =
-            vlie_hir_queries::method_type_param_owner(db, java_file, java_owner, 0).expect("from method");
+            vlie_hir_queries::method_type_param_owner(db, java_file, java_owner, 0)
+                .expect("from method");
         let to_method_owner =
             vlie_hir_queries::method_type_param_owner(db, kt_file, kt_owner, 0).expect("to method");
 
@@ -1761,11 +1780,13 @@ mod tests {
 
         let db = tdb.db();
         let view = vlie_declaration_index::ClassViewKey::of_file(db, kt_file);
-        let java_owner =
-            vlie_declaration_index::resolve_type_id_in_view(db, view, "p", "Readable").expect("p.Readable");
-        let kt_owner = vlie_declaration_index::resolve_type_id_in_view(db, view, "", "Row").expect("Row");
+        let java_owner = vlie_declaration_index::resolve_type_id_in_view(db, view, "p", "Readable")
+            .expect("p.Readable");
+        let kt_owner =
+            vlie_declaration_index::resolve_type_id_in_view(db, view, "", "Row").expect("Row");
         let java_method_owner =
-            vlie_hir_queries::method_type_param_owner(db, java_file, java_owner, 0).expect("java method");
+            vlie_hir_queries::method_type_param_owner(db, java_file, java_owner, 0)
+                .expect("java method");
         let kt_method_owner =
             vlie_hir_queries::method_type_param_owner(db, kt_file, kt_owner, 0).expect("kt method");
 

@@ -20,5 +20,6 @@ pub fn function_type_throws<'db>(
     let file = db.lookup_file(func.file(db))?;
     let imports = vlie_name_resolution::file_import_map(db, file);
     let ctx = InferenceContext::new(db, func, function_body(db, func), imports);
-    vlie_inference_overload_applicability::functional::function_type(interface, &ctx).map(|function| function.thrown)
+    vlie_inference_overload_applicability::functional_descriptors::function_type(interface, &ctx)
+        .map(|function| function.thrown)
 }

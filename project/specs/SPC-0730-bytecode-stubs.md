@@ -755,11 +755,11 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   - A Kotlin read answers the type from `kotlin_return_type` first, and
     `Error`, never `Unit`, when that and the member's type reference are
     both absent: `Declared::member`
-    (`crates/infer/vlie-inference-overload-applicability/src/candidate.rs`),
+    (`crates/infer/vlie-inference-overload-applicability/src/candidate_constraints.rs`),
     `member_type_from_index` and `lookup_field_in_type`
     (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`), and
     `member_signature_direct`, which types a bytecode method reference
-    (`crates/infer/vlie-inference-functional/src/func.rs`).
+    (`crates/infer/vlie-inference-functional/src/reference_targets.rs`).
   - A Java read of a property with no type reference finds no field, as
     javac sees only the class file's own fields: `lookup_field_in_type`
     answers `None` and the read reports `J06006`.

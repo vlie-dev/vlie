@@ -12,16 +12,16 @@
 //! intersects unconditional `callsInPlace` kinds across applicable candidates.
 
 use std::sync::Arc;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
+use vlie_binary_declarations::{InvocationKind, KotlinValueParam};
 use vlie_core::FileId;
 use vlie_declaration_types::{ContractEffect, ContractParam, ItemLoc, MemberDecl, MemberDeclKind};
-use vlie_binary_declarations::{InvocationKind, KotlinValueParam};
-use vlie_item_tree::{Item, LastArgument, Name, map_kotlin_call_args};
-use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
 use vlie_hir_model::unwrap_annotated_lambda;
+use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
+use vlie_item_tree::{Item, LastArgument, Name, map_kotlin_call_args};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -75,7 +75,11 @@ pub fn contract_effects<'db>(
             ..
         } => {
             let Some((file, loc, index, _)) =
-                vlie_inference_overload_applicability::extension_property::source_property(ctx, owner, member_index)
+                vlie_inference_overload_applicability::source_extension_property::source_property(
+                    ctx,
+                    owner,
+                    member_index,
+                )
             else {
                 return ctx.type_decl(owner).member_contract(ctx.db, member_index);
             };
@@ -136,10 +140,12 @@ fn preclassify_receiver_ty<'db>(
                 .local_named(recv, path.segments[0].as_str())?;
             ctx.binding_types.get(&binding).cloned()
         }
-        Expr::This { qualifier } => {
-            vlie_inference_invocation_java::receivers::kotlin_this(ctx, recv, qualifier.as_deref())
-                .map(|(_, ty)| InferTy::Resolved(ty))
-        }
+        Expr::This { qualifier } => vlie_inference_receiver_lookup::receiver_scope::kotlin_this(
+            ctx,
+            recv,
+            qualifier.as_deref(),
+        )
+        .map(|(_, ty)| InferTy::Resolved(ty)),
         _ => None,
     }
 }
@@ -176,10 +182,11 @@ pub fn record_in_place_lambda_args<'db>(
         return;
     }
 
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(ctx, expr_id);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
     let has_implicit_this = !has_explicit_receiver
-        && vlie_inference_invocation_java::receivers::kotlin_this(ctx, expr_id, None).is_some();
+        && vlie_inference_receiver_lookup::receiver_scope::kotlin_this(ctx, expr_id, None)
+            .is_some();
     let shape = CallShape {
         method_name: method_name.as_str(),
         arg_count: args.len(),
@@ -196,12 +203,16 @@ pub fn record_in_place_lambda_args<'db>(
         })
         // A class's name calls into its companion object; no static function
         // carries a contract.
-        .and_then(
-            |t| match vlie_inference_type_attribution::receivers::call_class_qualifier(ctx, expr_id, t) {
-                Some(class) => vlie_inference_receiver_lookup::receiver_scope::companion_value(ctx, class),
+        .and_then(|t| {
+            match vlie_inference_receiver_lookup::receiver_scope::call_class_qualifier(
+                ctx, expr_id, t,
+            ) {
+                Some(class) => {
+                    vlie_inference_receiver_lookup::receiver_scope::companion_value(ctx, class)
+                }
                 None => Some(t),
-            },
-        )
+            }
+        })
         .map(|recv| receiver_member_candidates(ctx, recv, &shape))
         .unwrap_or_default();
 
@@ -320,10 +331,11 @@ pub fn refine_selected_in_place_lambda_args<'db>(
     let Some(member) = decl.member(ctx.db, member_index) else {
         return;
     };
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(ctx, expr_id);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, expr_id);
     let has_explicit_receiver = receiver.is_some();
     let has_implicit_this = !has_explicit_receiver
-        && vlie_inference_invocation_java::receivers::kotlin_this(ctx, expr_id, None).is_some();
+        && vlie_inference_receiver_lookup::receiver_scope::kotlin_this(ctx, expr_id, None)
+            .is_some();
     let shape = CallShape {
         method_name: method_name.as_str(),
         arg_count: args.len(),
@@ -392,7 +404,6 @@ enum ContractCandidate<'db> {
     /// A callee nothing is known of.
     Opaque,
 }
-
 
 fn receiver_allows(rule: ReceiverRule, shape: &CallShape<'_>, has_ext_receiver: bool) -> bool {
     match rule {
@@ -504,7 +515,10 @@ struct BoundContractCandidate<'db> {
     class_ty: Type<'db>,
     class: TypeId<'db>,
     is_private: bool,
-    sig: Option<(vlie_inference_context::state::Candidate<'db>, Vec<Type<'db>>)>,
+    sig: Option<(
+        vlie_inference_context::state::Candidate<'db>,
+        Vec<Type<'db>>,
+    )>,
     candidate: ContractCandidate<'db>,
 }
 
@@ -520,21 +534,25 @@ fn override_candidate_signature<'db>(
     member_index: u32,
     class_ty: Type<'db>,
     whole: Type<'db>,
-) -> Option<(vlie_inference_context::state::Candidate<'db>, Vec<Type<'db>>)> {
+) -> Option<(
+    vlie_inference_context::state::Candidate<'db>,
+    Vec<Type<'db>>,
+)> {
     let name = ResolvedName::Member {
         owner,
         member_index,
     };
-    let site = vlie_inference_context::state::Site::Receiver(vlie_inference_context::state::Receiver {
-        ty: class_ty,
-        whole,
-        written: Some(whole),
-    });
+    let site =
+        vlie_inference_context::state::Site::Receiver(vlie_inference_context::state::Receiver {
+            ty: class_ty,
+            whole,
+            written: Some(whole),
+        });
     let candidate = vlie_inference_context::state::Candidate::of(ctx, &name, site)?;
     let erased = candidate
         .params
         .iter()
-        .map(|&p| vlie_inference_type_attribution::overload::erasure(ctx, p))
+        .map(|&p| vlie_inference_type_attribution::application_diagnostics::erasure(ctx, p))
         .collect();
     Some((candidate, erased))
 }
@@ -550,7 +568,11 @@ fn insert_bound_candidate<'db>(
                 && prev.class != entry.class
                 && class_extends(ctx, prev.class_ty, entry.class)
                 && prev.sig.as_ref().is_some_and(|(pc, pe)| {
-                    crate::kotlin_call::same_override_parameters(ctx, (pc, pe), (cand, erased))
+                    crate::kotlin_receiver_members::same_override_parameters(
+                        ctx,
+                        (pc, pe),
+                        (cand, erased),
+                    )
                 })
         });
         if overridden_by_existing {
@@ -561,7 +583,11 @@ fn insert_bound_candidate<'db>(
                 !(prev.class != entry.class
                     && class_extends(ctx, entry.class_ty, prev.class)
                     && prev.sig.as_ref().is_some_and(|(pc, pe)| {
-                        crate::kotlin_call::same_override_parameters(ctx, (cand, erased), (pc, pe))
+                        crate::kotlin_receiver_members::same_override_parameters(
+                            ctx,
+                            (cand, erased),
+                            (pc, pe),
+                        )
                     }))
             });
         }
@@ -584,7 +610,7 @@ fn receiver_member_candidates<'db>(
 ) -> Vec<ContractCandidate<'db>> {
     let name = Name::new(shape.method_name);
     let mut out = Vec::new();
-    for bound_ty in vlie_inference_functional::receivers::member_classes(ctx, recv_ty) {
+    for bound_ty in vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, recv_ty) {
         let TypeKind::Applied { base, .. } = bound_ty.kind(ctx.db) else {
             continue;
         };
@@ -647,7 +673,7 @@ fn collect_class_contract_candidates<'db>(
                 if inherited && f.visibility == vlie_item_tree::Visibility::Private {
                     continue;
                 }
-                if vlie_inference_invocation_java::resolve::member_access_denied(ctx, class, f.visibility) {
+                if vlie_inference_invocation_java::member_access_and_type_resolution::member_access_denied(ctx, class, f.visibility) {
                     continue;
                 }
                 if !receiver_allows(ReceiverRule::DirectMember, shape, f.receiver_type.is_some()) {
@@ -696,7 +722,11 @@ fn collect_class_contract_candidates<'db>(
         if inherited && !vlie_name_resolution::is_inherited(ctx.db, class, m) {
             continue;
         }
-        if vlie_inference_invocation_java::resolve::member_access_denied(ctx, class, m.visibility) {
+        if vlie_inference_invocation_java::member_access_and_type_resolution::member_access_denied(
+            ctx,
+            class,
+            m.visibility,
+        ) {
             continue;
         }
         if let Some(cand) =
@@ -799,7 +829,9 @@ fn expand_contract_candidates<'db>(
                                 .map(|p| KotlinValueParam {
                                     name: SmolStr::new(p.name.as_str()),
                                     has_default: p.has_default(),
-                                    is_vararg: p.modifiers.contains(vlie_item_tree::Modifiers::VARARG),
+                                    is_vararg: p
+                                        .modifiers
+                                        .contains(vlie_item_tree::Modifiers::VARARG),
                                 })
                                 .collect();
                             let arg_to_param = map_kotlin_call_args(
@@ -811,7 +843,8 @@ fn expand_contract_candidates<'db>(
                             let inlined_args = arg_to_param
                                 .iter()
                                 .map(|param| {
-                                    param.and_then(|p| vlie_declaration_types::inline_param(f, p)) == Some(true)
+                                    param.and_then(|p| vlie_declaration_types::inline_param(f, p))
+                                        == Some(true)
                                 })
                                 .collect();
                             Some(ContractCandidate::Mapped {

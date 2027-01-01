@@ -14,8 +14,8 @@ use vlie_type_relations::SubtypeChecker;
 use vlie_inference_context::utils::is_java;
 use vlie_inference_context::utils::is_never;
 use vlie_inference_context::utils::unboxed_primitive_infer;
-use vlie_inference_receiver_lookup::flow::same_wrapper_class;
-use vlie_inference_type_attribution::flow::box_for_java_reference_lub;
+use vlie_inference_receiver_lookup::operand_types::same_wrapper_class;
+use vlie_inference_type_attribution::operand_attribution::box_for_java_reference_lub;
 
 /// Least upper bound of two `InferTy` values.
 pub fn lub_infer<'db>(
@@ -73,7 +73,8 @@ pub fn lub_infer<'db>(
                 if let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &b) {
                     return InferTy::Resolved(boxed);
                 }
-            } else if let Some(tb) = vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &b)
+            } else if let Some(tb) =
+                vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &b)
                 && !matches!(tb.kind(ctx.db), TypeKind::Error)
             {
                 let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
@@ -86,7 +87,8 @@ pub fn lub_infer<'db>(
                 if let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &a) {
                     return InferTy::Resolved(boxed);
                 }
-            } else if let Some(ta) = vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &a)
+            } else if let Some(ta) =
+                vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &a)
                 && !matches!(ta.kind(ctx.db), TypeKind::Error)
             {
                 let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
@@ -111,9 +113,8 @@ pub fn lub_infer<'db>(
     } else {
         // An untyped Kotlin constant takes the integer type beside it, and
         // is an `Int` beside any other: `if (b) 1 else 2L` is a `Long`.
-        vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &a).zip(
-            vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &b),
-        )
+        vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &a)
+            .zip(vlie_inference_references_kotlin::integer_literal::operand_type(ctx, &b))
     };
     if let Some((ta, tb)) = resolved_pair {
         if !is_java(ctx) {

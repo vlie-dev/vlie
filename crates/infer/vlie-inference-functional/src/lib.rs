@@ -6,41 +6,39 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-/// Module `assign_plugin`.
-pub mod assign_plugin;
 /// Module `bare_type`.
 pub mod bare_type;
-/// Module `call`.
-pub mod call;
-/// Module `convention`.
-pub mod convention;
-/// Module `extension`.
-pub mod extension;
-/// Module `flow`.
-pub mod flow;
-/// Module `func`.
-pub mod func;
-/// Module `implicit_it`.
-pub mod implicit_it;
-/// Module `invoke`.
-pub mod invoke;
-/// Module `java_call`.
-pub mod java_call;
-/// Module `java_property`.
-pub mod java_property;
-/// Module `kotlin_call`.
-pub mod kotlin_call;
+/// Binary assignment annotations.
+pub mod binary_assignment_annotations;
+/// Body scope type lookup.
+pub mod body_scope_type_lookup;
+/// Convention receiver types.
+pub mod convention_receiver_types;
+/// Extension receiver match.
+pub mod extension_receiver_match;
+/// Function value checks.
+pub mod function_value_checks;
+/// Functional applicability.
+pub mod functional_applicability;
+/// Implicit parameter context.
+pub mod implicit_parameter_context;
+/// Java getter mapping.
+pub mod java_getter_mapping;
+/// Java poly arguments.
+pub mod java_poly_arguments;
+/// Kotlin override signatures.
+pub mod kotlin_override_signatures;
 /// Module `new_overload_ops`.
 pub mod new_overload_ops;
-/// Module `operator_call`.
-pub mod operator_call;
-/// Module `overload`.
-pub mod overload;
-/// Module `property`.
-pub mod property;
-/// Module `receivers`.
-pub mod receivers;
-/// Module `resolve`.
-pub mod resolve;
+/// Numeric and condition attribution.
+pub mod numeric_and_condition_attribution;
+/// Operator argument shapes.
+pub mod operator_argument_shapes;
+/// Property type inference.
+pub mod property_type_inference;
+/// Receiver call constraints.
+pub mod receiver_call_constraints;
+/// Reference targets.
+pub mod reference_targets;
 /// Module `switch_check_case_label`.
 pub mod switch_check_case_label;

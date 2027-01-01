@@ -12,15 +12,15 @@ use vlie_type_model::constant::Operand;
 use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::expr::infer_expr;
-use vlie_inference_diagnostics::argument_exceptions;
 use vlie_inference_context::context::{Expected, InferenceContext};
-use vlie_inference_invocation_java::flow::check_java_assignment;
-use vlie_inference_invocation_java::func::check_java_lambda_congruence;
+use vlie_inference_diagnostics::argument_exceptions;
+use vlie_inference_invocation_java::assignment_and_nullability_checks::check_java_assignment;
+use vlie_inference_invocation_java::functional_argument_checks::check_java_lambda_congruence;
 use vlie_inference_overload_applicability::callable_reference_signatures::ReferenceSiteOps as _;
 use vlie_inference_overload_applicability::callable_reference_signatures::reference_site;
-use vlie_inference_overload_applicability::functional::check_java_functional_exprs;
-use vlie_inference_receiver_lookup::func::extract_sam_signature;
-use vlie_inference_type_attribution::flow::java_operand;
+use vlie_inference_overload_applicability::functional_descriptors::check_java_functional_exprs;
+use vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature;
+use vlie_inference_type_attribution::operand_attribution::java_operand;
 
 /// Walk the expression that is the whole body as an argument for a parameter
 /// of the type `parameter`, and report what is wrong with it. The answer is

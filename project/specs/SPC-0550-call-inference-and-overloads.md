@@ -1258,7 +1258,7 @@ compatibility (JLS §15.12.2.1):
 ### Java single-pass `CallSelection` and diamond creations
 
 Every Java invocation computes overload resolution once as a
-`CallSelection` (`crates/infer/vlie-inference-invocation-java/src/overload.rs`)
+`CallSelection` (`crates/infer/vlie-inference-invocation-java/src/invocation_checks.rs`)
 consumed by both typing and diagnosis:
 
 - **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):**

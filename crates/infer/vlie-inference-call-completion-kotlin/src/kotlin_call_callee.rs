@@ -8,10 +8,10 @@ use vlie_hir_queries::ExprId;
 use vlie_name_resolution::ConventionName;
 use vlie_type_model::{InferTy, Type, TypeKind};
 
-use crate::call::{called_through_receiver, value_in_scope};
-use crate::func::resolve_call_targets;
+use crate::call_result_completion::{called_through_receiver, value_in_scope};
+use crate::invocation_and_lambda_attribution::resolve_call_targets;
+use vlie_inference_candidate_mapping_kotlin::candidate_preparation::CalledValue;
 use vlie_inference_context::context::{Expected, InferenceContext};
-use vlie_inference_candidate_mapping_kotlin::call::CalledValue;
 
 use crate::kotlin_call_postponed::Targets;
 
@@ -66,14 +66,16 @@ impl<'db> Callee<'_, 'db> {
         known_arg_tys: &[Option<Type<'db>>],
     ) -> Option<Vec<Expected<'db>>> {
         match self {
-            Self::Function(receiver, name) => crate::func::chosen_expected_types::<Walk>(
-                ctx,
-                expr_id,
-                receiver.as_ref(),
-                name,
-                args,
-                known_arg_tys,
-            ),
+            Self::Function(receiver, name) => {
+                crate::invocation_and_lambda_attribution::chosen_expected_types::<Walk>(
+                    ctx,
+                    expr_id,
+                    receiver.as_ref(),
+                    name,
+                    args,
+                    known_arg_tys,
+                )
+            }
             Self::Value(_) => None,
         }
     }
@@ -88,14 +90,16 @@ impl<'db> Callee<'_, 'db> {
         known_arg_tys: &[Option<Type<'db>>],
     ) -> bool {
         match self {
-            Self::Function(receiver, name) => crate::func::takes_known_args::<Walk>(
-                ctx,
-                expr_id,
-                receiver.as_ref(),
-                name,
-                args,
-                known_arg_tys,
-            ),
+            Self::Function(receiver, name) => {
+                crate::invocation_and_lambda_attribution::takes_known_args::<Walk>(
+                    ctx,
+                    expr_id,
+                    receiver.as_ref(),
+                    name,
+                    args,
+                    known_arg_tys,
+                )
+            }
             Self::Value(params) => {
                 if params.len() != known_arg_tys.len() {
                     return false;
@@ -120,7 +124,7 @@ impl<'db> Callee<'_, 'db> {
     ) -> Vec<bool> {
         match self {
             Self::Function(receiver, name) => {
-                crate::func::positions_candidates_disagree_on::<Walk>(
+                crate::invocation_and_lambda_attribution::positions_candidates_disagree_on::<Walk>(
                     ctx,
                     expr_id,
                     receiver.as_ref(),
@@ -192,15 +196,22 @@ pub fn callee<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     };
     let scoped = |ty: &InferTy<'db>| {
         matches!(ty, InferTy::Resolved(value)
-            if crate::invoke::scoped_extension_so_far::<Walk>(ctx, site.expr_id, *value, site.known_args))
+            if crate::function_value_dispatch::scoped_extension_so_far::<Walk>(ctx, site.expr_id, *value, site.known_args))
     };
     let function = Callee::Function(receiver_ty, site.name);
     let mut is_scoped_ext = None;
     let mut function_fits = None;
     let value = match (site.receiver, &function) {
-        (None, _) => match vlie_inference_functional::implicit_it::implicit_it(ctx, site.expr_id) {
-            Some(it) => vlie_inference_receiver_lookup::implicit_it::callee_type(ctx, site.expr_id, it)
-                .map(|ty| called(InferTy::Resolved(ty))),
+        (None, _) => match vlie_inference_functional::implicit_parameter_context::implicit_it(
+            ctx,
+            site.expr_id,
+        ) {
+            Some(it) => vlie_inference_receiver_lookup::implicit_parameter_types::callee_type(
+                ctx,
+                site.expr_id,
+                it,
+            )
+            .map(|ty| called(InferTy::Resolved(ty))),
             None => value_in_scope::<Walk>(ctx, site.expr_id, site.name)
                 .filter(|ty| {
                     let s = scoped(ty);
@@ -217,7 +228,7 @@ pub fn callee<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         },
         // A literal is an object of its default type.
         (Some(_), Callee::Function(Some(ty), _)) if !matches!(ty, InferTy::Var(_)) => {
-            let ty = vlie_inference_receiver_lookup::overload::arg_type(ctx, ty);
+            let ty = vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, ty);
             called_through_receiver::<Walk>(
                 ctx,
                 site.expr_id,
@@ -267,13 +278,13 @@ pub fn callee<'a, 'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         )
     };
     let has_known = site.known_args.iter().any(Option::is_some);
-    let classes = vlie_inference_functional::receivers::member_classes(ctx, value);
+    let classes = vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, value);
     let own = classes.iter().copied().find(|&class| {
         let candidates =
-            vlie_inference_references_kotlin::bare_call::invoke_candidates(ctx, site.expr_id, class, args);
+            vlie_inference_references_kotlin::bare_call_priority::invoke_candidates(ctx, site.expr_id, class, args);
         if has_known {
             candidates.iter().any(|c| {
-                vlie_inference_references_kotlin::func::candidate_fits_known_args(
+                vlie_inference_references_kotlin::callback_candidate_filtering::candidate_fits_known_args(
                     ctx,
                     c,
                     args,

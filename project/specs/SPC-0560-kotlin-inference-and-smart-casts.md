@@ -81,7 +81,7 @@ and delegates constraint-engine mechanics to `SPC-0570` and `SPC-0580`.
   `InferenceContext::lambda_receiver_scopes: FxHashMap<ScopeIdx, LambdaReceiver>`,
   keyed by the lambda's own scope, and `InferenceContext::implicit_its`
   once per lambda inside `walk::func::bind_lambda_implicit_scope`
-  (`crates/infer/vlie-inference-functional/src/func.rs`), invoked by
+  (`crates/infer/vlie-inference-functional/src/reference_targets.rs`), invoked by
   `schedule_lambda` for inline lambdas (Cases A and B) and by
   `infer_lambda_deferred` for Phase 2 deferred lambdas (Case C) before
   walking the lambda body.

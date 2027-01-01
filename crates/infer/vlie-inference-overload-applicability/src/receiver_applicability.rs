@@ -3,20 +3,20 @@
 
 //! Slice of `call` in `vlie-inference-overload-applicability`.
 
-use crate::candidate::CandidateOps as _;
+use crate::candidate_constraints::CandidateOps as _;
 use std::sync::Arc;
 use vlie_salsa::TypeId;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use crate::receivers::Reached;
+use crate::receiver_reachability::Reached;
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
-use vlie_inference_functional::call::builder_receiver_fits;
-use vlie_inference_functional::call::extension_receiver;
-use vlie_inference_type_attribution::call::ExtensionReceiver;
+use vlie_inference_functional::receiver_call_constraints::builder_receiver_fits;
+use vlie_inference_functional::receiver_call_constraints::extension_receiver;
+use vlie_inference_type_attribution::invocation_types::ExtensionReceiver;
 
 /// Whether a Kotlin call through a receiver of type `actual`, or a call
 /// without one, can invoke `candidate`: an extension takes a receiver of its
@@ -55,8 +55,8 @@ pub fn takes_receiver<'db>(
     if formal.is_empty() {
         return takes_receiver_arguments(ctx, candidate, actual);
     }
-    let vlie_inference_type_attribution::receiver_bounds::ReceiverBounds::Classes(classes) =
-        vlie_inference_type_attribution::receiver_bounds::receiver_bound_classes(ctx, actual)
+    let vlie_inference_receiver_lookup::receiver_bounds::ReceiverBounds::Classes(classes) =
+        vlie_inference_receiver_lookup::receiver_bounds::receiver_bound_classes(ctx, actual)
     else {
         return true;
     };
@@ -75,7 +75,8 @@ pub fn takes_receiver<'db>(
             })
             .collect();
         let class_matches = formal.iter().all(|&formal| {
-            let same = |other| vlie_declaration_types::same_mapped_type(ctx.db, platform, formal, other);
+            let same =
+                |other| vlie_declaration_types::same_mapped_type(ctx.db, platform, formal, other);
             formal.is(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
                 || formal.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
                 || class_entries.iter().any(|(_, base, _)| same(*base))
@@ -113,9 +114,11 @@ pub fn takes_receiver_arguments<'db>(
     if actual.has_error(ctx.db) || (actual.has_solver_state(ctx.db) && !in_builder) {
         return true;
     }
-    let Some(extension) =
-        vlie_inference_context::state::Candidate::extension_function(ctx, candidate, candidate.site(ctx))
-    else {
+    let Some(extension) = vlie_inference_context::state::Candidate::extension_function(
+        ctx,
+        candidate,
+        candidate.site(ctx),
+    ) else {
         return true;
     };
     let Some(formal) = extension.params.first() else {
@@ -134,5 +137,5 @@ pub fn takes_receiver_arguments<'db>(
     }
     // The call itself reports a receiver that can be null.
     let actual = Type::new(ctx.db, actual.kind(ctx.db).clone(), Nullability::NotNull);
-    crate::delegate::receiver_solution(ctx, &extension, actual).is_some()
+    crate::delegate_receiver_solving::receiver_solution(ctx, &extension, actual).is_some()
 }

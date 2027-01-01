@@ -4,11 +4,11 @@
 //! Local-function and constructor candidate collection for Kotlin callable
 //! references.
 
-use vlie_declaration_types::DeclKind;
 use vlie_binary_declarations::KotlinValueParam;
-use vlie_item_tree::{Modifiers, TypeRef, Visibility};
+use vlie_declaration_types::DeclKind;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_hir_queries::Expr;
+use vlie_item_tree::{Modifiers, TypeRef, Visibility};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -35,7 +35,7 @@ pub fn local_function_candidate<'db>(
         }
         _ => return None,
     };
-    let local_expr = vlie_inference_receiver_lookup::call::local_function(&bws, binding)?;
+    let local_expr = vlie_inference_receiver_lookup::call_site::local_function(&bws, binding)?;
     let Expr::Lambda {
         params,
         param_types,
@@ -55,7 +55,7 @@ pub fn local_function_candidate<'db>(
     let fn_ty = match resolved {
         ResolvedName::Local(b) => ctx.binding_types.get(b).cloned(),
         ResolvedName::Captured { .. } => {
-            vlie_inference_candidate_mapping_kotlin::call::declared_value_callee_type(ctx, resolved)
+            vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_value_callee_type(ctx, resolved)
         }
         _ => None,
     };
@@ -71,11 +71,13 @@ pub fn local_function_candidate<'db>(
         },
         _ => (None, Type::new_error(db), false),
     };
-    let param_meta = Some(vlie_inference_type_attribution::call::local_function_parameters(
-        &bws,
-        binding,
-        params.len(),
-    ));
+    let param_meta = Some(
+        vlie_inference_type_attribution::invocation_types::local_function_parameters(
+            &bws,
+            binding,
+            params.len(),
+        ),
+    );
     if let Some(sig) = signature.as_deref()
         && !sig.type_params.is_empty()
     {
@@ -158,7 +160,8 @@ fn generic_local_function_candidate<'db>(
         .enumerate()
         .map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect::<Option<_>>()?;
-    let enclosing_owner = vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx);
+    let enclosing_owner =
+        vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx);
     let cls_tp_arc = enclosing_owner
         .map(|o| vlie_hir_queries::class_type_params(db, ctx.view, o))
         .unwrap_or_default();
@@ -182,7 +185,7 @@ fn generic_local_function_candidate<'db>(
             return Some(found);
         }
         let probe = TypeRef::named([], vlie_item_tree::Name::new(ident));
-        match vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(ctx, &probe, at)
+        match vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, &probe, at)
             .kind(db)
         {
             TypeKind::TypeParam { owner, index } => {
@@ -292,7 +295,7 @@ pub fn collect_class_constructors_with_outer<'db>(
     ) {
         return None;
     }
-    let constructors = vlie_inference_candidate_mapping_kotlin::call::kotlin_constructor_candidates(ctx, class, outer);
+    let constructors = vlie_inference_candidate_mapping_kotlin::candidate_preparation::kotlin_constructor_candidates(ctx, class, outer);
     let non_instantiable = if modifiers.is_sealed() {
         Some(DiagnosticKind::KSealedClassInstantiated)
     } else if modifiers.contains(Modifiers::ABSTRACT) {
@@ -333,12 +336,15 @@ pub fn collect_class_constructors_with_outer<'db>(
         if !matches!(cand.result.probe().kind(db), TypeKind::Applied { base, .. } if *base == class)
         {
             cand.result = CandidateResult::declared(
-                vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, class),
+                vlie_inference_type_attribution::member_type_projection::identity_class_type(
+                    ctx, class,
+                ),
             );
         }
         if let Some(outer_ty) = outer {
             cand.result = cand.result.map(|ty| {
-                let ty = vlie_inference_context::context::substitute_enclosing(db, Some(outer_ty), ty);
+                let ty =
+                    vlie_inference_context::context::substitute_enclosing(db, Some(outer_ty), ty);
                 match ty.kind(db) {
                     TypeKind::Applied { base, args, .. } => Type::new(
                         db,

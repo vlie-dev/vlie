@@ -5,9 +5,9 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_declaration_index::ClassViewKey;
-use vlie_item_tree::{FunctionItem, Item, MemberItem};
 use vlie_hir_queries::{BinaryOp, Expr, ExprId, FunctionLoc, MemberId};
 use vlie_inference_constraints::{Bound, BoundKind};
+use vlie_item_tree::{FunctionItem, Item, MemberItem};
 use vlie_name_resolution::{ConventionName, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId, WellKnownType};
 use vlie_type_model::{
@@ -63,13 +63,15 @@ pub fn well_known_type_id<'db>(
     view: ClassViewKey<'db>,
     name: &str,
 ) -> TypeId<'db> {
-    vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", name).unwrap_or_else(|| {
-        TypeId::new(
-            db,
-            DeclOrigin::Error,
-            FqName::from_segments("java.lang", &[name]),
-        )
-    })
+    vlie_declaration_index::resolve_type_id_in_view(db, view, "java.lang", name).unwrap_or_else(
+        || {
+            TypeId::new(
+                db,
+                DeclOrigin::Error,
+                FqName::from_segments("java.lang", &[name]),
+            )
+        },
+    )
 }
 
 /// The non-null, non-generic class `java.lang.<name>`.
@@ -88,9 +90,11 @@ pub fn java_lang_type<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, name: &str)
 /// Identity class type for `tid` with its own type parameters as arguments.
 pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
     let type_param_count =
-        u16::try_from(vlie_hir_queries::class_type_params(ctx.db, ctx.view, tid).len()).unwrap_or(u16::MAX);
+        u16::try_from(vlie_hir_queries::class_type_params(ctx.db, ctx.view, tid).len())
+            .unwrap_or(u16::MAX);
     let nullability = if !is_java(ctx)
-        && vlie_declaration_index::declaring_language(ctx.db, ctx.view, tid) == Some(vlie_core::Language::Kotlin)
+        && vlie_declaration_index::declaring_language(ctx.db, ctx.view, tid)
+            == Some(vlie_core::Language::Kotlin)
     {
         Nullability::NotNull
     } else {
@@ -276,9 +280,10 @@ pub fn inner_signature_type_name<'db>(
 
 /// Collect rigid type-parameter owners in scope for `ctx.func`.
 pub fn collect_rigid_type_param_owners<'db>(ctx: &InferenceContext<'db>) -> FxHashSet<TypeId<'db>> {
-    let mut out: FxHashSet<TypeId<'db>> = vlie_name_resolution::enclosing_type_ids(ctx.db, ctx.func)
-        .into_iter()
-        .collect();
+    let mut out: FxHashSet<TypeId<'db>> =
+        vlie_name_resolution::enclosing_type_ids(ctx.db, ctx.func)
+            .into_iter()
+            .collect();
     for body_func in std::iter::successors(Some(ctx.func), |f| {
         f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
     }) {
@@ -290,7 +295,9 @@ pub fn collect_rigid_type_param_owners<'db>(ctx: &InferenceContext<'db>) -> FxHa
         if let Some(vlie_hir_queries::InnerClass::Local(idx)) = body_func.inner_class(ctx.db) {
             let decl = vlie_hir_queries::declaring_function(ctx.db, body_func);
             let body = &vlie_hir_queries::function_body(ctx.db, decl).body;
-            out.extend(vlie_hir_queries::local_class_type_id(ctx.db, body, decl, idx));
+            out.extend(vlie_hir_queries::local_class_type_id(
+                ctx.db, body, decl, idx,
+            ));
         }
     }
     out
@@ -422,7 +429,8 @@ pub fn resolve_nested_binary_tail<'db>(
     owner: TypeId<'db>,
     rest: &str,
 ) -> Option<TypeId<'db>> {
-    if let Some(direct) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, rest) {
+    if let Some(direct) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, rest)
+    {
         return Some(direct);
     }
     for (idx, ch) in rest.char_indices() {
@@ -431,7 +439,8 @@ pub fn resolve_nested_binary_tail<'db>(
         }
         let head = &rest[..idx];
         let tail = &rest[idx + 1..];
-        let Some(mid) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, head) else {
+        let Some(mid) = vlie_declaration_index::declared_nested_type_id_in(db, view, owner, head)
+        else {
             continue;
         };
         if let Some(found) = resolve_nested_binary_tail(db, view, mid, tail) {
@@ -457,7 +466,8 @@ pub fn resolve_binary_type_in_view<'db>(
         }
         let top = &simple[..idx];
         let rest = &simple[idx + 1..];
-        let Some(owner) = vlie_declaration_index::resolve_type_id_in_view(db, view, package, top) else {
+        let Some(owner) = vlie_declaration_index::resolve_type_id_in_view(db, view, package, top)
+        else {
             continue;
         };
         if let Some(nested) = resolve_nested_binary_tail(db, view, owner, rest) {
@@ -580,14 +590,17 @@ pub fn member_function<'db>(
     };
     let file = db.lookup_file(file)?;
     let declarations = vlie_declaration_index::declarations_in(db, view, file);
-    let loc = vlie_declaration_index::locate_class_path(declarations, &member.owner.fqn(db).class_path)?;
-    Some(vlie_inference_interface::provider::declared_member_function(
-        db,
-        view,
-        file,
-        &loc,
-        member.index,
-    ))
+    let loc =
+        vlie_declaration_index::locate_class_path(declarations, &member.owner.fqn(db).class_path)?;
+    Some(
+        vlie_inference_interface::body_inference_hooks::declared_member_function(
+            db,
+            view,
+            file,
+            &loc,
+            member.index,
+        ),
+    )
 }
 
 /// Whether the file under inference is Java (vs. Kotlin).
@@ -1161,7 +1174,8 @@ pub fn substitute_type_params<'db>(
 
 /// Whether `owner` is declared in Java, in source or on the classpath.
 pub fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
-    vlie_declaration_index::declaring_language(ctx.db, ctx.view, owner) == Some(vlie_salsa::Language::Java)
+    vlie_declaration_index::declaring_language(ctx.db, ctx.view, owner)
+        == Some(vlie_salsa::Language::Java)
 }
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
@@ -1216,9 +1230,9 @@ pub fn resolve_type_param_bound_types<'db>(
     index: u16,
 ) -> Vec<Type<'db>> {
     if !matches!(owner.origin(ctx.db), DeclOrigin::Error) {
-        if let Some(types) =
-            vlie_type_hierarchy::declared_bounds::declared_bound_types(ctx.db, ctx.view, owner, index)
-        {
+        if let Some(types) = vlie_type_hierarchy::declared_bounds::declared_bound_types(
+            ctx.db, ctx.view, owner, index,
+        ) {
             return types;
         }
         // A missing declaration can still have available nominal bounds.

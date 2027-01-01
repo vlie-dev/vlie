@@ -12,7 +12,9 @@ use vlie_inference_context::context::InferenceContext;
 use vlie_type_relations::SubtypeChecker;
 
 use crate::callable_ref_candidates::{CallableKind, RefCandidate};
-use vlie_inference_candidate_mapping_kotlin::callable_ref_target::{BaseReflectionKind, ExpectedCallable, TargetKind};
+use vlie_inference_candidate_mapping_kotlin::callable_ref_target::{
+    BaseReflectionKind, ExpectedCallable, TargetKind,
+};
 
 /// A candidate that matched an expected target, with its instantiated and
 /// adapted signature.
@@ -233,9 +235,9 @@ fn match_aligned<'db>(
             .map(|exp_ret| (ret, exp_ret));
         let solve_with = |pairs: Vec<(Type<'db>, Type<'db>)>,
                           return_target: Option<(Type<'db>, Type<'db>)>| {
-            vlie_inference_overload_applicability::solve::solve(
+            vlie_inference_overload_applicability::call_constraints::solve(
                 ctx,
-                &vlie_inference_overload_applicability::solve::Problem {
+                &vlie_inference_overload_applicability::call_constraints::Problem {
                     call: None,
                     owner: own.owner,
                     declared_bounds: own.bounds.clone(),
@@ -267,7 +269,9 @@ fn match_aligned<'db>(
         let solved = sol.types_or_error(db);
         paired_formals = paired_formals
             .into_iter()
-            .map(|p| vlie_inference_context::utils::substitute_type_params(ctx, own.owner, p, &solved))
+            .map(|p| {
+                vlie_inference_context::utils::substitute_type_params(ctx, own.owner, p, &solved)
+            })
             .collect();
         ret = vlie_inference_context::utils::substitute_type_params(ctx, own.owner, ret, &solved);
     } else {
@@ -294,7 +298,12 @@ fn match_aligned<'db>(
             && vlie_inference_context::utils::type_contains_any_postponed(ctx, formal)
         {
             let mut bounds = Vec::new();
-            vlie_inference_functional::call::extract_postponed_bindings(ctx, formal, given, &mut bounds);
+            vlie_inference_functional::receiver_call_constraints::extract_postponed_bindings(
+                ctx,
+                formal,
+                given,
+                &mut bounds,
+            );
             if !ctx.pcla.receiver_fits(db, &bounds) {
                 return None;
             }
@@ -589,7 +598,8 @@ fn at_least_as_specific<'db>(
     if a.params.len() != b.params.len() {
         return false;
     }
-    let base_rigid = vlie_inference_functional::resolve::rigid_type_param_owners(ctx);
+    let base_rigid =
+        vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx);
     let rigid = if let Some(own) = &a.candidate.type_params {
         let mut cloned = rustc_hash::FxHashSet::clone(base_rigid);
         cloned.insert(own.owner);
@@ -636,7 +646,9 @@ pub fn result_type_for<'db>(
     );
     match expected.map(|expected| &expected.kind) {
         Some(TargetKind::Sam(sam_ty)) => {
-            if vlie_inference_invocation_java::func::sam_return_is_unsolved(ctx, *sam_ty) {
+            if vlie_inference_invocation_java::functional_argument_checks::sam_return_is_unsolved(
+                ctx, *sam_ty,
+            ) {
                 fn_ty
             } else {
                 *sam_ty
@@ -666,7 +678,9 @@ pub fn target_checker<'db>(ctx: &InferenceContext<'db>) -> SubtypeChecker<'db> {
     SubtypeChecker::with_rigid(
         ctx.db,
         ctx.view,
-        std::sync::Arc::clone(vlie_inference_functional::resolve::rigid_type_param_owners(ctx)),
+        std::sync::Arc::clone(
+            vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx),
+        ),
     )
 }
 
@@ -716,5 +730,5 @@ fn standalone_type<'db>(
 
 /// Is concrete type.
 pub fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
-    !vlie_inference_functional::func::type_is_unsolved(ctx, ty)
+    !vlie_inference_functional::reference_targets::type_is_unsolved(ctx, ty)
 }

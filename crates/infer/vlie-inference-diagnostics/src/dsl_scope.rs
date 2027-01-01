@@ -16,20 +16,20 @@
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_declaration_types::MemberDeclKind;
-use vlie_item_tree::{MemberItem, Modifiers};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId};
+use vlie_item_tree::{MemberItem, Modifiers};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{SourceFile, TypeId};
 use vlie_type_model::{Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_invocation_java::receivers::{extension_type, receivers_around_class};
-use vlie_inference_functional::receivers::{
+use vlie_inference_receiver_lookup::receiver_scope::implicit_receivers;
+use vlie_inference_receiver_lookup::receiver_scope::{
     class_with_members_of, kotlin_enclosing_class_and_companion_receivers, member_classes,
 };
-use vlie_inference_receiver_lookup::receiver_scope::implicit_receivers;
+use vlie_inference_receiver_lookup::receiver_scope::{extension_type, receivers_around_class};
 
 /// Report each name of the body whose implicit receiver a nearer one hides
 /// (K06004).
@@ -213,8 +213,8 @@ fn is_hidden<'db>(
     }
     let extended = bare
         .then(|| {
-            vlie_inference_candidate_mapping_kotlin::bare_call::implicit_receiver_of(ctx, expr, name).or_else(|| {
-                vlie_inference_candidate_mapping_kotlin::extension_property::implicit_receiver_of(ctx, expr, name)
+            vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::implicit_receiver_of(ctx, expr, name).or_else(|| {
+                vlie_inference_candidate_mapping_kotlin::extension_property_lookup::implicit_receiver_of(ctx, expr, name)
             })
         })
         .flatten();
@@ -248,7 +248,7 @@ fn is_hidden<'db>(
 
 /// Whether `name` is a member extension function or property.
 fn is_member_extension<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
-    if vlie_inference_type_attribution::call::is_extension_function(ctx, name) {
+    if vlie_inference_type_attribution::invocation_types::is_extension_function(ctx, name) {
         return true;
     }
     let (ResolvedName::Member {
@@ -269,7 +269,11 @@ fn is_member_extension<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db
         );
     }
     if let Some((_, _, _, prop)) =
-        vlie_inference_overload_applicability::extension_property::source_property(ctx, owner, member_index)
+        vlie_inference_overload_applicability::source_extension_property::source_property(
+            ctx,
+            owner,
+            member_index,
+        )
     {
         return prop.receiver_type.is_some();
     }

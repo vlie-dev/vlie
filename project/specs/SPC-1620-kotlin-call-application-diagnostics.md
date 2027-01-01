@@ -145,7 +145,7 @@ edit.
   across multiple inline functions. (REQ-6101)
 - Message:
   `"An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`);
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`);
   FIR `RECURSION_IN_INLINE`.
 
 ### K11002 InvalidArgumentCount
@@ -280,7 +280,7 @@ edit.
 - Emission: inference
   (`crates/infer/vlie-inference-call-completion-kotlin/src/kotlin_call_diagnostics.rs`,
   `crates/infer/vlie-inference-references-kotlin/src/callable_ref_mod.rs`, and for
-  the receiver form `crates/infer/vlie-inference-invocation-java/src/call.rs` for
+  the receiver form `crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs` for
   a call and `crates/infer/vlie-inference-receiver-lookup/src/lib.rs` for a property
   access); FIR `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 

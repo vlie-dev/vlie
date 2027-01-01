@@ -4,31 +4,33 @@
 pub(super) use vlie_hir_queries::{BinaryOp, ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 pub(super) use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
-pub(super) use vlie_inference_context::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
+pub(super) use vlie_inference_context::context::{
+    Expected, InferenceContext, resolve_type_ref_with_owner,
+};
 pub(super) use vlie_type_relations::SubtypeChecker;
 
 use super::post::{
     array_creation_type, check_catch_parameter_throwable, eval_leaf, expected_array_component,
 };
-pub(super) use crate::drive::run_worklist;
-pub(super) use vlie_inference_context::drive::{
+pub(super) use crate::worklist_walk::run_worklist;
+pub(super) use vlie_inference_call_completion_kotlin::branch_type_join::lub_infer;
+pub(super) use vlie_inference_call_completion_kotlin::kotlin_call_postponed::schedule_call;
+pub(super) use vlie_inference_call_completion_kotlin::unstable_smartcast::Settled;
+pub(super) use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::infer_method_ref_combine;
+pub(super) use vlie_inference_context::expression_walk::{
     PostStep, Step, push_post, sched_child, sched_child_with_expected,
 };
 pub(super) use vlie_inference_context::utils::is_java;
 pub(super) use vlie_inference_context::utils::{java_class_type, string_type};
-pub(super) use vlie_inference_expressions::lambda_and_constructor_scheduling::schedule_lambda;
 pub(super) use vlie_inference_expressions::expression_lookup::{infer_field_access, infer_index};
-pub(super) use vlie_inference_invocation_java::resolve::enclosing_superclass_type;
-pub(super) use vlie_inference_functional::resolve::enclosing_class_type_with_identity_args;
-pub(super) use vlie_inference_candidate_mapping_kotlin::func::infer_method_ref_combine;
-pub(super) use vlie_inference_call_completion_kotlin::branch_type_join::lub_infer;
-pub(super) use vlie_inference_call_completion_kotlin::kotlin_call_postponed::schedule_call;
-pub(super) use vlie_inference_call_completion_kotlin::unstable_smartcast::Settled;
-pub(super) use vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_narrowings_for_target;
+pub(super) use vlie_inference_expressions::lambda_and_constructor_scheduling::schedule_lambda;
+pub(super) use vlie_inference_functional::body_scope_type_lookup::enclosing_class_type_with_identity_args;
+pub(super) use vlie_inference_invocation_java::member_access_and_type_resolution::enclosing_superclass_type;
+pub(super) use vlie_inference_receiver_lookup::call_site::AnonymousDiamond;
+pub(super) use vlie_inference_receiver_lookup::operand_types::strip_nullable_infer;
+pub(super) use vlie_inference_references_kotlin::path_and_field_attribution::infer_path;
 pub(super) use vlie_inference_refinement_kotlin::setter_access::Write;
-pub(super) use vlie_inference_references_kotlin::resolve::infer_path;
-pub(super) use vlie_inference_receiver_lookup::call::AnonymousDiamond;
-pub(super) use vlie_inference_receiver_lookup::flow::strip_nullable_infer;
+pub(super) use vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_narrowings_for_target;
 pub(super) use vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id;
 
 // ── Expressions ──────────────────────────────────────────────────────────
@@ -58,8 +60,10 @@ fn discarded_function_tail<'db>(ctx: &InferenceContext<'db>, block: ExprId<'db>)
         return true;
     }
     ctx.lambda_return_frames.last().is_some_and(|frame| {
-        matches!(frame.scope, vlie_hir_queries::ReturnScope::KotlinFunction { .. })
-            && matches!(ctx.bwsm.body.exprs[frame.lambda], Expr::Lambda { body, .. } if body == block)
+        matches!(
+            frame.scope,
+            vlie_hir_queries::ReturnScope::KotlinFunction { .. }
+        ) && matches!(ctx.bwsm.body.exprs[frame.lambda], Expr::Lambda { body, .. } if body == block)
     })
 }
 
@@ -76,7 +80,8 @@ pub fn eval_one<'db>(
 ) {
     vlie_runtime::alloc_stats::measure_allocs(vlie_runtime::alloc_stats::Phase::EvalOne, || {
         // The frame lies around every step the expression schedules.
-        let informed = vlie_inference_functional::implicit_it::informed_frame(ctx, expr_id);
+        let informed =
+            vlie_inference_functional::implicit_parameter_context::informed_frame(ctx, expr_id);
         if informed.is_some() {
             stack.push(Step::PopExpected);
         }
@@ -111,7 +116,11 @@ fn eval_one_counted<'db>(
                 // languages (JLS 15.11.1), as a call's is: `int a =
                 // pair.apply(f)._2;` gives `apply` no target, nor does Kotlin's
                 // `val a: Int = make(sink).length` give `make` one.
-                crate::drive::sched_child_with_expected(stack, *receiver, Expected::Nothing);
+                crate::worklist_walk::sched_child_with_expected(
+                    stack,
+                    *receiver,
+                    Expected::Nothing,
+                );
             }
         }
 
@@ -121,10 +130,10 @@ fn eval_one_counted<'db>(
             // expected type: in Java it is not a poly context, and in Kotlin
             // `base[index]` desugars to `base.get(index)` where `base` is the
             // receiver and `index` is the call's argument.
-            vlie_inference_functional::operator_call::schedule_argument(
+            vlie_inference_functional::operator_argument_shapes::schedule_argument(
                 ctx, stack, expr_id, *index, true,
             );
-            crate::drive::sched_operand(stack, *base, true);
+            crate::worklist_walk::sched_operand(stack, *base, true);
         }
 
         Expr::UnaryOp { op, expr: inner } => {
@@ -139,9 +148,13 @@ fn eval_one_counted<'db>(
                 // has (`flow::schedule_if`, JLS 14.10, 14.12-14.14):
                 // `while (inv.getArgument(4))` infers `Boolean` and unboxes.
                 let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
-                crate::drive::sched_child_with_expected(stack, *inner, Expected::Type(bool_ty));
+                crate::worklist_walk::sched_child_with_expected(
+                    stack,
+                    *inner,
+                    Expected::Type(bool_ty),
+                );
             } else {
-                crate::drive::sched_operand(stack, *inner, java);
+                crate::worklist_walk::sched_operand(stack, *inner, java);
             }
         }
 
@@ -160,10 +173,13 @@ fn eval_one_counted<'db>(
                     },
                 );
                 sched_child(stack, *target);
-            } else if vlie_inference_receiver_lookup::assign_plugin::is_configured(ctx) {
-                let expected = vlie_inference_refinement_kotlin::property::assigned_type::<
-                    crate::drive::WorklistWalk,
-                >(ctx, *target);
+            } else if vlie_inference_receiver_lookup::assignment_plugin_configuration::is_configured(
+                ctx,
+            ) {
+                let expected =
+                    vlie_inference_refinement_kotlin::property_assignment_types::assigned_type::<
+                        crate::worklist_walk::WorklistWalk,
+                    >(ctx, *target);
                 push_post(
                     stack,
                     PostStep::KotlinAssignValue {
@@ -187,14 +203,14 @@ fn eval_one_counted<'db>(
                                 value: *value,
                             },
                         );
-                        crate::drive::sched_operand(stack, *index, true);
-                        crate::drive::sched_operand(stack, *base, true);
+                        crate::worklist_walk::sched_operand(stack, *index, true);
+                        crate::worklist_walk::sched_operand(stack, *base, true);
                     }
                     Expr::Call {
                         receiver: Some(base),
                         args,
                         ..
-                    } if vlie_inference_receiver_lookup::call::is_index_call(ctx, *target) => {
+                    } if vlie_inference_receiver_lookup::call_site::is_index_call(ctx, *target) => {
                         push_post(
                             stack,
                             PostStep::IndexedAssignmentValue {
@@ -203,9 +219,9 @@ fn eval_one_counted<'db>(
                             },
                         );
                         for &index in args.iter().rev() {
-                            crate::drive::sched_operand(stack, index, true);
+                            crate::worklist_walk::sched_operand(stack, index, true);
                         }
-                        crate::drive::sched_operand(stack, *base, true);
+                        crate::worklist_walk::sched_operand(stack, *base, true);
                     }
                     _ => {
                         push_post(
@@ -223,7 +239,7 @@ fn eval_one_counted<'db>(
 
         Expr::CompoundAssign { target, value, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            vlie_inference_functional::operator_call::schedule_argument(
+            vlie_inference_functional::operator_argument_shapes::schedule_argument(
                 ctx, stack, expr_id, *value, false,
             );
             sched_child(stack, *target);
@@ -238,9 +254,13 @@ fn eval_one_counted<'db>(
         }
 
         Expr::Loop { body, step, .. } => {
-            vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_loop_narrowings(ctx, *body);
+            vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_loop_narrowings(
+                ctx, *body,
+            );
             if let Some(step) = *step {
-                vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_loop_narrowings(ctx, step);
+                vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_loop_narrowings(
+                    ctx, step,
+                );
             }
             let java = vlie_inference_context::utils::is_java(ctx);
             if java {
@@ -260,7 +280,9 @@ fn eval_one_counted<'db>(
         }
 
         Expr::Assert { condition, .. } => {
-            vlie_inference_receiver_lookup::flow::schedule_if(ctx, stack, expr_id, *condition);
+            vlie_inference_receiver_lookup::operand_types::schedule_if(
+                ctx, stack, expr_id, *condition,
+            );
         }
 
         Expr::ForEach { source, .. } => {
@@ -322,11 +344,20 @@ fn eval_one_counted<'db>(
                 // the return-target stack instead: the enclosing method's or
                 // lambda's return type, and nothing else (JLS §14.17).
                 if matches!(ctx.fim().language, vlie_core::Language::Java) {
-                    crate::drive::sched_child_with_expected(stack, v, ctx.return_target().into());
+                    crate::worklist_walk::sched_child_with_expected(
+                        stack,
+                        v,
+                        ctx.return_target().into(),
+                    );
                 } else {
-                    let target = vlie_inference_type_attribution::functional_targets::kotlin_return_target(ctx, expr_id);
-                    vlie_inference_type_attribution::implicit_it::inform_by_return(ctx, &target, v);
-                    crate::drive::sched_child_with_expected(stack, v, target);
+                    let target =
+                        vlie_inference_type_attribution::functional_targets::kotlin_return_target(
+                            ctx, expr_id,
+                        );
+                    vlie_inference_type_attribution::implicit_parameter_inference::inform_by_return(
+                        ctx, &target, v,
+                    );
+                    crate::worklist_walk::sched_child_with_expected(stack, v, target);
                 }
             }
         }
@@ -337,7 +368,11 @@ fn eval_one_counted<'db>(
             // statements see no target, so its value takes the switch
             // expression's own target from the yield-target stack (JLS §15.28).
             if matches!(ctx.fim().language, vlie_core::Language::Java) {
-                crate::drive::sched_child_with_expected(stack, *value, ctx.yield_target().into());
+                crate::worklist_walk::sched_child_with_expected(
+                    stack,
+                    *value,
+                    ctx.yield_target().into(),
+                );
             } else {
                 sched_child(stack, *value);
             }
@@ -349,7 +384,14 @@ fn eval_one_counted<'db>(
             // its operand. Kotlin infers a generic call there as a
             // `Throwable`.
             let throwable = (!is_java(ctx))
-                .then(|| vlie_declaration_index::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable"))
+                .then(|| {
+                    vlie_declaration_index::resolve_type_id_from(
+                        ctx.db,
+                        ctx.file,
+                        "java.lang",
+                        "Throwable",
+                    )
+                })
                 .flatten()
                 .map(|class| {
                     InferTy::Resolved(vlie_type_hierarchy::supertypes::erased_class_type(
@@ -359,7 +401,7 @@ fn eval_one_counted<'db>(
                         Nullability::NotNull,
                     ))
                 });
-            crate::drive::sched_child_with_expected(stack, *e, throwable.into());
+            crate::worklist_walk::sched_child_with_expected(stack, *e, throwable.into());
         }
 
         Expr::New { args, outer, .. } => {
@@ -368,10 +410,10 @@ fn eval_one_counted<'db>(
             // constructor chosen, never the type the creation itself is
             // expected to have (JLS 15.9.3), so none is inherited.
             for &arg in args.iter().rev() {
-                crate::drive::sched_child_with_expected(stack, arg, Expected::Nothing);
+                crate::worklist_walk::sched_child_with_expected(stack, arg, Expected::Nothing);
             }
             if let Some(o) = *outer {
-                crate::drive::sched_child_with_expected(stack, o, Expected::Nothing);
+                crate::worklist_walk::sched_child_with_expected(stack, o, Expected::Nothing);
             }
         }
 
@@ -383,15 +425,15 @@ fn eval_one_counted<'db>(
         } => {
             push_post(stack, PostStep::Expr(expr_id));
             let expected = vlie_inference_expressions::lambda_and_constructor_scheduling::superclass_constructor_signature::<
-                crate::drive::WorklistWalk,
+                crate::worklist_walk::WorklistWalk,
             >(ctx, expr_id, base_type, args);
             for (i, &arg) in args.iter().enumerate().rev() {
                 let expected = expected.as_ref().and_then(|e| e.get(i).cloned());
                 let expected = expected.unwrap_or(Expected::Unknown);
-                crate::drive::sched_child_with_expected(stack, arg, expected);
+                crate::worklist_walk::sched_child_with_expected(stack, arg, expected);
             }
             if let Some(o) = *outer {
-                crate::drive::sched_child_with_expected(stack, o, Expected::Nothing);
+                crate::worklist_walk::sched_child_with_expected(stack, o, Expected::Nothing);
             }
         }
         Expr::ArrayNew {
@@ -432,7 +474,7 @@ fn eval_one_counted<'db>(
         }
 
         Expr::SafeCall { .. } => {
-            let receiver = crate::drive::sched_safe_chain(ctx, stack, expr_id);
+            let receiver = crate::worklist_walk::sched_safe_chain(ctx, stack, expr_id);
             // K12003: a `?.` whose receiver is `super`, which can never be null —
             // a plain `.` is required. Structural (the receiver is the `super`
             // node), so zero false positives; no nullability or resolution needed.
@@ -496,11 +538,11 @@ fn eval_one_counted<'db>(
                 let exc_ty = match alternatives.next() {
                     Some(tr) => {
                         let first = InferTy::Resolved(
-                            vlie_inference_functional::resolve::resolve_catch_type_ref(ctx, tr, at),
+                            vlie_inference_functional::body_scope_type_lookup::resolve_catch_type_ref(ctx, tr, at),
                         );
                         alternatives.fold(first, |lub, tr| {
                             let next = InferTy::Resolved(
-                                vlie_inference_functional::resolve::resolve_catch_type_ref(ctx, tr, at),
+                                vlie_inference_functional::body_scope_type_lookup::resolve_catch_type_ref(ctx, tr, at),
                             );
                             vlie_inference_call_completion_kotlin::branch_type_join::lub_infer(ctx, lub, next)
                         })
@@ -570,7 +612,7 @@ fn eval_one_counted<'db>(
             );
             if matches!(ctx.fim().language, vlie_core::Language::Java) {
                 if matches!(hir.body.exprs[operand], Expr::Call { .. }) {
-                    let target = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+                    let target = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                         ctx,
                         target_type,
                         ctx.expr_position(expr_id),
@@ -579,7 +621,7 @@ fn eval_one_counted<'db>(
                 }
                 let expected = operand_is_function.then(|| {
                     InferTy::Resolved(
-                        vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+                        vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                             ctx,
                             target_type,
                             ctx.expr_position(expr_id),
@@ -596,7 +638,7 @@ fn eval_one_counted<'db>(
                     _ => operand,
                 };
                 if matches!(hir.body.exprs[call], Expr::Call { .. }) {
-                    let mut target = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+                    let mut target = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                         ctx,
                         target_type,
                         ctx.expr_position(expr_id),
@@ -619,7 +661,11 @@ fn eval_one_counted<'db>(
         Expr::TypeCheck { expr: operand, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
             // An `instanceof` operand is not a poly context.
-            crate::drive::sched_operand(stack, *operand, vlie_inference_context::utils::is_java(ctx));
+            crate::worklist_walk::sched_operand(
+                stack,
+                *operand,
+                vlie_inference_context::utils::is_java(ctx),
+            );
         }
 
         Expr::BinaryOp { lhs, rhs, op } => {
@@ -632,7 +678,7 @@ fn eval_one_counted<'db>(
             // `!in`) desugar to calls whose receiver and argument take no
             // target from whatever encloses the operator.
             let standalone = vlie_inference_context::utils::is_java(ctx)
-                || vlie_inference_type_attribution::operator_call::binary_convention(*op).is_some();
+                || vlie_inference_type_attribution::intrinsic_operator_attribution::binary_convention(*op).is_some();
             // A bare right operand of a Kotlin equality can name a value
             // of the left operand's type, so it waits for that type.
             if !vlie_inference_context::utils::is_java(ctx)
@@ -649,21 +695,23 @@ fn eval_one_counted<'db>(
                         rhs: *rhs,
                     },
                 );
-            } else if !vlie_inference_receiver_lookup::flow::narrows_rhs(*op) {
-                vlie_inference_functional::operator_call::schedule_argument(
+            } else if !vlie_inference_receiver_lookup::operand_types::narrows_rhs(*op) {
+                vlie_inference_functional::operator_argument_shapes::schedule_argument(
                     ctx, stack, expr_id, *rhs, standalone,
                 );
             }
-            crate::drive::sched_operand(stack, *lhs, standalone);
+            crate::worklist_walk::sched_operand(stack, *lhs, standalone);
         }
 
         Expr::If { condition, .. } => {
-            vlie_inference_receiver_lookup::flow::schedule_if(ctx, stack, expr_id, *condition);
+            vlie_inference_receiver_lookup::operand_types::schedule_if(
+                ctx, stack, expr_id, *condition,
+            );
         }
 
         Expr::WhenIn { container, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            crate::drive::sched_operand(stack, *container, false);
+            crate::worklist_walk::sched_operand(stack, *container, false);
         }
 
         Expr::Match { scrutinee, .. } => {
@@ -671,7 +719,11 @@ fn eval_one_counted<'db>(
             // The scrutinee is not a poly context; only the arms carry the switch's
             // target. Inheriting it made `return switch (mode()) { case SAME_THREAD
             // -> … }` type `mode()` against the method's return type.
-            crate::drive::sched_operand(stack, *scrutinee, vlie_inference_context::utils::is_java(ctx));
+            crate::worklist_walk::sched_operand(
+                stack,
+                *scrutinee,
+                vlie_inference_context::utils::is_java(ctx),
+            );
         }
 
         Expr::Block { stmts, tail, .. } => {
@@ -694,7 +746,9 @@ fn eval_one_counted<'db>(
             if isolate {
                 stack.push(Step::PopExpected);
             }
-            vlie_inference_type_attribution::class_facts::schedule_statements(ctx, stack, expr_id, stmts);
+            vlie_inference_type_attribution::class_facts::schedule_statements(
+                ctx, stack, expr_id, stmts,
+            );
             if isolate {
                 stack.push(Step::PushExpected(Expected::Nothing));
             }
@@ -707,11 +761,13 @@ fn eval_one_counted<'db>(
             ..
         } => {
             if vlie_inference_context::utils::is_java(ctx) {
-                vlie_inference_receiver_lookup::java_call::schedule_call(
+                vlie_inference_receiver_lookup::java_invocation_parts::schedule_call(
                     stack, expr_id, *receiver, *outer, args,
                 );
             } else {
-                schedule_call::<crate::drive::WorklistWalk>(stack, expr_id, *receiver, *outer);
+                schedule_call::<crate::worklist_walk::WorklistWalk>(
+                    stack, expr_id, *receiver, *outer,
+                );
             }
         }
 
@@ -732,7 +788,7 @@ fn eval_one_counted<'db>(
                 sched_child(stack, r);
                 stack.push(Step::PushExpected(Expected::Nothing));
             } else {
-                let ty = infer_method_ref_combine::<crate::drive::WorklistWalk>(
+                let ty = infer_method_ref_combine::<crate::worklist_walk::WorklistWalk>(
                     ctx,
                     expr_id,
                     None,
@@ -751,7 +807,7 @@ fn eval_one_counted<'db>(
             ..
         } => {
             ctx.record_functional_target(expr_id);
-            schedule_lambda::<crate::drive::WorklistWalk>(
+            schedule_lambda::<crate::worklist_walk::WorklistWalk>(
                 ctx,
                 stack,
                 expr_id,

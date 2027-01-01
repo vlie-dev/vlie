@@ -5,20 +5,20 @@
 
 use crate::kotlin_call_applicability::KotlinCandidateApplicabilityOps as _;
 use vlie_hir_queries::ExprId;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{InferTy, Type};
 
+use vlie_inference_candidate_mapping_kotlin::candidate_diagnostics::callback_shapes_fit;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_candidate_mapping_kotlin::overload::callback_shapes_fit;
-use vlie_inference_receiver_lookup::overload::arg_type;
+use vlie_inference_receiver_lookup::overload_inputs::arg_type;
 
-use vlie_inference_candidate_mapping_kotlin::kotlin_call::ConvertedParameters;
 use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::CandidateMapping;
 use vlie_inference_candidate_mapping_kotlin::kotlin_call_priority::has_low_priority;
-use vlie_inference_refinement_kotlin::kotlin_call::with_explicit_type_args;
+use vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::ConvertedParameters;
 use vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate;
+use vlie_inference_refinement_kotlin::kotlin_candidate_members::with_explicit_type_args;
 
 /// Selection and recovery within a single Kotlin scope level. A caller asks
 /// the next level only when this one has no applicable candidate.

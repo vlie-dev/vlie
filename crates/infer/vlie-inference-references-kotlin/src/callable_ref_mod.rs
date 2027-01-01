@@ -13,8 +13,8 @@
 
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_item_tree::{Item, MemberItem, TypeRef};
 use vlie_hir_queries::{Expr, ExprId};
+use vlie_item_tree::{Item, MemberItem, TypeRef};
 use vlie_name_resolution::{Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -330,8 +330,12 @@ pub fn check_against_target<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let Some(expected) = expected_callable_of(ctx, target_ty) else {
         if vlie_type_views::kotlin_view::primitive_of(ctx.db, target_ty).is_some()
             || vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, target_ty).is_some()
-            || vlie_inference_overload_applicability::functional::is_non_object_class(target_ty, ctx)
-            || vlie_inference_overload_applicability::functional::takes_no_callable_ref(target_ty, ctx)
+            || vlie_inference_overload_applicability::functional_descriptors::is_non_object_class(
+                target_ty, ctx,
+            )
+            || vlie_inference_overload_applicability::functional_descriptors::takes_no_callable_ref(
+                target_ty, ctx,
+            )
         {
             return CallableRefFit::Inapplicable;
         }
@@ -484,7 +488,7 @@ fn infer_with_expected<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                             .path_resolutions
                             .insert(expr_id, ResolvedName::Type(owner));
                     }
-                    vlie_inference_functional::call::report_inaccessible_constructor(
+                    vlie_inference_functional::receiver_call_constraints::report_inaccessible_constructor(
                         ctx, expr_id, owner, visibility,
                     );
                 }
@@ -530,7 +534,11 @@ fn infer_with_expected<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         let (qual, bound) = if receiver.is_none() && type_ref.is_none() {
             (None, false)
         } else if let Some((q, is_bound)) =
-            vlie_inference_invocation_java::func::method_ref_qualifier(ctx, expr_id, resolved_receiver)
+            vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier(
+                ctx,
+                expr_id,
+                resolved_receiver,
+            )
         {
             (Some(q), is_bound)
         } else {
@@ -568,7 +576,7 @@ fn infer_with_expected<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     if vlie_inference_context::utils::type_contains_any_postponed(ctx, formal)
                         && !vlie_inference_context::utils::type_contains_any_postponed(ctx, input)
                     {
-                        vlie_inference_functional::call::record_postponed_from_expected(
+                        vlie_inference_functional::receiver_call_constraints::record_postponed_from_expected(
                             ctx, expr_id, input, formal, None,
                         );
                     }
@@ -716,13 +724,21 @@ pub(crate) fn is_suspend<'db>(
     name: &ResolvedName<'db>,
 ) -> Option<bool> {
     if let Some((_, function)) = vlie_inference_context::utils::source_function(ctx, name) {
-        return Some(function.modifiers.contains(vlie_item_tree::Modifiers::SUSPEND));
+        return Some(
+            function
+                .modifiers
+                .contains(vlie_item_tree::Modifiers::SUSPEND),
+        );
     }
     let (owner, index) = member_of(ctx, name)?;
     let decl = ctx.type_decl(owner);
     decl.kotlin_member(index)?.function()?;
     let member = decl.member(ctx.db, index)?;
-    Some(member.modifiers.contains(vlie_item_tree::Modifiers::SUSPEND))
+    Some(
+        member
+            .modifiers
+            .contains(vlie_item_tree::Modifiers::SUSPEND),
+    )
 }
 
 /// The class and member index a call of `function` records: a top-level

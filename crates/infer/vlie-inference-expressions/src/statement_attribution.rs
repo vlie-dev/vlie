@@ -10,44 +10,46 @@ use vlie_inference_context::context::{Expected, InferenceContext};
 use vlie_inference_refinements::{NarrowTarget, Narrowing};
 use vlie_type_relations::SubtypeChecker;
 
-use vlie_inference_context::drive::{PostStep, Step, push_post, sched_child, sched_child_with_expected};
+use vlie_inference_context::expression_walk::{
+    PostStep, Step, push_post, sched_child, sched_child_with_expected,
+};
 
+use vlie_inference_call_completion_kotlin::branch_type_join::lub_infer;
+use vlie_inference_candidate_mapping_kotlin::deferred_lambda_compatibility::deferred_lambda_meets_no_interface;
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
 use vlie_inference_context::utils::is_java;
 use vlie_inference_context::utils::unboxed_primitive_infer;
-use vlie_inference_invocation_java::flow::check_java_assignment;
-use vlie_inference_invocation_java::flow::known_unsafe_call_receiver;
-use vlie_inference_invocation_java::flow::receiver_is_local;
-use vlie_inference_functional::flow::binary_op_combine;
-use vlie_inference_functional::flow::check_java_condition;
-use vlie_inference_functional::flow::kotlin_operator_call;
-use vlie_inference_candidate_mapping_kotlin::deferred_lambda_compatibility::deferred_lambda_meets_no_interface;
-use vlie_inference_call_completion_kotlin::branch_type_join::lub_infer;
+use vlie_inference_functional::numeric_and_condition_attribution::binary_op_combine;
+use vlie_inference_functional::numeric_and_condition_attribution::check_java_condition;
+use vlie_inference_functional::numeric_and_condition_attribution::kotlin_operator_call;
+use vlie_inference_invocation_java::assignment_and_nullability_checks::check_java_assignment;
+use vlie_inference_invocation_java::assignment_and_nullability_checks::known_unsafe_call_receiver;
+use vlie_inference_invocation_java::assignment_and_nullability_checks::receiver_is_local;
+use vlie_inference_receiver_lookup::operand_types::NullableAccess;
+use vlie_inference_receiver_lookup::operand_types::as_primitive;
+use vlie_inference_receiver_lookup::operand_types::is_literal_ty;
+use vlie_inference_receiver_lookup::operand_types::narrows_rhs;
+use vlie_inference_receiver_lookup::operand_types::no_type_to_infer;
+use vlie_inference_receiver_lookup::operand_types::nullable_receiver_display;
+use vlie_inference_receiver_lookup::operand_types::platform_coercion_checked;
+use vlie_inference_receiver_lookup::operand_types::report_null_for_non_null;
+use vlie_inference_receiver_lookup::operand_types::report_unsafe_receiver;
+use vlie_inference_receiver_lookup::operand_types::same_wrapper_class;
+use vlie_inference_receiver_lookup::operand_types::settle_unstable_comparison_operand;
+use vlie_inference_receiver_lookup::operand_types::var_initializer_is_non_denotable;
+use vlie_inference_receiver_lookup::operand_types::var_initializer_reads_itself;
+use vlie_inference_references_kotlin::callable_values::can_call;
+use vlie_inference_references_kotlin::callable_values::extension_function_takes;
+use vlie_inference_references_kotlin::patterns::infer_pat;
 use vlie_inference_refinement_kotlin::smart_cast_invalidation::alias_assigned;
 use vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_assigned_narrowings;
 use vlie_inference_refinement_kotlin::smart_cast_invalidation::record_local_implications;
 use vlie_inference_refinement_kotlin::smart_cast_invalidation::record_ruled_out;
-use vlie_inference_references_kotlin::flow::can_call;
-use vlie_inference_references_kotlin::flow::extension_function_takes;
-use vlie_inference_references_kotlin::flow::infer_pat;
-use vlie_inference_receiver_lookup::flow::NullableAccess;
-use vlie_inference_receiver_lookup::flow::as_primitive;
-use vlie_inference_receiver_lookup::flow::is_literal_ty;
-use vlie_inference_receiver_lookup::flow::narrows_rhs;
-use vlie_inference_receiver_lookup::flow::no_type_to_infer;
-use vlie_inference_receiver_lookup::flow::nullable_receiver_display;
-use vlie_inference_receiver_lookup::flow::platform_coercion_checked;
-use vlie_inference_receiver_lookup::flow::report_null_for_non_null;
-use vlie_inference_receiver_lookup::flow::report_unsafe_receiver;
-use vlie_inference_receiver_lookup::flow::same_wrapper_class;
-use vlie_inference_receiver_lookup::flow::settle_unstable_comparison_operand;
-use vlie_inference_receiver_lookup::flow::var_initializer_is_non_denotable;
-use vlie_inference_receiver_lookup::flow::var_initializer_reads_itself;
-use vlie_inference_type_attribution::flow::is_member_body;
-use vlie_inference_type_attribution::flow::narrowings_of;
-use vlie_inference_type_attribution::flow::nullable_access;
+use vlie_inference_type_attribution::operand_attribution::is_member_body;
+use vlie_inference_type_attribution::operand_attribution::narrowings_of;
+use vlie_inference_type_attribution::operand_attribution::nullable_access;
 
 /// K12004: a member access on a nullable receiver without `?.` or `!!`.
 ///
@@ -176,7 +178,7 @@ pub fn eval_stmt_one<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             let at = ctx.stmt_position(stmt_id);
             let declared_ty = declared_local_type(ctx, type_ref.as_ref(), pat, at).map(|tr| {
                 InferTy::Resolved(
-                    vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(ctx, tr, at),
+                    vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at),
                 )
             });
             // A local whose written type a plugin names final, Lombok's
@@ -194,7 +196,7 @@ pub fn eval_stmt_one<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             // declared type while its body is typed.
             if let Some(function) = initializer
                 && let vlie_hir_queries::Pat::Bind { binding, .. } = ctx.bwsm.body.pats[pat]
-                && let Some(ty) = vlie_inference_invocation_java::func::declared_function_type(ctx, function)
+                && let Some(ty) = vlie_inference_invocation_java::functional_argument_checks::declared_function_type(ctx, function)
             {
                 ctx.binding_types.insert(binding, InferTy::Resolved(ty));
             }
@@ -215,7 +217,7 @@ pub fn eval_stmt_one<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     &ctx.bwsm.body.pats[pat],
                     vlie_hir_queries::Pat::Bind { binding, .. } if ctx.bwsm.body.is_property(*binding)
                 );
-                let _ = crate::delegate::prepare_delegate_constraint::<Walk>(
+                let _ = crate::delegate_contract_attribution::prepare_delegate_constraint::<Walk>(
                     ctx,
                     d,
                     declared_ty.as_ref(),
@@ -241,28 +243,44 @@ pub fn extension_function_value_takes<'db, Walk: vlie_inference_context::ExprWal
     receiver: Type<'db>,
 ) -> bool {
     let accepts = |value| {
-        vlie_inference_invocation_java::invoke::receiver_function_params(ctx, value, receiver).is_some()
+        vlie_inference_invocation_java::function_receiver_calls::receiver_function_params(
+            ctx, value, receiver,
+        )
+        .is_some()
     };
-    if vlie_inference_call_completion_kotlin::implicit_it::call_candidates(ctx, expr)
-        .iter()
-        .filter_map(|candidate| match candidate.value::<Walk>(ctx, expr) {
-            Some(InferTy::Resolved(value)) => Some(value),
-            _ => None,
-        })
-        .any(accepts)
-        || vlie_inference_refinement_kotlin::invoke::member_value_before(ctx, expr, name, &[], None, &accepts)
-            .is_some()
+    if vlie_inference_call_completion_kotlin::implicit_parameter_candidates::call_candidates(
+        ctx, expr,
+    )
+    .iter()
+    .filter_map(|candidate| match candidate.value::<Walk>(ctx, expr) {
+        Some(InferTy::Resolved(value)) => Some(value),
+        _ => None,
+    })
+    .any(accepts)
+        || vlie_inference_refinement_kotlin::property_invoke_candidates::member_value_before(
+            ctx,
+            expr,
+            name,
+            &[],
+            None,
+            &accepts,
+        )
+        .is_some()
     {
         return true;
     }
-    !vlie_inference_references_kotlin::call::extensions_in_scope_matching(
+    !vlie_inference_references_kotlin::qualified_call_candidates::extensions_in_scope_matching(
         ctx,
         expr,
         name,
         receiver,
-        &|candidate| match vlie_inference_candidate_mapping_kotlin::call::value_callee_type(ctx, expr, candidate) {
-            Some(InferTy::Resolved(value)) => accepts(value),
-            _ => false,
+        &|candidate| {
+            match vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type(
+                ctx, expr, candidate,
+            ) {
+                Some(InferTy::Resolved(value)) => accepts(value),
+                _ => false,
+            }
         },
     )
     .is_empty()
@@ -514,10 +532,11 @@ pub fn let_binding_type<'db>(
                     || expected.has_error(ctx.db)
                     || actual.has_infer_var(ctx.db)
                     || expected.has_infer_var(ctx.db);
-                let nullability_error = vlie_inference_context::state::is_coercion_error(ctx.db, actual)
-                    || vlie_inference_context::state::is_coercion_error(ctx.db, expected)
-                    || vlie_inference_context::utils::has_unprintable_type(ctx.db, actual)
-                    || vlie_inference_context::utils::has_unprintable_type(ctx.db, expected);
+                let nullability_error =
+                    vlie_inference_context::state::is_coercion_error(ctx.db, actual)
+                        || vlie_inference_context::state::is_coercion_error(ctx.db, expected)
+                        || vlie_inference_context::utils::has_unprintable_type(ctx.db, actual)
+                        || vlie_inference_context::utils::has_unprintable_type(ctx.db, expected);
                 if !nullability_only && !nested_error {
                     let range = ctx.expr_diagnostic_range(init_expr);
                     let printer = ctx.type_printer();
@@ -539,7 +558,10 @@ pub fn let_binding_type<'db>(
                 } else if nullability_only
                     && !nullability_error
                     && actual.nullability(ctx.db) == Nullability::Nullable
-                    && matches!(ctx.bwsm.body.exprs[init_expr], vlie_hir_queries::Expr::Call { .. })
+                    && matches!(
+                        ctx.bwsm.body.exprs[init_expr],
+                        vlie_hir_queries::Expr::Call { .. }
+                    )
                 {
                     // K12001: a nullable **call result** assigned to a non-null slot.
                     // Restricting to a call RHS keeps this sound — a call result is
@@ -576,7 +598,9 @@ pub fn let_binding_type<'db>(
                 // An untyped `val s = b.name` requires no smart cast: `s` has
                 // the property's declared nullable type, as in kotlinc.
                 if let Some(copied) =
-                    vlie_inference_call_completion_kotlin::unstable_smartcast::take_copied(ctx, init)
+                    vlie_inference_call_completion_kotlin::unstable_smartcast::take_copied(
+                        ctx, init,
+                    )
                 {
                     i = copied;
                 }
@@ -606,9 +630,11 @@ pub fn let_binding_type<'db>(
             {
                 // A `var` declares the upward projection of its initializer's
                 // type (JLS 14.4.1), so no capture names a variable's type.
-                InferTy::Resolved(vlie_inference_functional::resolve::upward_projection(
-                    ctx.db, ctx.view, t,
-                ))
+                InferTy::Resolved(
+                    vlie_inference_functional::body_scope_type_lookup::upward_projection(
+                        ctx.db, ctx.view, t,
+                    ),
+                )
             } else if matches!(
                 i,
                 InferTy::IntLiteral
@@ -642,7 +668,9 @@ pub fn narrow_to_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     target: ExprId<'db>,
     stored: Option<InferTy<'db>>,
 ) -> Option<Type<'db>> {
-    let key = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(ctx, target)?;
+    let key = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(
+        ctx, target,
+    )?;
     ctx.refinements.clear_target(&key);
     let (owner, binding, declared) = match key {
         NarrowTarget::Local(local) => {
@@ -654,19 +682,23 @@ pub fn narrow_to_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         NarrowTarget::Captured { owner, binding } => (
             owner,
             binding,
-            vlie_inference_type_attribution::class_facts::captured_declared_type(ctx, owner, binding)?,
+            vlie_inference_type_attribution::class_facts::captured_declared_type(
+                ctx, owner, binding,
+            )?,
         ),
         _ => return None,
     };
-    if vlie_inference_candidate_mapping_kotlin::value_member_lookup::local_property_instability(ctx, owner, binding, target)
-        .is_some()
+    if vlie_inference_candidate_mapping_kotlin::value_member_lookup::local_property_instability(
+        ctx, owner, binding, target,
+    )
+    .is_some()
     {
         return Some(declared);
     }
     let Some(stored) = stored else {
         return Some(declared);
     };
-    let stored = vlie_inference_receiver_lookup::overload::arg_type(ctx, &stored);
+    let stored = vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &stored);
     if stored == declared
         || vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, stored)
             .is_nothing(ctx.db)
@@ -676,13 +708,15 @@ pub fn narrow_to_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return Some(declared);
     }
     let narrowing = if !stored.has_error(ctx.db)
-        && !vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::mentions_function_type::<Walk>(
-            ctx.db, stored,
-        )
+        && !vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::mentions_function_type::<
+            Walk,
+        >(ctx.db, stored)
         && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(stored, declared)
     {
         Narrowing::IsType(stored)
-    } else if vlie_inference_refinement_kotlin::refinements_facts::excludes_null(ctx.db, ctx.view, stored) {
+    } else if vlie_inference_refinement_kotlin::refinements_facts::excludes_null(
+        ctx.db, ctx.view, stored,
+    ) {
         Narrowing::NotNull
     } else {
         return Some(declared);
@@ -722,7 +756,7 @@ pub fn nullable_receiver_extension_in_scope<'db, Walk: vlie_inference_context::E
     };
     let function = || extension_function_takes(ctx, access_expr, name, *actual);
     let property = |accepts: &dyn Fn(Type<'db>) -> bool| {
-        vlie_inference_refinement_kotlin::extension_property::taking_receiver::<Walk>(
+        vlie_inference_refinement_kotlin::extension_property_receiver_fit::taking_receiver::<Walk>(
             ctx,
             access_expr,
             name,
@@ -791,7 +825,7 @@ pub fn post_binary_op<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             },
         );
         // An operator's operands are not poly contexts (JLS §15.12).
-        vlie_inference_context::drive::sched_operand(stack, rhs, is_java(ctx));
+        vlie_inference_context::expression_walk::sched_operand(stack, rhs, is_java(ctx));
         return;
     }
     if !is_java(ctx)
@@ -811,7 +845,7 @@ pub fn post_binary_op<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // desugar to a member call on the left operand, so a nullable left
     // operand is an unsafe operator call. `==`/`!=` (null-safe `equals`) and
     // the bitwise/`in` infix forms are excluded.
-    let on_left = vlie_inference_functional::operator_call::left_receiver_convention(op);
+    let on_left = vlie_inference_functional::operator_argument_shapes::left_receiver_convention(op);
     if let Some(convention) = on_left {
         check_unsafe_operator::<Walk>(ctx, expr_id, convention, lhs, &lhs_ty);
     }
@@ -822,14 +856,20 @@ pub fn post_binary_op<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
         // A comparison is `Boolean` whatever its `compareTo` returns.
         if let Some(convention @ vlie_name_resolution::ConventionName::CompareTo) = on_left {
-            crate::operator_call::record_function::<Walk>(ctx, expr_id, lhs, convention, &[rhs]);
+            crate::operator_attribution::record_function::<Walk>(
+                ctx,
+                expr_id,
+                lhs,
+                convention,
+                &[rhs],
+            );
         }
     }
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
 }
 
-/// Stage (A) of [`schedule_if`](vlie_inference_receiver_lookup::flow::schedule_if):
+/// Stage (A) of [`schedule_if`](vlie_inference_receiver_lookup::operand_types::schedule_if):
 /// the condition is typed.
 pub fn post_if_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -855,7 +895,10 @@ pub fn post_if_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     if ctx.refinements.has_active_loop()
         && ctx.bwsm.body.loop_condition_tests.contains(&expr_id)
-        && vlie_inference_refinement_kotlin::loops::constant_true_test(&ctx.bwsm.body, condition)
+        && vlie_inference_refinement_kotlin::loop_control_facts::constant_true_test(
+            &ctx.bwsm.body,
+            condition,
+        )
     {
         ctx.refinements.end_normal_flow();
     }
@@ -871,7 +914,7 @@ pub fn post_if_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     sched_child(stack, then_branch);
 }
 
-/// Stage (C) of [`schedule_if`](vlie_inference_receiver_lookup::flow::schedule_if):
+/// Stage (C) of [`schedule_if`](vlie_inference_receiver_lookup::operand_types::schedule_if):
 /// the else-branch is typed.
 pub fn post_if_else<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
@@ -893,7 +936,9 @@ pub fn post_if_else<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 ctx,
                 then_branch,
             );
-            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_nullable_value(ctx, else_expr);
+            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_nullable_value(
+                ctx, else_expr,
+            );
         }
         vlie_inference_call_completion_kotlin::branch_join::of_branches::<Walk>(
             ctx,
@@ -910,7 +955,7 @@ pub fn post_if_else<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     );
 }
 
-/// Stage (B) of [`schedule_if`](vlie_inference_receiver_lookup::flow::schedule_if):
+/// Stage (B) of [`schedule_if`](vlie_inference_receiver_lookup::operand_types::schedule_if):
 /// the then-branch is typed. `neg_narrowings` are the ones the condition
 /// makes when it doesn't hold, read in stage (A).
 pub fn post_if_then<'db>(
@@ -940,7 +985,10 @@ pub fn post_if_then<'db>(
             sched_child(stack, else_expr);
         }
         None => {
-            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_any_value(ctx, then_branch);
+            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_any_value(
+                ctx,
+                then_branch,
+            );
             // The implicit else is the false path. A returning then-branch
             // cannot reach this join, but a write on a live path must survive.
             ctx.refinements.hold_continuation(then_layer);
@@ -980,11 +1028,11 @@ pub fn post_let<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         let member = matches!(&hir.body.pats[pat],
             vlie_hir_queries::Pat::Bind { binding, .. } if hir.body.is_property(*binding));
         let kinds = if member && is_member_body(ctx) {
-            vlie_inference_receiver_lookup::delegate::DelegateContractKinds::MEMBER
+            vlie_inference_receiver_lookup::delegate_operator_contracts::DelegateContractKinds::MEMBER
         } else {
-            vlie_inference_receiver_lookup::delegate::DelegateContractKinds::LOCAL
+            vlie_inference_receiver_lookup::delegate_operator_contracts::DelegateContractKinds::LOCAL
         };
-        let get_ty = crate::delegate::check_delegate_contract::<Walk>(
+        let get_ty = crate::delegate_contract_attribution::check_delegate_contract::<Walk>(
             ctx,
             d,
             is_mutable,
@@ -1011,7 +1059,7 @@ pub fn post_let<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             let actual = ctx
                 .table
                 .resolve_completely(actual_ty.clone(), None, ctx.db);
-            vlie_inference_functional::call::record_postponed_from_expected(
+            vlie_inference_functional::receiver_call_constraints::record_postponed_from_expected(
                 ctx,
                 init_expr,
                 actual,
@@ -1087,7 +1135,12 @@ pub fn post_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             }
         }
         if !is_java(ctx) {
-            vlie_inference_refinement_kotlin::when_facts::record_writes(ctx, expr_id, typed.pat, typed.guard);
+            vlie_inference_refinement_kotlin::when_facts::record_writes(
+                ctx,
+                expr_id,
+                typed.pat,
+                typed.guard,
+            );
         }
     }
     vlie_inference_call_completion_kotlin::unstable_smartcast::take_declared(ctx, typed.body);
@@ -1121,7 +1174,9 @@ pub fn post_match_scrutinee<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // A Kotlin when subject is evaluated once and may be nullable. An
         // unstable property read needs no smart cast merely to be that value.
         vlie_inference_call_completion_kotlin::unstable_smartcast::take_declared(ctx, scrutinee);
-        vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_any_value(ctx, scrutinee);
+        vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_any_value(
+            ctx, scrutinee,
+        );
         record_ruled_out::<Walk>(ctx, expr_id, scrutinee);
         ctx.condition_writes.remove(&expr_id);
     }
@@ -1173,8 +1228,10 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // Restore the left operand's exit before applying that outcome,
         // since writes on the non-completing right path cannot reach here.
         ctx.refinements.follow_continuation();
-        if vlie_inference_refinement_kotlin::refinements_facts::bool_literal(lhs, &ctx.bwsm.body.exprs)
-            == Some(op == BinaryOp::And)
+        if vlie_inference_refinement_kotlin::refinements_facts::bool_literal(
+            lhs,
+            &ctx.bwsm.body.exprs,
+        ) == Some(op == BinaryOp::And)
         {
             ctx.refinements.end_normal_flow();
         } else {
@@ -1236,7 +1293,9 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             )
         };
         ctx.in_progress.record_expr(expr_id, result_ty);
-        vlie_inference_call_completion_kotlin::unstable_smartcast::carry_to(ctx, expr_id, results, false);
+        vlie_inference_call_completion_kotlin::unstable_smartcast::carry_to(
+            ctx, expr_id, results, false,
+        );
         return;
     };
     // The scrutinee's recorded type, read again for each arm: nothing an
@@ -1245,8 +1304,9 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat::<Walk>(ctx, arm.pat, scrutinee_ty);
     if !is_java(ctx) {
-        let facts =
-            vlie_inference_refinement_kotlin::when_facts::of_entry::<Walk>(ctx, expr_id, scrutinee, arm.pat);
+        let facts = vlie_inference_refinement_kotlin::when_facts::of_entry::<Walk>(
+            ctx, expr_id, scrutinee, arm.pat,
+        );
         for (target, fact) in facts.matched {
             ctx.refinements.narrow_target(&target, fact);
         }
@@ -1277,11 +1337,13 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // target. An arm body is a block whose statements see no target
     // (`Expr::Block`), so that target travels on its own stack; the guard
     // runs before the push and is not affected.
-    stack.push(vlie_inference_context::drive::Step::PopYieldTarget);
+    stack.push(vlie_inference_context::expression_walk::Step::PopYieldTarget);
     sched_child(stack, body);
-    stack.push(vlie_inference_context::drive::Step::PushYieldTarget(
-        ctx.current_expected().cloned(),
-    ));
+    stack.push(
+        vlie_inference_context::expression_walk::Step::PushYieldTarget(
+            ctx.current_expected().cloned(),
+        ),
+    );
     if let Some(g) = arm.guard {
         if !is_java(ctx) {
             push_post(stack, PostStep::WhenGuard(g));

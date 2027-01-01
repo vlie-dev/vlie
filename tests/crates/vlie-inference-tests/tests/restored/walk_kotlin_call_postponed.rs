@@ -98,7 +98,8 @@ fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
         .expect("s binding");
 
     let mut ctx = InferenceContext::new(db, func, body, imports);
-    let host_tid = vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Host").expect("Host type");
+    let host_tid =
+        vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Host").expect("Host type");
     let host_ty = Type::new(
         db,
         TypeKind::Applied {
@@ -142,9 +143,9 @@ fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
     // Real rejected suspension on `host.sink(makeBox()) { h.prop = null }`:
     // `Host.sink` is non-generic, private, has an omitted return type,
     // completes `makeBox()`, and has an escaping callback writing `h.prop`.
-    assert!(!suspend_kotlin_call::<vlie_inference_bodies::drive::WorklistWalk>(
-        &mut ctx, sink_call
-    ));
+    assert!(!suspend_kotlin_call::<
+        vlie_inference_bodies::worklist_walk::WorklistWalk,
+    >(&mut ctx, sink_call));
     assert!(ctx.in_progress.expr_tys.get(sink_call).is_none());
     assert_eq!(
         ctx.in_progress.expr_tys.get(make_box_call),
@@ -164,10 +165,9 @@ fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {
 
     // Real rejected suspension on `checkNotNullStr(s)`: its return contract
     // narrows `s != null`, which must be completely rolled back.
-    assert!(!suspend_kotlin_call::<vlie_inference_bodies::drive::WorklistWalk>(
-        &mut ctx,
-        contract_call
-    ));
+    assert!(!suspend_kotlin_call::<
+        vlie_inference_bodies::worklist_walk::WorklistWalk,
+    >(&mut ctx, contract_call));
     assert!(ctx.in_progress.expr_tys.get(contract_call).is_none());
     assert!(
         ctx.in_progress
@@ -270,7 +270,10 @@ fn rejected_suspension_work(preceding_calls: usize) -> usize {
     ctx.in_progress.record_expr(target_arg, int_ty.clone());
 
     ctx.speculative_rollback_entries = 0;
-    let suspended = suspend_kotlin_call::<vlie_inference_bodies::drive::WorklistWalk>(&mut ctx, target_call);
+    let suspended = suspend_kotlin_call::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
+        &mut ctx,
+        target_call,
+    );
     assert!(!suspended);
     assert!(ctx.in_progress.expr_tys.get(target_call).is_none());
     assert_eq!(ctx.in_progress.expr_tys.get(target_arg), Some(&int_ty));

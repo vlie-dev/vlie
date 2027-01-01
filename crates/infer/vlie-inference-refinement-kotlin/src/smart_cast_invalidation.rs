@@ -4,7 +4,7 @@
 //! Slice of `flow` in `vlie-inference-refinement-kotlin`.
 
 use vlie_hir_queries::{Expr, ExprId};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
@@ -14,7 +14,7 @@ use vlie_inference_refinements::{NarrowTarget, Narrowing};
 /// type test narrowing to the type the walk resolved for it where it is
 /// written.
 use vlie_inference_context::utils::is_java;
-use vlie_inference_type_attribution::flow::narrowings_of;
+use vlie_inference_type_attribution::operand_attribution::narrowings_of;
 
 /// Record that `target`, which now holds the value of `value`, shares what is
 /// known of the place `value` reads, when that place is stable.
@@ -27,7 +27,10 @@ pub fn alias_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if !vlie_inference_candidate_mapping_kotlin::narrow_places::is_stable_sink::<Walk>(ctx, value) {
         return;
     }
-    let Some(source) = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(ctx, read)
+    let Some(source) =
+        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(
+            ctx, read,
+        )
     else {
         return;
     };
@@ -81,8 +84,9 @@ pub fn check_unsafe_implicit_invoke<'db>(
             vlie_inference_refinements::NarrowTarget::Local(binding),
         )
     } else {
-        let Some(base) = vlie_inference_type_attribution::class_facts::captured_declared_type(ctx, owner, binding)
-        else {
+        let Some(base) = vlie_inference_type_attribution::class_facts::captured_declared_type(
+            ctx, owner, binding,
+        ) else {
             return;
         };
         (
@@ -111,7 +115,9 @@ pub fn check_unsafe_implicit_invoke<'db>(
     }
     if narrowed != base
         && let Some(kind) =
-            vlie_inference_candidate_mapping_kotlin::value_member_lookup::local_property_instability(ctx, owner, binding, call_expr)
+            vlie_inference_candidate_mapping_kotlin::value_member_lookup::local_property_instability(
+                ctx, owner, binding, call_expr,
+            )
     {
         if !vlie_inference_context::utils::has_unprintable_type(ctx.db, narrowed) {
             let display = ctx.type_printer().display_type(narrowed);
@@ -173,7 +179,8 @@ pub fn clear_loop_narrowings<'db>(ctx: &mut InferenceContext<'db>, body: ExprId<
     if is_java(ctx) {
         clear_assigned_narrowings(ctx, body);
     } else {
-        for target in vlie_inference_context::refinements::collect_loop_assigned_targets(ctx, body) {
+        for target in vlie_inference_context::refinements::collect_loop_assigned_targets(ctx, body)
+        {
             ctx.refinements.clear_target(&target);
         }
     }
@@ -184,7 +191,9 @@ pub fn clear_narrowings_for_target<'db, Walk: vlie_inference_context::ExprWalk<'
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
 ) {
-    if let Some(key) = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(ctx, target)
+    if let Some(key) = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<
+        Walk,
+    >(ctx, target)
     {
         ctx.refinements.clear_target(&key);
     }
@@ -196,34 +205,40 @@ pub fn clear_narrowings_for_target<'db, Walk: vlie_inference_context::ExprWalk<'
 pub fn extension_accepts_nullable_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-    extension: &vlie_inference_overload_applicability::receivers::Reached<'db>,
+    extension: &vlie_inference_overload_applicability::receiver_reachability::Reached<'db>,
     actual: Type<'db>,
 ) -> bool {
     let site = extension.site(ctx);
     if let Some(function) =
         vlie_inference_context::state::Candidate::extension_function(ctx, extension, site)
     {
-        return vlie_inference_candidate_mapping_kotlin::delegate::extension_result(ctx, &function, actual).is_some();
+        return vlie_inference_candidate_mapping_kotlin::delegate_extension_probe::extension_result(ctx, &function, actual).is_some();
     }
     if let Some((receiver_ref, imports)) =
-        vlie_inference_receiver_lookup::call::declared_extension_receiver(ctx, extension)
+        vlie_inference_receiver_lookup::call_site::declared_extension_receiver(ctx, extension)
     {
         let imports = imports.as_deref().unwrap_or(ctx.fim());
         let declared =
             vlie_inference_context::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref);
         return !matches!(declared.kind(ctx.db), TypeKind::Error)
-            && vlie_inference_overload_applicability::delegate::solve_receiver(ctx, declared, None, actual)
-                .is_some();
+            && vlie_inference_overload_applicability::delegate_receiver_solving::solve_receiver(
+                ctx, declared, None, actual,
+            )
+            .is_some();
     }
     if let Some(InferTy::Resolved(value_ty)) =
-        vlie_inference_candidate_mapping_kotlin::call::value_callee_type(ctx, expr, extension)
+        vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type(
+            ctx, expr, extension,
+        )
         && let TypeKind::Function {
             receiver: Some(ext_recv),
             ..
         } = value_ty.kind(ctx.db)
     {
-        return vlie_inference_overload_applicability::delegate::solve_receiver(ctx, *ext_recv, None, actual)
-            .is_some();
+        return vlie_inference_overload_applicability::delegate_receiver_solving::solve_receiver(
+            ctx, *ext_recv, None, actual,
+        )
+        .is_some();
     }
     false
 }
@@ -283,7 +298,10 @@ pub fn record_local_implications<'db, Walk: vlie_inference_context::ExprWalk<'db
         facts.retain(|(t, _)| *t != self_target);
     };
 
-    if let Some(target) = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<Walk>(ctx, init)
+    if let Some(target) =
+        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<Walk>(
+            ctx, init,
+        )
     {
         if target == self_target || ctx.refinements.is_alias(&self_target) {
             // An alias reads the representative's value implications directly.
@@ -308,7 +326,9 @@ pub fn record_local_implications<'db, Walk: vlie_inference_context::ExprWalk<'db
         if has_explicit_type
             && let Expr::SafeCall { call, .. } = ctx.bwsm.body.exprs[init]
             && let Some(selector) =
-                vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<Walk>(ctx, call)
+                vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<Walk>(
+                    ctx, call,
+                )
         {
             imp.on_not_null.retain(|(place, _)| place != &selector);
         }
@@ -337,12 +357,17 @@ pub fn record_ruled_out<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx.ruled_out.remove(&when_expr);
     ctx.ruled_out_locals.remove(&when_expr);
     if crate::when_facts::is_subjectless(ctx, subject)
-        || !vlie_inference_candidate_mapping_kotlin::narrow_places::is_stable_sink::<Walk>(ctx, subject)
+        || !vlie_inference_candidate_mapping_kotlin::narrow_places::is_stable_sink::<Walk>(
+            ctx, subject,
+        )
     {
         return;
     }
     let read = crate::refinements_facts::place_read(&ctx.bwsm.body, subject);
-    let Some(target) = vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(ctx, read)
+    let Some(target) =
+        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(
+            ctx, read,
+        )
     else {
         return;
     };
@@ -359,7 +384,8 @@ pub fn record_ruled_out<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let representative = ctx.refinements.representative(&target);
     let mut candidates = smallvec::SmallVec::new();
     for place in [&target, &representative] {
-        if let Some((owner, binding)) = vlie_inference_candidate_mapping_kotlin::narrow_places::root_binding(ctx, place)
+        if let Some((owner, binding)) =
+            vlie_inference_candidate_mapping_kotlin::narrow_places::root_binding(ctx, place)
             && ctx.has_capture_candidates(owner, binding)
             && !candidates
                 .iter()

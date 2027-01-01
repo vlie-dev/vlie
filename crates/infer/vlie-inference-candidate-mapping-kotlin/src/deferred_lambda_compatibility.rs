@@ -30,8 +30,9 @@ pub fn deferred_lambda_meets_no_interface<'db>(
     if matches!(
         ctx.table.shallow_resolve(init_ty.clone()),
         InferTy::Resolved(_)
-    ) || !vlie_inference_overload_applicability::functional::takes_no_lambda(*expected, ctx)
-        || vlie_inference_context::utils::has_unprintable_type(ctx.db, *expected)
+    ) || !vlie_inference_overload_applicability::functional_descriptors::takes_no_lambda(
+        *expected, ctx,
+    ) || vlie_inference_context::utils::has_unprintable_type(ctx.db, *expected)
     {
         return false;
     }

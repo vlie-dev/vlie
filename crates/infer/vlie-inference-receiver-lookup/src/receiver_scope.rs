@@ -89,7 +89,7 @@ pub fn generic_owner<'db>(
 /// The implicit receivers at `expr`, innermost first, in exact lexical order.
 /// Empty at a file's scope.
 pub fn implicit_receivers<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Vec<Type<'db>> {
-    crate::receivers_tower::lexical_receivers(ctx, expr)
+    crate::lexical_receiver_tower::lexical_receivers(ctx, expr)
         .into_iter()
         .map(|receiver| receiver.ty)
         .collect()
@@ -238,7 +238,7 @@ pub fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
 /// `lambda`: the label it is written under, or the name of the function it
 /// is an argument of.
 pub fn is_labeled<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, label: &str) -> bool {
-    match crate::func::lambda_label(ctx, lambda) {
+    match crate::callback_signatures::lambda_label(ctx, lambda) {
         Some(written) => ctx.bwsm.body.labels[written].name == label,
         None => ctx
             .implicit_lambda_labels
@@ -292,10 +292,12 @@ pub fn declared_kotlin_enclosing_receivers<'db>(
             TypeKind::Applied { base, .. } => {
                 let decl = ctx.type_decl(*base);
                 (
-                    decl.modifiers(ctx.db).contains(vlie_item_tree::Modifiers::INNER),
+                    decl.modifiers(ctx.db)
+                        .contains(vlie_item_tree::Modifiers::INNER),
                     matches!(
                         decl.kind(ctx.db),
-                        vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+                        vlie_declaration_types::DeclKind::Object
+                            | vlie_declaration_types::DeclKind::CompanionObject
                     ),
                 )
             }
@@ -396,7 +398,7 @@ pub fn member_classes<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Vec<Ty
     }
     match ty.kind(ctx.db) {
         TypeKind::TypeParam { owner, index } => {
-            crate::call::type_param_member_bounds(ctx, *owner, *index)
+            crate::call_site::type_param_member_bounds(ctx, *owner, *index)
         }
         TypeKind::Intersection(parts) => parts
             .iter()
@@ -431,13 +433,13 @@ pub fn body_receivers<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
 /// under inference, with its identity.
 pub fn declared_extension<'db>(
     ctx: &InferenceContext<'db>,
-) -> Option<crate::receivers_tower::ScopedReceiver<'db>> {
+) -> Option<crate::lexical_receiver_tower::ScopedReceiver<'db>> {
     declared_extension_type(ctx, None).map(|ty| {
         let from_body_scope = ctx.func.inner_class(ctx.db).is_some();
-        crate::receivers_tower::ScopedReceiver {
+        crate::lexical_receiver_tower::ScopedReceiver {
             id: PropertyReceiver::Extension(outermost_function(ctx)),
             ty,
-            // `vlie-resolve` searches the receiver of the body's own function.
+            // `vlie-name-resolution` searches the receiver of the body's own function.
             resolves_members: from_body_scope,
             from_body_scope,
             smart_cast: false,
@@ -464,9 +466,7 @@ pub fn declared_extension_type<'db>(
         return None;
     }
     let ty = receiver.as_ref()?;
-    Some(vlie_inference_context::provider::resolve_type_ref_in_body_scope(
-        ctx, ty, None,
-    ))
+    Some(vlie_inference_context::walk_query_hooks::resolve_type_ref_in_body_scope(ctx, ty, None))
 }
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
@@ -508,9 +508,11 @@ pub fn inner_extension_type_of<'db>(
     if label.is_some_and(|label| name.as_str() != label) {
         return None;
     }
-    Some(vlie_inference_context::provider::resolve_type_ref_in_body_scope(
-        ctx, &receiver?, None,
-    ))
+    Some(
+        vlie_inference_context::walk_query_hooks::resolve_type_ref_in_body_scope(
+            ctx, &receiver?, None,
+        ),
+    )
 }
 
 /// The type of Kotlin's `super`, `super@Outer`, `super<I>` and
@@ -558,7 +560,7 @@ pub fn kotlin_super<'db>(
             _ => Type::new(ctx.db, TypeKind::Intersection(direct), Nullability::NotNull),
         });
     };
-    let named = vlie_inference_context::provider::resolve_type_ref_in_body_scope(
+    let named = vlie_inference_context::walk_query_hooks::resolve_type_ref_in_body_scope(
         ctx,
         supertype,
         ctx.expr_position(expr_id),
@@ -669,9 +671,9 @@ pub fn labeled_receiver_around_class<'db>(
             return Some((PropertyReceiver::Dispatch(*base), ty));
         }
         let live = ctx.live_pcla_ancestors.get(&site.owner);
-        let inferred = live
-            .is_none()
-            .then(|| vlie_inference_interface::provider::inference_cyclic(ctx.db, site.owner));
+        let inferred = live.is_none().then(|| {
+            vlie_inference_interface::body_inference_hooks::inference_cyclic(ctx.db, site.owner)
+        });
         for scope in site.body.scopes.lambda_scopes(site.scope) {
             let receiver = live
                 .and_then(|frame| frame.receivers.get(&scope))
@@ -704,11 +706,13 @@ pub fn labeled_receiver_around_class<'db>(
 /// its declaration stands in and of the extension the outermost body is.
 pub fn receivers_around_class<'db>(
     ctx: &InferenceContext<'db>,
-) -> Vec<crate::receivers_tower::ScopedReceiver<'db>> {
+) -> Vec<crate::lexical_receiver_tower::ScopedReceiver<'db>> {
     let mut receivers = Vec::new();
     let mut inner = ctx.func;
     while let Some(site) = vlie_name_resolution::capture_site(ctx.db, inner) {
-        receivers.extend(crate::receivers_tower::literals_around_class(ctx, &site));
+        receivers.extend(crate::lexical_receiver_tower::literals_around_class(
+            ctx, &site,
+        ));
         inner = site.owner;
     }
     if ctx.func.inner_class(ctx.db).is_some() {

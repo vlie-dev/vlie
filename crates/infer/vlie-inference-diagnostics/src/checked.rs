@@ -38,9 +38,9 @@ mod argument;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::{MemberItem, TypeRef};
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BindingId, CatchClause, Expr, ExprId, HirNode, each_child};
+use vlie_item_tree::{MemberItem, TypeRef};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
@@ -102,7 +102,10 @@ impl<'db> Anchors<'db> {
 
 fn resolve_fqn<'db>(ctx: &InferenceContext<'db>, name: &str) -> Option<TypeId<'db>> {
     let tr = TypeRef::named(
-        [vlie_item_tree::Name::new("java"), vlie_item_tree::Name::new("lang")],
+        [
+            vlie_item_tree::Name::new("java"),
+            vlie_item_tree::Name::new("lang"),
+        ],
         vlie_item_tree::Name::new(name),
     );
     let ty = resolve_type_ref_impl(ctx.db, ctx.fim(), &tr);
@@ -188,7 +191,9 @@ fn override_equivalent_throws<'db>(
         owner,
         member_index,
     };
-    if chosen.is_empty() || !vlie_inference_receiver_lookup::overload::is_abstract_member(ctx, &picked) {
+    if chosen.is_empty()
+        || !vlie_inference_receiver_lookup::overload_inputs::is_abstract_member(ctx, &picked)
+    {
         return Throws::Known(chosen);
     }
     let Some(InferTy::Resolved(receiver_ty)) = ctx.in_progress.expr_tys.get(*receiver) else {
@@ -196,7 +201,7 @@ fn override_equivalent_throws<'db>(
     };
     let classes: Vec<TypeId<'db>> = match receiver_ty.kind(db) {
         TypeKind::TypeParam { owner, index } => {
-            vlie_inference_receiver_lookup::call::type_param_member_bounds(ctx, *owner, *index)
+            vlie_inference_receiver_lookup::call_site::type_param_member_bounds(ctx, *owner, *index)
         }
         _ => vlie_type_hierarchy::declared_bounds::applied_bound_parts_in_view(
             db,
@@ -215,9 +220,12 @@ fn override_equivalent_throws<'db>(
     };
     let mut others: Vec<(TypeId<'db>, u32)> = Vec::new();
     for &class in &classes {
-        for found in
-            vlie_name_resolution::members_over_type_closure(db, class, method_name, ctx.func.file(db))
-        {
+        for found in vlie_name_resolution::members_over_type_closure(
+            db,
+            class,
+            method_name,
+            ctx.func.file(db),
+        ) {
             let vlie_name_resolution::ResolvedName::Member {
                 owner: o,
                 member_index: i,
@@ -227,7 +235,7 @@ fn override_equivalent_throws<'db>(
             };
             if (o, i) != (owner, member_index)
                 && !others.contains(&(o, i))
-                && vlie_inference_receiver_lookup::overload::is_abstract_member(ctx, &found)
+                && vlie_inference_receiver_lookup::overload_inputs::is_abstract_member(ctx, &found)
                 && erased(class, o, i).as_ref() == Some(&signature)
             {
                 others.push((o, i));
@@ -345,7 +353,8 @@ fn declared_method_throws<'db>(
     let tp_owner = if method_names.is_empty() {
         None
     } else {
-        let Some(tp_owner) = vlie_hir_queries::method_type_param_owner(db, ctx.file, owner, member_index)
+        let Some(tp_owner) =
+            vlie_hir_queries::method_type_param_owner(db, ctx.file, owner, member_index)
         else {
             return Throws::Unknown;
         };
@@ -360,7 +369,11 @@ fn declared_method_throws<'db>(
     // Read only for a variable that needs it, which few calls throw.
     let enclosing = || {
         call.and_then(|c| invocation_receiver(ctx, c, owner))
-            .map(|receiver| vlie_inference_functional::resolve::EnclosingTypes::of(ctx, owner, receiver))
+            .map(|receiver| {
+                vlie_inference_functional::body_scope_type_lookup::EnclosingTypes::of(
+                    ctx, owner, receiver,
+                )
+            })
             .unwrap_or_default()
     };
     resolve_all(throws.iter().map(|tr| {
@@ -398,7 +411,9 @@ fn declared_method_throws<'db>(
             _ => ty,
         };
         let ty = match &class_args {
-            Some(args) => vlie_inference_context::utils::substitute_type_params(ctx, owner, ty, args),
+            Some(args) => {
+                vlie_inference_context::utils::substitute_type_params(ctx, owner, ty, args)
+            }
             None => ty,
         };
         base_tid(db, ty)
@@ -440,7 +455,9 @@ fn invocation_class_args<'db>(
         {
             return None;
         }
-        vlie_inference_invocation_java::resolve::owner_args_seen_from(ctx, t, owner)
+        vlie_inference_invocation_java::member_access_and_type_resolution::owner_args_seen_from(
+            ctx, t, owner,
+        )
     };
     let seen_from = |expr: ExprId<'db>| match ctx.in_progress.expr_tys.get(expr) {
         Some(InferTy::Resolved(t)) => seen_from_type(*t),
@@ -451,7 +468,7 @@ fn invocation_class_args<'db>(
             receiver: Some(r), ..
         } => seen_from(*r)?,
         Expr::Call { receiver: None, .. } => {
-            vlie_inference_invocation_java::resolve::implicit_self_type_args_for_owner(ctx, owner)?
+            vlie_inference_invocation_java::member_access_and_type_resolution::implicit_self_type_args_for_owner(ctx, owner)?
         }
         Expr::New { .. } => seen_from(call)?,
         Expr::NewAnonymous {
@@ -475,7 +492,7 @@ fn invocation_receiver<'db>(
             receiver: Some(r), ..
         } => *r,
         Expr::Call { receiver: None, .. } => {
-            return Some(vlie_inference_invocation_java::resolve::implicit_receiver_for_owner(
+            return Some(vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_owner(
                 ctx, owner,
             ));
         }
@@ -572,7 +589,7 @@ fn catch_typeref_to_tid<'db>(
     tr: &TypeRef,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    let ty = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(ctx, tr, at);
+    let ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
     base_tid(ctx.db, ty).filter(|tid| !matches!(tid.origin(ctx.db), DeclOrigin::Error))
 }
 
@@ -591,7 +608,7 @@ fn resolve_header_type_ref<'db>(
         .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
     let method_owner = (!method_tp_names.is_empty())
-        .then(|| vlie_inference_functional::resolve::own_type_param_owner(ctx))
+        .then(|| vlie_inference_functional::body_scope_type_lookup::own_type_param_owner(ctx))
         .flatten();
     if !method_tp_names.is_empty() && method_owner.is_none() {
         return Type::new_error(ctx.db);
@@ -600,7 +617,8 @@ fn resolve_header_type_ref<'db>(
     if ctx.func.inner_class(ctx.db).is_some() {
         return vlie_inference_context::utils::resolve_inner_signature_type(ctx, own, tr);
     }
-    let owner = vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx);
+    let owner =
+        vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx);
     let cls_tp = owner
         .filter(|_| !is_static)
         .map(|o| vlie_hir_queries::class_type_params(ctx.db, ctx.view, o))
@@ -804,9 +822,12 @@ fn constructor_throws<'db>(ctx: &InferenceContext<'db>, type_ref: &TypeRef) -> T
         // A class file lists every constructor, the default one included.
         DeclOrigin::Bytecode => {
             let members = ctx.type_decl(owner).members(ctx.db);
-            let mut ctors = members
-                .iter()
-                .filter(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }));
+            let mut ctors = members.iter().filter(|m| {
+                matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Constructor { .. }
+                )
+            });
             return match (ctors.next(), ctors.next()) {
                 (Some(only), None) => method_throws(ctx, owner, only.member_index, None),
                 _ => Throws::Unknown,
@@ -920,7 +941,7 @@ fn inner_member_throws<'db>(
     let creator = vlie_hir_queries::declaring_function(ctx.db, ctx.func);
     match step.class {
         vlie_hir_queries::InnerClass::Anonymous(anon_index) => {
-            vlie_inference_interface::provider::inference_cyclic(ctx.db, creator)
+            vlie_inference_interface::body_inference_hooks::inference_cyclic(ctx.db, creator)
                 .anonymous_creation_throws(anon_index)
                 .flatten()
                 .map(|slice| slice.to_vec())
@@ -1357,12 +1378,15 @@ impl<'a, 'db> Walker<'a, 'db> {
         // marks the constructor `GENERATEDCONSTR`), at the class.
         let diagnostic = if vlie_hir_queries::is_default_constructor(self.db(), self.ctx.func) {
             // The class the constructor belongs to, a local one included.
-            let class_name = match vlie_inference_functional::resolve::enclosing_class_type(self.ctx)
+            let class_name =
+                match vlie_inference_functional::body_scope_type_lookup::enclosing_class_type(
+                    self.ctx,
+                )
                 .kind(self.db())
-            {
-                TypeKind::Applied { base, .. } => simple_name(self.ctx, *base),
-                _ => SmolStr::default(),
-            };
+                {
+                    TypeKind::Applied { base, .. } => simple_name(self.ctx, *base),
+                    _ => SmolStr::default(),
+                };
             Diagnostic::with_args(
                 DiagnosticKind::UnreportedExceptionDefaultConstructor,
                 range,
@@ -1630,7 +1654,11 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// or `None` when the target or its `throws` can't be read.
     fn function_throws(&self, expr: ExprId<'db>) -> Option<Vec<TypeId<'db>>> {
         self.function_target(expr)
-            .and_then(|t| vlie_inference_overload_applicability::functional::function_type(t, self.ctx))
+            .and_then(|t| {
+                vlie_inference_overload_applicability::functional_descriptors::function_type(
+                    t, self.ctx,
+                )
+            })
             .and_then(|f| {
                 f.thrown
                     .iter()

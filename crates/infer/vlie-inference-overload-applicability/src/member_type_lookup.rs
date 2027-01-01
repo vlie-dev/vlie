@@ -8,10 +8,10 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
+use vlie_inference_functional::body_scope_type_lookup::resolve_member_type_ref;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
-use vlie_inference_invocation_java::resolve::local_or_anon_member_type;
-use vlie_inference_functional::resolve::resolve_member_type_ref;
+use vlie_inference_invocation_java::member_access_and_type_resolution::local_or_anon_member_type;
 use vlie_inference_type_attribution::member_type_projection::top_level_fn_return_type;
 
 /// Member type from index.
@@ -24,7 +24,9 @@ pub fn member_type_from_index<'db>(
     // Method returns go through the owner-aware candidate reader so generic
     // method type parameters shadow the declaring class's across source,
     // bytecode, and local/anonymous owners (JLS 6.4.1).
-    if let Some(ret) = crate::candidate::declared_method_return(ctx, owner, member_index) {
+    if let Some(ret) =
+        crate::candidate_constraints::declared_method_return(ctx, owner, member_index)
+    {
         return InferTy::Resolved(ret);
     }
     let owner_fqn = owner.fqn(ctx.db);
@@ -58,14 +60,12 @@ pub fn member_type_from_index<'db>(
                     let canonical = vlie_inference_context::context::canonicalize_type_in_view(
                         ctx.db, ctx.view, resolved,
                     );
-                    InferTy::Resolved(
-                        vlie_type_nullability_java::enhance_java_field_type(
-                            ctx.nullability_scope(),
-                            owner,
-                            member_index,
-                            canonical,
-                        ),
-                    )
+                    InferTy::Resolved(vlie_type_nullability_java::enhance_java_field_type(
+                        ctx.nullability_scope(),
+                        owner,
+                        member_index,
+                        canonical,
+                    ))
                 }
                 None => ctx.error_ty(),
             };
@@ -86,15 +86,19 @@ pub fn member_type_from_index<'db>(
     if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) {
         return match tree.items.get(member_index as usize) {
             Some(vlie_item_tree::Item::Property(p)) => InferTy::Resolved(
-                match vlie_inference_invocation_java::property::read_type_ref(ctx, None, file_id, p) {
+                match vlie_inference_invocation_java::property_cycles::read_type_ref(
+                    ctx, None, file_id, p,
+                ) {
                     Some(tr) => Some(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
-                    None => vlie_inference_functional::property::inferred_property_type(
-                        ctx,
-                        sf,
-                        &vlie_hir_queries::ItemLoc::top_level(member_index),
-                        0,
-                        p,
-                    ),
+                    None => {
+                        vlie_inference_functional::property_type_inference::inferred_property_type(
+                            ctx,
+                            sf,
+                            &vlie_hir_queries::ItemLoc::top_level(member_index),
+                            0,
+                            p,
+                        )
+                    }
                 }
                 .unwrap_or_else(|| Type::new_error(ctx.db)),
             ),
@@ -133,34 +137,37 @@ pub fn member_type_from_index<'db>(
     let member = &cls.members[member_index as usize];
     match member {
         MemberItem::Field(f) => {
-            let resolved = vlie_inference_receiver_lookup::property::omitted_member_type(
-                ctx,
-                owner,
-                member_index,
-                &f.type_ref,
-            )
-            .unwrap_or_else(|| resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref));
-            InferTy::Resolved(
-                vlie_type_nullability_java::enhance_java_field_type(
-                    ctx.nullability_scope(),
+            let resolved =
+                vlie_inference_receiver_lookup::property_declarations::omitted_member_type(
+                    ctx,
                     owner,
                     member_index,
-                    resolved,
-                ),
-            )
+                    &f.type_ref,
+                )
+                .unwrap_or_else(|| resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref));
+            InferTy::Resolved(vlie_type_nullability_java::enhance_java_field_type(
+                ctx.nullability_scope(),
+                owner,
+                member_index,
+                resolved,
+            ))
         }
         MemberItem::Property(p) => {
-            let ty =
-                match vlie_inference_invocation_java::property::read_type_ref(ctx, Some(owner), file_id, p) {
-                    Some(tr) => Some(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
-                    None => vlie_inference_functional::property::inferred_property_type(
-                        ctx,
-                        sf,
-                        &loc,
-                        member_index,
-                        p,
-                    ),
-                };
+            let ty = match vlie_inference_invocation_java::property_cycles::read_type_ref(
+                ctx,
+                Some(owner),
+                file_id,
+                p,
+            ) {
+                Some(tr) => Some(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
+                None => vlie_inference_functional::property_type_inference::inferred_property_type(
+                    ctx,
+                    sf,
+                    &loc,
+                    member_index,
+                    p,
+                ),
+            };
             InferTy::Resolved(ty.unwrap_or_else(|| Type::new_error(ctx.db)))
         }
         // An enum constant is a `public static final` field of its enum's own

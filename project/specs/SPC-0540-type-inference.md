@@ -297,7 +297,7 @@ Per-function tracked queries bound edit invalidation to one body, and a
 single bidirectional pass avoids duplicating traversal for lambdas and
 generic calls. The body walk is completely non-recursive (REQ-2202),
 driven by an explicit LIFO heap worklist in
-`crates/infer/vlie-inference-bodies/src/drive.rs`. Using a heap worklist avoids
+`crates/infer/vlie-inference-bodies/src/worklist_walk.rs`. Using a heap worklist avoids
 native stack overflow without a depth cap that would corrupt deeply
 nested valid expressions, at the cost of continuation-passing complexity
 in `walk/expr.rs` (where mismatched `PushExpected`/`PopExpected` steps

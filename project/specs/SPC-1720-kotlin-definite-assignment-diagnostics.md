@@ -245,7 +245,7 @@ lint category, and `Counterpart::Kotlinc` in
     `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target
     is a definitely non-lvalue HIR expression and uses
     `value_lacks_operators`
-    (`crates/infer/vlie-inference-invocation-java/src/call.rs`), which gates on
+    (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`), which gates on
     `walk/resolve.rs::member_closure_complete` (treating the class of a
     Kotlin function type as complete and checking `DeclOrigin::Source`,
     `DeclOrigin::Local`, and `DeclOrigin::Anonymous` supertypes through

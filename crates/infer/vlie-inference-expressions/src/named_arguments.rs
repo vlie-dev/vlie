@@ -7,19 +7,19 @@
 
 use rowan::TextRange;
 use vlie_binary_declarations::KotlinValueParam;
-use vlie_item_tree::LastArgument;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_item_tree::LastArgument;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Type};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_context::state::{Candidate, Site};
-use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::effective_kotlin_parameters;
 use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
-use vlie_inference_receiver_lookup::overload::arg_type;
+use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::effective_kotlin_parameters;
+use vlie_inference_context::state::{Candidate, Site};
+use vlie_inference_receiver_lookup::overload_inputs::arg_type;
 
 /// `crate::kotlin_nameable_parameters`, reading the argument types from
 /// `inference`, the body's own result.
@@ -70,7 +70,7 @@ pub fn nameable_parameters<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             )
         })
         .collect();
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(&ctx, expr);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(&ctx, expr);
     Some(
         candidates
             .iter()
@@ -134,7 +134,12 @@ pub fn kotlin_value_parameters<'db>(
         return vec![None; members.len()];
     };
     let body = vlie_hir_queries::function_body(db, func);
-    let ctx = InferenceContext::new(db, func, body, vlie_name_resolution::file_import_map(db, file));
+    let ctx = InferenceContext::new(
+        db,
+        func,
+        body,
+        vlie_name_resolution::file_import_map(db, file),
+    );
     members
         .iter()
         .map(|member| {
@@ -237,7 +242,9 @@ fn fits<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         let spread =
                             matches!(ctx.bwsm.body.exprs[written[arg_idx]], Expr::Spread(_));
                         if named || spread {
-                            vlie_type_views::kotlin_view::vararg_parameter(ctx.db, ctx.view, element)
+                            vlie_type_views::kotlin_view::vararg_parameter(
+                                ctx.db, ctx.view, element,
+                            )
                         } else {
                             element
                         }

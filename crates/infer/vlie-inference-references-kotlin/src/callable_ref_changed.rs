@@ -6,13 +6,13 @@
 
 use vlie_hir_queries::MemberId;
 use vlie_inference_functional::new_overload_ops::ReferencedAfterOps as _;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_type_model::Nullability;
 
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::ReferencedAfter;
 use vlie_inference_context::state::{Candidate, Receiver, Site};
-use vlie_inference_functional::receivers::class_with_members_of;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
 
 use crate::callable_ref_candidates::{
     CallableKind, RefCandidate, RefSite, declared_candidates, from_function_candidate,
@@ -40,8 +40,12 @@ pub fn add_new_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return;
     };
     let class = if site.receiver.is_some() || site.type_ref.is_some() {
-        vlie_inference_invocation_java::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
-            .map(|(ty, _)| ty)
+        vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier(
+            ctx,
+            site.expr_id,
+            site.resolved_receiver,
+        )
+        .map(|(ty, _)| ty)
     } else {
         vlie_inference_receiver_lookup::receiver_scope::implicit_receivers(ctx, site.expr_id)
             .into_iter()

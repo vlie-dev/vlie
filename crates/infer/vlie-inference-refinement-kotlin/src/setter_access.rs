@@ -8,9 +8,9 @@
 
 use smol_str::SmolStr;
 use vlie_declaration_types::{MemberDecl, MemberDeclKind};
-use vlie_item_tree::{Modifiers, Visibility, queries::item_tree};
 use vlie_hir_queries::{BodyOwner, Expr, ExprId, InnerMember};
-use vlie_inference_candidate_mapping_kotlin::java_property::JavaPropertyOps as _;
+use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use vlie_item_tree::{Modifiers, Visibility, queries::item_tree};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 
@@ -56,7 +56,7 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
     }
     // The parameter a lambda declares no list for is never assignable.
     if write != Write::Undecided
-        && vlie_inference_functional::implicit_it::implicit_it(ctx, target).is_some()
+        && vlie_inference_functional::implicit_parameter_context::implicit_it(ctx, target).is_some()
     {
         report_read_only(ctx, target, SmolStr::new_static("it"));
         return;
@@ -76,7 +76,8 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
         });
         if matches!(write, Write::Assign | Write::Update) {
             let api = vlie_salsa::kotlin_api_version(ctx.db, ctx.func.file(ctx.db));
-            let avail = vlie_declaration_index::script_property_api_availability(ctx.db, file, item_index);
+            let avail =
+                vlie_declaration_index::script_property_api_availability(ctx.db, file, item_index);
             if avail.available_at(api, vlie_declaration_index::KotlinApiUseSite::Read)
                 && !avail.available_at(api, vlie_declaration_index::KotlinApiUseSite::Write)
             {
@@ -139,7 +140,9 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
             from,
             vlie_declaration_index::KotlinApiUseSite::Write,
         ) {
-            let prop_name = if let Some(members) = vlie_hir_queries::local_or_anon_members(ctx.db, owner) {
+            let prop_name = if let Some(members) =
+                vlie_hir_queries::local_or_anon_members(ctx.db, owner)
+            {
                 match members.get(member_index as usize) {
                     Some(vlie_item_tree::MemberItem::Property(p)) => SmolStr::new(p.name.as_str()),
                     _ => SmolStr::default(),
@@ -192,8 +195,11 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
         let Some(setter) = setter_visibility else {
             return;
         };
-        let hidden =
-            |v: Visibility| vlie_inference_invocation_java::resolve::member_access_denied(ctx, owner, v);
+        let hidden = |v: Visibility| {
+            vlie_inference_invocation_java::member_access_and_type_resolution::member_access_denied(
+                ctx, owner, v,
+            )
+        };
         if hidden(visibility) || !hidden(setter) || !write.needs_setter(ctx) {
             return;
         }
@@ -226,7 +232,11 @@ pub fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, write: W
         (Visibility::Private, DeclOrigin::Source(declared)) if facade => {
             !vlie_salsa::same_declaring_file(ctx.db, *declared, from)
         }
-        _ => vlie_inference_invocation_java::resolve::member_access_denied(ctx, owner, visibility),
+        _ => {
+            vlie_inference_invocation_java::member_access_and_type_resolution::member_access_denied(
+                ctx, owner, visibility,
+            )
+        }
     };
     if hidden(member.visibility) || !hidden(setter) || !write.needs_setter(ctx) {
         return;
@@ -339,8 +349,9 @@ fn initializes<'db>(
     if member_has_value(ctx, owner, member_index) {
         return false;
     }
-    let initialized_class = vlie_hir_queries::inner_class_type_id(ctx.db, ctx.func)
-        .or_else(|| vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx));
+    let initialized_class = vlie_hir_queries::inner_class_type_id(ctx.db, ctx.func).or_else(|| {
+        vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id(ctx)
+    });
     if initialized_class != Some(owner) {
         return false;
     }
@@ -387,8 +398,11 @@ fn write_java_property<'db>(
 ) {
     let Some((owner, member_index)) = property.setter(ctx, target) else {
         // A supertype that doesn't resolve may declare the setter.
-        if vlie_type_hierarchy::supertypes::hierarchy_resolved(ctx.db, ctx.view, property.receiver())
-        {
+        if vlie_type_hierarchy::supertypes::hierarchy_resolved(
+            ctx.db,
+            ctx.view,
+            property.receiver(),
+        ) {
             ctx.in_progress
                 .diagnostics
                 .push(vlie_diagnostics::Diagnostic::with_args(
@@ -411,7 +425,11 @@ fn write_java_property<'db>(
     }
     if !property.is_hidden(ctx)
         && write.needs_setter(ctx)
-        && vlie_inference_invocation_java::resolve::kotlin_member_denied(ctx, owner, member_index)
+        && vlie_inference_invocation_java::member_access_and_type_resolution::kotlin_member_denied(
+            ctx,
+            owner,
+            member_index,
+        )
         && let Some(setter) = ctx.type_decl(owner).member(ctx.db, member_index)
     {
         let declaring = owner.fqn(ctx.db).class_path.last().cloned();

@@ -13,8 +13,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::Language;
-use vlie_item_tree::{Item, MemberItem};
 use vlie_hir_queries::{BindingId, Body, Expr, ExprId, FunctionLoc, ImplicitReturnRead, Pat, Stmt};
+use vlie_item_tree::{Item, MemberItem};
 use vlie_name_resolution::{ConventionName, Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 
@@ -105,8 +105,10 @@ fn record_property_reads<'db>(
         .filter(|(expr, _)| !ctx.is_assignment_target(*expr) && !compound_targets.contains(expr))
         .filter_map(|(expr, (owner, index))| {
             let (file, loc, index, property) =
-                vlie_inference_overload_applicability::extension_property::source_property(ctx, owner, index)?;
-            if vlie_inference_invocation_java::property::read_type_ref(
+                vlie_inference_overload_applicability::source_extension_property::source_property(
+                    ctx, owner, index,
+                )?;
+            if vlie_inference_invocation_java::property_cycles::read_type_ref(
                 ctx,
                 Some(owner),
                 file.file_id(ctx.db),
@@ -117,7 +119,9 @@ fn record_property_reads<'db>(
                 return None;
             }
             let function =
-                vlie_inference_type_attribution::property::declared_typing_body(ctx, file, &loc, index, property)?;
+                vlie_inference_type_attribution::property_typing_body::declared_typing_body(
+                    ctx, file, &loc, index, property,
+                )?;
             let site = safe_calls.get(&expr).copied().unwrap_or(expr);
             let smart_cast = ctx.smart_cast_reads.contains(&expr);
             Some((

@@ -4,8 +4,8 @@
 //! Kotlin class references: `X::class`, `x::class` and the Java class a
 //! `KClass` stands for.
 
-use vlie_item_tree::{Name, TypeRef};
 use vlie_hir_queries::{Expr, ExprId};
+use vlie_item_tree::{Name, TypeRef};
 use vlie_salsa::{DeclOrigin, FqName, TypeId, WellKnownType};
 use vlie_type_model::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
@@ -18,8 +18,9 @@ pub fn infer_class_ref_type<'db>(
     type_ref: &TypeRef,
 ) {
     let at = ctx.expr_position(expr_id);
-    let named = crate::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, at);
-    crate::resolve::report_unresolved_type_ref(ctx, expr_id, type_ref);
+    let named =
+        crate::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, type_ref, at);
+    crate::member_access_and_type_resolution::report_unresolved_type_ref(ctx, expr_id, type_ref);
     record_named_class(ctx, expr_id, named);
 }
 
@@ -34,7 +35,10 @@ pub fn infer_class_ref_expr<'db>(
         record_named_class(ctx, expr_id, named);
         return;
     }
-    let of_ty = vlie_inference_type_attribution::functional_targets::standalone_result(ctx, ctx.expr_ty(of));
+    let of_ty = vlie_inference_type_attribution::functional_targets::standalone_result(
+        ctx,
+        ctx.expr_ty(of),
+    );
     let InferTy::Resolved(ty) = of_ty else {
         let ty = ctx.error_ty();
         ctx.in_progress.record_expr(expr_id, ty);
@@ -60,7 +64,8 @@ fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<T
             .is_some_and(|resolved| {
                 !matches!(
                     resolved,
-                    vlie_name_resolution::ResolvedName::Type(_) | vlie_name_resolution::ResolvedName::Error
+                    vlie_name_resolution::ResolvedName::Type(_)
+                        | vlie_name_resolution::ResolvedName::Error
                 )
             })
     {
@@ -89,8 +94,11 @@ fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<T
             return None;
         };
         let type_ref = TypeRef::named(Vec::new(), Name::new(name.as_str()));
-        let named =
-            crate::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(of));
+        let named = crate::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+            ctx,
+            &type_ref,
+            ctx.expr_position(of),
+        );
         return matches!(named.kind(ctx.db), TypeKind::TypeParam { .. }).then_some(named);
     }
     path.extend(root.segments.iter().rev().map(|s| Name::new(s.as_str())));
@@ -99,9 +107,11 @@ fn qualified_type<'db>(ctx: &InferenceContext<'db>, of: ExprId<'db>) -> Option<T
     let type_ref = TypeRef::named(path, name);
     vlie_name_resolution::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref)?;
     let at = ctx.expr_position(of);
-    Some(crate::resolve::resolve_type_ref_in_body_scope(
-        ctx, &type_ref, at,
-    ))
+    Some(
+        crate::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+            ctx, &type_ref, at,
+        ),
+    )
 }
 
 fn record_named_class<'db>(

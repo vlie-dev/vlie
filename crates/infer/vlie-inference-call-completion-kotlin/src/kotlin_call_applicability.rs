@@ -10,11 +10,11 @@ use vlie_hir_queries::ExprId;
 use vlie_type_model::{Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_overload_applicability::solve::{self, Problem};
+use vlie_inference_overload_applicability::call_constraints::{self, Problem};
+use vlie_inference_receiver_lookup::overload_inputs::candidate_generics;
 use vlie_inference_references_kotlin::callable_ref_mod as callable_ref;
 use vlie_inference_references_kotlin::callable_ref_mod::CallableRefFit;
-use vlie_inference_receiver_lookup::overload::candidate_generics;
-use vlie_inference_type_attribution::overload::lambda_arity_fits;
+use vlie_inference_type_attribution::application_diagnostics::lambda_arity_fits;
 use vlie_type_relations::SubtypeChecker;
 
 use vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate;
@@ -72,7 +72,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         let mut rigid = SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_functional::resolve::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
         );
         let mut lenient = SubtypeChecker::new(ctx.db, ctx.view);
         let mut open = Vec::new();
@@ -97,7 +97,10 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
                 arg
             };
             let is_method_ref = expr.is_some_and(|e| {
-                matches!(ctx.bwsm.body.exprs[e], vlie_hir_queries::Expr::MethodRef { .. })
+                matches!(
+                    ctx.bwsm.body.exprs[e],
+                    vlie_hir_queries::Expr::MethodRef { .. }
+                )
             });
             if !is_method_ref && !lambda_arity_fits(ctx, param, arg) {
                 return false;
@@ -136,7 +139,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
             }
             if !param.has_error(ctx.db) && !arg.has_error(ctx.db) && !is_method_ref {
                 if vlie_inference_context::utils::type_contains_any_postponed(ctx, param) {
-                    vlie_inference_functional::call::extract_postponed_bindings(
+                    vlie_inference_functional::receiver_call_constraints::extract_postponed_bindings(
                         ctx,
                         param,
                         arg,
@@ -144,7 +147,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
                     );
                 }
                 if vlie_inference_context::utils::type_contains_any_postponed(ctx, arg) {
-                    vlie_inference_functional::call::extract_postponed_from_expected(
+                    vlie_inference_functional::receiver_call_constraints::extract_postponed_from_expected(
                         ctx,
                         arg,
                         param,
@@ -259,7 +262,7 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
         let mut checker = SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_functional::resolve::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
         )
         .with_flexible_platform();
         if checker.is_subtype(called_on, ext_recv) {
@@ -334,12 +337,16 @@ impl<'db> KotlinCandidateApplicabilityOps<'db> for KotlinCandidate<'db> {
                     continue;
                 };
                 if !arg.has_error(ctx.db)
-                    || !matches!(ctx.bwsm.body.exprs[expr], vlie_hir_queries::Expr::Lambda { .. })
+                    || !matches!(
+                        ctx.bwsm.body.exprs[expr],
+                        vlie_hir_queries::Expr::Lambda { .. }
+                    )
                 {
                     continue;
                 }
-                let resolved =
-                    vlie_inference_context::utils::substitute_type_params(ctx, owner, param, &solved);
+                let resolved = vlie_inference_context::utils::substitute_type_params(
+                    ctx, owner, param, &solved,
+                );
                 if !resolved.has_error(ctx.db)
                     && !resolved.mentions_type_param_of(ctx.db, owner)
                     && !untyped_lambda_accepts_param(ctx, expr, resolved)
@@ -364,13 +371,22 @@ fn untyped_lambda_accepts_param<'db>(
     };
     if vlie_type_views::kotlin_view::primitive_of(ctx.db, param).is_some()
         || vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, param).is_some()
-        || vlie_inference_overload_applicability::functional::takes_no_lambda(param, ctx)
-        || vlie_inference_overload_applicability::functional::is_non_object_class(param, ctx)
+        || vlie_inference_overload_applicability::functional_descriptors::takes_no_lambda(
+            param, ctx,
+        )
+        || vlie_inference_overload_applicability::functional_descriptors::is_non_object_class(
+            param, ctx,
+        )
     {
         return false;
     }
-    vlie_inference_type_attribution::functional_targets::literal_meets_function_type(ctx, expr, params.len(), param)
-        .unwrap_or(true)
+    vlie_inference_type_attribution::functional_targets::literal_meets_function_type(
+        ctx,
+        expr,
+        params.len(),
+        param,
+    )
+    .unwrap_or(true)
 }
 
 fn substitute_callable_inputs<'db>(
@@ -402,8 +418,9 @@ fn substitute_callable_inputs<'db>(
             )
         }
         TypeKind::Applied { base, args, outer }
-            if vlie_type_views::function_class::is_kotlin_reflection_callable_class(ctx.db, *base)
-                && !args.is_empty() =>
+            if vlie_type_views::function_class::is_kotlin_reflection_callable_class(
+                ctx.db, *base,
+            ) && !args.is_empty() =>
         {
             let last = args.len() - 1;
             let new_args = args
@@ -443,7 +460,9 @@ fn substitute_callable_inputs<'db>(
             // referenced in the callable's return type unsolved so output
             // constraints still participate in the joint solve.
             let return_ty =
-                vlie_inference_references_kotlin::callable_ref_mod::callable_target_return(ctx, param);
+                vlie_inference_references_kotlin::callable_ref_mod::callable_target_return(
+                    ctx, param,
+                );
             let filtered: Vec<Type<'db>> = solved
                 .iter()
                 .enumerate()
@@ -566,7 +585,10 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 )
                 .inconsistent
             } else {
-                let leaf_ty = vlie_inference_receiver_lookup::overload::arg_type(ctx, &ctx.expr_ty(leaf));
+                let leaf_ty = vlie_inference_receiver_lookup::overload_inputs::arg_type(
+                    ctx,
+                    &ctx.expr_ty(leaf),
+                );
                 if leaf_ty.has_error(ctx.db) {
                     true
                 } else {
@@ -582,7 +604,10 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     if let Some(expr) = expr
         && arg.has_error(ctx.db)
-        && matches!(ctx.bwsm.body.exprs[expr], vlie_hir_queries::Expr::Lambda { .. })
+        && matches!(
+            ctx.bwsm.body.exprs[expr],
+            vlie_hir_queries::Expr::Lambda { .. }
+        )
         && !untyped_lambda_accepts_param(ctx, expr, param)
     {
         return false;
@@ -602,9 +627,11 @@ fn check_concrete_arg<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // function-value-to-SAM and suspend conversion in one argument. Compare
     // its actual inherited signature, not just the SAM's arity. A value
     // already implementing the target interface needs no conversion.
-    if vlie_type_relations::subtype_checker::function_value_signature(ctx.db, actual, true).is_none()
+    if vlie_type_relations::subtype_checker::function_value_signature(ctx.db, actual, true)
+        .is_none()
         && !checker.is_subtype(actual, param)
-        && let Some(target) = vlie_inference_overload_applicability::functional::function_type(param, ctx)
+        && let Some(target) =
+            vlie_inference_overload_applicability::functional_descriptors::function_type(param, ctx)
         && let Some((parameters, ret, suspend)) =
             vlie_type_relations::subtype_checker::function_value_signature_in_view(
                 ctx.db, ctx.view, actual, true,

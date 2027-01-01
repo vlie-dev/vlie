@@ -3,11 +3,11 @@
 
 //! Slice of `new_overload_ops` in `vlie-inference-functional`.
 
-use crate::receivers::class_with_members_of;
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::MemberId;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::NewOverload;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
 use vlie_salsa::TypeId;
 use vlie_type_model::{Type, TypeKind};
 
@@ -23,7 +23,9 @@ pub trait ReferencedAfterOps<'a, 'db>: Sized {
     ) -> Option<Self>;
 }
 
-impl<'a, 'db> ReferencedAfterOps<'a, 'db> for vlie_inference_context::state::ReferencedAfter<'a, 'db> {
+impl<'a, 'db> ReferencedAfterOps<'a, 'db>
+    for vlie_inference_context::state::ReferencedAfter<'a, 'db>
+{
     /// What the change makes of a reference that writes `name` for one of
     /// `candidates` in `class`; `None` where it leaves them.
     fn of(

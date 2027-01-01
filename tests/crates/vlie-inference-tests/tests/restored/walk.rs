@@ -3147,7 +3147,12 @@ fn cast_result_nullability(
     db: &dyn vlie_salsa::Db,
     sf: vlie_salsa::SourceFile,
 ) -> Option<Nullability> {
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db, func);
     let result = crate::infer_compat::inference(db, func);
     for (id, expr) in bwsm.body.exprs.iter() {
@@ -3738,13 +3743,13 @@ fn an_incomplete_lambda_result_binds_no_variable() {
         pending: Vec::new(),
     };
     ctx.nested_calls.insert(result, incomplete);
-    record_lambda_return_postponed_bindings::<vlie_inference_bodies::drive::WorklistWalk>(
+    record_lambda_return_postponed_bindings::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
         &mut ctx, lambda, expected, string,
     );
     assert!(ctx.pcla.is_empty());
 
     ctx.nested_calls.remove(&result);
-    record_lambda_return_postponed_bindings::<vlie_inference_bodies::drive::WorklistWalk>(
+    record_lambda_return_postponed_bindings::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
         &mut ctx, lambda, expected, string,
     );
     let bounds: Vec<_> = ctx.pcla.bounds(id).collect();
@@ -4662,7 +4667,12 @@ fn java_type_names_in_an_expression_record_their_types() {
     );
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, sf.file_id(db), vlie_declaration_types::ItemLoc::top_level(0), 1);
+    let func = FunctionLoc::of_member(
+        db,
+        sf.file_id(db),
+        vlie_declaration_types::ItemLoc::top_level(0),
+        1,
+    );
     let bwsm = vlie_hir_queries::function_body(db, func);
     let result = crate::infer_compat::inference(db, func);
     let names = |tid: vlie_salsa::TypeId<'_>| tid.fqn(db).class_path.join(".");
@@ -4906,7 +4916,7 @@ fn java_array_creation_element_type_resolves_through_the_enclosing_class() {
     db.seal_workspace();
     // `Owner`'s raw member order is `[Item (nested type), f (method)]` —
     // `member_index` is the raw position, not a decl-kind-skipping rank
-    // (`member_index_accounts_for_a_preceding_nested_type` in vlie-def), so
+    // (`member_index_accounts_for_a_preceding_nested_type` in vlie-declaration-index), so
     // `f` is member 1.
     assert!(
         !infer_diagnostics_at(db.db(), sf, 0, 1)
@@ -5607,7 +5617,9 @@ fn java_scope_walk_skips_a_pattern_variable_the_if_does_not_introduce() {
         .exprs
         .iter()
         .filter_map(|(_, expr)| match expr {
-            vlie_hir_queries::Expr::Throw(e) | vlie_hir_queries::Expr::Assign { target: e, .. } if names_e(*e) => {
+            vlie_hir_queries::Expr::Throw(e) | vlie_hir_queries::Expr::Assign { target: e, .. }
+                if names_e(*e) =>
+            {
                 Some(*e)
             }
             _ => None,
@@ -6304,9 +6316,12 @@ fn reified_type_parameters_are_wired_from_source_and_bytecode_into_solver() {
     std_db.seal_workspace();
     let sdb = std_db.db();
     let view = vlie_declaration_index::ClassViewKey::of_file(sdb, kt_file);
-    let facade =
-        vlie_declaration_index::classpath_type_id(sdb, "kotlin.collections", "CollectionsKt___CollectionsKt")
-            .expect("kotlin-stdlib declares CollectionsKt___CollectionsKt");
+    let facade = vlie_declaration_index::classpath_type_id(
+        sdb,
+        "kotlin.collections",
+        "CollectionsKt___CollectionsKt",
+    )
+    .expect("kotlin-stdlib declares CollectionsKt___CollectionsKt");
     let decl = vlie_declaration_index::type_decl_in(sdb, view, facade);
     let member_index = decl
         .members(sdb)
@@ -6649,8 +6664,10 @@ fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
     let db = db.db();
     let file_id = sf.file_id(db);
     let view = vlie_declaration_index::ClassViewKey::of_file(db, file_id);
-    let box_tid = vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Box").expect("Box");
-    let self_tid = vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Self").expect("Self");
+    let box_tid =
+        vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Box").expect("Box");
+    let self_tid =
+        vlie_declaration_index::resolve_type_id_from(db, file_id, "", "Self").expect("Self");
 
     // Both the outer projected capture and the inner unprojected expression
     // capture share the same `(owner, index) = (Self, 0)`.
@@ -6885,7 +6902,12 @@ fn java_method_own_type_parameter_satisfies_declared_bound_in_body() {
     db.seal_workspace();
     let db_ref = db.db();
     let file_id = sf.file_id(db_ref);
-    let find_func = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(3), 0);
+    let find_func = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(3),
+        0,
+    );
     let find_bwsm = vlie_hir_queries::function_body(db_ref, find_func);
     let find_result = crate::infer_compat::inference(db_ref, find_func);
     assert!(
@@ -6915,7 +6937,9 @@ fn java_method_own_type_parameter_satisfies_declared_bound_in_body() {
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "getAnnotation" => {
+            vlie_hir_queries::Expr::Call { method_name, .. }
+                if method_name.as_str() == "getAnnotation" =>
+            {
                 Some(id)
             }
             _ => None,
@@ -6948,8 +6972,12 @@ fn java_method_own_type_parameter_satisfies_declared_bound_in_body() {
 
     // Unbounded `<B>` must fail `B <: Annotation` on the `getAnnotation(bcls)`
     // call with an applicability/bound diagnostic (not an unrelated failure).
-    let unguarded_func =
-        FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(3), 1);
+    let unguarded_func = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(3),
+        1,
+    );
     let unguarded_bwsm = vlie_hir_queries::function_body(db_ref, unguarded_func);
     let unguarded_result = crate::infer_compat::inference(db_ref, unguarded_func);
     let bad_call_id = unguarded_bwsm
@@ -6957,7 +6985,9 @@ fn java_method_own_type_parameter_satisfies_declared_bound_in_body() {
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "getAnnotation" => {
+            vlie_hir_queries::Expr::Call { method_name, .. }
+                if method_name.as_str() == "getAnnotation" =>
+            {
                 Some(id)
             }
             _ => None,
@@ -7001,7 +7031,12 @@ fn java_self_recursive_bounded_generic_call_keeps_caller_rigid_type() {
     db.seal_workspace();
     let db_ref = db.db();
     let file_id = sf.file_id(db_ref);
-    let func = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let func = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db_ref, func);
     let result = crate::infer_compat::inference(db_ref, func);
     assert!(
@@ -7069,7 +7104,9 @@ fn java_self_recursive_bounded_generic_call_keeps_caller_rigid_type() {
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "mark" => Some(id),
+            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "mark" => {
+                Some(id)
+            }
             _ => None,
         })
         .expect("body calls next.mark()");
@@ -7114,7 +7151,12 @@ fn kotlin_object_expression_generic_methods_share_inner_owner_and_bounds() {
     let db_ref = db.db();
     let file_id = sf.file_id(db_ref);
     let view = vlie_declaration_index::ClassViewKey::of_file(db_ref, file_id);
-    let caller = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let caller = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let caller_bwsm = vlie_hir_queries::function_body(db_ref, caller);
     let caller_result = crate::infer_compat::inference(db_ref, caller);
     assert!(
@@ -7272,14 +7314,24 @@ fn missing_method_declaration_mints_no_error_type_param_owner() {
     assert!(crate::infer_compat::walk::resolve::own_type_param_owner(&default_ctx).is_none());
 
     // A field body and an out-of-range FunctionLoc member slot also return None.
-    let field_loc = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let field_loc = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     assert!(
         crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&ctx_for_loc(
             field_loc
         ))
         .is_none()
     );
-    let stale_loc = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(0), 99);
+    let stale_loc = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        99,
+    );
     assert!(
         crate::infer_compat::walk::resolve::declaring_method_type_param_owner(&ctx_for_loc(
             stale_loc
@@ -7288,10 +7340,15 @@ fn missing_method_declaration_mints_no_error_type_param_owner() {
     );
 
     // Local/anonymous class validation via HIR rejects fields and out-of-range slots.
-    let host_loc = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(0), 1);
+    let host_loc = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        1,
+    );
     let host_body = &vlie_hir_queries::function_body(db_ref, host_loc).body;
-    let local_tid =
-        vlie_hir_queries::local_class_type_id(db_ref, host_body, host_loc, 0).expect("host declares Local");
+    let local_tid = vlie_hir_queries::local_class_type_id(db_ref, host_body, host_loc, 0)
+        .expect("host declares Local");
     assert!(vlie_hir_queries::method_type_param_owner(db_ref, file_id, local_tid, 0).is_none());
     assert!(vlie_hir_queries::method_type_param_owner(db_ref, file_id, local_tid, 99).is_none());
     assert!(vlie_hir_queries::method_type_param_owner(db_ref, file_id, local_tid, 1).is_some());
@@ -7326,7 +7383,12 @@ fn kotlin_generic_extension_property_and_top_level_inner_class_share_canonical_o
     let base_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("", "Base")[0];
 
     // Sibling 1: top-level generic function via `function_type_params`.
-    let make_func = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let make_func = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let (params, make_owner) =
         crate::infer_compat::declared_bounds::function_type_params(db_ref, make_func)
             .expect("top-level generic Kotlin function exposes its type parameters");
@@ -7348,8 +7410,13 @@ fn kotlin_generic_extension_property_and_top_level_inner_class_share_canonical_o
     );
 
     // Sibling 2a: top-level generic extension property getter.
-    let top_prop_getter =
-        FunctionLoc::accessor(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0, false);
+    let top_prop_getter = FunctionLoc::accessor(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+        false,
+    );
     let (_, top_prop_owner) =
         crate::infer_compat::declared_bounds::function_type_params(db_ref, top_prop_getter)
             .expect("top-level generic property exposes its type parameters");
@@ -7438,7 +7505,12 @@ fn java_inner_class_type_parameter_shadows_enclosing_class_in_non_generic_method
     let b_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("", "B")[0];
     let outer_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("", "Outer")[0];
 
-    let f_loc = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(2), 0);
+    let f_loc = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(2),
+        0,
+    );
     let f_body = &vlie_hir_queries::function_body(db_ref, f_loc).body;
     let local_tid =
         vlie_hir_queries::local_class_type_id(db_ref, f_body, f_loc, 0).expect("f declares Local");
@@ -7520,7 +7592,12 @@ fn kotlin_local_class_primary_constructor_property_does_not_collide_with_generic
     let view = vlie_declaration_index::ClassViewKey::of_file(db_ref, file_id);
     let base_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("", "Base")[0];
 
-    let run_loc = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let run_loc = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let getter_loc = run_loc.child(
         db_ref,
         vlie_hir_queries::InnerStep {
@@ -7620,7 +7697,12 @@ fn kotlin_jvm_name_and_generic_property_share_canonical_owner_in_java_call() {
     db.seal_workspace();
     let db_ref = db.db();
     let sub_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("p", "Sub")[0];
-    let use_func = FunctionLoc::of_member(db_ref, java_file, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let use_func = FunctionLoc::of_member(
+        db_ref,
+        java_file,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let bwsm = vlie_hir_queries::function_body(db_ref, use_func);
     let res = crate::infer_compat::inference(db_ref, use_func);
     assert!(
@@ -7677,7 +7759,9 @@ fn kotlin_jvm_name_and_generic_property_share_canonical_owner_in_java_call() {
             .exprs
             .iter()
             .find_map(|(id, expr)| match expr {
-                vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == call_name => {
+                vlie_hir_queries::Expr::Call { method_name, .. }
+                    if method_name.as_str() == call_name =>
+                {
                     Some(id)
                 }
                 _ => None,
@@ -7722,7 +7806,12 @@ fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_kee
     db.seal_workspace();
     let db_ref = db.db();
     let file_id = sf.file_id(db_ref);
-    let f_loc = FunctionLoc::of_member(db_ref, file_id, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let f_loc = FunctionLoc::of_member(
+        db_ref,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let ctor_loc = f_loc.child(
         db_ref,
         vlie_hir_queries::InnerStep {
@@ -7770,7 +7859,9 @@ fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_kee
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "mark" => Some(id),
+            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "mark" => {
+                Some(id)
+            }
             _ => None,
         })
         .expect("body calls copy.mark()");
@@ -7801,7 +7892,13 @@ fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_kee
     kt_db.seal_workspace();
     let kdb = kt_db.db();
     let kfile = kt_sf.file_id(kdb);
-    let getter_loc = FunctionLoc::accessor(kdb, kfile, vlie_declaration_types::ItemLoc::top_level(1), 0, false);
+    let getter_loc = FunctionLoc::accessor(
+        kdb,
+        kfile,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+        false,
+    );
     let (_, prop_owner) =
         crate::infer_compat::declared_bounds::function_type_params(kdb, getter_loc)
             .expect("top-level generic property has MethodTypeParams owner");
@@ -7901,11 +7998,17 @@ fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
 
     let key_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("c", "Key")[0];
     let sub_tag_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("b", "SubTag")[0];
-    let sub_other_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("b", "SubOther")[0];
+    let sub_other_tid =
+        vlie_declaration_index::workspace_type_index(db_ref).lookup("b", "SubOther")[0];
     let pair2_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("h", "Pair2")[0];
     let box_tid = vlie_declaration_index::workspace_type_index(db_ref).lookup("h", "Box")[0];
 
-    let ok_func = FunctionLoc::of_member(db_ref, caller_file, vlie_declaration_types::ItemLoc::top_level(1), 0);
+    let ok_func = FunctionLoc::of_member(
+        db_ref,
+        caller_file,
+        vlie_declaration_types::ItemLoc::top_level(1),
+        0,
+    );
     let ok_bwsm = vlie_hir_queries::function_body(db_ref, ok_func);
     let ok_res = crate::infer_compat::inference(db_ref, ok_func);
     assert!(
@@ -7967,7 +8070,9 @@ fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
         .exprs
         .iter()
         .filter_map(|(id, e)| match e {
-            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "get" => Some(id),
+            vlie_hir_queries::Expr::Call { method_name, .. } if method_name.as_str() == "get" => {
+                Some(id)
+            }
             _ => None,
         })
         .collect();
@@ -7998,7 +8103,9 @@ fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
     );
     assert_ne!(first_get_owner, second_get_owner);
 
-    fn resolved_member<'db>(def: Option<&vlie_hir_queries::DefId<'db>>) -> Option<(TypeId<'db>, u32)> {
+    fn resolved_member<'db>(
+        def: Option<&vlie_hir_queries::DefId<'db>>,
+    ) -> Option<(TypeId<'db>, u32)> {
         match def.map(|d| d.kind) {
             Some(vlie_hir_queries::DefKind::Function(m)) => Some((m.owner, m.index)),
             _ => None,
@@ -8048,11 +8155,21 @@ fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
     // Negative bound check: `Unrelated` satisfies neither `Tag` nor `Other`.
     let bad_index_res = crate::infer_compat::inference(
         db_ref,
-        FunctionLoc::of_member(db_ref, caller_file, vlie_declaration_types::ItemLoc::top_level(2), 0),
+        FunctionLoc::of_member(
+            db_ref,
+            caller_file,
+            vlie_declaration_types::ItemLoc::top_level(2),
+            0,
+        ),
     );
     let bad_direct_res = crate::infer_compat::inference(
         db_ref,
-        FunctionLoc::of_member(db_ref, caller_file, vlie_declaration_types::ItemLoc::top_level(3), 0),
+        FunctionLoc::of_member(
+            db_ref,
+            caller_file,
+            vlie_declaration_types::ItemLoc::top_level(3),
+            0,
+        ),
     );
     assert!(
         !bad_index_res.diagnostics.is_empty(),

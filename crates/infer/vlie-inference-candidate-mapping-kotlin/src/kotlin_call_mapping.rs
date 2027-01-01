@@ -5,10 +5,10 @@
 //! applicability, and check-phase typing.
 
 use smol_str::SmolStr;
-use vlie_item_tree::{ArgumentMappingError, LastArgument, MappedParam};
 use vlie_binary_declarations::KotlinValueParam;
 use vlie_hir_queries::ExprId;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
+use vlie_item_tree::{ArgumentMappingError, LastArgument, MappedParam};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
@@ -16,7 +16,7 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::{Candidate, KotlinArgumentMapping, Receiver, Site};
 
-use vlie_inference_receiver_lookup::kotlin_call::classpath_parameters;
+use vlie_inference_receiver_lookup::kotlin_member_signatures::classpath_parameters;
 
 /// How a call's arguments mapped onto a `vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate`'s
 /// parameters.
@@ -116,7 +116,8 @@ fn merge_inherited_parameters<'db>(
     own_candidate: Option<Candidate<'db>>,
 ) {
     let method_name = if vlie_hir_queries::is_local_or_anonymous(ctx.db, owner) {
-        let Some(method) = vlie_hir_queries::local_or_anon_member_method(ctx.db, owner, member_index)
+        let Some(method) =
+            vlie_hir_queries::local_or_anon_member_method(ctx.db, owner, member_index)
         else {
             return;
         };
@@ -125,7 +126,10 @@ fn merge_inherited_parameters<'db>(
         let Some(member) = ctx.type_decl(owner).member(ctx.db, member_index) else {
             return;
         };
-        if !matches!(member.kind, vlie_declaration_types::MemberDeclKind::Method { .. }) {
+        if !matches!(
+            member.kind,
+            vlie_declaration_types::MemberDeclKind::Method { .. }
+        ) {
             return;
         }
         SmolStr::new(member.name.as_str())
@@ -146,9 +150,10 @@ fn merge_inherited_parameters<'db>(
     let own_erased: Vec<Type<'db>> = own_candidate
         .params
         .iter()
-        .map(|p| vlie_inference_type_attribution::overload::erasure(ctx, *p))
+        .map(|p| vlie_inference_type_attribution::application_diagnostics::erasure(ctx, *p))
         .collect();
-    let site = vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, owner);
+    let site =
+        vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, owner);
     let supers = vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site);
     let java = vlie_inference_context::utils::owner_is_java(ctx, owner);
     // The class whose function gave the names.
@@ -159,7 +164,9 @@ fn merge_inherited_parameters<'db>(
         let TypeKind::Applied { base, .. } = super_ty.kind(ctx.db) else {
             continue;
         };
-        for anc_index in crate::call::declared_methods_named(ctx, *base, method_name.as_str()) {
+        for anc_index in
+            crate::candidate_preparation::declared_methods_named(ctx, *base, method_name.as_str())
+        {
             let anc_name = ResolvedName::Member {
                 owner: *base,
                 member_index: anc_index,
@@ -193,8 +200,11 @@ fn merge_inherited_parameters<'db>(
                 .zip(&anc_candidate.params)
                 .enumerate()
                 .all(|(index, (&own_ty, &anc_ty))| {
-                    let anc_erased = vlie_inference_type_attribution::overload::erasure(ctx, anc_ty);
-                    vlie_inference_type_attribution::kotlin_call::is_same_parameter(
+                    let anc_erased =
+                        vlie_inference_type_attribution::application_diagnostics::erasure(
+                            ctx, anc_ty,
+                        );
+                    vlie_inference_type_attribution::kotlin_parameter_comparison::is_same_parameter(
                         ctx,
                         index,
                         (&own_name, own_ty),
@@ -234,7 +244,8 @@ fn merge_inherited_parameters<'db>(
 
 /// Whether `class` inherits from `base`.
 fn is_subclass<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>, base: TypeId<'db>) -> bool {
-    let site = vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, class);
+    let site =
+        vlie_inference_type_attribution::member_type_projection::identity_class_type(ctx, class);
     vlie_type_hierarchy::supertypes::parameterized_supertypes(ctx.db, ctx.view, site)
         .iter()
         .any(|ty| match ty.kind(ctx.db) {
@@ -260,14 +271,14 @@ pub fn apply_expected_argument_mapping<'db>(
     // Constructor calls supply class type arguments, which are handled by
     // constructor attribution. Function candidates use their own parameters.
     if candidate.method_name != vlie_item_tree::CONSTRUCTOR_NAME
-        && !vlie_inference_receiver_lookup::kotlin_call::explicit_type_arg_count_fits(
+        && !vlie_inference_receiver_lookup::kotlin_member_signatures::explicit_type_arg_count_fits(
             candidate,
-            vlie_inference_receiver_lookup::overload::written_type_args(ctx, call).len(),
+            vlie_inference_receiver_lookup::overload_inputs::written_type_args(ctx, call).len(),
         )
     {
         return false;
     }
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(ctx, call);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, call);
     map_arguments_with_mode(
         ctx,
         candidate,
@@ -318,7 +329,8 @@ pub fn map_candidate_arguments<'db>(
             let element = if vararg_is_element {
                 *last
             } else {
-                vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, *last).unwrap_or(*last)
+                vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, *last)
+                    .unwrap_or(*last)
             };
             let mut params = Vec::with_capacity(arity);
             params.extend_from_slice(fixed);
@@ -346,8 +358,8 @@ pub fn map_candidate_arguments<'db>(
         return (CandidateMapping::Mapped, effective);
     }
 
-    let arg_names = vlie_inference_receiver_lookup::call::call_arg_names(ctx, call);
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(ctx, call);
+    let arg_names = vlie_inference_receiver_lookup::call_site::call_arg_names(ctx, call);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, call);
 
     if let Some(params) = parameters
         && params.len() == signature.params.len()
@@ -476,7 +488,7 @@ fn map_arguments_with_mode<'db>(
     last_argument: LastArgument,
     mode: MappingMode,
 ) -> bool {
-    let arg_names = vlie_inference_receiver_lookup::call::call_arg_names(ctx, call);
+    let arg_names = vlie_inference_receiver_lookup::call_site::call_arg_names(ctx, call);
     let Some((params, vararg_is_element)) = effective_kotlin_parameters(ctx, &candidate.name)
     else {
         if arg_names.iter().any(Option::is_some) {
@@ -499,8 +511,8 @@ fn map_arguments_with_mode<'db>(
         if candidate.varargs
             && let Some((last, fixed_params)) = candidate.params.split_last()
         {
-            let element =
-                vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, *last).unwrap_or(*last);
+            let element = vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, *last)
+                .unwrap_or(*last);
             let mut mapped_params = Vec::with_capacity(args.len());
             mapped_params.extend_from_slice(fixed_params);
             for index in fixed_params.len()..args.len() {
@@ -567,7 +579,8 @@ fn expand_kotlin_slots<'db>(
     last_argument: LastArgument,
     mode: MappingMode,
 ) -> (CandidateMapping, Option<Vec<Type<'db>>>) {
-    let slots = match vlie_item_tree::map_kotlin_arguments(params, arity, arg_names, last_argument) {
+    let slots = match vlie_item_tree::map_kotlin_arguments(params, arity, arg_names, last_argument)
+    {
         Ok(slots) => slots,
         Err(err) => return (CandidateMapping::ShapeError(err), None),
     };
@@ -765,21 +778,26 @@ pub fn kt_candidate_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
 ) -> Option<Vec<KotlinValueParam>> {
-    if vlie_inference_receiver_lookup::call::is_local_function_declaration(ctx, candidate)
-        && let Some(InferTy::Resolved(ty)) = crate::call::declared_value_callee_type(ctx, candidate)
+    if vlie_inference_receiver_lookup::call_site::is_local_function_declaration(ctx, candidate)
+        && let Some(InferTy::Resolved(ty)) =
+            crate::candidate_preparation::declared_value_callee_type(ctx, candidate)
         && let TypeKind::Function { params, .. } = ty.kind(ctx.db)
     {
         return match *candidate {
             ResolvedName::Local(binding) => Some(
-                vlie_inference_type_attribution::call::local_function_parameters(&ctx.bwsm, binding, params.len()),
+                vlie_inference_type_attribution::invocation_types::local_function_parameters(
+                    &ctx.bwsm,
+                    binding,
+                    params.len(),
+                ),
             ),
-            ResolvedName::Captured { owner, binding } => {
-                Some(vlie_inference_type_attribution::call::local_function_parameters(
+            ResolvedName::Captured { owner, binding } => Some(
+                vlie_inference_type_attribution::invocation_types::local_function_parameters(
                     &vlie_hir_queries::function_body(ctx.db, owner),
                     binding,
                     params.len(),
-                ))
-            }
+                ),
+            ),
             _ => None,
         };
     }

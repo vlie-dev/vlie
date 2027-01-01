@@ -222,7 +222,7 @@ qualifier (`LOG.debug`) reaching the hiding field fires here
 overload selection considers only accessible methods declared or
 inherited by the receiver type (JLS §15.12.2.1), so an inaccessible
 method never shadows an accessible one (`REQ-2326`). `CallMembers`
-(`crates/infer/vlie-inference-invocation-java/src/call.rs`) gates
+(`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`) gates
 `lookup_method_in_type` per declaring class (`contributes`) rather than
 by membership in `members_over_type_closure`'s deduplicated set, because
 the deduplicated set keeps one method per signature and a shallower

@@ -185,7 +185,7 @@ Every descriptor in this theme has severity `Error` and carries
   (REQ-5905)
 - Message:
   `"Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead."`
-- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/call.rs`
+- Emission: inference (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`
   and `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
 
 ### Conditions

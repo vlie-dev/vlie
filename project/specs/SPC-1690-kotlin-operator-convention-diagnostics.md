@@ -141,7 +141,7 @@ lint category, and `Counterpart::Kotlinc` in
   `Nothing` included. A call by name and a result that doesn't resolve
   report nothing. (REQ-6453)
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/operator_call.rs`); anchored on the
+  (`crates/infer/vlie-inference-expressions/src/operator_attribution.rs`); anchored on the
   operator.
 - **Message template**:
   `"Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'."`
@@ -183,7 +183,7 @@ take more than one parameter.
   and the `invoke` of a called value, report it when only a function
   without the modifier answers.
 - **Stage and range**: type inference
-  (`crates/infer/vlie-inference-expressions/src/operator_selection.rs` and
+  (`crates/infer/vlie-inference-expressions/src/operator_overload_selection.rs` and
   `convention.rs`); anchored on the operator between or after operands,
   on the whole expression for a prefix operator and an index expression,
   on the whole assignment for an assignment operator, on the iterable or

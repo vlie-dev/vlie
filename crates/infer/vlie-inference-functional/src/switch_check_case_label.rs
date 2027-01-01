@@ -99,24 +99,26 @@ pub fn check_case_label<'db>(
             _ => {}
         },
         Selector::Integral | Selector::String if value.is_none() && named == Named::Variable => {
-            let fits =
-                match vlie_inference_type_attribution::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
-                    Some(
-                        vlie_type_model::constant::Operand::Primitive(p)
-                        | vlie_type_model::constant::Operand::Boxed(p),
-                    ) => {
-                        selector == Selector::Integral
-                            && matches!(
-                                p,
-                                PrimitiveType::Byte
-                                    | PrimitiveType::Short
-                                    | PrimitiveType::Char
-                                    | PrimitiveType::Int
-                            )
-                    }
-                    Some(vlie_type_model::constant::Operand::String) => selector == Selector::String,
-                    _ => false,
-                };
+            let fits = match vlie_inference_type_attribution::operand_attribution::java_operand(
+                ctx.db,
+                &InferTy::Resolved(label_ty),
+            ) {
+                Some(
+                    vlie_type_model::constant::Operand::Primitive(p)
+                    | vlie_type_model::constant::Operand::Boxed(p),
+                ) => {
+                    selector == Selector::Integral
+                        && matches!(
+                            p,
+                            PrimitiveType::Byte
+                                | PrimitiveType::Short
+                                | PrimitiveType::Char
+                                | PrimitiveType::Int
+                        )
+                }
+                Some(vlie_type_model::constant::Operand::String) => selector == Selector::String,
+                _ => false,
+            };
             if fits
                 && let InferTy::Resolved(selector_ty) = selector_ty
                 && !selector_ty.has_error(ctx.db)
@@ -133,7 +135,7 @@ pub fn check_case_label<'db>(
         Selector::Integral | Selector::String => {}
         Selector::PrimitivePreview(p) => match value {
             None if named == Named::Variable => {
-                let compatible = match vlie_inference_type_attribution::flow::java_operand(
+                let compatible = match vlie_inference_type_attribution::operand_attribution::java_operand(
                     ctx.db,
                     &InferTy::Resolved(label_ty),
                 ) {
@@ -239,7 +241,7 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
     let InferTy::Resolved(t) = ty else {
         return None;
     };
-    match vlie_inference_type_attribution::flow::java_operand(ctx.db, ty)? {
+    match vlie_inference_type_attribution::operand_attribution::java_operand(ctx.db, ty)? {
         Operand::String => Some(Selector::String),
         Operand::Primitive(p) | Operand::Boxed(p) if integral(p) => Some(Selector::Integral),
         Operand::Primitive(p) => {
@@ -284,7 +286,7 @@ fn named<'db>(
     selector: Option<Selector<'db>>,
 ) -> Named<'db> {
     let member = |owner: TypeId<'db>, name: &SmolStr, qualified: bool| {
-        if crate::resolve::type_declares_enum_constant(ctx, owner, name) {
+        if crate::body_scope_type_lookup::type_declares_enum_constant(ctx, owner, name) {
             Named::EnumConstant {
                 owner,
                 name: name.clone(),
@@ -308,7 +310,9 @@ fn named<'db>(
                 None => match selector {
                     Some(Selector::Enum(tid))
                         if !qualified
-                            && crate::resolve::type_declares_enum_constant(ctx, tid, name) =>
+                            && crate::body_scope_type_lookup::type_declares_enum_constant(
+                                ctx, tid, name,
+                            ) =>
                     {
                         Named::EnumConstant {
                             owner: tid,

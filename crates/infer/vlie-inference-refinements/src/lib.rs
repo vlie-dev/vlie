@@ -17,9 +17,9 @@ use graph::RefinementGraph;
 /// Join helpers.
 pub mod join;
 /// Loops.
-pub mod loops;
-pub use vlie_hir_queries::LoopJump;
+pub mod loop_refinement_edges;
 use facts::type_excludes_null;
+pub use vlie_hir_queries::LoopJump;
 
 use std::sync::Arc;
 
@@ -414,7 +414,11 @@ impl<'db> InferenceFlow<'db> {
 
     #[cfg(any(test, feature = "test-utils"))]
     pub fn new(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>) -> Self {
-        Self::with_skeleton(db, view, Arc::new(vlie_hir_queries::flow::FlowSkeleton::default()))
+        Self::with_skeleton(
+            db,
+            view,
+            Arc::new(vlie_hir_queries::flow::FlowSkeleton::default()),
+        )
     }
 
     /// Start inference from the shared, type-free structural graph.
@@ -531,7 +535,10 @@ impl<'db> InferenceFlow<'db> {
     pub fn normal_exit_facts(
         &self,
         expr: ExprId<'db>,
-    ) -> Option<(vlie_hir_queries::Facts<'db>, vlie_hir_queries::ValueAliases<'db>)> {
+    ) -> Option<(
+        vlie_hir_queries::Facts<'db>,
+        vlie_hir_queries::ValueAliases<'db>,
+    )> {
         use vlie_hir_queries::{HirNode, flow::FlowPoint};
         let point = *self
             .graph
@@ -1028,7 +1035,9 @@ impl<'db> InferenceFlow<'db> {
         if matches!(self.graph.skeleton.control(vlie_hir_queries::HirNode::Expr(state.owner)),
             Some(vlie_hir_queries::flow::FlowControl::Try { catches, .. }) if !catches.is_empty())
         {
-            self.record_point(vlie_hir_queries::flow::FlowPoint::CatchDispatch(state.owner));
+            self.record_point(vlie_hir_queries::flow::FlowPoint::CatchDispatch(
+                state.owner,
+            ));
             state.catch_entry = self.freeze_point();
         }
         self.graph.try_regions.push(state);

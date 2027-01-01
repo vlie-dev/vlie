@@ -95,7 +95,9 @@ pub fn expected_callable_of<'db>(
             if let Some(expected) = reflection_or_function_class_target(db, ty, *base, args) {
                 return Some(expected);
             }
-            let f = vlie_inference_overload_applicability::functional::function_type(ty, ctx)?;
+            let f = vlie_inference_overload_applicability::functional_descriptors::function_type(
+                ty, ctx,
+            )?;
             let takes_receiver = f.receiver.is_some();
             let params = f.receiver.into_iter().chain(f.params).collect();
             Some(ExpectedCallable {
@@ -156,7 +158,8 @@ fn reflection_or_function_class_target<'db>(
     };
     let name = name.as_str();
     let arg_ty = |a: &TypeArg<'db>| {
-        vlie_inference_receiver_lookup::call::type_arg_inner(a).unwrap_or_else(|| Type::new_error(db))
+        vlie_inference_receiver_lookup::call_site::type_arg_inner(a)
+            .unwrap_or_else(|| Type::new_error(db))
     };
     let split_fn_args = |arity: usize| -> Option<(Vec<Type<'db>>, Type<'db>)> {
         if args.len().checked_sub(1) != Some(arity) {

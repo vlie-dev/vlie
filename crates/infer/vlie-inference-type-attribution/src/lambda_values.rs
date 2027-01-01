@@ -20,7 +20,10 @@ pub fn discarded_lambda_values<'db>(
     let gives_unit = |ty: Type<'db>| {
         let ret = match ty.kind(ctx.db) {
             TypeKind::Function { ret, .. } => Some(*ret),
-            _ => vlie_inference_receiver_lookup::func::extract_sam_signature(ty, ctx).map(|(_, ret)| ret),
+            _ => {
+                vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(ty, ctx)
+                    .map(|(_, ret)| ret)
+            }
         };
         ret.is_some_and(|ret| vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, ret))
     };

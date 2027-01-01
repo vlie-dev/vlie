@@ -9,8 +9,8 @@
 
 use vlie_core::{KotlincChange, Language};
 use vlie_declaration_types::{DeclKind, MemberDeclKind};
-use vlie_item_tree::Modifiers;
 use vlie_hir_queries::ExprId;
+use vlie_item_tree::Modifiers;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
@@ -18,9 +18,9 @@ use crate::refinements_conditions::is_non_null_equality_literal;
 use crate::refinements_facts::type_facts;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::refinements::collect_assigned_targets;
+use vlie_inference_functional::body_scope_type_lookup::is_final_class;
+use vlie_inference_receiver_lookup::receiver_scope::member_classes;
 use vlie_inference_refinements::{NarrowingVec, checker_for, excludes_null};
-use vlie_inference_functional::receivers::member_classes;
-use vlie_inference_functional::resolve::is_final_class;
 use vlie_type_relations::functional::redeclares_object_method;
 
 /// Which comparison Kotlin code writes.

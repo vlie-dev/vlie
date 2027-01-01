@@ -59,7 +59,7 @@ fn selector<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<Selec
     let InferTy::Resolved(t) = ty else {
         return None;
     };
-    match vlie_inference_type_attribution::flow::java_operand(ctx.db, ty)? {
+    match vlie_inference_type_attribution::operand_attribution::java_operand(ctx.db, ty)? {
         Operand::String => Some(Selector::String),
         Operand::Primitive(p) | Operand::Boxed(p) if integral(p) => Some(Selector::Integral),
         Operand::Primitive(p) => {
@@ -104,7 +104,9 @@ fn named<'db>(
     selector: Option<Selector<'db>>,
 ) -> Named<'db> {
     let member = |owner: TypeId<'db>, name: &SmolStr, qualified: bool| {
-        if vlie_inference_functional::resolve::type_declares_enum_constant(ctx, owner, name) {
+        if vlie_inference_functional::body_scope_type_lookup::type_declares_enum_constant(
+            ctx, owner, name,
+        ) {
             Named::EnumConstant {
                 owner,
                 name: name.clone(),
@@ -128,7 +130,7 @@ fn named<'db>(
                 None => match selector {
                     Some(Selector::Enum(tid))
                         if !qualified
-                            && vlie_inference_functional::resolve::type_declares_enum_constant(
+                            && vlie_inference_functional::body_scope_type_lookup::type_declares_enum_constant(
                                 ctx, tid, name,
                             ) =>
                     {
@@ -265,24 +267,26 @@ pub fn check_case_label<'db>(
             _ => {}
         },
         Selector::Integral | Selector::String if value.is_none() && named == Named::Variable => {
-            let fits =
-                match vlie_inference_type_attribution::flow::java_operand(ctx.db, &InferTy::Resolved(label_ty)) {
-                    Some(
-                        vlie_type_model::constant::Operand::Primitive(p)
-                        | vlie_type_model::constant::Operand::Boxed(p),
-                    ) => {
-                        selector == Selector::Integral
-                            && matches!(
-                                p,
-                                PrimitiveType::Byte
-                                    | PrimitiveType::Short
-                                    | PrimitiveType::Char
-                                    | PrimitiveType::Int
-                            )
-                    }
-                    Some(vlie_type_model::constant::Operand::String) => selector == Selector::String,
-                    _ => false,
-                };
+            let fits = match vlie_inference_type_attribution::operand_attribution::java_operand(
+                ctx.db,
+                &InferTy::Resolved(label_ty),
+            ) {
+                Some(
+                    vlie_type_model::constant::Operand::Primitive(p)
+                    | vlie_type_model::constant::Operand::Boxed(p),
+                ) => {
+                    selector == Selector::Integral
+                        && matches!(
+                            p,
+                            PrimitiveType::Byte
+                                | PrimitiveType::Short
+                                | PrimitiveType::Char
+                                | PrimitiveType::Int
+                        )
+                }
+                Some(vlie_type_model::constant::Operand::String) => selector == Selector::String,
+                _ => false,
+            };
             if fits
                 && let InferTy::Resolved(selector_ty) = selector_ty
                 && !selector_ty.has_error(ctx.db)
@@ -299,7 +303,7 @@ pub fn check_case_label<'db>(
         Selector::Integral | Selector::String => {}
         Selector::PrimitivePreview(p) => match value {
             None if named == Named::Variable => {
-                let compatible = match vlie_inference_type_attribution::flow::java_operand(
+                let compatible = match vlie_inference_type_attribution::operand_attribution::java_operand(
                     ctx.db,
                     &InferTy::Resolved(label_ty),
                 ) {
@@ -442,8 +446,9 @@ fn constant_valid_for_selector<'db>(
         Some(Selector::PrimitivePreview(p)) => constant.primitive() == Some(p),
         Some(Selector::Other(sel)) => match constant.primitive() {
             Some(p) => {
-                let boxed_const =
-                    vlie_type_relations::subtype_checker::primitives::boxed_type(p, ctx.db, ctx.view);
+                let boxed_const = vlie_type_relations::subtype_checker::primitives::boxed_type(
+                    p, ctx.db, ctx.view,
+                );
                 boxed_const.with_nullability_stripped(ctx.db)
                     == sel.with_nullability_stripped(ctx.db)
             }
@@ -511,7 +516,7 @@ fn check_switch<'db>(
     // unconditional pattern matches nothing (JLS 14.11.1).
     let mut booleans_seen = [false, false];
     let boolean_selector = matches!(
-        vlie_inference_type_attribution::flow::java_operand(ctx.db, selector_ty),
+        vlie_inference_type_attribution::operand_attribution::java_operand(ctx.db, selector_ty),
         Some(
             vlie_type_model::constant::Operand::Primitive(PrimitiveType::Boolean)
                 | vlie_type_model::constant::Operand::Boxed(PrimitiveType::Boolean)
@@ -561,7 +566,7 @@ fn check_switch<'db>(
                     let Pat::TypeTest { type_ref, .. } = &ctx.bwsm.body.pats[pat] else {
                         continue;
                     };
-                    let pattern_ty = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+                    let pattern_ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                         ctx,
                         type_ref,
                         Some(range.start()),
@@ -608,7 +613,8 @@ fn check_switch<'db>(
                     }
                     let valid_for_dominance = match pattern_ty.kind(ctx.db) {
                         TypeKind::Applied { base, .. } => {
-                            ctx.type_decl(*base).kind(ctx.db) != vlie_declaration_types::DeclKind::Error
+                            ctx.type_decl(*base).kind(ctx.db)
+                                != vlie_declaration_types::DeclKind::Error
                         }
                         TypeKind::Primitive(_) => java_preview,
                         _ => false,

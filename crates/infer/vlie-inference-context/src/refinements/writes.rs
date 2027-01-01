@@ -7,7 +7,9 @@ use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use vlie_hir_queries::flow::FlowPoint;
-use vlie_hir_queries::{BindingId, BodyScopes, Expr, ExprId, FunctionLoc, HirNode, ScopeIdx, each_child};
+use vlie_hir_queries::{
+    BindingId, BodyScopes, Expr, ExprId, FunctionLoc, HirNode, ScopeIdx, each_child,
+};
 use vlie_salsa::Db;
 use vlie_type_model::Type;
 
@@ -45,7 +47,8 @@ pub struct CapturedLocals<'db> {
     /// Direct anonymous class initialization bodies with captured places.
     initializers: FxHashMap<vlie_hir_queries::InnerClass, InitializerPlacement<'db>>,
     /// Their attributed normal continuations.
-    initializer_flows: FxHashMap<vlie_hir_queries::InnerClass, vlie_hir_queries::InitializerFlow<'db>>,
+    initializer_flows:
+        FxHashMap<vlie_hir_queries::InnerClass, vlie_hir_queries::InitializerFlow<'db>>,
     /// Delayed argument bodies, ordered outermost first.
     delayed: Vec<DelayedArgument>,
     /// In-place classifications of the finished declaring body.
@@ -69,7 +72,10 @@ struct InitializerPlacement<'db> {
 }
 
 impl<'db> InitializerPlacement<'db> {
-    fn flow(&self, result: &vlie_hir_queries::InferenceResult<'db>) -> vlie_hir_queries::InitializerFlow<'db> {
+    fn flow(
+        &self,
+        result: &vlie_hir_queries::InferenceResult<'db>,
+    ) -> vlie_hir_queries::InitializerFlow<'db> {
         let mut flow = result.initializer_flow().cloned().unwrap_or_default();
         let mut cleared = flow.cleared.into_vec();
         for (expr, target) in &self.writes {
@@ -568,9 +574,9 @@ impl<'db> CapturedLocals<'db> {
             let result: &vlie_hir_queries::InferenceResult<'db> = if owner == func {
                 types
             } else {
-                results
-                    .entry(owner)
-                    .or_insert_with(|| vlie_inference_interface::provider::first_stage_inference(db, owner))
+                results.entry(owner).or_insert_with(|| {
+                    vlie_inference_interface::body_inference_hooks::first_stage_inference(db, owner)
+                })
             };
             *stored = result
                 .assignment_value_type(expr)
@@ -578,7 +584,10 @@ impl<'db> CapturedLocals<'db> {
         }
         for (&class, initializer) in &self.initializers {
             let result = results.entry(initializer.member).or_insert_with(|| {
-                vlie_inference_interface::provider::first_stage_inference(db, initializer.member)
+                vlie_inference_interface::body_inference_hooks::first_stage_inference(
+                    db,
+                    initializer.member,
+                )
             });
             self.initializer_flows
                 .insert(class, initializer.flow(result));
@@ -627,7 +636,8 @@ pub fn completed_capture_relation<'db>(
     db: &'db dyn Db,
     owner: FunctionLoc<'db>,
 ) -> Arc<CapturedLocals<'db>> {
-    let result = vlie_inference_interface::provider::completed_lexical_ancestor(db, owner);
+    let result =
+        vlie_inference_interface::body_inference_hooks::completed_lexical_ancestor(db, owner);
     let mut captures =
         compute_captured_mutated_locals(db, owner, &vlie_hir_queries::function_body(db, owner));
     captures.load_snapshot(&result);
@@ -661,7 +671,10 @@ fn in_lambda<'db>(scopes: &BodyScopes<'db>, scope: ScopeIdx<'db>) -> bool {
     scopes.lambda_scopes(scope).next().is_some()
 }
 
-fn unwrapped_target<'db>(body: &vlie_hir_queries::Body<'db>, mut target: ExprId<'db>) -> ExprId<'db> {
+fn unwrapped_target<'db>(
+    body: &vlie_hir_queries::Body<'db>,
+    mut target: ExprId<'db>,
+) -> ExprId<'db> {
     while let Expr::Annotated { expr, .. } = &body.exprs[target] {
         target = *expr;
     }
@@ -685,7 +698,7 @@ pub fn collect_assigned_targets<'db>(
     ctx: &InferenceContext<'db>,
     root: ExprId<'db>,
 ) -> FxHashSet<NarrowTarget<'db>> {
-    collect_assigned_targets_with(ctx, root, crate::provider::resolve_narrow_target)
+    collect_assigned_targets_with(ctx, root, crate::walk_query_hooks::resolve_narrow_target)
 }
 
 /// FIR's repeatable-scope assignment analysis tracks effectively local
@@ -694,7 +707,7 @@ pub fn collect_loop_assigned_targets<'db>(
     ctx: &InferenceContext<'db>,
     root: ExprId<'db>,
 ) -> FxHashSet<NarrowTarget<'db>> {
-    collect_loop_assigned_targets_with(ctx, root, crate::provider::resolve_narrow_target)
+    collect_loop_assigned_targets_with(ctx, root, crate::walk_query_hooks::resolve_narrow_target)
 }
 
 /// Collect writes that can invalidate earlier facts in a guard or loop.
@@ -725,10 +738,12 @@ pub fn collect_loop_assigned_targets_with<'db>(
     );
     targets.retain(|target| match target {
         NarrowTarget::Local(binding) => !ctx.bwsm.body.constructor_properties.contains(binding),
-        NarrowTarget::Captured { owner, binding } => !vlie_hir_queries::function_body(ctx.db, *owner)
-            .body
-            .constructor_properties
-            .contains(binding),
+        NarrowTarget::Captured { owner, binding } => {
+            !vlie_hir_queries::function_body(ctx.db, *owner)
+                .body
+                .constructor_properties
+                .contains(binding)
+        }
         _ => false,
     });
     targets

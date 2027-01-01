@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Checked exceptions thrown by a Java lambda or method-reference argument
-//! (delegated to `vlie-inference-diagnostics` via [`vlie_inference_context::provider`]).
+//! (delegated to `vlie-inference-diagnostics` via [`vlie_inference_context::walk_query_hooks`]).
 
 use vlie_hir_queries::ExprId;
 use vlie_type_model::Type;
@@ -15,5 +15,5 @@ pub fn callback_thrown<'db>(
     ctx: &InferenceContext<'db>,
     arg: ExprId<'db>,
 ) -> Option<Vec<Type<'db>>> {
-    vlie_inference_context::provider::callback_thrown(ctx, arg)
+    vlie_inference_context::walk_query_hooks::callback_thrown(ctx, arg)
 }

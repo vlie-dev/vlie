@@ -20,9 +20,9 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::Language;
-use vlie_item_tree::Visibility;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId};
+use vlie_item_tree::Visibility;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -136,7 +136,9 @@ fn used_member<'db>(
                 vlie_hir_queries::local_or_anon_members(ctx.db, owner)?
                     .get(index as usize)
                     .and_then(|m| match m {
-                        vlie_item_tree::MemberItem::Method(m) => Some(SmolStr::new(m.name.as_str())),
+                        vlie_item_tree::MemberItem::Method(m) => {
+                            Some(SmolStr::new(m.name.as_str()))
+                        }
                         vlie_item_tree::MemberItem::Field(f) => Some(SmolStr::new(f.name.as_str())),
                         _ => None,
                     })?
@@ -261,7 +263,8 @@ fn entry_context<'db>(
             entry.serializable = true;
         }
         if let Some(site) = site {
-            let parent_inference = vlie_inference_interface::provider::inference_cyclic(db, parent);
+            let parent_inference =
+                vlie_inference_interface::body_inference_hooks::inference_cyclic(db, parent);
             let in_lambda = parent_inference.serializable_functions().iter().any(|&id| {
                 parent_body
                     .source_map
@@ -359,7 +362,8 @@ fn effectively_non_public(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: 
     };
     // Walk the classes enclosing the owner, outermost first; `owner` itself
     // was already checked above.
-    let Some(mut current) = vlie_declaration_index::resolve_type_id_from(ctx.db, ctx.file, &fqn.package, first)
+    let Some(mut current) =
+        vlie_declaration_index::resolve_type_id_from(ctx.db, ctx.file, &fqn.package, first)
     else {
         return false;
     };
@@ -367,7 +371,8 @@ fn effectively_non_public(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: 
         return true;
     }
     for segment in middle {
-        let Some(next) = vlie_declaration_index::declared_nested_type_id_in(ctx.db, ctx.view, current, segment)
+        let Some(next) =
+            vlie_declaration_index::declared_nested_type_id_in(ctx.db, ctx.view, current, segment)
         else {
             break;
         };

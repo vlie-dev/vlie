@@ -3,11 +3,11 @@
 
 //! Slice of `func` in `vlie-inference-overload-applicability`.
 
-use crate::candidate::CandidateOps as _;
+use crate::candidate_constraints::CandidateOps as _;
 use rustc_hash::FxHashSet;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_inference_functional::new_overload_ops::ReferencedAfterOps as _;
+use vlie_item_tree::TypeRef;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
@@ -19,19 +19,19 @@ use vlie_inference_context::utils::substitute_type_params;
 /// The codes a lambda body that misses its target's result is reported under.
 use vlie_inference_context::state::Declaration;
 use vlie_inference_context::state::ReferenceSite;
-use vlie_inference_invocation_java::func::array_constructor_ref_type;
-use vlie_inference_invocation_java::func::method_ref_qualifier;
-use vlie_inference_invocation_java::func::method_ref_type_args;
-use vlie_inference_functional::func::concrete;
-use vlie_inference_functional::func::method_ref_declared_result;
-use vlie_inference_functional::func::proper_may_be_subclass_of;
-use vlie_inference_functional::func::reference_members;
-use vlie_inference_receiver_lookup::func::ExactMethodRef;
-use vlie_inference_receiver_lookup::func::MethodRefOwner;
-use vlie_inference_receiver_lookup::func::ReferenceMembers;
-use vlie_inference_receiver_lookup::func::arity_admits;
-use vlie_inference_receiver_lookup::func::member_is_static_ref;
-use vlie_inference_receiver_lookup::func::referenced_params;
+use vlie_inference_functional::reference_targets::concrete;
+use vlie_inference_functional::reference_targets::method_ref_declared_result;
+use vlie_inference_functional::reference_targets::proper_may_be_subclass_of;
+use vlie_inference_functional::reference_targets::reference_members;
+use vlie_inference_invocation_java::functional_argument_checks::array_constructor_ref_type;
+use vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier;
+use vlie_inference_invocation_java::functional_argument_checks::method_ref_type_args;
+use vlie_inference_receiver_lookup::callback_signatures::ExactMethodRef;
+use vlie_inference_receiver_lookup::callback_signatures::MethodRefOwner;
+use vlie_inference_receiver_lookup::callback_signatures::ReferenceMembers;
+use vlie_inference_receiver_lookup::callback_signatures::arity_admits;
+use vlie_inference_receiver_lookup::callback_signatures::member_is_static_ref;
+use vlie_inference_receiver_lookup::callback_signatures::referenced_params;
 use vlie_inference_type_attribution::functional_targets::ExactMethod;
 
 pub use vlie_inference_context::state::MemberArity;
@@ -258,7 +258,9 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
             && !self.bound
             && vlie_type_hierarchy::supertypes::is_raw_class_type(db, ctx.view, self.qualifier)
             && sam_params.first().is_some_and(|&receiver| {
-                vlie_inference_receiver_lookup::overload::member_of_raw_type(ctx, self.tid, receiver)
+                vlie_inference_receiver_lookup::overload_inputs::member_of_raw_type(
+                    ctx, self.tid, receiver,
+                )
             })
     }
 
@@ -296,30 +298,31 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
                 .find(|m| m.member == (owner, index))
                 .is_none_or(|m| self.considers(m))
         };
-        let candidates_of = |require_static: Option<bool>| -> Vec<vlie_name_resolution::ResolvedName<'db>> {
-            self.candidates
-                .iter()
-                .filter(|c| match c {
-                    vlie_name_resolution::ResolvedName::Member {
-                        owner,
-                        member_index,
-                    } => {
-                        is_accessible(*owner, *member_index)
-                            && require_static
-                                .is_none_or(|s| is_static((*owner, *member_index)) == s)
-                    }
-                    _ => false,
-                })
-                .cloned()
-                .collect()
-        };
+        let candidates_of =
+            |require_static: Option<bool>| -> Vec<vlie_name_resolution::ResolvedName<'db>> {
+                self.candidates
+                    .iter()
+                    .filter(|c| match c {
+                        vlie_name_resolution::ResolvedName::Member {
+                            owner,
+                            member_index,
+                        } => {
+                            is_accessible(*owner, *member_index)
+                                && require_static
+                                    .is_none_or(|s| is_static((*owner, *member_index)) == s)
+                        }
+                        _ => false,
+                    })
+                    .cloned()
+                    .collect()
+            };
         // A Java search that finds two maximally specific methods no rule
         // picks between finds no declaration (JLS 15.13.1).
         let ambiguous = |args: &[Type<'db>],
                          require_static: Option<bool>,
                          receiver: Option<Type<'db>>| {
             let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
-            crate::overload::search_is_ambiguous(
+            crate::overload_selection::search_is_ambiguous(
                 ctx,
                 &candidates_of(require_static),
                 &arg_tys,
@@ -334,7 +337,7 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
                 return None;
             }
             let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
-            let selected = crate::overload::select_best_candidate(
+            let selected = crate::overload_selection::select_best_candidate(
                 ctx,
                 &candidates,
                 &arg_tys,
@@ -460,7 +463,7 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
                     pending.extend(parts.iter().rev().copied());
                 }
                 TypeKind::TypeParam { owner, index }
-                    if vlie_inference_functional::resolve::rigid_type_param_owners(ctx).contains(owner) =>
+                    if vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner) =>
                 {
                     if let Some(bounds) = vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
                         db, ctx.view, *owner, *index,
@@ -528,9 +531,9 @@ impl<'db> ReferencedMethodOps<'db> for vlie_inference_context::state::Referenced
             } else {
                 Vec::new()
             };
-            crate::solve::solve(
+            crate::call_constraints::solve(
                 ctx,
-                &crate::solve::Problem {
+                &crate::call_constraints::Problem {
                     call: None,
                     owner: self.owner,
                     declared_bounds: self.declared_bounds.clone(),
@@ -653,7 +656,10 @@ pub fn exact_constructor<'db>(
         return None;
     }
     let decl = ctx.type_decl(tid);
-    if !decl.kind(db).is_class_like() || decl.modifiers(db).contains(vlie_item_tree::Modifiers::ABSTRACT)
+    if !decl.kind(db).is_class_like()
+        || decl
+            .modifiers(db)
+            .contains(vlie_item_tree::Modifiers::ABSTRACT)
     {
         return None;
     }
@@ -686,7 +692,12 @@ pub fn exact_constructor<'db>(
         .filter(|&(owner, member_index)| {
             ctx.type_decl(owner)
                 .member(db, member_index)
-                .is_some_and(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }))
+                .is_some_and(|m| {
+                    matches!(
+                        m.kind,
+                        vlie_declaration_types::MemberDeclKind::Constructor { .. }
+                    )
+                })
         });
     let (owner, member_index) = ctors.next()?;
     if ctors.next().is_some() {
@@ -710,7 +721,10 @@ pub fn exact_constructor<'db>(
             return None;
         }
     }
-    let class_args = vlie_inference_invocation_java::resolve::java_captured_type_args(ctx, tid, qualifier);
+    let class_args =
+        vlie_inference_invocation_java::member_access_and_type_resolution::java_captured_type_args(
+            ctx, tid, qualifier,
+        );
     let params = read
         .filter(|r| !r.varargs && !r.is_generic())
         .map(|r| -> Box<[Type<'db>]> {
@@ -787,7 +801,7 @@ pub fn exact_method<'db>(
     // class's type variables; a static method names none of them.
     let receiver_args = |class: TypeId<'db>| {
         (!is_static)
-            .then(|| vlie_inference_invocation_java::resolve::java_captured_type_args(ctx, class, qualifier))
+            .then(|| vlie_inference_invocation_java::member_access_and_type_resolution::java_captured_type_args(ctx, class, qualifier))
             .flatten()
     };
     let as_member = |class: TypeId<'db>, args: &Option<Vec<Type<'db>>>, t: Type<'db>| match args {

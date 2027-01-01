@@ -71,12 +71,12 @@ prevents `vlie-inference-bodies` from depending on `vlie-cfg-queries` (`REQ-7900
   library callables are filtered by the reading file's Kotlin API
   version during package lookup (`SPC-0720`).
 - **Convention operators (L1)**: `lookup_operator`
-  (`crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`) resolves
+  (`crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`) resolves
   `getValue`, `setValue`, and `provideDelegate` over the receiver's
   member closure and in-scope extensions, reporting
   `K06015 ConventionCallAmbiguity` when multiple arity-applicable
   receiver-closure candidates exist.
-  `crates/infer/vlie-inference-call-completion-kotlin/src/convention.rs` reuses
+  `crates/infer/vlie-inference-call-completion-kotlin/src/invoke_modifier_checks.rs` reuses
   `lookup_operator` for `for`-loop (`iterator`/`hasNext`/`next`) and
   destructuring (`componentN`) conventions.
 - **Context-sensitive `when` resolution (L1)**: with

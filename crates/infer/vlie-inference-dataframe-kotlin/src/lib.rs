@@ -15,9 +15,9 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_core::FileId;
-use vlie_item_tree::Annotation;
 use vlie_declaration_types::MemberDecl;
 use vlie_hir_queries::{Expr, ExprId, MemberId, SchemaColumnSource, SchemaSources};
+use vlie_item_tree::Annotation;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, FqName, SchemaLocation, TypeId};
 use vlie_type_model::constant::Constant;
@@ -186,7 +186,7 @@ fn projected<'db>(
     if nominal(ty) {
         return Some(ty);
     }
-    vlie_inference_functional::receivers::member_classes(ctx, ty)
+    vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, ty)
         .into_iter()
         .find_map(|class| {
             if nominal(class) {

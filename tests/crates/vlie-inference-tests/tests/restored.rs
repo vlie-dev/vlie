@@ -12,26 +12,28 @@ mod prelude {
     pub use std::sync::Arc;
     pub use vlie_core::{JavaNullness, JavaQualifier, JavaScopeDefault};
     pub use vlie_declaration_index::ClassViewKey;
-    pub use vlie_item_tree::Variance;
     pub use vlie_diagnostics::DiagnosticKind;
     pub use vlie_hir_queries::{BindingId, Body, Expr, ExprId, InnerClass, Pat, WhenCase};
-    pub use vlie_inference_context::context::InferenceContext;
-    pub use vlie_inference_refinements::{NarrowTarget, Narrowing};
-    pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
-    pub use vlie_inference_candidate_mapping_kotlin::callable_ref_target::{BaseReflectionKind, TargetKind};
-    pub use vlie_inference_references_kotlin::callable_ref_candidates::CallableKind;
+    pub use vlie_inference_candidate_mapping_kotlin::callable_ref_target::{
+        BaseReflectionKind, TargetKind,
+    };
     pub use vlie_inference_constraints::InferenceSession;
+    pub use vlie_inference_context::context::InferenceContext;
+    pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
+    pub use vlie_inference_references_kotlin::callable_ref_candidates::CallableKind;
+    pub use vlie_inference_refinements::{NarrowTarget, Narrowing};
+    pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
     pub use vlie_type_hierarchy::supertypes;
-    pub use vlie_type_relations::functional::{
-        self, FunctionalShape, SamRule, functional_shape, is_functional_interface,
-    };
-    pub use vlie_type_nullability_java::{Flexibility, VariableBounds};
-    pub use vlie_type_relations::subtype_checker::{SamDescriptorAdaptation, SubtypeChecker};
     pub use vlie_type_model::{
         CaptureSite, InferTy, IntegerConstant, Nullability, PrimitiveType, Type, TypeArg, TypeKind,
     };
+    pub use vlie_type_nullability_java::{Flexibility, VariableBounds};
+    pub use vlie_type_relations::functional::{
+        self, FunctionalShape, SamRule, functional_shape, is_functional_interface,
+    };
+    pub use vlie_type_relations::subtype_checker::{SamDescriptorAdaptation, SubtypeChecker};
 }
 
 mod infer_compat {
@@ -40,19 +42,21 @@ mod infer_compat {
         pub use vlie_inference_context::context::*;
         pub use vlie_type_hierarchy::type_resolve::enclosing_class_type_param;
     }
-    pub use vlie_inference_refinement_kotlin::flow_match;
+    pub use vlie_inference_interface::body_inference_hooks::{
+        first_stage_inference, inference_cyclic,
+    };
     pub use vlie_inference_lowering_facts::lowering_facts;
-    pub use vlie_type_views::capture_fixtures;
-    pub use vlie_type_views::platform_reading;
-    pub use vlie_inference_interface::provider::{first_stage_inference, inference_cyclic};
+    pub use vlie_inference_refinement_kotlin::flow_match;
     pub use vlie_type_hierarchy::declared_bounds;
     pub use vlie_type_relations::subtype_checker;
+    pub use vlie_type_views::capture_fixtures;
+    pub use vlie_type_views::platform_reading;
 
     pub mod kotlin_view {
-        pub use vlie_type_views::kotlin_view::*;
         pub use vlie_type_hierarchy::kotlin_nullability::{
             definitely_non_null, holds_null, non_null,
         };
+        pub use vlie_type_views::kotlin_view::*;
     }
 
     pub mod supertypes {
@@ -66,9 +70,9 @@ mod infer_compat {
 
     pub mod refinements {
         pub use vlie_inference_context::refinements::facts::*;
+        pub use vlie_inference_context::refinements::*;
         pub use vlie_inference_refinements::facts::*;
         pub use vlie_inference_refinements::*;
-        pub use vlie_inference_context::refinements::*;
         pub mod join {
             pub use vlie_inference_context::refinements::join::*;
             pub use vlie_inference_refinements::join::*;
@@ -83,20 +87,20 @@ mod infer_compat {
 
     pub mod walk {
         pub use vlie_inference_bodies::entry;
-        pub use vlie_inference_diagnostics::lint;
+        pub use vlie_inference_candidate_mapping_kotlin::captured_type;
         pub use vlie_inference_context::pcla::{self, complete_body_variables};
         pub use vlie_inference_context::state::*;
         pub use vlie_inference_context::utils::*;
+        pub use vlie_inference_diagnostics::lint;
         pub use vlie_inference_invocation_java::class_ref;
-        pub use vlie_inference_candidate_mapping_kotlin::captured_type;
-        pub use vlie_inference_refinement_kotlin::operator_selection;
-        pub use vlie_inference_refinement_kotlin::when_facts;
-        pub use vlie_inference_references_kotlin::branches;
-        pub use vlie_inference_references_kotlin::integer_literal;
-        pub use vlie_inference_receiver_lookup::implicit_it;
+        pub use vlie_inference_receiver_lookup::implicit_parameter_types as implicit_it;
         pub use vlie_inference_receiver_lookup::nullable_inference;
         pub use vlie_inference_receiver_lookup::receiver_bounds;
         pub use vlie_inference_receiver_lookup::receiver_scope as receivers;
+        pub use vlie_inference_references_kotlin::branches;
+        pub use vlie_inference_references_kotlin::integer_literal;
+        pub use vlie_inference_refinement_kotlin::operator_extension_lookup as operator_selection;
+        pub use vlie_inference_refinement_kotlin::when_facts;
 
         pub mod assign_plugin {
             pub use vlie_inference_context::utils::binary_annotation_matches_in_view;
@@ -104,35 +108,37 @@ mod infer_compat {
 
         pub mod call {
             pub use vlie_inference_bodies::call_entry::post_call_args;
-            pub use vlie_inference_functional::call::extract_postponed_bindings;
-            pub use vlie_inference_candidate_mapping_kotlin::call::*;
-            pub use vlie_inference_call_completion_kotlin::call::record_lambda_return_postponed_bindings;
-            pub use vlie_inference_receiver_lookup::call::type_arg_inner;
+            pub use vlie_inference_call_completion_kotlin::call_result_completion::record_lambda_return_postponed_bindings;
+            pub use vlie_inference_candidate_mapping_kotlin::candidate_preparation::*;
+            pub use vlie_inference_functional::receiver_call_constraints::extract_postponed_bindings;
+            pub use vlie_inference_receiver_lookup::call_site::type_arg_inner;
         }
 
         pub mod extension {
-            pub use vlie_inference_expressions::extension::callables_applicable_to_call;
-            pub use vlie_inference_receiver_lookup::extension::ExtensionKind;
+            pub use vlie_inference_expressions::callable_applicability::callables_applicable_to_call;
+            pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
         }
 
         pub mod func {
-            pub use vlie_inference_functional::func::refine_sam_return_type_arg;
-            pub use vlie_inference_receiver_lookup::func::{
+            pub use vlie_inference_functional::reference_targets::refine_sam_return_type_arg;
+            pub use vlie_inference_receiver_lookup::callback_signatures::{
                 bytecode_member_result, collect_normal_exit_exprs, expand_vararg_params,
             };
         }
 
         pub mod functional {
             pub use vlie_inference_context::context::InferenceContext;
-            pub use vlie_inference_overload_applicability::functional::{Descriptor, target_descriptor};
+            pub use vlie_inference_overload_applicability::functional_descriptors::{
+                Descriptor, target_descriptor,
+            };
         }
 
         pub mod java_property {
-            pub use vlie_inference_functional::java_property::same_type;
+            pub use vlie_inference_functional::java_getter_mapping::same_type;
         }
 
         pub mod overload {
-            pub use vlie_inference_receiver_lookup::overload::result_leaves;
+            pub use vlie_inference_receiver_lookup::overload_inputs::result_leaves;
         }
 
         pub mod resolve {
@@ -140,15 +146,15 @@ mod infer_compat {
                 capture_java_type, capture_kotlin_type, declaring_method_type_param_owner,
                 enclosing_owner_type_id, rigid_type_param_owners,
             };
-            pub use vlie_inference_invocation_java::resolve::implicit_self_type_args_for_owner;
-            pub use vlie_inference_functional::resolve::{
+            pub use vlie_inference_functional::body_scope_type_lookup::{
                 own_type_param_owner, project_invocation_captures, upward_projection,
             };
+            pub use vlie_inference_invocation_java::member_access_and_type_resolution::implicit_self_type_args_for_owner;
         }
 
         pub mod solve {
-            pub use vlie_inference_overload_applicability::solve::*;
             pub use vlie_inference_constraints_java::JavaPolicy;
+            pub use vlie_inference_overload_applicability::call_constraints::*;
         }
 
         pub mod callable_ref {

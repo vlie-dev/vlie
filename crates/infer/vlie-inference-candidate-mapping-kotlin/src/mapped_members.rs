@@ -9,7 +9,7 @@
 //! ([`vlie_declaration_types::shown_java_members`]).
 
 use std::borrow::Cow;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 
 use vlie_type_model::{Nullability, Type, TypeKind};
 
@@ -44,11 +44,13 @@ fn java_receiver_where<'db>(
     shows: &dyn Fn(&str) -> bool,
 ) -> Option<Type<'db>> {
     let db = ctx.db;
-    if !vlie_type_views::kotlin_view::is_kotlin(ctx.view) || !ctx.view.target_platform(db).uses_jvm() {
+    if !vlie_type_views::kotlin_view::is_kotlin(ctx.view)
+        || !ctx.view.target_platform(db).uses_jvm()
+    {
         return None;
     }
     let nullability = receiver.nullability(db);
-    vlie_inference_functional::receivers::member_classes(ctx, receiver)
+    vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver)
         .into_iter()
         .find_map(|class| {
             let supertypes =
@@ -105,10 +107,10 @@ pub fn takes_shape<'db>(
     candidates
         .iter()
         .filter_map(|name| {
-            let mut candidate = if vlie_inference_type_attribution::call::is_extension_function(ctx, name) {
+            let mut candidate = if vlie_inference_type_attribution::invocation_types::is_extension_function(ctx, name) {
                 let reached =
-                    vlie_inference_overload_applicability::receivers::Reached::on_value(ctx, expr, name, receiver);
-                let mut candidate = crate::extension::candidate(ctx, expr, &reached)?;
+                    vlie_inference_overload_applicability::receiver_reachability::Reached::on_value(ctx, expr, name, receiver);
+                let mut candidate = crate::extension_candidate::candidate(ctx, expr, &reached)?;
                 candidate.called_on = Some(receiver);
                 candidate
             } else {
@@ -122,5 +124,5 @@ pub fn takes_shape<'db>(
             )
             .then_some(candidate)
         })
-        .any(|c| crate::func::potentially_applicable(ctx, &c, args))
+        .any(|c| crate::method_reference_attribution::potentially_applicable(ctx, &c, args))
 }

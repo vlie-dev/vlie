@@ -182,12 +182,15 @@ pub fn member_function<'db>(
     };
     let file = db.lookup_file(file)?;
     let declarations = vlie_declaration_index::declarations_in(db, view, file);
-    let loc = vlie_declaration_index::locate_class_path(declarations, &member.owner.fqn(db).class_path)?;
-    Some(vlie_inference_interface::provider::declared_member_function(
-        db,
-        view,
-        file,
-        &loc,
-        member.index,
-    ))
+    let loc =
+        vlie_declaration_index::locate_class_path(declarations, &member.owner.fqn(db).class_path)?;
+    Some(
+        vlie_inference_interface::body_inference_hooks::declared_member_function(
+            db,
+            view,
+            file,
+            &loc,
+            member.index,
+        ),
+    )
 }

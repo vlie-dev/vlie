@@ -10,11 +10,11 @@ use vlie_type_model::{InferTy, Nullability, Type};
 
 use vlie_inference_context::context::InferenceContext;
 
+use vlie_inference_candidate_mapping_kotlin::value_member_lookup::local_property_instability;
+use vlie_inference_functional::body_scope_type_lookup::member_property_stability;
 /// Bound recursive type traversals and body alias expansions against
 /// pathologically nested or cyclic types.
-use vlie_inference_invocation_java::resolve::implicit_receiver_for_owner;
-use vlie_inference_functional::resolve::member_property_stability;
-use vlie_inference_candidate_mapping_kotlin::value_member_lookup::local_property_instability;
+use vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_owner;
 use vlie_inference_type_attribution::member_type_projection::CalleeCast;
 use vlie_inference_type_attribution::member_type_projection::note_smart_cast;
 use vlie_inference_type_attribution::member_type_projection::record_local_smartcast;
@@ -40,10 +40,11 @@ pub fn apply_local_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 .name
                 .clone()
         };
-        let stability = vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Unstable {
-            kind,
-            property_name: name,
-        };
+        let stability =
+            vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Unstable {
+                kind,
+                property_name: name,
+            };
         return match apply_member_smartcast::<Walk, _>(
             ctx,
             expr_id,
@@ -64,7 +65,9 @@ pub fn apply_local_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 pub fn apply_member_smartcast<
     'db,
     Walk: vlie_inference_context::ExprWalk<'db>,
-    F: FnOnce(&InferenceContext<'db>) -> vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability,
+    F: FnOnce(
+        &InferenceContext<'db>,
+    ) -> vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability,
 >(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -83,7 +86,9 @@ pub fn apply_member_smartcast<
     ctx.smart_casts.remove(&expr_id);
     ctx.property_receivers.remove(&expr_id);
     let Some(target) =
-        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(ctx, expr_id)
+        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(
+            ctx, expr_id,
+        )
     else {
         return base;
     };
@@ -237,36 +242,35 @@ pub fn member_callee_cast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         Expr::Call { method_name, .. } => method_name.clone(),
         _ => SmolStr::default(),
     };
-    let stability = match (on, &ctx.bwsm.body.exprs[call]) {
-        (
-            vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn::Written,
-            Expr::Call {
-                receiver: Some(recv),
-                ..
+    let stability =
+        match (on, &ctx.bwsm.body.exprs[call]) {
+            (
+                vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn::Written,
+                Expr::Call {
+                    receiver: Some(recv),
+                    ..
+                },
+            ) => {
+                vlie_inference_candidate_mapping_kotlin::narrow_places::receiver_chain_stability::<
+                    Walk,
+                >(ctx, *recv, owner, member_index, &callee_name)
+            }
+            _ => match member_property_stability(
+                ctx,
+                owner,
+                member_index,
+                implicit_receiver_for_owner(ctx, owner),
+            ) {
+                Some(Ok(())) => ChainStability::Stable {
+                    is_kotlin_property: true,
+                },
+                Some(Err(kind)) => ChainStability::Unstable {
+                    kind,
+                    property_name: callee_name,
+                },
+                None => ChainStability::Untrackable,
             },
-        ) => vlie_inference_candidate_mapping_kotlin::narrow_places::receiver_chain_stability::<Walk>(
-            ctx,
-            *recv,
-            owner,
-            member_index,
-            &callee_name,
-        ),
-        _ => match member_property_stability(
-            ctx,
-            owner,
-            member_index,
-            implicit_receiver_for_owner(ctx, owner),
-        ) {
-            Some(Ok(())) => ChainStability::Stable {
-                is_kotlin_property: true,
-            },
-            Some(Err(kind)) => ChainStability::Unstable {
-                kind,
-                property_name: callee_name,
-            },
-            None => ChainStability::Untrackable,
-        },
-    };
+        };
     match stability {
         ChainStability::Stable {
             is_kotlin_property: true,
@@ -282,16 +286,18 @@ pub fn member_callee_cast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             kind,
             property_name,
         } => {
-            let unstable_report = (!vlie_inference_context::utils::has_unprintable_type(ctx.db, narrowed))
-                .then(|| {
-                    let display = ctx.type_printer().display_type(narrowed);
-                    let range = ctx.expr_diagnostic_range(call);
-                    vlie_diagnostics::Diagnostic::with_args(
-                        kind,
-                        range,
-                        [SmolStr::new(&display), property_name],
-                    )
-                });
+            let unstable_report = (!vlie_inference_context::utils::has_unprintable_type(
+                ctx.db, narrowed,
+            ))
+            .then(|| {
+                let display = ctx.type_printer().display_type(narrowed);
+                let range = ctx.expr_diagnostic_range(call);
+                vlie_diagnostics::Diagnostic::with_args(
+                    kind,
+                    range,
+                    [SmolStr::new(&display), property_name],
+                )
+            });
             CalleeCast {
                 declared,
                 ty: narrowed,
@@ -310,8 +316,10 @@ pub fn member_callee_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     on: vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn<'db>,
     declared: Type<'db>,
 ) -> Type<'db> {
-    vlie_inference_candidate_mapping_kotlin::narrow_places::callee_narrow_target::<Walk>(ctx, call, on)
-        .map_or(declared, |target| ctx.callee_type(call, &target, declared))
+    vlie_inference_candidate_mapping_kotlin::narrow_places::callee_narrow_target::<Walk>(
+        ctx, call, on,
+    )
+    .map_or(declared, |target| ctx.callee_type(call, &target, declared))
 }
 
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
@@ -330,16 +338,22 @@ pub fn member_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> InferTy<'db> {
     apply_member_smartcast::<Walk, _>(ctx, expr_id, base, |ctx| {
         match member_property_stability(ctx, owner, member_index, receiver) {
-            Some(Ok(())) => vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Stable {
-                is_kotlin_property: true,
-            },
-            Some(Err(kind)) => vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Unstable {
-                kind,
-                property_name: name.clone(),
-            },
-            None => vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Stable {
-                is_kotlin_property: false,
-            },
+            Some(Ok(())) => {
+                vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Stable {
+                    is_kotlin_property: true,
+                }
+            }
+            Some(Err(kind)) => {
+                vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Unstable {
+                    kind,
+                    property_name: name.clone(),
+                }
+            }
+            None => {
+                vlie_inference_candidate_mapping_kotlin::narrow_places::ChainStability::Stable {
+                    is_kotlin_property: false,
+                }
+            }
         }
     })
 }

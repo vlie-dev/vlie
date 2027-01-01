@@ -9,9 +9,9 @@ use std::cell::Cell;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::DeclOrigin;
 
-use crate::bare_call::Names;
+use crate::bare_call_receiver_selection::Names;
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_overload_applicability::receivers::Reached;
+use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
 type Accepts<'a, 'db> = &'a dyn Fn(&Reached<'db>) -> bool;
 
@@ -44,7 +44,11 @@ pub fn by_priority<'db>(
 /// only where no other declaration applies, in its scope level or in a
 /// farther one.
 pub fn has_low_priority<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
-    has_annotation(ctx, name, vlie_declaration_index::has_low_priority_in_overload_resolution)
+    has_annotation(
+        ctx,
+        name,
+        vlie_declaration_index::has_low_priority_in_overload_resolution,
+    )
 }
 
 /// Has lambda return resolution.
@@ -62,7 +66,11 @@ pub fn has_lambda_return_resolution<'db>(
 fn has_annotation<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
-    matches: fn(&dyn vlie_salsa::Db, Option<vlie_core::FileId>, &[vlie_item_tree::Annotation]) -> bool,
+    matches: fn(
+        &dyn vlie_salsa::Db,
+        Option<vlie_core::FileId>,
+        &[vlie_item_tree::Annotation],
+    ) -> bool,
 ) -> bool {
     let db = ctx.db;
     let Some((owner, index)) = vlie_inference_context::utils::called_member(ctx, name) else {

@@ -14,10 +14,15 @@ fn callables_applicable_to_call_with_out_of_bounds_expr_id_does_not_panic() {
     let (_, file_id) = db.add_kotlin("fun f() {}");
     db.seal_workspace();
     let db = db.db();
-    let func = FunctionLoc::of_member(db, file_id, vlie_declaration_types::ItemLoc::top_level(0), 0);
+    let func = FunctionLoc::of_member(
+        db,
+        file_id,
+        vlie_declaration_types::ItemLoc::top_level(0),
+        0,
+    );
     let invalid = ExprId::from_raw(la_arena::RawIdx::from_u32(999));
     let owner = TypeId::new(db, DeclOrigin::Source(file_id), FqName::empty());
-    let out = callables_applicable_to_call::<vlie_inference_bodies::drive::WorklistWalk>(
+    let out = callables_applicable_to_call::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
         db,
         func,
         invalid,
@@ -62,8 +67,12 @@ fn callables_applicable_to_call_checks_generic_extension_receiver_against_argume
     let ext_candidate = [(MemberId::new(facade, 3), ExtensionKind::Function)];
 
     let check = |item_index: u32| {
-        let func =
-            FunctionLoc::of_member(db, use_file, vlie_declaration_types::ItemLoc::top_level(item_index), 0);
+        let func = FunctionLoc::of_member(
+            db,
+            use_file,
+            vlie_declaration_types::ItemLoc::top_level(item_index),
+            0,
+        );
         let body = vlie_hir_queries::function_body(db, func);
         let inferred = crate::infer_compat::inference_cyclic(db, func);
         let (call_id, recv_id) = body
@@ -80,7 +89,7 @@ fn callables_applicable_to_call_checks_generic_extension_receiver_against_argume
             })
             .expect("foo call");
         let recv_ty = inferred.expr_types.get(recv_id).expect("receiver type");
-        callables_applicable_to_call::<vlie_inference_bodies::drive::WorklistWalk>(
+        callables_applicable_to_call::<vlie_inference_bodies::worklist_walk::WorklistWalk>(
             db,
             func,
             call_id,

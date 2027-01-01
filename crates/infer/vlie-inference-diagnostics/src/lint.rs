@@ -41,7 +41,7 @@ use rustc_hash::FxHashSet;
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{InferTy, PrimitiveType, TypeKind};
 
@@ -173,7 +173,7 @@ pub fn check_lints(ctx: &mut InferenceContext<'_>) {
                 && constructor_of_raw_type(
                     ctx,
                     id,
-                    vlie_inference_functional::resolve::enclosing_class_type_with_identity_args(ctx),
+                    vlie_inference_functional::body_scope_type_lookup::enclosing_class_type_with_identity_args(ctx),
                 ) =>
             {
                 if let Some(&at) = ctx.bwsm.source_map.invocation_site_in_body(&id) {
@@ -377,9 +377,8 @@ fn raw_type_arguments<'db>(
         for arg in args.iter().rev() {
             let (t, checked) = match arg {
                 vlie_type_model::TypeArg::Invariant(t) => (*t, !(is_outermost && is_class)),
-                vlie_type_model::TypeArg::Covariant(t) | vlie_type_model::TypeArg::Contravariant(t) => {
-                    (*t, true)
-                }
+                vlie_type_model::TypeArg::Covariant(t)
+                | vlie_type_model::TypeArg::Contravariant(t) => (*t, true),
                 _ => continue,
             };
             work.push((t, false, checked, depth + 1));
@@ -570,13 +569,17 @@ fn keeps_its_value_type<'db>(
 /// The locals whose type may be the value assigned to them: those declared
 /// `var` or with no type, and the implicitly typed lambda parameters, read in
 /// one pass over the body rather than once per assignment.
-fn value_typed_bindings<'db>(body: &vlie_hir_queries::Body<'db>) -> FxHashSet<vlie_hir_queries::BindingId<'db>> {
+fn value_typed_bindings<'db>(
+    body: &vlie_hir_queries::Body<'db>,
+) -> FxHashSet<vlie_hir_queries::BindingId<'db>> {
     let bound = |pat: vlie_hir_queries::PatId<'db>| match body.pats[pat] {
         vlie_hir_queries::Pat::Bind { binding, .. } => Some(binding),
         _ => None,
     };
     let declared = body.stmts.iter().filter_map(|(_, s)| match s {
-        vlie_hir_queries::Stmt::Let { pat, type_ref, .. } if type_ref.as_ref().is_none_or(is_var) => {
+        vlie_hir_queries::Stmt::Let { pat, type_ref, .. }
+            if type_ref.as_ref().is_none_or(is_var) =>
+        {
             bound(*pat)
         }
         _ => None,
@@ -716,9 +719,11 @@ fn argument_converts_varargs<'db>(
             owner,
             member_index,
         };
-        return vlie_inference_receiver_lookup::overload::method_type_params(ctx, &candidate)
-            .filter(|(_, count)| *count > 0)
-            .is_some_and(|(params_owner, _)| formal.mentions_type_param_of(ctx.db, params_owner));
+        return vlie_inference_receiver_lookup::overload_inputs::method_type_params(
+            ctx, &candidate,
+        )
+        .filter(|(_, count)| *count > 0)
+        .is_some_and(|(params_owner, _)| formal.mentions_type_param_of(ctx.db, params_owner));
     }
     true
 }
@@ -758,7 +763,7 @@ fn invocation_lints<'db>(
             for &(arg, formal) in &invocation.unchecked_args {
                 if let Some(formal) = with_inferred_type_args(ctx, id, invocation, formal)
                     && let InferTy::Resolved(from) = ctx.expr_ty(arg)
-                    && vlie_inference_type_attribution::overload::unchecked_conversion(ctx, from, formal)
+                    && vlie_inference_type_attribution::application_diagnostics::unchecked_conversion(ctx, from, formal)
                 {
                     let at = value_site(ctx, arg);
                     if !at.is_empty() {
@@ -851,7 +856,7 @@ fn is_safe_varargs<'db>(
         }
         // A local or anonymous class is declared in the body being walked.
         // Its annotations are read where the body declares it (JLS 6.3).
-        _ => match vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+        _ => match vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
             ctx,
             &type_ref,
             vlie_type_hierarchy::supertypes::body_declaration_position(ctx.db, owner),
@@ -901,7 +906,10 @@ fn trusts_varargs<'db>(
                 return false;
             }
             (
-                matches!(m.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }),
+                matches!(
+                    m.kind,
+                    vlie_declaration_types::MemberDeclKind::Constructor { .. }
+                ),
                 m.modifiers,
                 m.visibility,
             )
@@ -989,7 +997,9 @@ fn unchecked_assignments<'db>(
             continue;
         }
         if let InferTy::Resolved(from) = ctx.expr_ty(current)
-            && vlie_inference_type_attribution::overload::unchecked_conversion(ctx, from, to)
+            && vlie_inference_type_attribution::application_diagnostics::unchecked_conversion(
+                ctx, from, to,
+            )
         {
             let at = value_site(ctx, current);
             if !at.is_empty() {
@@ -1138,7 +1148,7 @@ fn redundant_local_types<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<Diagn
         if !standalone || !single_declarator(ctx, *pat) {
             continue;
         }
-        let declared = vlie_inference_invocation_java::resolve::resolve_type_ref_in_body_scope(
+        let declared = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
             ctx,
             type_ref,
             ctx.pat_position(*pat),
@@ -1197,7 +1207,7 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
             member_index: index,
         };
         let Some((params_owner, count)) =
-            vlie_inference_receiver_lookup::overload::method_type_params(ctx, &candidate)
+            vlie_inference_receiver_lookup::overload_inputs::method_type_params(ctx, &candidate)
         else {
             continue;
         };
@@ -1216,7 +1226,7 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
         if params.len() != args.len() {
             continue;
         }
-        let explicit = vlie_inference_invocation_java::overload::explicit_type_arg_types(
+        let explicit = vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types(
             ctx,
             type_args,
             ctx.expr_position(id),
@@ -1315,7 +1325,9 @@ fn field_assigned_through_raw<'db>(
         return None;
     }
     let InferTy::Resolved(declared) =
-        vlie_inference_overload_applicability::member_type_lookup::member_type_from_index(ctx, owner, index)
+        vlie_inference_overload_applicability::member_type_lookup::member_type_from_index(
+            ctx, owner, index,
+        )
     else {
         return None;
     };
@@ -1361,7 +1373,8 @@ fn call_on_raw_type<'db>(
     // non-generic class or interface declares, as `CtElement`'s or
     // `AccessibleObject`'s `isAnnotationPresent` through a raw
     // `Constructor`, is no member of a raw type whatever the receiver.
-    if !vlie_inference_receiver_lookup::overload::member_of_raw_type(ctx, owner, receiver_ty) {
+    if !vlie_inference_receiver_lookup::overload_inputs::member_of_raw_type(ctx, owner, receiver_ty)
+    {
         return false;
     }
     let (params, own) = member_signature_refs(ctx, owner, index);
@@ -1393,7 +1406,7 @@ fn constructor_of_raw_type<'db>(
     let Some(&(owner, index)) = ctx.in_progress.constructor_resolutions.get(&invocation) else {
         return false;
     };
-    if !vlie_inference_receiver_lookup::overload::member_of_raw_type(ctx, owner, site) {
+    if !vlie_inference_receiver_lookup::overload_inputs::member_of_raw_type(ctx, owner, site) {
         return false;
     }
     let (params, own) = member_signature_refs(ctx, owner, index);
@@ -1470,13 +1483,14 @@ fn member_signature_refs<'db>(
         return (Box::new([]), Vec::new());
     };
     let tree = ctx.declarations(sf);
-    let (params, type_params) = match vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db))
-        .and_then(|class| class.members.get(index as usize))
-    {
-        Some(vlie_item_tree::MemberItem::Method(m)) => (&m.params, &m.type_params),
-        Some(vlie_item_tree::MemberItem::Constructor(c)) => (&c.params, &c.type_params),
-        _ => return (Box::new([]), Vec::new()),
-    };
+    let (params, type_params) =
+        match vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(ctx.db))
+            .and_then(|class| class.members.get(index as usize))
+        {
+            Some(vlie_item_tree::MemberItem::Method(m)) => (&m.params, &m.type_params),
+            Some(vlie_item_tree::MemberItem::Constructor(c)) => (&c.params, &c.type_params),
+            _ => return (Box::new([]), Vec::new()),
+        };
     (
         params.iter().map(|p| p.type_ref.clone()).collect(),
         type_params.iter().map(|p| p.name.clone()).collect(),

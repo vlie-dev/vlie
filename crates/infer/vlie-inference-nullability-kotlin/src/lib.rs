@@ -8,7 +8,7 @@ use smol_str::SmolStr;
 use vlie_core::KotlincChange;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{Expr, ExprId};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind, WarningEnhancementOrigin};
@@ -204,18 +204,19 @@ pub fn check_enhanced_dispatch_receiver<'db>(
         && actual_base != enhanced_base
         && is_read_only_collection_of_mutable(db, *enhanced_base, *actual_base)
     {
-        let target_ext = vlie_inference_overload_applicability::receivers::Reached::on_value(
-            ctx,
-            access_expr,
-            target.resolved,
-            enhanced,
-        );
+        let target_ext =
+            vlie_inference_overload_applicability::receiver_reachability::Reached::on_value(
+                ctx,
+                access_expr,
+                target.resolved,
+                enhanced,
+            );
         if let Some(ext) = Candidate::extension_function(ctx, &target_ext, target_ext.site(ctx)) {
             if let Some(&ext_recv) = ext.params.first()
                 && let TypeKind::Applied { base: ext_base, .. } = ext_recv.kind(db)
                 && is_mutable_kotlin_collection(db, *ext_base)
             {
-                let has_read_only_overload = vlie_inference_references_kotlin::call::extensions_in_scope(
+                let has_read_only_overload = vlie_inference_references_kotlin::qualified_call_candidates::extensions_in_scope(
                     ctx,
                     access_expr,
                     target.member_name,
@@ -375,8 +376,10 @@ pub fn check_call_arguments_for_warning_mismatch<'db>(
         if matches!(ctx.bwsm.body.exprs[arg_expr], Expr::Lambda { .. }) {
             let expected_ret = match expected.kind(ctx.db) {
                 TypeKind::Function { ret, .. } => Some(*ret),
-                _ => vlie_inference_receiver_lookup::func::extract_sam_signature(expected, ctx)
-                    .map(|(_, ret)| ret),
+                _ => vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(
+                    expected, ctx,
+                )
+                .map(|(_, ret)| ret),
             };
             if let Some(ret) = expected_ret {
                 let replace = ctx
@@ -447,7 +450,7 @@ fn selected_target_accepts_nullable_receiver<'db>(
     target: &SelectedReceiverTarget<'_, 'db>,
 ) -> bool {
     let db = ctx.db;
-    let target = vlie_inference_overload_applicability::receivers::Reached::on_value(
+    let target = vlie_inference_overload_applicability::receiver_reachability::Reached::on_value(
         ctx,
         access_expr,
         target.resolved,
@@ -505,8 +508,10 @@ fn selected_target_available_on_read_only<'db>(
                 .iter()
             {
                 if target.is_property {
-                    if matches!(m.kind, vlie_declaration_types::MemberDeclKind::Property { .. })
-                        || decl.member_param_type_refs(db, m.member_index).is_empty()
+                    if matches!(
+                        m.kind,
+                        vlie_declaration_types::MemberDeclKind::Property { .. }
+                    ) || decl.member_param_type_refs(db, m.member_index).is_empty()
                     {
                         return true;
                     }

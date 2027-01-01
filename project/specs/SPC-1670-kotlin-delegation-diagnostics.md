@@ -53,7 +53,7 @@ contract. It defines seventeen implemented error codes (`K16001` through
   `Stmt::Let` with a delegate, of a function body or of a class's
   initialization, and `post_let`
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`) checks each with
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs::check_delegate_contract`:
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs::check_delegate_contract`:
   `K16007` for a property of a class at any depth and `K16006` for any
   other.
 - **Arity-only sound-subset rationale and trade-off:**
@@ -279,7 +279,7 @@ lint category, and `Counterpart::Kotlinc` in
   `K06015` instead.
 - **Stage and range**: type inference
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`); anchored on
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
   the delegate expression.
 - **Message template**:
   `"The delegate of this property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
@@ -298,7 +298,7 @@ lint category, and `Counterpart::Kotlinc` in
   declares or by the bound of its type parameter (`REQ-6356`).
 - **Stage and range**: type inference
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`); anchored on
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
   the delegate expression.
 - **Message template**:
   `"No '{0}' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property."`
@@ -315,7 +315,7 @@ lint category, and `Counterpart::Kotlinc` in
   satisfy the written type through its declared bounds.
 - **Stage and range**: type inference
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`); anchored on
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
   the delegate expression.
 - **Message template**:
   `"The 'getValue' function of the delegate of this property returns '{0}', but the property's type is '{1}'. Change one of the two types."`
@@ -338,7 +338,7 @@ lint category, and `Counterpart::Kotlinc` in
   arguments.
 - **Stage and range**: type inference
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`); anchored on
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
   the delegate expression.
 - **Message template**:
   `"The delegate of this class-level property has no '{0}' function. Declare 'operator fun {0}' on the delegate, or import one."`
@@ -355,7 +355,7 @@ lint category, and `Counterpart::Kotlinc` in
   arguments that the delegate expression infers.
 - **Stage and range**: type inference
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`); anchored on
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
   the delegate expression.
 - **Message template**:
   `"No '{0}' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property."`
@@ -369,7 +369,7 @@ lint category, and `Counterpart::Kotlinc` in
   (`DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH`) (`REQ-6357`).
 - **Stage and range**: type inference
   (`crates/infer/vlie-inference-expressions/src/statement_attribution.rs`, via
-  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate.rs`); anchored on
+  `crates/infer/vlie-inference-call-completion-kotlin/src/delegate_operator_selection.rs`); anchored on
   the delegate expression.
 - **Message template**:
   `"The 'getValue' function of the delegate of this class-level property returns '{0}', but the property's type is '{1}'. Change one of the two types."`

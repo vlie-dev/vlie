@@ -263,7 +263,7 @@ per-rule queries) dominates the pass.
 stack), `semantic_diagnostics` (Rowan `descendants` cursor), and
 `hir_diagnostics` (`walk_body` explicit `WalkStep` stack) are
 non-recursive, as are expression typing
-(`crates/infer/vlie-inference-bodies/src/drive.rs`) and import-map construction
+(`crates/infer/vlie-inference-bodies/src/worklist_walk.rs`) and import-map construction
 (`crates/frontend/vlie-name-resolution/src/import_map.rs`). The Java
 checked-exception diagnostic walk inside inference uses a task stack for
 HIR traversal and for handler, catch, and lambda scopes, and its

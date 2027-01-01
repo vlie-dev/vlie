@@ -78,7 +78,8 @@ impl<'db> Collector<'_, 'db> {
         let body = &bwsm.body;
         let source = &bwsm.source_map;
         let base = vlie_hir_queries::body_base_offset(db, function);
-        let inferred = vlie_inference_context::provider::body_inference_with_facts(db, function);
+        let inferred =
+            vlie_inference_context::walk_query_hooks::body_inference_with_facts(db, function);
         let result = &inferred.result;
         let facts = &inferred.facts;
         let local_functions: rustc_hash::FxHashSet<_> = body
@@ -550,7 +551,9 @@ impl<'db> Collector<'_, 'db> {
                 function.declaration(db, vlie_item_tree::queries::item_tree(db, self.source))
                 && item.return_type.is_none()
                 && let Some(ty) = if item.has_expression_body {
-                    vlie_inference_interface::provider::fn_inferred_return_type(db, function)
+                    vlie_inference_interface::body_inference_hooks::fn_inferred_return_type(
+                        db, function,
+                    )
                 } else {
                     Some(vlie_type_views::kotlin_view::unit_type(db, self.view))
                 }
@@ -579,7 +582,10 @@ impl<'db> Collector<'_, 'db> {
         let body = vlie_hir_queries::function_body(db, function);
         let base = vlie_hir_queries::body_base_offset(db, function);
         if let Some(range) = body.source_map.implicit_property_name_at(base)
-            && let Some(ty) = vlie_inference_interface::provider::property_type_from_body(db, function)
+            && let Some(ty) =
+                vlie_inference_interface::body_inference_hooks::property_type_from_body(
+                    db, function,
+                )
         {
             self.push(out, range, TypeRole::Declaration, self.semantic(ty, &[]));
         }
@@ -589,7 +595,8 @@ impl<'db> Collector<'_, 'db> {
         id.is(self.db, vlie_salsa::WellKnownType::KotlinUnit)
             || matches!(
                 vlie_declaration_index::type_decl_in(self.db, self.view, id).kind(self.db),
-                vlie_declaration_types::DeclKind::Object | vlie_declaration_types::DeclKind::CompanionObject
+                vlie_declaration_types::DeclKind::Object
+                    | vlie_declaration_types::DeclKind::CompanionObject
             )
     }
 
@@ -627,7 +634,8 @@ impl<'db> Collector<'_, 'db> {
             }
             return ty;
         }
-        vlie_type_views::function_class::reflected_function_class(self.db, self.view, ty).unwrap_or(ty)
+        vlie_type_views::function_class::reflected_function_class(self.db, self.view, ty)
+            .unwrap_or(ty)
     }
 
     fn token_span(&self, range: TextRange) -> Option<(usize, usize)> {
@@ -799,7 +807,8 @@ impl<'db> Collector<'_, 'db> {
             TypeKind::Applied { base, .. }
                 if matches!(base.origin(db), DeclOrigin::Anonymous { .. }) =>
             {
-                let direct = vlie_type_hierarchy::supertypes::direct_supertypes(db, self.view, *base);
+                let direct =
+                    vlie_type_hierarchy::supertypes::direct_supertypes(db, self.view, *base);
                 let types = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, self.view, ty)
                     .iter()
                     .copied()
@@ -1034,7 +1043,8 @@ impl<'db> Collector<'_, 'db> {
             if let Some(receiver) = owner_receiver
                 && let TypeKind::Applied { args, .. } = receiver.kind(db)
             {
-                let arguments = vlie_inference_context::context::type_args_as_types(db, member.owner, args);
+                let arguments =
+                    vlie_inference_context::context::type_args_as_types(db, member.owner, args);
                 ty = vlie_inference_context::context::substitute_owner_type_params(
                     db,
                     member.owner,

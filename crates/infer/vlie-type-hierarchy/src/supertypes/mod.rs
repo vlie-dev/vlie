@@ -101,7 +101,10 @@ fn view_matters_cycle_initial<'db>(
 /// copies differ names. A walk that meets no such class reads the same in
 /// every view.
 #[salsa::tracked(returns(copy), cycle_initial = view_matters_cycle_initial)]
-pub fn view_matters<'db>(db: &'db dyn Db, class: TypeId<'db>) -> vlie_declaration_index::ViewDependence<'db> {
+pub fn view_matters<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+) -> vlie_declaration_index::ViewDependence<'db> {
     let own = vlie_declaration_index::own_view_dependence(db, class);
     if own == vlie_declaration_index::ViewDependence::Compilation {
         return own;
@@ -114,7 +117,11 @@ pub fn view_matters<'db>(db: &'db dyn Db, class: TypeId<'db>) -> vlie_declaratio
             }
         }
     }
-    supertypes.extend(vlie_name_resolution::kotlin_side(db, ClassViewKey::POOL, class));
+    supertypes.extend(vlie_name_resolution::kotlin_side(
+        db,
+        ClassViewKey::POOL,
+        class,
+    ));
     supertypes.into_iter().fold(own, |dependence, sup| {
         dependence.join(db, view_matters(db, sup))
     })
@@ -157,7 +164,11 @@ fn compute_supertypes<'db>(
                 let part = if part.nullability(db) == vlie_type_model::Nullability::NotNull {
                     part
                 } else {
-                    Type::new(db, part.kind(db).clone(), vlie_type_model::Nullability::NotNull)
+                    Type::new(
+                        db,
+                        part.kind(db).clone(),
+                        vlie_type_model::Nullability::NotNull,
+                    )
                 };
                 let part =
                     vlie_type_views::platform_reading::canonicalize_type_in_view(db, view, part);
@@ -363,8 +374,10 @@ fn resolve_direct_supertypes_impl<'db>(
                 .any(|sup| own_type_param_count(db, view, sup) > 0);
             let resolved_complete = vlie_name_resolution::resolved_supertypes_complete(db, tid);
             let settled = if resolved_complete && base_has_params {
-                vlie_inference_interface::provider::anonymous_supertype(db, func, anon_index)
-                    .is_some_and(|ty| is_settled_diamond(db, view, ty))
+                vlie_inference_interface::body_inference_hooks::anonymous_supertype(
+                    db, func, anon_index,
+                )
+                .is_some_and(|ty| is_settled_diamond(db, view, ty))
             } else {
                 false
             };
@@ -557,7 +570,7 @@ fn collect_supertypes<'db>(
 }
 
 /// The member type `name` of `class`, declared or inherited (JLS 8.5).
-/// Local and anonymous classes route through `vlie-resolve`'s tracked
+/// Local and anonymous classes route through `vlie-name-resolution`'s tracked
 /// hierarchy queries (`resolved_nested_types`), with a qualified Java
 /// anonymous creation (`outer.new Inner() {}`) inheriting member types from
 /// its inferred supertype.
@@ -599,9 +612,9 @@ pub(super) fn inner_class_of<'db>(
     let class = func.inner_class(db)?;
     let declaring = vlie_hir_queries::declaring_function(db, func);
     match class {
-        vlie_hir_queries::InnerClass::Anonymous(anon_index) => {
-            Some(vlie_hir_queries::anonymous_class_type_id(db, declaring, anon_index))
-        }
+        vlie_hir_queries::InnerClass::Anonymous(anon_index) => Some(
+            vlie_hir_queries::anonymous_class_type_id(db, declaring, anon_index),
+        ),
         vlie_hir_queries::InnerClass::Local(local_index) => {
             let body = &vlie_hir_queries::function_body(db, declaring).body;
             vlie_hir_queries::local_class_type_id(db, body, declaring, local_index)
@@ -733,7 +746,7 @@ fn resolve_written_args_for_base<'db>(
     )
 }
 
-/// Pair each supertype `TypeId` from `vlie-resolve`'s hierarchy queries with
+/// Pair each supertype `TypeId` from `vlie-name-resolution`'s hierarchy queries with
 /// its parameterized `Type` from resolved written clauses when available.
 /// When a written clause matches `edge`'s simple name but failed base lookup
 /// in the inference layer, attach its resolved type arguments and qualifier
@@ -747,7 +760,9 @@ fn applied_for_edge<'db>(
 ) -> Type<'db> {
     let target = vlie_declaration_index::canonical_in_view(db, view, edge);
     if let Some((_, ty)) = written.iter().find(|(_, ty)| match ty.kind(db) {
-        TypeKind::Applied { base, .. } => vlie_declaration_index::canonical_in_view(db, view, *base) == target,
+        TypeKind::Applied { base, .. } => {
+            vlie_declaration_index::canonical_in_view(db, view, *base) == target
+        }
         _ => false,
     }) {
         return *ty;
@@ -809,7 +824,7 @@ fn implicit_superclass<'db>(db: &'db dyn Db, view: ClassViewKey<'db>) -> Type<'d
 }
 
 /// The supertypes of a `DeclOrigin::Local` type, resolved in the class's own
-/// header scope (`header_scope_name`) and anchored on `vlie-resolve`'s tracked
+/// header scope (`header_scope_name`) and anchored on `vlie-name-resolution`'s tracked
 /// hierarchy queries (except when lexically enclosed by a Java qualified
 /// anonymous creation, whose inherited member types depend on inference).
 ///
@@ -919,28 +934,34 @@ pub(super) fn local_supertypes<'db>(
                         .map(enum_supertype)
                 }
                 vlie_item_tree::ClassKind::Record => {
-                    vlie_declaration_index::resolve_type_id_from(db, file, "java.lang", "Record").map(|rec| {
-                        Type::new(
-                            db,
-                            TypeKind::Applied {
-                                base: vlie_declaration_index::canonical_in_view(db, view, rec),
-                                args: Box::new([]),
-                                outer: None,
-                            },
-                            vlie_type_model::Nullability::NotNull,
-                        )
-                    })
+                    vlie_declaration_index::resolve_type_id_from(db, file, "java.lang", "Record")
+                        .map(|rec| {
+                            Type::new(
+                                db,
+                                TypeKind::Applied {
+                                    base: vlie_declaration_index::canonical_in_view(db, view, rec),
+                                    args: Box::new([]),
+                                    outer: None,
+                                },
+                                vlie_type_model::Nullability::NotNull,
+                            )
+                        })
                 }
                 vlie_item_tree::ClassKind::Interface if info.interfaces.is_empty() => {
                     Some(implicit_superclass(db, view))
                 }
-                vlie_item_tree::ClassKind::Interface | vlie_item_tree::ClassKind::AnnotationDecl => None,
+                vlie_item_tree::ClassKind::Interface
+                | vlie_item_tree::ClassKind::AnnotationDecl => None,
                 _ => Some(implicit_superclass(db, view)),
             }
         });
         if info.kind == vlie_item_tree::ClassKind::AnnotationDecl
-            && let Some(ann) =
-                vlie_declaration_index::resolve_type_id_from(db, file, "java.lang.annotation", "Annotation")
+            && let Some(ann) = vlie_declaration_index::resolve_type_id_from(
+                db,
+                file,
+                "java.lang.annotation",
+                "Annotation",
+            )
         {
             iface_tys.push(Type::new(
                 db,
@@ -1229,8 +1250,9 @@ fn members_scope_name<'db>(
         // class and the class around that method; a member class of a local
         // class shares its declaring body and meets them later.
         let declaring = vlie_hir_queries::declaring_body(db, c).map(|(func, _)| func);
-        let leaves_body =
-            next.is_none_or(|n| vlie_hir_queries::declaring_body(db, n).map(|(func, _)| func) != declaring);
+        let leaves_body = next.is_none_or(|n| {
+            vlie_hir_queries::declaring_body(db, n).map(|(func, _)| func) != declaring
+        });
         if leaves_body
             && let Some(func) = declaring
             && let Some((params, owner)) = crate::declared_bounds::function_type_params(db, func)
@@ -1383,10 +1405,11 @@ pub fn body_scope_name<'db>(
         && file.language(db).is_kotlin()
     {
         let imports = vlie_name_resolution::file_import_map(db, file);
-        if let Some((range, class)) =
-            vlie_name_resolution::kotlin_supertype_argument_classifiers(db, &imports, func, body, name, at)
-                .into_iter()
-                .next()
+        if let Some((range, class)) = vlie_name_resolution::kotlin_supertype_argument_classifiers(
+            db, &imports, func, body, name, at,
+        )
+        .into_iter()
+        .next()
         {
             let local_inside = local
                 .and_then(|local| vlie_hir_queries::declaring_body(db, local))
@@ -1640,7 +1663,11 @@ fn anonymous_clause_supertypes<'db>(
     // the outer instance; read as written, the name could find another class.
     if info.qualified {
         let recorded = inferred
-            .then(|| vlie_inference_interface::provider::anonymous_supertype(db, func, anon_index))
+            .then(|| {
+                vlie_inference_interface::body_inference_hooks::anonymous_supertype(
+                    db, func, anon_index,
+                )
+            })
             .flatten()
             .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }));
         let complete = recorded.is_some_and(|ty| !info.diamond || is_settled_diamond(db, view, ty));
@@ -1681,7 +1708,11 @@ fn anonymous_clause_supertypes<'db>(
                 if info.diamond && args.is_empty() && own_type_param_count(db, view, *base) > 0 =>
             {
                 let recorded = inferred
-                    .then(|| vlie_inference_interface::provider::anonymous_supertype(db, func, anon_index))
+                    .then(|| {
+                        vlie_inference_interface::body_inference_hooks::anonymous_supertype(
+                            db, func, anon_index,
+                        )
+                    })
                     .flatten()
                     .filter(
                         |t| matches!(t.kind(db), TypeKind::Applied { base: b, .. } if b == base),
@@ -1763,7 +1794,7 @@ fn anonymous_clause_supertypes<'db>(
         && own_type_param_count(db, view, edge) > 0
     {
         let recorded = inferred
-            .then(|| vlie_inference_interface::provider::anonymous_supertype(db, func, anon_index))
+            .then(|| vlie_inference_interface::body_inference_hooks::anonymous_supertype(db, func, anon_index))
             .flatten()
             .filter(|t| matches!(t.kind(db), TypeKind::Applied { base, .. } if *base == edge));
         written.push((

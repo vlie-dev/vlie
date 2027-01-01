@@ -5,8 +5,8 @@
 //! anonymous class creations (`outer.new Inner() {}`) and classes nested
 //! inside them.
 //!
-//! `vlie-resolve` sits below `vlie-inference-bodies`, so a qualified anonymous creation
-//! has no written supertype edge in `vlie-resolve::resolved_superclass`
+//! `vlie-name-resolution` sits below `vlie-inference-bodies`, so a qualified anonymous creation
+//! has no written supertype edge in `vlie-name-resolution::resolved_superclass`
 //! (JLS 15.9.1). This module supplies the creating body's inferred supertype
 //! for direct supertype lookup, inherited nested-type lookup, and simple-name
 //! / callee resolution in bodies enclosed by a qualified creation.
@@ -17,8 +17,8 @@ use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_declaration_index::{ClassViewKey, type_decl_in};
-use vlie_item_tree::Visibility;
 use vlie_hir_queries::{BodyWithSourceMap, FunctionLoc, InnerClass, ScopeIdx};
+use vlie_item_tree::Visibility;
 use vlie_name_resolution::{FileImportMap, Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
@@ -56,7 +56,7 @@ pub fn depends_on_qualified_anonymous<'db>(db: &'db dyn Db, class: TypeId<'db>) 
 
 /// The declaring package of `tid`, reading the source file header for source,
 /// local, and anonymous declarations (since local `TypeId`s carry an empty
-/// package in their `FqName`), matching `vlie-resolve`'s hierarchy access rule.
+/// package in their `FqName`), matching `vlie-name-resolution`'s hierarchy access rule.
 fn declaring_package<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> SmolStr {
     let file = match tid.origin(db) {
         DeclOrigin::Source(file)
@@ -133,7 +133,9 @@ pub fn body_nested_candidates<'db>(
         if !visited.insert(sup) {
             continue;
         }
-        if vlie_hir_queries::is_local_or_anonymous(db, sup) && depends_on_qualified_anonymous(db, sup) {
+        if vlie_hir_queries::is_local_or_anonymous(db, sup)
+            && depends_on_qualified_anonymous(db, sup)
+        {
             if let Some(own) = vlie_hir_queries::local_or_anon_member_type(db, sup, name) {
                 // JLS 8.5: a declaration hides inherited declarations even if
                 // inaccessible.
@@ -207,7 +209,8 @@ pub fn resolve_name_in_body<'db>(
     ns: Namespace,
     facts: &dyn vlie_name_resolution::ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let base = vlie_name_resolution::resolve_name_in_body(db, fim, func, body, scope, name, ns, facts);
+    let base =
+        vlie_name_resolution::resolve_name_in_body(db, fim, func, body, scope, name, ns, facts);
     if !has_enclosing_qualified_anonymous(db, func) {
         return base;
     }
@@ -232,7 +235,8 @@ pub fn resolve_name_in_body_any<'db>(
     ns: Namespace,
     facts: &dyn vlie_name_resolution::ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let base = vlie_name_resolution::resolve_name_in_body_any(db, fim, func, body, scope, name, ns, facts);
+    let base =
+        vlie_name_resolution::resolve_name_in_body_any(db, fim, func, body, scope, name, ns, facts);
     if !has_enclosing_qualified_anonymous(db, func) {
         return base;
     }
@@ -251,7 +255,8 @@ pub fn resolve_callee_in_body<'db>(
     name: &str,
     facts: &dyn vlie_name_resolution::ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let base = vlie_name_resolution::resolve_callee_in_body(db, fim, func, body, scope, name, facts);
+    let base =
+        vlie_name_resolution::resolve_callee_in_body(db, fim, func, body, scope, name, facts);
     if !has_enclosing_qualified_anonymous(db, func) {
         return base;
     }
@@ -306,7 +311,9 @@ fn inherited_members_for_qualified<'db>(
         if !visited.insert(sup) {
             continue;
         }
-        if vlie_hir_queries::is_local_or_anonymous(db, sup) && depends_on_qualified_anonymous(db, sup) {
+        if vlie_hir_queries::is_local_or_anonymous(db, sup)
+            && depends_on_qualified_anonymous(db, sup)
+        {
             let mut shadows_value = false;
             if let Some(members) = vlie_hir_queries::local_or_anon_members(db, sup) {
                 for (i, m) in members.iter().enumerate() {
@@ -436,10 +443,14 @@ fn resolve_with_qualified_anonymous<'db>(
                             .member(db, *member_index)
                             .is_some_and(|m| match m.kind {
                                 vlie_declaration_types::MemberDeclKind::Method { .. }
-                                | vlie_declaration_types::MemberDeclKind::Constructor { .. } => want_methods,
+                                | vlie_declaration_types::MemberDeclKind::Constructor { .. } => {
+                                    want_methods
+                                }
                                 vlie_declaration_types::MemberDeclKind::Field { .. }
                                 | vlie_declaration_types::MemberDeclKind::Property { .. }
-                                | vlie_declaration_types::MemberDeclKind::EnumConstant => want_values,
+                                | vlie_declaration_types::MemberDeclKind::EnumConstant => {
+                                    want_values
+                                }
                             })
                     }
                 }

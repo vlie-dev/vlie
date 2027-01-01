@@ -15,7 +15,8 @@ use vlie_hir_queries::{
 use vlie_salsa::Db;
 
 use super::{
-    FlowFacts, InferenceFlow, NarrowTarget, NarrowingVec, PendingTryEdges, loops::PendingLoopEdges,
+    FlowFacts, InferenceFlow, NarrowTarget, NarrowingVec, PendingTryEdges,
+    loop_refinement_edges::PendingLoopEdges,
 };
 
 /// A flow point of the inference walk. Values are arena indices into the

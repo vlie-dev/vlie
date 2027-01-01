@@ -646,7 +646,10 @@ pub fn body_class_signature_type_name<'db>(
 
 /// A body class has its own receiver even when its creator is static. Read
 /// the member of this body before consulting the root item tree (JLS 8.1.3).
-pub fn body_is_static<'db>(ctx: &InferenceContext<'db>, func: vlie_hir_queries::FunctionLoc<'db>) -> bool {
+pub fn body_is_static<'db>(
+    ctx: &InferenceContext<'db>,
+    func: vlie_hir_queries::FunctionLoc<'db>,
+) -> bool {
     use vlie_item_tree::{MemberItem, Modifiers};
     if func.inner_step(ctx.db).is_some() {
         return vlie_hir_queries::is_static_inner_member(ctx.db, func)
@@ -730,7 +733,8 @@ pub fn body_scope_type_name_in<'db>(
         // A Kotlin class's scope also has the classes its companion object
         // declares, and not those a superclass's does.
         if !vlie_inference_context::utils::is_java(ctx)
-            && let Some(companion) = vlie_declaration_index::companion_type_id_in(ctx.db, ctx.view, class)
+            && let Some(companion) =
+                vlie_declaration_index::companion_type_id_in(ctx.db, ctx.view, class)
             && let Some(tid) = nested_type_in(ctx.db, ctx.view, companion, name)
         {
             return Some(BodyTypeName::Class(tid));
@@ -779,7 +783,9 @@ pub fn check_top_level_visible_at(
     };
     let from = ctx.func.file(ctx.db);
     let word = match visibility {
-        vlie_item_tree::Visibility::Private if !vlie_salsa::same_declaring_file(ctx.db, file, from) => {
+        vlie_item_tree::Visibility::Private
+            if !vlie_salsa::same_declaring_file(ctx.db, file, from) =>
+        {
             "private"
         }
         vlie_item_tree::Visibility::Internal
@@ -875,8 +881,10 @@ pub fn declared_instance_method<'db>(
     decl.members_by_name(ctx.db, &vlie_item_tree::Name::new(name))
         .iter()
         .find_map(|m| {
-            if !matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. })
-                || m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
+            if !matches!(
+                m.kind,
+                vlie_declaration_types::MemberDeclKind::Method { .. }
+            ) || m.modifiers.contains(vlie_item_tree::Modifiers::STATIC)
             {
                 return None;
             }
@@ -1015,7 +1023,9 @@ pub fn declaring_method_type_param_owner<'db>(ctx: &InferenceContext<'db>) -> Op
 /// A lambda body shares its enclosing function's `Body`/`FunctionLoc` (Kotlin
 /// lambdas are not their own `FunctionLoc`), so a call inside a lambda already
 /// resolves against this same enclosing scope with no extra walking needed.
-pub fn enclosing_context_params<'db>(ctx: &InferenceContext<'db>) -> Box<[vlie_item_tree::ParamItem]> {
+pub fn enclosing_context_params<'db>(
+    ctx: &InferenceContext<'db>,
+) -> Box<[vlie_item_tree::ParamItem]> {
     if ctx.func.inner_class(ctx.db).is_some() {
         return Box::new([]);
     }
@@ -1344,12 +1354,14 @@ pub fn first_superclass<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type
 /// `Outer.Inner` (JLS 8.1.3).
 pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
     let type_param_count =
-        u16::try_from(vlie_hir_queries::class_type_params(ctx.db, ctx.view, tid).len()).unwrap_or(u16::MAX);
+        u16::try_from(vlie_hir_queries::class_type_params(ctx.db, ctx.view, tid).len())
+            .unwrap_or(u16::MAX);
     // A Kotlin identity argument names the bare type parameter. A
     // platform occurrence here would introduce Java flexibility when an
     // explicitly written Kotlin type argument replaces it.
     let nullability = if !vlie_inference_context::utils::is_java(ctx)
-        && vlie_declaration_index::declaring_language(ctx.db, ctx.view, tid) == Some(vlie_core::Language::Kotlin)
+        && vlie_declaration_index::declaring_language(ctx.db, ctx.view, tid)
+            == Some(vlie_core::Language::Kotlin)
     {
         vlie_type_model::Nullability::NotNull
     } else {
@@ -1364,7 +1376,8 @@ pub fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -
             ))
         })
         .collect();
-    let outer = vlie_inference_context::context::enclosing_type_of(ctx.db, ctx.view, tid, None, Some(tid));
+    let outer =
+        vlie_inference_context::context::enclosing_type_of(ctx.db, ctx.view, tid, None, Some(tid));
     Type::new(
         ctx.db,
         TypeKind::Applied {
@@ -1546,15 +1559,20 @@ pub fn member_alias_class<'db>(
     kotlin_api: Option<vlie_core::KotlinVersion>,
 ) -> Option<TypeId<'db>> {
     if let Some(api) = kotlin_api
-        && let Some(alias) = vlie_declarations_kotlin::declared_type_alias(ctx.db, ctx.view, class, name)
+        && let Some(alias) =
+            vlie_declarations_kotlin::declared_type_alias(ctx.db, ctx.view, class, name)
         && !vlie_declarations_kotlin::type_alias_api_availability(ctx.db, ctx.fim().file, alias)
             .available_at(api, vlie_declaration_index::KotlinApiUseSite::Read)
     {
         return None;
     }
     let written = vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new(name));
-    let aliased =
-        vlie_declarations_kotlin::expand_enclosing_type_alias(ctx.db, ctx.fim().file, &[class], &written)?;
+    let aliased = vlie_declarations_kotlin::expand_enclosing_type_alias(
+        ctx.db,
+        ctx.fim().file,
+        &[class],
+        &written,
+    )?;
     vlie_name_resolution::resolve_type_ref_to_id(ctx.db, ctx.fim(), &aliased)
 }
 
@@ -1598,8 +1616,8 @@ pub fn member_visibility_and_name<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<(vlie_item_tree::Visibility, SmolStr)> {
-    use vlie_item_tree::MemberItem;
     use vlie_declaration_index::class_item_for_fqn;
+    use vlie_item_tree::MemberItem;
 
     let visibility_and_name = |member: &MemberItem| match member {
         MemberItem::Field(f) => Some((f.visibility, SmolStr::new(f.name.as_str()))),
@@ -1645,7 +1663,8 @@ pub fn note_smart_cast<'db>(
 ) {
     if narrowed != declared
         && !vlie_inference_context::utils::is_java(ctx)
-        && !vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(declared, narrowed)
+        && !vlie_type_relations::SubtypeChecker::new(ctx.db, ctx.view)
+            .is_subtype(declared, narrowed)
     {
         ctx.smart_casts.insert(expr);
         if ctx.record_lowering_facts {
@@ -1725,7 +1744,8 @@ pub fn qualified_nested_class<'db>(
             if vlie_inference_context::utils::is_java(ctx) {
                 return None;
             }
-            let alias = vlie_declarations_kotlin::declared_type_alias(ctx.db, ctx.view, owner, name)?;
+            let alias =
+                vlie_declarations_kotlin::declared_type_alias(ctx.db, ctx.view, owner, name)?;
             let aliased = vlie_declarations_kotlin::aliased_type(ctx.db, ctx.fim().file, alias)?;
             vlie_name_resolution::resolve_type_ref_to_id(ctx.db, ctx.fim(), &aliased)
         },
@@ -2040,9 +2060,11 @@ pub fn sealed_object_leaves<'db>(
             {
                 leaves.push(tid);
             }
-        } else if let Some(permitted) =
-            vlie_type_hierarchy::subtypes::kotlin_sealed_subtypes(ctx.db, ctx.func.file(ctx.db), tid)
-        {
+        } else if let Some(permitted) = vlie_type_hierarchy::subtypes::kotlin_sealed_subtypes(
+            ctx.db,
+            ctx.func.file(ctx.db),
+            tid,
+        ) {
             pending.extend(permitted.types);
         }
     }
@@ -2059,7 +2081,10 @@ pub fn stability_class_shape<'db>(
         return (item.kind.into(), item.modifiers);
     }
     if matches!(owner.origin(ctx.db), DeclOrigin::Anonymous { .. }) {
-        return (vlie_declaration_types::DeclKind::Object, vlie_item_tree::Modifiers::FINAL);
+        return (
+            vlie_declaration_types::DeclKind::Object,
+            vlie_item_tree::Modifiers::FINAL,
+        );
     }
     let decl = ctx.type_decl(owner);
     (decl.kind(ctx.db), decl.modifiers(ctx.db))
@@ -2134,7 +2159,7 @@ pub fn supertypes_fully_resolved<'db>(ctx: &InferenceContext<'db>, receiver_t: T
 ///
 /// A declared return type is resolved directly. The omitted return type of an
 /// expression body is inferred from its body tail via
-/// [`fn_inferred_return_type`](vlie_inference_interface::provider::fn_inferred_return_type), which the body
+/// [`fn_inferred_return_type`](vlie_inference_interface::body_inference_hooks::fn_inferred_return_type), which the body
 /// records as read; a function whose implicit type depends on itself has none
 /// (reported as K10001), and this returns `error` for the call. Any other
 /// function that writes no return type returns `Unit`.
@@ -2155,7 +2180,7 @@ pub fn top_level_fn_return_type<'db>(
     // member's does (`member_type_from_index`), not the caller's.
     let declaring = vlie_name_resolution::file_import_map(ctx.db, sf);
     match &f.return_type {
-        Some(tr) => InferTy::Resolved(vlie_inference_interface::provider::as_viewed(
+        Some(tr) => InferTy::Resolved(vlie_inference_interface::body_inference_hooks::as_viewed(
             ctx.db,
             ctx.view,
             sf,
@@ -2170,7 +2195,9 @@ pub fn top_level_fn_return_type<'db>(
             );
             match ctx.implicit_return_type(callee) {
                 Some(ty) => {
-                    InferTy::Resolved(vlie_inference_interface::provider::as_viewed(ctx.db, ctx.view, sf, ty))
+                    InferTy::Resolved(vlie_inference_interface::body_inference_hooks::as_viewed(
+                        ctx.db, ctx.view, sf, ty,
+                    ))
                 }
                 None => ctx.error_ty(),
             }

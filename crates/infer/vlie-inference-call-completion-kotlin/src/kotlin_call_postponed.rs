@@ -17,19 +17,21 @@ use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, InferVarId, Type, TypeKind};
 
+use vlie_inference_constraints::{Bound, BoundSource};
 use vlie_inference_context::context::{
     CallContractNarrowings, CallableRefMeta, DeferredAssignabilityKind, Expected, InferenceContext,
     Invocation, KotlinInvocationFact, PendingLocalSmartcast, SmartcastDemand, UnstableSmartcast,
     UnstableTypeTest,
 };
-use vlie_inference_context::drive::{PostStep, Step, push_post, sched_child_with_expected};
-use vlie_inference_refinements::{FlowNodeId, RefinementCheckpoint};
+use vlie_inference_context::expression_walk::{
+    PostStep, Step, push_post, sched_child_with_expected,
+};
 use vlie_inference_context::state::Candidate;
 use vlie_inference_context::state::NestedCall;
 use vlie_inference_context::utils::type_contains_any_postponed;
-use vlie_inference_refinement_kotlin::call::register_kotlin_lambda_args;
-use vlie_inference_receiver_lookup::call::is_callback_argument;
-use vlie_inference_constraints::{Bound, BoundSource};
+use vlie_inference_receiver_lookup::call_site::is_callback_argument;
+use vlie_inference_refinement_kotlin::receiver_call_candidates::register_kotlin_lambda_args;
+use vlie_inference_refinements::{FlowNodeId, RefinementCheckpoint};
 
 use crate::kotlin_call_callee::{CallSite, callee};
 
@@ -44,7 +46,7 @@ impl PostponedAtoms {
             args.iter()
                 .enumerate()
                 .filter_map(|(i, &arg)| {
-                    (vlie_inference_receiver_lookup::call::is_callback_argument(ctx, arg)
+                    (vlie_inference_receiver_lookup::call_site::is_callback_argument(ctx, arg)
                         && ctx.in_progress.expr_tys.get(arg).is_none())
                     .then_some(i)
                 })
@@ -105,11 +107,14 @@ fn inputs_ready<'db>(
     target: &Expected<'db>,
 ) -> bool {
     let input_known = |ty: Type<'db>| {
-        !ty.has_error(ctx.db) && !vlie_inference_context::utils::type_contains_any_postponed(ctx, ty)
+        !ty.has_error(ctx.db)
+            && !vlie_inference_context::utils::type_contains_any_postponed(ctx, ty)
     };
     if matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. }) {
         let Some((receiver, params)) =
-            vlie_inference_references_kotlin::callable_ref_mod::expected_callable_inputs(ctx, target)
+            vlie_inference_references_kotlin::callable_ref_mod::expected_callable_inputs(
+                ctx, target,
+            )
         else {
             return matches!(target, Expected::Nothing);
         };
@@ -122,10 +127,14 @@ fn inputs_ready<'db>(
             TypeKind::Function {
                 receiver, params, ..
             } => (*receiver, params.to_vec()),
-            _ => match vlie_inference_overload_applicability::functional::function_type(*ty, ctx) {
-                Some(sam) => (sam.receiver, sam.params),
-                None => return false,
-            },
+            _ => {
+                match vlie_inference_overload_applicability::functional_descriptors::function_type(
+                    *ty, ctx,
+                ) {
+                    Some(sam) => (sam.receiver, sam.params),
+                    None => return false,
+                }
+            }
         },
         _ => return false,
     };
@@ -154,7 +163,8 @@ pub struct Targets<'db> {
     /// Body variables fixed by attribution of the corresponding callback.
     pub input_fixations: Vec<(ExprId<'db>, InferVarId, Type<'db>)>,
     /// Callback inputs whose lookup representative is known but whose final type remains open.
-    pub input_views: Vec<vlie_inference_receiver_lookup::func::CallbackInputView<'db>>,
+    pub input_views:
+        Vec<vlie_inference_receiver_lookup::callback_signatures::CallbackInputView<'db>>,
     /// Atoms whose bodies have yet to be attributed.
     pub postponed: PostponedAtoms,
     /// A unique generic candidate can propagate its pending atoms to an enclosing call.
@@ -309,10 +319,12 @@ pub fn joint_argument<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .map(|(leaf, nullable_target)| {
                 let value = match ctx.nested_calls.get(&leaf) {
                     Some(call) => LambdaResult::Call(Box::new(call.clone())),
-                    None => LambdaResult::Type(vlie_inference_receiver_lookup::overload::arg_type(
-                        ctx,
-                        &ctx.expr_ty(leaf),
-                    )),
+                    None => LambdaResult::Type(
+                        vlie_inference_receiver_lookup::overload_inputs::arg_type(
+                            ctx,
+                            &ctx.expr_ty(leaf),
+                        ),
+                    ),
                 };
                 BranchResult {
                     value,
@@ -323,7 +335,7 @@ pub fn joint_argument<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return Some(JoinedKind::Branches(branches));
     }
     let values = ctx.kotlin_joined_lambda_results.get(&arg)?;
-    vlie_inference_references_kotlin::call::callback_return_type(ctx, formal)?;
+    vlie_inference_references_kotlin::qualified_call_candidates::callback_return_type(ctx, formal)?;
     let results = values
         .iter()
         .map(|value| match value {
@@ -336,10 +348,12 @@ pub fn joint_argument<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         .map(|(leaf, nullable_target)| {
                             let val = match ctx.nested_calls.get(&leaf) {
                                 Some(call) => LambdaResult::Call(Box::new(call.clone())),
-                                None => LambdaResult::Type(vlie_inference_receiver_lookup::overload::arg_type(
-                                    ctx,
-                                    &ctx.expr_ty(leaf),
-                                )),
+                                None => LambdaResult::Type(
+                                    vlie_inference_receiver_lookup::overload_inputs::arg_type(
+                                        ctx,
+                                        &ctx.expr_ty(leaf),
+                                    ),
+                                ),
                             };
                             BranchResult {
                                 value: val,
@@ -349,7 +363,7 @@ pub fn joint_argument<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         .collect();
                     LambdaResult::Branches(branches)
                 } else {
-                    LambdaResult::Type(vlie_inference_receiver_lookup::overload::arg_type(
+                    LambdaResult::Type(vlie_inference_receiver_lookup::overload_inputs::arg_type(
                         ctx,
                         &ctx.expr_ty(*value),
                     ))
@@ -426,7 +440,7 @@ pub fn is_incomplete_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 pub fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
-    solution: &vlie_inference_overload_applicability::solve::Solution<'db>,
+    solution: &vlie_inference_overload_applicability::call_constraints::Solution<'db>,
 ) {
     if solution.nested.is_empty() {
         return;
@@ -442,12 +456,16 @@ pub fn record_nested<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .iter()
             .map(|ty| ty.unwrap_or_else(|| Type::new_error(ctx.db)))
             .collect();
-        let raw_ret =
-            vlie_inference_context::utils::substitute_type_params(ctx, call.owner, call.ret, &types);
-        let ret = vlie_inference_constraints_kotlin::approximate_exit_captures(ctx.db, ctx.view, raw_ret);
+        let raw_ret = vlie_inference_context::utils::substitute_type_params(
+            ctx, call.owner, call.ret, &types,
+        );
+        let ret =
+            vlie_inference_constraints_kotlin::approximate_exit_captures(ctx.db, ctx.view, raw_ret);
         let stored_types: Vec<_> = types
             .iter()
-            .map(|&t| vlie_inference_constraints_kotlin::approximate_exit_captures(ctx.db, ctx.view, t))
+            .map(|&t| {
+                vlie_inference_constraints_kotlin::approximate_exit_captures(ctx.db, ctx.view, t)
+            })
             .collect();
         ctx.in_progress
             .method_type_args
@@ -483,7 +501,8 @@ pub fn refresh_branch_expr<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     };
     let mut ty: Option<Type<'db>> = None;
     for (leaf, nullable_lhs) in leaves {
-        let leaf_ty = vlie_inference_receiver_lookup::overload::arg_type(ctx, &ctx.expr_ty(leaf));
+        let leaf_ty =
+            vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &ctx.expr_ty(leaf));
         if leaf_ty.has_error(ctx.db) {
             continue;
         }
@@ -517,7 +536,9 @@ fn refresh_lambda_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let Some(result) = values
         .iter()
         .map(|value| match value {
-            Some(expr) => vlie_inference_receiver_lookup::overload::arg_type(ctx, &ctx.expr_ty(*expr)),
+            Some(expr) => {
+                vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &ctx.expr_ty(*expr))
+            }
             None => ctx.unit_type(),
         })
         .reduce(|a, b| {
@@ -568,13 +589,17 @@ fn refresh_lambda_result<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             ty.nullability(ctx.db),
         ),
         TypeKind::Applied { .. } => {
-            match vlie_inference_receiver_lookup::func::extract_sam_signature(ty, ctx) {
-                Some((_, ret)) => vlie_inference_functional::func::refine_sam_return_type_arg(
-                    ctx,
-                    ty,
-                    ret,
-                    &InferTy::Resolved(result),
-                ),
+            match vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature(
+                ty, ctx,
+            ) {
+                Some((_, ret)) => {
+                    vlie_inference_functional::reference_targets::refine_sam_return_type_arg(
+                        ctx,
+                        ty,
+                        ret,
+                        &InferTy::Resolved(result),
+                    )
+                }
                 None => ty,
             }
         }
@@ -644,7 +669,12 @@ pub fn post_call_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return;
     };
     if let Some(receiver) = receiver {
-        vlie_inference_receiver_lookup::receiver_scope::select_super(ctx, receiver, method_name, Some(args.len()));
+        vlie_inference_receiver_lookup::receiver_scope::select_super(
+            ctx,
+            receiver,
+            method_name,
+            Some(args.len()),
+        );
     }
     if !args.is_empty() {
         let facts = ctx.refinements.freeze_point();
@@ -678,7 +708,12 @@ pub fn post_call_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
     }
     if !pending {
-        vlie_inference_functional::implicit_it::record_open_call(ctx, expr_id, std::iter::empty(), 0);
+        vlie_inference_functional::implicit_parameter_context::record_open_call(
+            ctx,
+            expr_id,
+            std::iter::empty(),
+            0,
+        );
     }
 }
 
@@ -705,22 +740,28 @@ fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     method_name: &str,
     args: &[ExprId<'db>],
 ) {
-    if vlie_inference_receiver_lookup::call::is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
+    if vlie_inference_receiver_lookup::call_site::is_synthetic_iterator_call(
+        ctx,
+        expr_id,
+        method_name,
+        args,
+    ) {
         crate::unstable_smartcast::settle_iterable(ctx, receiver);
         return;
     }
     crate::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
         let arg_tys: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         crate::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
-            let call = vlie_inference_functional::call::ReceiverCall {
+            let call = vlie_inference_functional::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args,
                 arg_tys,
                 type_args: &[],
-                pass: vlie_inference_type_attribution::call::Pass::Final,
+                pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
             };
-            crate::extension::takes_receiver::<Walk>(ctx, &call, declared).then_some(())
+            crate::extension_applicability::takes_receiver::<Walk>(ctx, &call, declared)
+                .then_some(())
         })
         .is_some()
     });
@@ -788,8 +829,9 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if nested.contains(&i) {
                 return matches!(agreed[i], Expected::Unknown);
             }
-            vlie_inference_receiver_lookup::func::takes_inputs_from_target(ctx, args[i])
-                && ctx.in_progress.expr_tys.get(args[i]).is_none()
+            vlie_inference_receiver_lookup::callback_signatures::takes_inputs_from_target(
+                ctx, args[i],
+            ) && ctx.in_progress.expr_tys.get(args[i]).is_none()
                 && !inputs_ready(ctx, args[i], &agreed[i])
         })
         .collect();
@@ -810,7 +852,9 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     {
         let plain = known.iter().copied().flatten();
         let callbacks = args.len() - plain.clone().count();
-        vlie_inference_functional::implicit_it::record_open_call(ctx, expr_id, plain, callbacks);
+        vlie_inference_functional::implicit_parameter_context::record_open_call(
+            ctx, expr_id, plain, callbacks,
+        );
     }
     let ready_nested = nested
         .iter()
@@ -866,8 +910,10 @@ pub fn complete_kotlin_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     {
         agreed[i] = if matches!(agreed[i], Expected::CallbackInputs(_))
             && let Some((receiver, params, suspend)) =
-                vlie_inference_receiver_lookup::func::callback_input_shape(ctx, &view.target)
-        {
+                vlie_inference_receiver_lookup::callback_signatures::callback_input_shape(
+                    ctx,
+                    &view.target,
+                ) {
             Expected::CallbackInputs(Arc::new(vlie_inference_context::context::CallbackInputs {
                 receiver,
                 params: params.into_boxed_slice(),
@@ -1820,11 +1866,12 @@ impl<'db> KotlinCandidatePostponedOps<'db>
     ) -> crate::kotlin_call_postponed::Targets<'db> {
         if !args
             .iter()
-            .any(|&arg| vlie_inference_receiver_lookup::call::is_callback_argument(ctx, arg))
+            .any(|&arg| vlie_inference_receiver_lookup::call_site::is_callback_argument(ctx, arg))
         {
-            let instantiated = crate::func::candidate_target_instantiation::<Walk>(
-                ctx, call, signature, args, known,
-            );
+            let instantiated =
+                crate::invocation_and_lambda_attribution::candidate_target_instantiation::<Walk>(
+                    ctx, call, signature, args, known,
+                );
             return crate::kotlin_call_postponed::Targets {
                 types: instantiated.types,
                 input_fixations: instantiated.input_fixations,
@@ -1834,13 +1881,9 @@ impl<'db> KotlinCandidatePostponedOps<'db>
             };
         }
         let candidate = Self::new(ctx, signature.clone(), Some(call), args, args.len(), &[]);
-        let instantiated = crate::func::candidate_target_instantiation::<Walk>(
-            ctx,
-            call,
-            &candidate.signature,
-            args,
-            known,
-        );
+        let instantiated = crate::invocation_and_lambda_attribution::candidate_target_instantiation::<
+            Walk,
+        >(ctx, call, &candidate.signature, args, known);
         crate::kotlin_call_postponed::Targets {
             types: instantiated.types,
             input_fixations: instantiated.input_fixations,

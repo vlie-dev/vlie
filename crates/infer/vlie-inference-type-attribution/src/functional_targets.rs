@@ -13,24 +13,24 @@ use vlie_inference_context::context::{
 };
 
 use vlie_inference_context::state::{Candidate, CandidateResult};
-use vlie_inference_receiver_lookup::call::type_arg_inner;
-use vlie_inference_receiver_lookup::candidate::expression_body_result;
+use vlie_inference_receiver_lookup::call_site::type_arg_inner;
+use vlie_inference_receiver_lookup::candidate_signatures::expression_body_result;
 
 /// The codes a lambda body that misses its target's result is reported under.
-use vlie_inference_receiver_lookup::func::CallbackInputAlias;
-use vlie_inference_receiver_lookup::func::CallbackInputView;
-use vlie_inference_receiver_lookup::func::CandidateOverrideInfo;
-use vlie_inference_receiver_lookup::func::anonymous_context_params;
-use vlie_inference_receiver_lookup::func::bytecode_member_result;
-use vlie_inference_receiver_lookup::func::collect_reachable_return_values;
-use vlie_inference_receiver_lookup::func::constructor_ref_result;
-use vlie_inference_receiver_lookup::func::expand_vararg_params;
-use vlie_inference_receiver_lookup::func::extract_sam_signature;
-use vlie_inference_receiver_lookup::func::is_function_n;
-use vlie_inference_receiver_lookup::func::is_own_type_param;
-use vlie_inference_receiver_lookup::func::return_frame;
-use vlie_inference_receiver_lookup::func::uses_contextual_function_result;
-use vlie_inference_receiver_lookup::func::vararg_slot_takes_element;
+use vlie_inference_receiver_lookup::callback_signatures::CallbackInputAlias;
+use vlie_inference_receiver_lookup::callback_signatures::CallbackInputView;
+use vlie_inference_receiver_lookup::callback_signatures::CandidateOverrideInfo;
+use vlie_inference_receiver_lookup::callback_signatures::anonymous_context_params;
+use vlie_inference_receiver_lookup::callback_signatures::bytecode_member_result;
+use vlie_inference_receiver_lookup::callback_signatures::collect_reachable_return_values;
+use vlie_inference_receiver_lookup::callback_signatures::constructor_ref_result;
+use vlie_inference_receiver_lookup::callback_signatures::expand_vararg_params;
+use vlie_inference_receiver_lookup::callback_signatures::extract_sam_signature;
+use vlie_inference_receiver_lookup::callback_signatures::is_function_n;
+use vlie_inference_receiver_lookup::callback_signatures::is_own_type_param;
+use vlie_inference_receiver_lookup::callback_signatures::return_frame;
+use vlie_inference_receiver_lookup::callback_signatures::uses_contextual_function_result;
+use vlie_inference_receiver_lookup::callback_signatures::vararg_slot_takes_element;
 
 pub use vlie_inference_context::state::ExactMethod;
 
@@ -168,8 +168,10 @@ pub fn kotlin_sam_target<'db>(
         return None;
     }
     let (params, ret) = extract_sam_signature(expected, ctx)?;
-    let implicit_it =
-        params.len() == 1 && vlie_inference_receiver_lookup::implicit_it::takes_implicit_param(ctx, lambda);
+    let implicit_it = params.len() == 1
+        && vlie_inference_receiver_lookup::implicit_parameter_types::takes_implicit_param(
+            ctx, lambda,
+        );
     (params.len() == arity || implicit_it).then_some((expected, ret))
 }
 
@@ -208,7 +210,7 @@ pub fn lambda_block_divergent_type<'db>(
     ctx: &InferenceContext<'db>,
     body: ExprId<'db>,
 ) -> Option<InferTy<'db>> {
-    vlie_inference_receiver_lookup::overload::block_cannot_complete_normally(ctx, body)
+    vlie_inference_receiver_lookup::overload_inputs::block_cannot_complete_normally(ctx, body)
         .then(|| InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)))
 }
 
@@ -248,12 +250,14 @@ pub fn literal_meets_function_type<'db>(
         } => (receiver.is_some(), params.len()),
         _ => {
             let (receiver, params, _, _) =
-                vlie_inference_context::provider::sam_function_shape(param, ctx)?;
+                vlie_inference_context::walk_query_hooks::sam_function_shape(param, ctx)?;
             (receiver.is_some(), params.len())
         }
     };
-    let implicit_param =
-        taken == 1 && vlie_inference_receiver_lookup::implicit_it::takes_implicit_param(ctx, literal);
+    let implicit_param = taken == 1
+        && vlie_inference_receiver_lookup::implicit_parameter_types::takes_implicit_param(
+            ctx, literal,
+        );
     let is_anonymous_fun = matches!(
         ctx.bwsm.body.exprs[literal],
         Expr::Lambda {
@@ -302,8 +306,8 @@ pub fn member_signature_direct<'db>(
     };
 
     if let DeclOrigin::Source(file_id) = tid.origin(ctx.db) {
-        use vlie_item_tree::{MemberItem, Modifiers};
         use vlie_declaration_index::class_item_for_fqn;
+        use vlie_item_tree::{MemberItem, Modifiers};
         let sf = ctx.db.lookup_file(file_id)?;
         let tree = ctx.declarations(sf);
         let owner_fqn = tid.fqn(ctx.db);
@@ -328,7 +332,7 @@ pub fn member_signature_direct<'db>(
                     .params
                     .iter()
                     .map(|p| {
-                        vlie_inference_receiver_lookup::property::omitted_member_type(
+                        vlie_inference_receiver_lookup::property_declarations::omitted_member_type(
                             ctx,
                             tid,
                             idx as u32,
@@ -576,7 +580,7 @@ pub fn sam_constructor_parameter<'db>(
         _ => vlie_inference_context::utils::substitute_type_params(ctx, class, declared, written),
     };
     let (receiver, params, ret, suspend) =
-        vlie_inference_context::provider::sam_function_shape(target, ctx)?;
+        vlie_inference_context::walk_query_hooks::sam_function_shape(target, ctx)?;
     Some(Type::new(
         ctx.db,
         TypeKind::Function {
@@ -726,9 +730,9 @@ pub fn standalone_result<'db>(ctx: &InferenceContext<'db>, ty: InferTy<'db>) -> 
         InferTy::IntLiteral
         | InferTy::LongLiteral
         | InferTy::FloatLiteral
-        | InferTy::DoubleLiteral => {
-            InferTy::Resolved(vlie_inference_receiver_lookup::overload::arg_type(ctx, &ty))
-        }
+        | InferTy::DoubleLiteral => InferTy::Resolved(
+            vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &ty),
+        ),
         other => other,
     }
 }

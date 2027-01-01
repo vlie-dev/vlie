@@ -7,7 +7,7 @@
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::sync::Arc;
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_type_model::InferTy;
@@ -16,7 +16,7 @@ use crate::new_overload::{Call, member_name};
 use crate::{ChangedArgument, ChangedCall, ChangedSignatures};
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_functional::receivers::class_with_members_of;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
 
 /// Those of `calls`, calls of the body that `ctx` has walked, that another
 /// method would take from the one that `changes` gives them, or make
@@ -117,8 +117,9 @@ fn arguments_after<'db>(
         .map(|argument| match *argument {
             ChangedArgument::Written(position) => call.args.get(position).copied(),
             ChangedArgument::Added(ty) => {
-                let ty =
-                    vlie_type_views::platform_reading::canonicalize_type_in_view(ctx.db, ctx.view, ty);
+                let ty = vlie_type_views::platform_reading::canonicalize_type_in_view(
+                    ctx.db, ctx.view, ty,
+                );
                 let expr = Arc::make_mut(&mut ctx.bwsm).body.exprs.alloc(Expr::Missing);
                 ctx.in_progress.record_expr(expr, InferTy::Resolved(ty));
                 Some(expr)

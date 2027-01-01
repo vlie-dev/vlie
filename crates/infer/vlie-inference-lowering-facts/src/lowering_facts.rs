@@ -9,9 +9,9 @@ use vlie_hir_queries::{DefKind, Expr, ExprId, SparseMap};
 use vlie_inference_context::context::{ground, member_def_id, substitute_owner_type_params};
 use vlie_inference_context::utils::substitute_solved_infer_vars;
 use vlie_salsa::Db;
+use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 use vlie_type_relations::functional::{FunctionalShape, SamRule, functional_shape};
 use vlie_type_relations::subtype_checker::{SamDescriptorAdaptation, SubtypeChecker};
-use vlie_type_model::{Nullability, PrimitiveType, Type, TypeKind};
 
 pub use vlie_inference_context::state::{
     BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
@@ -75,7 +75,9 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
         // approximation as the attributed callback type. Java retains
         // captures that belong to source expressions.
         let ty = if is_java {
-            vlie_inference_functional::resolve::project_invocation_captures(db, view, ty)
+            vlie_inference_functional::body_scope_type_lookup::project_invocation_captures(
+                db, view, ty,
+            )
         } else if ty.has_transient_capture(db) {
             vlie_inference_constraints_kotlin::approximate_exit_captures(db, view, ty)
         } else {

@@ -6,23 +6,23 @@
 #[cfg(test)]
 use vlie_test_support as _;
 
-/// Applicability of callable receivers and receiver arguments.
-pub mod receiver_applicability;
-/// Module `candidate`.
-pub mod candidate;
-/// Module `delegate`.
-pub mod delegate;
-/// Module `extension_property`.
-pub mod extension_property;
+/// Call constraints.
+pub mod call_constraints;
 /// Callable-reference arities, exact signatures and target matching.
 pub mod callable_reference_signatures;
-/// Module `functional`.
-pub mod functional;
-/// Module `overload`.
-pub mod overload;
-/// Module `receivers`.
-pub mod receivers;
+/// Candidate constraints.
+pub mod candidate_constraints;
+/// Delegate receiver solving.
+pub mod delegate_receiver_solving;
+/// Functional descriptors.
+pub mod functional_descriptors;
 /// Member value-type lookup.
 pub mod member_type_lookup;
-/// Module `solve`.
-pub mod solve;
+/// Overload selection.
+pub mod overload_selection;
+/// Applicability of callable receivers and receiver arguments.
+pub mod receiver_applicability;
+/// Receiver reachability.
+pub mod receiver_reachability;
+/// Source extension property.
+pub mod source_extension_property;

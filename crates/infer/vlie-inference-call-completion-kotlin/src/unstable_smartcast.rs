@@ -33,7 +33,7 @@ use vlie_type_relations::SubtypeChecker;
 
 use crate::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_receiver_lookup::overload::arg_type;
+use vlie_inference_receiver_lookup::overload_inputs::arg_type;
 
 /// Whether no smart cast of the body waits for its use.
 pub fn is_settled(ctx: &InferenceContext<'_>) -> bool {
@@ -557,7 +557,8 @@ pub fn carry_to<'db>(
     values: impl IntoIterator<Item = ExprId<'db>>,
     without_null: bool,
 ) {
-    if vlie_inference_context::utils::is_java(ctx) || ctx.in_progress.unstable_type_tests.is_empty() {
+    if vlie_inference_context::utils::is_java(ctx) || ctx.in_progress.unstable_type_tests.is_empty()
+    {
         return;
     }
     // A body typed again keeps what its last typing says.
@@ -582,7 +583,7 @@ pub fn carry_to<'db>(
             None => ctx.expr_ty(value),
         };
         if non_null {
-            ty = vlie_inference_receiver_lookup::flow::strip_nullable_infer(ctx, ty);
+            ty = vlie_inference_receiver_lookup::operand_types::strip_nullable_infer(ctx, ty);
         }
         narrowed.push(ty);
     }
@@ -642,7 +643,8 @@ fn joined_declared_type<'db>(ctx: &InferenceContext<'db>, value: ExprId<'db>) ->
     for result in results(ctx, value) {
         let ty =
             local_declared_type(ctx, result).unwrap_or_else(|| arg_type(ctx, &ctx.expr_ty(result)));
-        if vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty).is_nothing(ctx.db)
+        if vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, ty)
+            .is_nothing(ctx.db)
         {
             has_null |= !ty.is_nothing(ctx.db);
             continue;
@@ -762,18 +764,21 @@ fn takes_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     args: &[ExprId<'db>],
     types: &[InferTy<'db>],
 ) -> bool {
-    let witnesses = vlie_inference_invocation_java::overload::explicit_type_args_at(ctx, call);
-    let Some(mut candidate) = vlie_inference_refinement_kotlin::kotlin_call::with_explicit_type_args(
-        ctx,
-        vec![candidate.clone()],
-        call,
-        &witnesses,
-    )
-    .into_iter()
-    .next() else {
+    let witnesses =
+        vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, call);
+    let Some(mut candidate) =
+        vlie_inference_refinement_kotlin::kotlin_candidate_members::with_explicit_type_args(
+            ctx,
+            vec![candidate.clone()],
+            call,
+            &witnesses,
+        )
+        .into_iter()
+        .next()
+    else {
         return false;
     };
-    let last_argument = vlie_inference_receiver_lookup::call::last_argument_of(ctx, call);
+    let last_argument = vlie_inference_receiver_lookup::call_site::last_argument_of(ctx, call);
     if candidate.kotlin_mapping.is_none()
         && !vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::map_arguments(
             ctx,
@@ -787,7 +792,9 @@ fn takes_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     let mut types: Vec<_> = types.iter().map(|ty| arg_type(ctx, ty)).collect();
     if let Some((formal, actual)) =
-        vlie_inference_candidate_mapping_kotlin::call::extension_constraint(ctx, &candidate, call)
+        vlie_inference_candidate_mapping_kotlin::candidate_preparation::extension_constraint(
+            ctx, &candidate, call,
+        )
     {
         candidate.params.push(formal);
         types.push(actual);

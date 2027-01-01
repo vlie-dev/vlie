@@ -13,15 +13,17 @@
 
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::{Expr, ExprId, Stmt};
-use vlie_inference_overload_applicability::candidate::CandidateOps as _;
+use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_type_model::{CaptureSite, InferTy, Type, TypeArg, TypeKind};
 
-use vlie_inference_context::context::{InferenceContext, substitute_owner_type_params, type_args_as_types};
+use vlie_inference_context::context::{
+    InferenceContext, substitute_owner_type_params, type_args_as_types,
+};
 
 use vlie_inference_context::state::Candidate;
-use vlie_inference_functional::receivers::class_with_members_of;
+use vlie_inference_receiver_lookup::receiver_scope::class_with_members_of;
 
 /// The subjects of the `when`s of the body whose value has a captured type.
 /// A subject that a `when` declares has the type of its initializer.
@@ -179,9 +181,12 @@ fn read_member<'db>(
         .get(&access)
         .copied();
     if let Some(property) = Candidate::extension_property(ctx, &name, dispatch) {
-        let receiver = value
-            .or_else(|| crate::extension_property::implicit_receiver_of(ctx, access, &name))?;
-        return crate::delegate::captured_extension_result(ctx, &property, receiver);
+        let receiver = value.or_else(|| {
+            crate::extension_property_lookup::implicit_receiver_of(ctx, access, &name)
+        })?;
+        return crate::delegate_extension_probe::captured_extension_result(
+            ctx, &property, receiver,
+        );
     }
     declared_result(ctx, receiver.or(dispatch).or(value)?, owner, index)
 }
@@ -259,7 +264,9 @@ fn declared_result<'db>(
     index: u32,
 ) -> Option<Type<'db>> {
     let class = class_with_members_of(ctx, bare_receiver(ctx, receiver), owner)?;
-    match vlie_inference_overload_applicability::member_type_lookup::member_type_from_index(ctx, owner, index) {
+    match vlie_inference_overload_applicability::member_type_lookup::member_type_from_index(
+        ctx, owner, index,
+    ) {
         InferTy::Resolved(declared) => substitute_captured(ctx, class, owner, declared),
         _ => None,
     }
