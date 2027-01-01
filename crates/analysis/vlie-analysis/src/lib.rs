@@ -29,7 +29,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Schema identity survives file renumbering and preserves the call and column order. | pure data structure or algorithm | REQ-8538 | `tests/crates/vlie-analysis-tests/tests/incremental_property/render.rs::schema_identity_uses_file_path_call_and_ordered_columns` |
-//! | A relocated JVM accessor or backing field resolves to the same property slot. | bytecode decoding | — | `crates/analysis/vlie-analysis-symbols/src/symbol.rs::property_of_resolves_relocated_property_accessors_and_field` |
+//! | A relocated JVM accessor or backing field resolves to the same property slot. | bytecode decoding | — | `tests/crates/vlie-analysis-tests/tests/it/symbol_spelling.rs::property_of_resolves_relocated_property_accessors_and_field` |
 //! | A named argument takes one indexed lookup per label. | property over generated input | REQ-9929 | `crates/analysis/vlie-analysis-symbols/src/argument_labels.rs::named_arguments_probe_each_label_once` |
 //! | A completed type shared across expressions is traversed once per file. | pure data structure or algorithm | — | `crates/analysis/vlie-analysis-compilation/src/class_files.rs::completed_classes_expand_shared_expression_types_once_per_file` |
 //! | Live findings supersede captured answers in the same module and processor scope. | configuration, project-model or command-line parsing | REQ-6938 | `crates/analysis/vlie-analysis-compilation/src/compilation.rs::captured_answers_respect_module_and_processor_scope` |
