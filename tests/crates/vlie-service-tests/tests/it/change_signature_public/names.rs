@@ -10,12 +10,12 @@ use smol_str::SmolStr;
 use vlie_core::{FileId, JavaVersion, Language, TargetVersions};
 use vlie_salsa::{ClasspathInput, LanguageVersions, SourceFile, TestDb};
 
-use super::super::change_signature_with_answers;
+use vlie_ide_change_signature::refactor_signature::change_signature_with_answers;
 use super::{assert_changes, assert_refuses};
-use crate::formatting::FormatOptions;
-use crate::navigation::symbol_at;
-use crate::symbol::SymbolId;
-use crate::transaction::{TransactionError, apply};
+use vlie_formatter::FormatOptions;
+use vlie_ide_core::navigation::symbol_at;
+use vlie_ide_core::symbol::SymbolId;
+use vlie_ide_edit::transaction::{TransactionError, apply};
 
 /// Gives `f()` of the first of `files`, each with its Java release, the name
 /// `yield` and the other `answers`.

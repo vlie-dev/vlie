@@ -16,8 +16,7 @@ use vlie_ide_core::{
 };
 use vlie_ide_edit::{formatting, member_stub, transaction};
 
-/// Internal fixes bridge exposing `fix_api` plus test-only `compute_fix`,
-/// `compute_fix_with_options`, and `FixRegistry` over `ChangeSignature`.
+/// Internal fixes bridge exposing `fix_api` and the test-only compute wrapper.
 pub(crate) mod fixes {
     pub use vlie_ide_edit::fix_api::*;
 
@@ -33,64 +32,6 @@ pub(crate) mod fixes {
     ) -> Result<crate::transaction::RefactoringTransaction, crate::transaction::TransactionError>
     {
         compute_refactoring_with_options(PROVIDERS, db, file, data, options, &[])
-    }
-
-    #[cfg(test)]
-    pub(crate) fn compute_fix_with_options(
-        db: &vlie_salsa::VlieDatabase,
-        file: vlie_salsa::SourceFile,
-        data: &FixData,
-        options: &crate::formatting::FormatOptions,
-        refactor_options: &[(String, String)],
-    ) -> Result<crate::transaction::RefactoringTransaction, crate::transaction::TransactionError>
-    {
-        compute_refactoring_with_options(PROVIDERS, db, file, data, options, refactor_options)
-    }
-
-    #[cfg(test)]
-    #[derive(Copy, Clone)]
-    pub(crate) struct FixRegistry(&'static [&'static dyn FixProvider]);
-
-    #[cfg(test)]
-    impl Default for FixRegistry {
-        fn default() -> Self {
-            Self(PROVIDERS)
-        }
-    }
-
-    #[cfg(test)]
-    impl FixRegistry {
-        pub(crate) fn options(
-            self,
-            db: &vlie_salsa::VlieDatabase,
-            file: vlie_salsa::SourceFile,
-            data: &FixData,
-        ) -> Vec<RefactoringOption> {
-            let level = LanguageLevel::of_file(db, file);
-            self.0
-                .iter()
-                .copied()
-                .filter(|p| supports(*p, file.language(db), level))
-                .find_map(|p| {
-                    let opts = p.options(db, file, data);
-                    (!opts.is_empty()).then_some(opts)
-                })
-                .unwrap_or_default()
-        }
-
-        pub(crate) fn requires_input_prompt(
-            self,
-            db: &vlie_salsa::VlieDatabase,
-            file: vlie_salsa::SourceFile,
-            data: &FixData,
-        ) -> bool {
-            let level = LanguageLevel::of_file(db, file);
-            self.0
-                .iter()
-                .copied()
-                .filter(|p| supports(*p, file.language(db), level))
-                .any(|p| p.requires_input_prompt(data))
-        }
     }
 }
 use vlie_ide_rename::rename;

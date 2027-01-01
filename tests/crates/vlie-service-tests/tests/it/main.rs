@@ -52,3 +52,4 @@ mod completion_types;
 mod completion_unclosed;
 mod parameter_docs;
 mod parameter_edits;
+mod change_signature_public;
