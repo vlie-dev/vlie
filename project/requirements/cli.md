@@ -364,7 +364,7 @@ deterministic file-position order preserves reproducible output.
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
   tests/crates/vlie-tests/tests/it/exit_codes.rs, tests/crates/vlie-tests/tests/it/usage_public.rs,
   crates/app/vlied/src/main.rs,
-  crates/app/vlied-engine/src/refactor/tests.rs, src/cli.rs,
+  crates/app/vlied-engine/src/refactor/tests.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
@@ -415,7 +415,6 @@ formats.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/exit_codes.rs, tests/crates/vlie-tests/tests/it/usage_public.rs,
-  src/cli.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs, tests/crates/vlied-tests/tests/it/main.rs]
 
 Every CLI command MUST report a usage error by printing
@@ -516,7 +515,6 @@ transitively and terminate even on cyclic declarations.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs, tests/crates/vlie-tests/tests/it/terminal_public.rs,
-  src/cli.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs, tests/crates/vlie-tests/tests/it/check_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -1746,7 +1744,7 @@ builds or filesystem writes.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/base/vlie-release-check/src/release.rs,
-  tests/crates/vlie-release-check-tests/tests/it/release.rs, src/cli.rs,
+  tests/crates/vlie-release-check-tests/tests/it/release.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   crates/app/vlied/src/daemon/host.rs,

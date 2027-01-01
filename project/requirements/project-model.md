@@ -1147,7 +1147,7 @@ code, and compiler flags that the build itself compiles with.
   tests/crates/vlie-project-tests/tests/it/model_api/sync.rs,
   crates/workspace/vlie-sync-bazel/src/tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_public/scope.rs,
-  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, src/cli.rs,
+  tests/crates/vlie-project-tests/tests/it/bazel_sync.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs]
 
 `vlie sync` MUST allow limiting Bazel workspace import to a

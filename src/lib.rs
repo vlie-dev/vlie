@@ -20,7 +20,7 @@
 //! | On Windows a background release worker does not hold a piped stdout | concurrency or cancellation | REQ-0797 | `tests/it/windows_engine.rs::release_notice_does_not_inherit_stdout` |
 //! | An addressed opted-out LSP session stays in the daemon | configuration, project-model or command-line parsing | REQ-0797 | `tests/it/daemon/trace.rs::release_notice_opted_out_addressed_lsp_stays_in_process` |
 //! | Terminal and standalone or daemon-backed LSP sessions share the notice state | concurrency or cancellation | REQ-0797 | `tests/it/release_notice.rs::release_notice_language_server_shares_the_terminal_state` |
-//! | `--quiet` and `--verbose` conflict across subcommands | configuration, project-model or command-line parsing | REQ-0731 | `cli::tests::quiet_and_verbose_conflict_across_subcommand_boundaries` |
+//! | `--quiet` and `--verbose` conflict across subcommands | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/cli_public.rs::quiet_and_verbose_conflict_across_subcommand_boundaries` |
 //! | Sync settings flags validate values, accept `--build`, and conflict with `--if-stale` | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/cli_public.rs::sync_settings_flags_reject_invalid_values_and_if_stale_conflicts` |
 //! | `--stdin` check at a terminal is refused as a usage error | configuration, project-model or command-line parsing | REQ-0735 | `tests/crates/vlie-tests/tests/it/cli_public.rs::a_stdin_check_at_a_terminal_is_a_usage_error` |
 //! | Proposed-text stdin overlay is refused at a terminal or when named twice | configuration, project-model or command-line parsing | REQ-0735 | `tests/crates/vlie-tests/tests/it/cli_public.rs::overlay_stdin_terminal_and_duplicate_input_are_usage_errors` |
@@ -30,8 +30,8 @@
 //! | Help and usage output are width-independent and top-level help fits within 1,200 characters and 80 columns | configuration, project-model or command-line parsing | REQ-0721 | `tests/crates/vlie-tests/tests/it/cli_public.rs::help_and_usage_do_not_depend_on_terminal_width` |
 //! | Global conflicts and per-command format limits are enforced by validation | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/cli_public.rs::validate_enforces_global_conflicts_and_command_format_limits` |
 //! | `--base` is accepted on script commands and rejected on navigation and rename commands | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/cli_public.rs::base_flag_is_rejected_on_navigation_and_rename_but_accepted_on_scripts` |
-//! | CLI value parsers reject malformed build systems, overlays, and key-value pairs | configuration, project-model or command-line parsing | REQ-0731 | `cli::tests::value_parsers_reject_malformed_inputs` |
-//! | CLI value parsers never panic on arbitrary strings and preserve syntax invariants | generated-input property | REQ-0731 | `cli::tests::value_parsers_never_panic_and_enforce_syntax_invariants` |
+//! | CLI value parsers reject malformed build systems, overlays, and key-value pairs | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/cli_public.rs::value_parsers_reject_malformed_inputs` |
+//! | CLI value parsers never panic on arbitrary strings and preserve syntax invariants | generated-input property | REQ-0731 | `tests/crates/vlie-tests/tests/it/cli_public.rs::value_parsers_never_panic_and_enforce_syntax_invariants` |
 //! | Usage errors render each clap error kind from structured context | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/usage_public.rs::every_kind_vlie_can_hit_renders_whole` |
 //! | Argument conflicts render with their prior argument context | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/usage_public.rs::a_conflict_renders_from_its_context` |
 //! | Vlie's own validation checks attach the invoked subcommand's usage line | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlie-tests/tests/it/usage_public.rs::vlie_own_check_gets_the_invoked_commands_usage` |
@@ -122,7 +122,7 @@
 //! | `vlie agent setup` and `update` pass daemon settings into each entry's environment block without writing `VLIE_DAEMON_TOKEN`, `status` checks each entry's `vlied` handshake, and `vlie daemon status` reports outdated agent installs | configuration, project-model or command-line parsing | REQ-6225 | `tests/it/agent_daemon.rs::setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token` |
 //! | The hook deadline includes waiting for input | concurrency or cancellation | REQ-6225 | `tests/it/daemon.rs::agent_hook_deadline_includes_waiting_for_input` |
 //! | Hook checks skip unavailable models and untrusted workspaces, keep only new dependent errors, and bound the output | an error path that no source file can reach | REQ-6225 | `tests/it/daemon.rs::agent_hook_checks_edited_sources_and_new_dependent_errors` |
-//! | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | configuration, project-model or command-line parsing | REQ-6221 | `cli::tests::refactor_parses_kind_range_list_and_options` |
+//! | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | configuration, project-model or command-line parsing | REQ-6221 | `tests/crates/vlie-tests/tests/it/cli_public.rs::refactor_parses_kind_range_list_and_options` |
 
 #[cfg(test)]
 use vlie_test_support as _;

@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use clap::{CommandFactory, Parser};
+use proptest::prelude::*;
 use vlie::cli::*;
 use vlie::terminal::TerminalState;
 use vlie::usage::UsageError;
@@ -363,4 +364,237 @@ fn help_and_usage_do_not_depend_on_terminal_width() {
         assert!(!rendered.usage.contains('\n'), "{}", rendered.usage);
     })
     .unwrap();
+}
+
+/// Parse and validate a complete invocation through the production entry point.
+fn parse_invocation(args: &[&str]) -> Result<Invocation, i32> {
+    let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    parse(&args, TerminalState::new(false, None))
+}
+
+/// The exact value parser registered on one public CLI argument. A one-value
+/// command lets generated strings reach that parser, including leading hyphens.
+fn parsed_value<T: Clone + Send + Sync + 'static>(
+    command: &clap::Command,
+    subcommand: &str,
+    flag: &str,
+    input: &str,
+) -> Result<T, clap::Error> {
+    let parser = command
+        .find_subcommand(subcommand)
+        .unwrap()
+        .get_arguments()
+        .find(|arg| arg.get_long() == Some(flag))
+        .unwrap()
+        .get_value_parser()
+        .clone();
+    let matches = clap::Command::new("value")
+        .arg(clap::Arg::new("value").long("value").required(true).value_parser(parser))
+        .try_get_matches_from(["value", &format!("--value={input}")])?;
+    Ok(matches.get_one::<T>("value").unwrap().clone())
+}
+
+/// SPC-0750, REQ-0731: `--quiet` and `--verbose` conflict even when split
+/// across a subcommand boundary in either order.
+#[test]
+fn quiet_and_verbose_conflict_across_subcommand_boundaries() {
+    const CHILD: &str = "VLIE_TEST_QUIET_CONFLICT";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cli_public::quiet_and_verbose_conflict_across_subcommand_boundaries",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert_eq!(
+            stderr
+                .lines()
+                .filter(|line| *line == "vlie: the argument '--quiet' cannot be used with '--verbose'")
+                .count(),
+            6,
+            "{stderr}"
+        );
+        return;
+    }
+    on_parser_stack(|| {
+        for subcmd in ["version", "check", "sync"] {
+            for argv in [["vlie", "-q", subcmd, "-v"], ["vlie", "-v", subcmd, "-q"]] {
+                Cli::try_parse_from(argv).expect("cross-level flags parse");
+                assert_eq!(parse_invocation(&argv).err(), Some(2), "{argv:?}");
+            }
+        }
+        for argv in [["vlie", "-q", "version"], ["vlie", "-v", "sync"]] {
+            Cli::try_parse_from(argv).expect("single flag parses");
+            assert!(parse_invocation(&argv).is_ok(), "{argv:?}");
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn refactor_parses_kind_range_list_and_options() {
+    on_parser_stack(|| {
+        let args = [
+            "vlie",
+            "refactor",
+            "extract-local-variable",
+            "Foo.java:4:10-4:15",
+            "--apply",
+            "--option",
+            "name=sum",
+            "--option",
+            "declare_final=false",
+        ];
+        let cli = Cli::try_parse_from(args).expect("refactor parses");
+        assert!(parse_invocation(&args).is_ok());
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Refactor {
+                list: false,
+                apply: true,
+                ref options,
+                ref first,
+                ref second,
+                ..
+            }) if options.len() == 2
+                && options[0] == ("name".to_owned(), "sum".to_owned())
+                && first == "extract-local-variable"
+                && second.as_deref() == Some("Foo.java:4:10-4:15")
+        ));
+
+        let args = ["vlie", "refactor", "--list", "Foo.java:4:10-4:15"];
+        Cli::try_parse_from(args).expect("refactor --list parses");
+        assert!(parse_invocation(&args).is_ok());
+
+        let args = ["vlie", "refactor", "extract-local-variable"];
+        Cli::try_parse_from(args).expect("clap accepts 1 positional before validate");
+        assert_eq!(parse_invocation(&args).err(), Some(2));
+
+        let args = [
+            "vlie",
+            "refactor",
+            "--list",
+            "extract-local-variable",
+            "Foo.java:4:10",
+        ];
+        Cli::try_parse_from(args).expect("clap accepts 2 positionals before validate");
+        assert_eq!(parse_invocation(&args).err(), Some(2));
+
+        assert!(
+            Cli::try_parse_from(["vlie", "refactor", "--list", "--apply", "Foo.java:4:10"])
+                .is_err()
+        );
+        let dirty = Cli::try_parse_from([
+            "vlie",
+            "refactor",
+            "extract-local-variable",
+            "Foo.java:4:10",
+            "--apply",
+            "--allow-dirty",
+        ])
+        .expect("refactor --apply --allow-dirty parses");
+        assert!(matches!(
+            dirty.command,
+            Some(Commands::Refactor {
+                apply: true,
+                allow_dirty: true,
+                ..
+            })
+        ));
+        for rejected in [
+            ["extract-local-variable", "Foo.java:4:10"],
+            ["--list", "Foo.java:4:10"],
+        ] {
+            let args = ["vlie", "refactor", "--allow-dirty"]
+                .into_iter()
+                .chain(rejected);
+            assert!(Cli::try_parse_from(args).is_err(), "{rejected:?}");
+        }
+        assert!(
+            Cli::try_parse_from([
+                "vlie",
+                "refactor",
+                "extract-local-variable",
+                "Foo.java:4:10",
+                "--option",
+                "missing-equals",
+            ])
+            .is_err()
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn value_parsers_reject_malformed_inputs() {
+    let command = on_parser_stack(Cli::command).unwrap();
+    let build_system = |input| parsed_value::<BuildSystem>(&command, "sync", "build-system", input);
+    assert_eq!(build_system("gradle").unwrap(), BuildSystem::Gradle);
+    assert_eq!(build_system("maven").unwrap(), BuildSystem::Maven);
+    assert_eq!(build_system("bazel").unwrap(), BuildSystem::Bazel);
+    assert!(build_system("ant").is_err());
+
+    let overlay = |input| {
+        parsed_value::<(std::path::PathBuf, std::path::PathBuf)>(&command, "check", "overlay", input)
+    };
+    assert!(overlay("A.java=in.java").is_ok());
+    assert!(overlay("A.kt=-").is_ok());
+    assert!(overlay("A.txt=in.txt").is_err());
+    assert!(overlay("=in.java").is_err());
+    assert!(overlay("A.java=").is_err());
+    assert!(overlay("no-equals").is_err());
+
+    let script_arg = |input| parsed_value::<(String, String)>(&command, "run", "arg", input);
+    assert_eq!(script_arg("k=v").unwrap(), ("k".to_owned(), "v".to_owned()));
+    assert_eq!(script_arg("k=").unwrap(), ("k".to_owned(), String::new()));
+    assert!(script_arg("=v").is_err());
+    assert!(script_arg("plain").is_err());
+
+    let refactor_option = |input| {
+        parsed_value::<(String, String)>(&command, "refactor", "option", input)
+    };
+    assert_eq!(refactor_option("k=v").unwrap(), ("k".to_owned(), "v".to_owned()));
+    assert!(refactor_option("=v").is_err());
+    assert!(refactor_option("plain").is_err());
+}
+
+proptest! {
+    #[test]
+    fn value_parsers_never_panic_and_enforce_syntax_invariants(input in ".*") {
+        let command = on_parser_stack(Cli::command).unwrap();
+        let bs = parsed_value::<BuildSystem>(&command, "sync", "build-system", &input);
+        prop_assert_eq!(
+            bs.is_ok(),
+            matches!(input.as_str(), "gradle" | "maven" | "bazel")
+        );
+
+        let ov = parsed_value::<(std::path::PathBuf, std::path::PathBuf)>(&command, "check", "overlay", &input);
+        if let Ok((path, file)) = &ov {
+            prop_assert!(!path.as_os_str().is_empty());
+            prop_assert!(!file.as_os_str().is_empty());
+            prop_assert!(matches!(
+                path.extension().and_then(std::ffi::OsStr::to_str),
+                Some("java" | "kt")
+            ));
+        }
+
+        let _ = parsed_value::<String>(&command, "sync", "maven-profile", &input);
+        let _ = parsed_value::<(String, String)>(&command, "sync", "maven-property", &input);
+        let _ = parsed_value::<std::path::PathBuf>(&command, "sync", "gradle-init-script", &input);
+        let _ = parsed_value::<String>(&command, "sync", "bazel-target", &input);
+
+        let sa = parsed_value::<(String, String)>(&command, "run", "arg", &input);
+        let ro = parsed_value::<(String, String)>(&command, "refactor", "option", &input);
+        let expected_kv = input
+            .split_once('=')
+            .filter(|(k, _)| !k.is_empty())
+            .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        prop_assert_eq!(sa.as_ref().ok(), expected_kv.as_ref());
+        prop_assert_eq!(ro.as_ref().ok(), expected_kv.as_ref());
+    }
 }
