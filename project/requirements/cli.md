@@ -216,7 +216,8 @@ detailed flag documentation to each subcommand's `--help` output.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
-  src/client/relay.rs, tests/crates/vlie-tests/tests/it/mcp_process.rs,
+  tests/crates/vlie-tests/tests/it/client_relay.rs,
+  tests/crates/vlie-tests/tests/it/mcp_process.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
@@ -314,7 +315,7 @@ or Kotlin reach the same declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_limit.rs,
-  crates/app/vlied-output/src/output/limit/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_limit_property.rs,
   tests/crates/vlied-tests/tests/it/output_limit.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
@@ -339,7 +340,7 @@ command's exit code.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_limit.rs,
-  crates/app/vlied-output/src/output/limit/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_limit_property.rs,
   tests/crates/vlied-tests/tests/it/output_limit.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -393,7 +394,7 @@ the caller can refine its target.
   crates/app/vlied-engine/src/navigation.rs,
   crates/app/vlied-engine/src/navigation/inspection.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs,
-  crates/app/vlied-output/src/output/limit/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_limit_property.rs,
   tests/crates/vlied-tests/tests/it/output_limit.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
@@ -439,7 +440,7 @@ diagnostic code space reserved for source diagnostics.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/code_action_harness.rs,
-  crates/app/vlied-engine/src/fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/fix_selection_contract.rs,
   tests/crates/vlied-tests/tests/it/single_fix_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
@@ -784,7 +785,7 @@ decide whether to apply them without re-reading the target source files.
 - tests:
   [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
-  crates/app/vlied-engine/src/diagnostics/tests.rs,
+  tests/crates/vlied-tests/tests/it/diagnostic_reporting_parity_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1117,11 +1118,11 @@ exit codes of file-based mode.
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
-  crates/app/vlied-engine/src/load/tests.rs,
+  tests/crates/vlied-tests/tests/it/load_error_contract.rs,
   tests/crates/vlied-tests/tests/it/load_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlied-tests/tests/it/output_streams.rs,
-  crates/app/vlied-engine/src/watch/tests.rs,
+  tests/crates/vlied-tests/tests/it/watch_start_contract.rs,
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs,
@@ -1158,7 +1159,7 @@ severity `error` to level `error`, `warning` to `warning`, and both
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
-  crates/app/vlied-output/src/agent/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_agent_index.rs,
   tests/crates/vlied-tests/tests/it/agent_output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1221,12 +1222,12 @@ changes under `--check` and `--diff`.
 - tests: [crates/app/vlied-engine/src/workspace_session/tests.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
-  crates/app/vlie-agent-setup/src/patch/tests.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/patch_faults.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/adapter_contract.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs,
-  crates/app/vlie-agent-setup/src/skills/tests.rs,
+  tests/crates/vlie-agent-setup-tests/tests/it/skills_faults.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_patch.rs,
   tests/crates/vlie-agent-setup-tests/tests/it/agent_setup_agents.rs,
@@ -1236,7 +1237,7 @@ changes under `--check` and `--diff`.
   tests/crates/vlie-tests/tests/it/agent_daemon_status.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs,
-  src/hook.rs]
+  tests/crates/vlie-tests/tests/it/hook_events.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1371,7 +1372,7 @@ SHOULD process only the files changed since the git ref.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_github_property.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/output_formats/ci_formats.rs,
   tests/crates/vlied-tests/tests/it/gitlab_output.rs,
@@ -1565,7 +1566,7 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/daemon/trace.rs,
-  crates/app/vlied-logging/src/trace.rs]
+  tests/crates/vlied-tests/tests/it/trace_recording.rs]
 
 Logging SHOULD offer a human-readable default and a JSON format
 (`--log-format json`), with timing events for expensive queries, with
@@ -1577,7 +1578,7 @@ disabled spans costing nothing on the hot path.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/app/vlied-output/src/agent/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_agent_index.rs,
   tests/crates/vlied-tests/tests/it/agent_output.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs]
 
@@ -1594,7 +1595,7 @@ context MUST NOT change the output or performance of the other formats.
   [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
-  crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1613,7 +1614,7 @@ diagnostics whose codes have no fix.
   [tests/crates/vlie-ide-tests/tests/it/code_action_batch_imports.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_fixpoint.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
-  crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1628,7 +1629,7 @@ output changes nothing.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/check_fix/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]

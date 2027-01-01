@@ -3,11 +3,11 @@
 
 use vlie_diagnostics::DiagnosticKind;
 
-use super::*;
-use crate::{Session, load};
+use vlied_engine::{diagnostics::*, Session, load};
 
 #[test]
 fn cli_lsp_source_reporting_parity() {
+    let _cache = crate::engine_test_cache();
     for count in [1, 2] {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();

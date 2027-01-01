@@ -3,19 +3,16 @@
 
 //! Gradle build-system sync backend and bundled init script.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 use std::path::Path;
 
-mod generation;
-mod invocation;
-mod jvm;
-mod model;
+pub mod generation;
+pub mod invocation;
+pub mod jvm;
+pub mod model;
 mod model_run;
 mod report;
-mod retry;
-mod wrapper;
+pub mod retry;
+pub mod wrapper;
 
 use invocation::bundled_gradle_init_script;
 
@@ -27,85 +24,6 @@ use wrapper::{find_gradle, wrapper_release};
 use vlie_sync_core::Extracted;
 use vlie_sync_core::options::{SyncError, SyncOptions};
 use vlie_sync_core::refinement::ExtractionScope;
-
-#[cfg(test)]
-use generation::{GenerationOutcome, GenerationState, apply_generation_outcome, run_generation};
-#[cfg(test)]
-use invocation::{
-    build_warnings, configure_test_gradle_command, missing_protoc_plugins, model_task_options,
-    prefixed_lines,
-};
-#[cfg(test)]
-use jvm::{
-    discover_java_installations, discover_java_installations_under, java_home_at_least,
-    java_home_below, managed_java_roots, required_jvm_major, toolchain_paths_arg,
-    unsupported_class_major,
-};
-#[cfg(test)]
-use model::{
-    drop_javac_operands, drop_kotlin_dsl_roots, merge_buildsrc_model, pin_legacy_source_platform,
-    recover_interrupted,
-};
-#[cfg(test)]
-use std::process::Command;
-#[cfg(test)]
-use vlie_sync_core::config::ProjectConfig;
-#[cfg(test)]
-use vlie_sync_core::options::BuildTool;
-#[cfg(test)]
-use wrapper::GradleRelease;
-
-#[cfg(test)]
-use vlie_sync_core::raw_files::SYNC_OUTPUT;
-
-/// Sync the Gradle build at `root` alone, with the supplied JVM candidates,
-/// and write the model without building nested projects.
-#[cfg(test)]
-fn sync_gradle_on(
-    root: &Path,
-    options: &SyncOptions,
-    jvms: &Jvms,
-) -> Result<ProjectConfig, SyncError> {
-    let options = options
-        .clone()
-        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    vlie_sync_core::sync_alone(root, &options, || {
-        extract_on(root, &options, jvms, ExtractionScope::Root)
-    })
-}
-
-#[cfg(test)]
-pub(crate) struct GradleOnlyBackend;
-
-#[cfg(test)]
-impl vlie_sync_core::SyncBackend for GradleOnlyBackend {
-    fn extract(
-        &self,
-        root: &Path,
-        options: &SyncOptions,
-        build_system: vlie_project_model::BuildSystem,
-        scope: ExtractionScope,
-        _input_hashes: &std::collections::BTreeMap<String, String>,
-    ) -> Result<Extracted, SyncError> {
-        match build_system {
-            vlie_project_model::BuildSystem::Gradle => extract(root, options, scope),
-            _ => Err(SyncError::NoBuild),
-        }
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn sync_gradle_full(
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<ProjectConfig, SyncError> {
-    vlie_sync_core::sync_locked(
-        root,
-        options,
-        Some(vlie_project_model::BuildSystem::Gradle),
-        &GradleOnlyBackend,
-    )
-}
 
 /// The model of the Gradle build at `root` alone, which the caller writes:
 /// its [`Extracted::raw_output`] is the `sync-output.json` Gradle wrote it
@@ -128,7 +46,7 @@ pub fn extract(
 }
 
 /// [`extract`] with the JVMs it may run Gradle on.
-fn extract_on(
+pub fn extract_on(
     root: &Path,
     options: &SyncOptions,
     jvms: &Jvms,
@@ -160,7 +78,8 @@ fn extract_on(
     result
 }
 
-fn extract_on_binary(
+/// Extract using a caller-selected Gradle binary and installed JVMs.
+pub fn extract_on_binary(
     root: &Path,
     options: &SyncOptions,
     jvms: &Jvms,
@@ -182,33 +101,3 @@ fn extract_on_binary(
     }
     result
 }
-
-#[cfg(test)]
-mod capture_tests;
-
-#[cfg(test)]
-mod generation_integration_tests;
-
-#[cfg(test)]
-mod invocation_tests;
-
-#[cfg(test)]
-mod jvm_discovery_tests;
-
-#[cfg(test)]
-mod jvm_retry_tests;
-
-#[cfg(test)]
-mod model_tests;
-
-#[cfg(test)]
-mod output_tests;
-
-#[cfg(test)]
-mod test_support;
-
-#[cfg(test)]
-mod wrapper_tests;
-
-#[cfg(test)]
-mod resolution_output_tests;

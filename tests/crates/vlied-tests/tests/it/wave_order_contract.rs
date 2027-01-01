@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use crate::Session;
-use crate::load::{Loaded, load};
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use vlie_salsa::VlieDatabase;
+use vlied_engine::{waves::*, Session};
+use vlied_engine::load::{Loaded, load};
 
 /// Waves run most expensive file first, and the report still follows the
 /// caller's order, with the files' costs unseen, recalled, and through a
 /// database rebuild between every wave.
 #[test]
 fn waves_run_in_cost_order_and_report_in_caller_order() {
+    let _cache = crate::engine_test_cache();
     use vlie_analysis::CostLedger;
 
     let tmp = tempfile::TempDir::new().unwrap();
@@ -26,7 +29,7 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
     }
     let store_dir = tempfile::TempDir::new().unwrap();
     let store = vlie_store::Store::shared(store_dir.path()).unwrap();
-    let ledger = crate::StoreCosts::new(store).unwrap();
+    let ledger = vlied_engine::StoreCosts::new(store).unwrap();
     let rebuild_every_wave = RebuildCeiling {
         structs: 0,
         memos: 0,
@@ -35,7 +38,7 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
         structs: usize::MAX,
         memos: usize::MAX,
     };
-    let check = |costs: Option<&crate::StoreCosts>, ceiling: RebuildCeiling| {
+    let check = |costs: Option<&vlied_engine::StoreCosts>, ceiling: RebuildCeiling| {
         let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
         let Loaded {
             mut db,
@@ -133,6 +136,7 @@ fn waves_run_in_cost_order_and_report_in_caller_order() {
 
 #[test]
 fn capped_file_collection_never_forces_inference() {
+    let _cache = crate::engine_test_cache();
     let tmp = tempfile::TempDir::new().unwrap();
     let text = format!(
         "class A {{ void f() {{ {} }} int bad = true; }}",

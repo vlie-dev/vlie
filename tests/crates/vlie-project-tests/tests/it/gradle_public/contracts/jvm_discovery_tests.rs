@@ -73,7 +73,7 @@ fn discover_java_installations_finds_an_sdkman_jdk() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "jvm_discovery_tests::discover_java_installations_finds_an_sdkman_jdk",
+            "gradle_public::contracts::jvm_discovery_tests::discover_java_installations_finds_an_sdkman_jdk",
             "--nocapture",
         ])
         .env(CHILD_HOME, home)

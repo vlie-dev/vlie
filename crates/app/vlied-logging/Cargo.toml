@@ -11,6 +11,9 @@ description = "Daemon and command logging, bounded relay, and request tracing."
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
@@ -30,7 +33,3 @@ rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
-
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

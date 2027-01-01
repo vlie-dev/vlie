@@ -9,15 +9,15 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::{GenerationOutcome, attribute_task_failure, record_vlie_generate_failure};
 
 #[derive(Default)]
-pub(super) struct FailedTaskSummary {
-    pub(super) generator_failures: usize,
-    pub(super) ignored_compile_failures: usize,
+pub struct FailedTaskSummary {
+    pub generator_failures: usize,
+    pub ignored_compile_failures: usize,
 }
 
 /// Returns `true` when `task` is a Java or Kotlin compile task (analyzed from
 /// source by Vlie) rather than a source generator or non-analyzed compiler
 /// (`ksp*`, `kapt*`, `generate*`, `compileGroovy`, `compileScala`).
-pub(super) fn is_compile_task(task: &str) -> bool {
+pub fn is_compile_task(task: &str) -> bool {
     is_java_compile_task(task) || is_kotlin_compile_task(task)
 }
 
@@ -181,7 +181,7 @@ fn is_user_source_compile_failure(
     !has_ap_failure
 }
 
-pub(super) fn collect_failed_generator_tasks(
+pub fn collect_failed_generator_tasks(
     output: &std::process::Output,
     task_owners: &FxHashMap<String, Vec<(String, String)>>,
     generator_deps: &FxHashMap<String, Vec<String>>,

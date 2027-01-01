@@ -324,3 +324,23 @@ mod transport_listening;
 mod output_limit_property;
 mod output_github_property;
 mod output_agent_index;
+mod trace_recording;
+
+/// Isolate cache writes of a relocated engine fixture.
+fn engine_test_cache() -> (tempfile::TempDir, vlied_engine::load::TestWorkspaceCache) {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = vlied_engine::load::test_workspace_cache(dir.path().to_path_buf());
+    (dir, cache)
+}
+mod check_rebuild_contract;
+mod check_fix_rebuild_contract;
+mod diagnostic_reporting_parity_contract;
+mod fix_selection_contract;
+mod load_error_contract;
+mod wave_order_contract;
+mod watch_start_contract;
+mod interrupt_handler_contract;
+mod strict_structure_contract;
+mod worker_request_contract;
+mod scope_lookup_contract;
+mod editor_buffer_query_contract;

@@ -1,10 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::path::{Path, PathBuf};
+use vlie_diagnostics::{Diagnostic, Severity};
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_sync_dispatch::FormatConfigs;
+use vlie_vfs::Vfs;
+use vlied_engine::fix::*;
 
 #[test]
 fn offered_fix_deduplication_preserves_order_and_uses_one_lookup_per_candidate() {
+    let _cache = crate::engine_test_cache();
     let candidate = |n: u32, title: &str| OfferedFix {
         id: format!("fix-{}", n % 32),
         title: format!("{title} {n}"),
@@ -19,7 +25,7 @@ fn offered_fix_deduplication_preserves_order_and_uses_one_lookup_per_candidate()
         offered.push(candidate(n, "second"));
     }
     assert_eq!(
-        offered.ordered,
+        offered.ordered(),
         (0..128).map(|n| candidate(n, "first")).collect::<Vec<_>>()
     );
     assert_eq!(OFFERED_MEMBERSHIP.with(std::cell::Cell::get), 256);
@@ -27,6 +33,7 @@ fn offered_fix_deduplication_preserves_order_and_uses_one_lookup_per_candidate()
 
 #[test]
 fn multi_view_selection_picks_most_severe_view_matching_merge_views() {
+    let _cache = crate::engine_test_cache();
     use std::sync::Arc;
     use vlie_core::{ContentHash, Language};
     use vlie_diagnostics::DiagnosticKind;

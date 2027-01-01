@@ -696,7 +696,7 @@ impl WorkspaceSession {
         self.loaded.is_some()
     }
 
-    #[cfg(test)]
+    /// Current loaded workspace, if the session has one.
     pub fn loaded(&self) -> Option<&Loaded> {
         self.loaded.as_ref()
     }

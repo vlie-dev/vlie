@@ -162,7 +162,7 @@ cleared on cross-file writes and memory reclamation.
   crates/app/vlie-lsp-session/src/staleness.rs,
   tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
   crates/app/vlie-lsp-session/src/window/build_sync.rs,
-  crates/app/vlie-lsp/src/commands.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_commands.rs]
 
 An LSP request handler MUST NOT mutate the database; only notification
 and main-loop event handlers write. Database-reading requests run on
@@ -235,7 +235,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/completion.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
@@ -756,7 +756,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/assist.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_assist.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_position.rs]
 
@@ -811,7 +811,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/navigation.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs,
   tests/crates/vlie-bench-tests/tests/bench_api.rs]
 
 When an internal state change, such as a project model reload,
@@ -845,7 +845,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   crates/app/vlie-lsp-session/src/guard.rs,
-  crates/app/vlie-lsp/src/navigation.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs]
 
 When a document change arrives while a request that the server may not
 cancel is running, the LSP server MUST answer that request with a result
@@ -1049,7 +1049,7 @@ LSP 3.18 sections:
   tests/crates/vlie-project-tests/tests/it/sync_core_api/first_sync.rs,
   crates/app/vlie-lsp-session/src/disk_sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
-  crates/app/vlie-lsp/src/commands.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_commands.rs]
 
 When a session starts with, or is given, a workspace folder that holds a
 Maven, Gradle, or Bazel descriptor and no synced project model, the LSP
@@ -1116,9 +1116,9 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/pull_diagnostics/workspace.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_workspace_pull.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/navigation.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/partial_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_partial_streams.rs,
   tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
@@ -1650,7 +1650,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/pull_diagnostics.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs]
 
@@ -1667,8 +1668,9 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/pull_diagnostics.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics/workspace.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_workspace_pull.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   crates/app/vlie-lsp-session/src/document/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/document_sync.rs]
@@ -1709,7 +1711,8 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
   crates/app/vlie-lsp-session/src/delivery.rs]
 
 When the client supports pull diagnostics, the LSP server MUST NOT also
@@ -1852,7 +1855,7 @@ LSP 3.18 sections:
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
-  crates/app/vlie-lsp/src/file_ops.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
   crates/app/vlie-lsp-session/src/server.rs]
 
 When the client is about to rename a `.java` or `.kt` file whose
@@ -1886,7 +1889,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   crates/app/vlie-lsp-session/src/server.rs,
-  crates/app/vlie-lsp/src/file_ops.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs]
 
@@ -1911,7 +1914,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
-  crates/app/vlie-lsp/src/file_ops.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_file_ops_guard.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
@@ -1982,7 +1985,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/commands.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_commands.rs]
 
 `workspace/executeCommand` MUST run every command the LSP server lists
 in its `executeCommandProvider`, and answer any other command with
@@ -1999,7 +2002,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/actions.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
 
 When the client rejects an edit the LSP server sent through
 `workspace/applyEdit`, the server MUST tell the user the command didn't
@@ -2119,7 +2122,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_code_spans.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_diagnostic_markup.rs]
 
@@ -2136,7 +2140,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/assist.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_assist.rs,
   tests/crates/vlie-lsp-tests/tests/it/constructor_calls.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/signature_help.rs]
@@ -2395,7 +2399,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/check_cli.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/working_set.rs,
-  crates/app/vlied-engine/src/scope.rs,
+  tests/crates/vlied-tests/tests/it/scope_lookup_contract.rs,
   tests/crates/vlied-tests/tests/it/scope_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   crates/workspace/vlie-workspace-git/src/attach.rs,
@@ -2688,7 +2692,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/actions.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs]
 
@@ -2849,13 +2853,13 @@ LSP 3.18 sections:
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/app/vlied-format/src/organize.rs,
+  tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_registry_contracts.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_code_actions_public.rs,
   tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
   tests/crates/vlie-ide-tests/tests/it/code_action_layout.rs,
-  crates/app/vlie-lsp/src/actions.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs,
   tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any
@@ -2913,7 +2917,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/actions.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_capability_sets.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs]
 
@@ -3053,7 +3057,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/actions.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
 
 When a `textDocument/codeAction` request's trigger kind is `Automatic`
 and it names no `only` kinds, the LSP server MUST leave out source
@@ -3075,7 +3079,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/actions.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
 
 For a client that can't resolve a code action's edit but accepts
 `workspace/applyEdit`, each code action MUST carry a command that
@@ -3426,8 +3430,9 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_workspace_pull.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_descriptor_reports.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs]
 

@@ -328,7 +328,7 @@ ranked, whatever order they were found in.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/completion.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_recency_capacity.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_recency.rs]
 
@@ -409,7 +409,7 @@ MUST rank compatible expected types using semantic types.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/completion.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
   tests/crates/vlie-lsp-scheduling-tests/tests/it/superseding.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/middleware.rs]

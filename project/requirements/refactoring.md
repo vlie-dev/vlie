@@ -188,7 +188,7 @@ silently overwritten.
   crates/app/vlie-lsp-session/src/session/actor.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
   crates/app/vlied/src/daemon/editors.rs,
-  crates/app/vlied-engine/src/editor_session.rs]
+  tests/crates/vlied-tests/tests/it/editor_buffer_query_contract.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an
@@ -592,7 +592,7 @@ the requested cursor or selection.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/actions.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
 
 When the client supports code action literals but neither lazy edit
 resolution nor `workspace/applyEdit`, the server MUST include each

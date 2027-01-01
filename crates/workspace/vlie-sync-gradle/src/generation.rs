@@ -19,11 +19,9 @@ use vlie_sync_core::options::{SyncError, SyncOptions};
 use vlie_sync_core::raw_files::{clear_generation_state, state_path_for};
 
 #[path = "generation_tasks.rs"]
-mod tasks;
+pub mod tasks;
 
 use tasks::collect_failed_generator_tasks;
-#[cfg(test)]
-use tasks::is_compile_task;
 
 /// The most unplannable producer tasks a sync invocation leaves out.
 pub(super) const MAX_EXCLUDED_TASKS: usize = 16;
@@ -32,28 +30,28 @@ pub(super) const MAX_EXCLUDED_TASKS: usize = 16;
 /// plugins for one Gradle model extraction, stored beside `sync-output.json`
 /// so interrupted sync recovery never drops generator attribution.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct GenerationOutcome {
+pub struct GenerationOutcome {
     /// Whether source generation failed globally (invocation error, root
     /// `:vlieGenerate` planning failure, or non-zero exit with no attributable
     /// task or source set).
     #[serde(default)]
-    pub(super) all_failed: bool,
+    pub all_failed: bool,
     /// Modules whose generators failed without a specific source-set owner.
     #[serde(default)]
-    pub(super) failed_modules: Vec<String>,
+    pub failed_modules: Vec<String>,
     /// Specific `(module, source_set)` pairs whose generators failed, could
     /// not be planned or created, or skipped a missing native codegen plugin.
     #[serde(default)]
-    pub(super) failed_compilations: Vec<(String, String)>,
+    pub failed_compilations: Vec<(String, String)>,
     /// Concise human-readable lines describing what generation left out,
     /// recorded in the root `FailedBuild` entry so the model is never reported
     /// or cached as complete.
     #[serde(default)]
-    pub(super) reasons: Vec<String>,
+    pub reasons: Vec<String>,
 }
 
 impl GenerationOutcome {
-    pub(super) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         !self.all_failed
             && self.failed_modules.is_empty()
             && self.failed_compilations.is_empty()
@@ -66,14 +64,14 @@ impl GenerationOutcome {
         }
     }
 
-    pub(super) fn record_compilation(&mut self, module: String, source_set: String) {
+    pub fn record_compilation(&mut self, module: String, source_set: String) {
         let pair = (module, source_set);
         if !self.failed_compilations.contains(&pair) {
             self.failed_compilations.push(pair);
         }
     }
 
-    pub(super) fn record_reason(&mut self, reason: String) {
+    pub fn record_reason(&mut self, reason: String) {
         if !reason.is_empty() && !self.reasons.contains(&reason) {
             self.reasons.push(reason);
         }
@@ -99,10 +97,10 @@ impl GenerationOutcome {
 
 /// Generation state threaded across retries inside one `run_model` call.
 #[derive(Default)]
-pub(super) struct GenerationState {
+pub struct GenerationState {
     pub(super) reported: FxHashSet<String>,
     pub(super) skipped_native: GenerationOutcome,
-    pub(super) outcome: GenerationOutcome,
+    pub outcome: GenerationOutcome,
     /// What the capture directory held before the first run: a build
     /// captures beside the builds it is nested with, but over its own
     /// earlier runs, because each run compiles everything again.
@@ -141,7 +139,7 @@ fn has_skip_native_codegen(args: &[PathBuf]) -> bool {
 
 /// Persist `outcome` beside `output_path` before the model run starts,
 /// so interrupted recovery restores its source-generation attribution.
-pub(super) fn save_outcome(
+pub fn save_outcome(
     output_path: &Path,
     outcome: &GenerationOutcome,
 ) -> Result<(), SyncError> {
@@ -158,7 +156,7 @@ pub(super) fn save_outcome(
 
 /// Load a persisted generation outcome. A missing sidecar also represents
 /// a successful generation run; a malformed sidecar cannot establish that.
-pub(super) fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, SyncError> {
+pub fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, SyncError> {
     let path = state_path_for(output_path);
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -179,7 +177,7 @@ pub(super) fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, Sync
 /// Returns `true` when every failed task in `output` was a user-source Java or
 /// Kotlin compilation error (with no non-compile producer, generator, or
 /// non-task build failures).
-pub(super) fn is_only_user_compile_failure(output: &std::process::Output) -> bool {
+pub fn is_only_user_compile_failure(output: &std::process::Output) -> bool {
     let stderr = String::from_utf8_lossy(&output.stderr);
     // Reject if any `* What went wrong:` block reports a non-task build failure
     // alongside a user compile failure.
@@ -224,7 +222,7 @@ struct TaskGraphMetadata {
 /// # Errors
 ///
 /// An error that [`SyncError::ends_sync`], which no later run would avoid.
-pub(super) fn run_generation(
+pub fn run_generation(
     gradle: &Path,
     model_args: &mut Vec<PathBuf>,
     root: &Path,
@@ -417,7 +415,8 @@ fn collect_task_owners(stderr: &str, owners: &mut FxHashMap<String, Vec<(String,
     }
 }
 
-fn collect_generator_deps(stderr: &str, deps: &mut FxHashMap<String, Vec<String>>) {
+/// Record dependencies reported by Gradle's generator discovery phase.
+pub fn collect_generator_deps(stderr: &str, deps: &mut FxHashMap<String, Vec<String>>) {
     for line in prefixed_lines(stderr, "vlie-generator-dep: ") {
         let mut parts = line.split_whitespace();
         let (Some(owner), Some(dep)) = (parts.next(), parts.next()) else {
@@ -563,7 +562,7 @@ fn record_generator_warning(
 /// Apply `outcome` to `config`: mark affected compilations
 /// `generated_sources_incomplete` and record a root `FailedBuild` summary so
 /// the model is never reported or cached as complete (REQ-8698).
-pub(super) fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &GenerationOutcome) {
+pub fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &GenerationOutcome) {
     if outcome.is_empty() {
         return;
     }
@@ -691,7 +690,7 @@ fn unplannable_task_path(line: &str) -> Option<&str> {
 /// The task Gradle's failure report says it could not determine the
 /// dependencies of, and the first cause it gives. `None` for the tasks the
 /// sync itself asks for, which must not be excluded.
-pub(super) fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
+pub fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
     let mut lines = stderr.lines().map(str::trim);
     let task = lines.find_map(unplannable_task_path)?;
     if task.ends_with(":vlieGenerate") {
@@ -711,7 +710,3 @@ fn unplannable_vlie_generate(stderr: &str) -> Option<&str> {
         (task == ":vlieGenerate" || task.ends_with(":vlieGenerate")).then_some(task)
     })
 }
-
-#[cfg(test)]
-#[path = "generation_tests.rs"]
-mod tests;

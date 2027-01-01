@@ -6,17 +6,20 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_diagnostics::DiagnosticKind;
 
-use super::*;
+use vlied_engine::{check::*, CheckScope, Sources, Waves, WorkspaceSession};
+use vlied_engine::waves::seed_rebuild_pressure;
+use vlied_engine::load::load;
 
 #[test]
 fn oracle_types_read_the_loaded_workspace() {
+    let _cache = crate::engine_test_cache();
     use vlie_core::type_record::{SemanticShape, TypeRecord, TypeRole};
     let dir = tempfile::TempDir::new().unwrap();
     let java = dir.path().join("Types.java");
     let kotlin = dir.path().join("Types.kt");
     std::fs::write(&java, "class JavaTypes { long one() { return 1L; } }").unwrap();
     std::fs::write(&kotlin, "fun one() = 1\n").unwrap();
-    let (loaded, _) = crate::load::load(dir.path(), None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = load(dir.path(), None, Some(1), None, &mut |_| {}).unwrap();
     let output = dir.path().join("inferred-types.json");
     write_oracle_type_records(&loaded.db, &loaded.vfs, &loaded.files_indexed, &output).unwrap();
     let records: Vec<TypeRecord> = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
@@ -74,10 +77,10 @@ fn oracle_types_read_the_loaded_workspace() {
 /// database's inputs, including the diagnostic baseline.
 #[test]
 fn run_check_reports_with_rebuilt_inputs() {
+    let _cache = crate::engine_test_cache();
     use salsa::Setter as _;
     use vlie_salsa::{CompletionStats, ExternalDiagnostics};
 
-    use crate::load::load;
 
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
@@ -137,7 +140,7 @@ fn run_check_reports_with_rebuilt_inputs() {
     };
     let before = inputs(db);
 
-    crate::waves::seed_rebuild_pressure(db);
+    seed_rebuild_pressure(db);
 
     let outcome = run_loaded_check(
         &mut loaded,
@@ -180,6 +183,7 @@ fn run_check_reports_with_rebuilt_inputs() {
 /// checking also finishes a multi-wave CLI check after reclaiming storage.
 #[test]
 fn run_check_reports_modeled_java_project_across_waves() {
+    let _cache = crate::engine_test_cache();
     let tmp = vlied_tests::gate_project(61, 25);
     let root = tmp.path();
     let sources = root.join("src/main/java/app");
@@ -211,7 +215,7 @@ fn run_check_reports_modeled_java_project_across_waves() {
         .loaded;
     assert_eq!(loaded.files_indexed.len(), file_count);
     loaded.store = None;
-    crate::waves::seed_rebuild_pressure(&loaded.db);
+    seed_rebuild_pressure(&loaded.db);
     let outcome = session
         .check(
             CheckRequest {

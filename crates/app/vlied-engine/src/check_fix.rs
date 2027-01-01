@@ -523,7 +523,8 @@ impl WorkspaceSession {
 }
 
 /// The diagnostics of one compilation view used for the fixpoint decision.
-fn analyzed_fixpoint_view(db: &vlie_salsa::VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
+/// A compilation view and its completeness for fixpoint processing.
+pub fn analyzed_fixpoint_view(db: &vlie_salsa::VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
     let Some(sf) = db.lookup_file(file_id) else {
         return AnalyzedDiagnostics::default();
     };
@@ -566,6 +567,3 @@ fn restore_originals(db: &mut vlie_salsa::VlieDatabase, originals: &[(Vec<FileId
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -3,8 +3,8 @@
 
 use vlie::cli::OutputFormat;
 
-use super::*;
-use crate::{
+use vlied_engine::load::*;
+use vlied_engine::{CheckError,
     Measure, Session, WatchError, WatchOptions, WatchScope, run_check_scoped, run_check_watch,
 };
 
@@ -46,7 +46,8 @@ fn project_missing_an_archive() -> (tempfile::TempDir, std::path::PathBuf) {
 
 #[test]
 fn missing_archive_warnings_survive_config_errors_and_session_open() {
-    let _serial = crate::watch::TEST_INTERRUPT_LOCK.lock();
+    let _cache = crate::engine_test_cache();
+    let _serial = vlied_engine::watch::TEST_INTERRUPT_LOCK.lock();
     let (tmp, missing) = project_missing_an_archive();
     let expected = format!("JAR not found: {}", missing.display());
 
@@ -127,10 +128,11 @@ fn missing_archive_warnings_survive_config_errors_and_session_open() {
 
 #[test]
 fn pending_persist_join_swallows_background_panic() {
+    let _cache = crate::engine_test_cache();
     let mut pending = PendingPersist::default();
     pending.set(Some(std::thread::spawn(|| {
         panic!("simulated background persist failure");
     })));
     pending.join();
-    assert!(pending.0.is_none());
+    assert!(!pending.is_pending());
 }

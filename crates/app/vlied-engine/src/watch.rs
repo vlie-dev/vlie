@@ -4,13 +4,11 @@
 //! `vlie check --watch`: an initial full check, then a full check of what
 //! each change batch affects, until Ctrl+C (REQ-8265).
 
-mod interrupt;
+pub mod interrupt;
 mod session;
-#[cfg(test)]
-mod tests;
 
 /// Serializes unit tests that install the process-wide interrupt handler.
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 pub static TEST_INTERRUPT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 use std::path::{Path, PathBuf};
@@ -335,7 +333,7 @@ pub fn run_check_watch(
 
 /// Loads the workspace for a watch with the flags `options` carries: the same
 /// `--jobs` and `--min-severity` a batch check loads with.
-fn load_for_watch(
+pub fn load_for_watch(
     project_dir: &Path,
     options: &WatchOptions<'_>,
     on_warning: &mut dyn FnMut(&str),
@@ -365,7 +363,7 @@ fn stop(watcher: Option<NativeWatcher>, scanner: Option<ScannerHandle>) {
 /// The change sources a watch runs on: both when both started, the one that
 /// did when only one did, named on stderr, and
 /// [`WatchError::NoChangeSource`] when neither did.
-fn change_sources<W, S>(
+pub fn change_sources<W, S>(
     watcher: Result<W, String>,
     scanner: std::io::Result<S>,
     stderr: &mut dyn std::io::Write,
@@ -410,7 +408,7 @@ pub fn start_watcher(
 /// Register each of `roots` with `watch`, naming each that fails on stderr,
 /// and fail when roots were given and none registered, because a watcher
 /// over no root reports no change.
-fn watch_roots<E: std::fmt::Display>(
+pub fn watch_roots<E: std::fmt::Display>(
     roots: &[PathBuf],
     mut watch: impl FnMut(&Path) -> Result<(), E>,
 ) -> Result<(), String> {

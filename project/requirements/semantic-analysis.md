@@ -927,7 +927,7 @@ Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/semantic.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_semantic.rs]
 
 The semantic token provider MUST answer
 `textDocument/semanticTokens/full/delta` with a delta against the token
@@ -1067,7 +1067,7 @@ cascade ratio, completeness, and error classification.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
-  crates/app/vlied-engine/src/strict.rs,
+  tests/crates/vlied-tests/tests/it/strict_structure_contract.rs,
   crates/app/vlied/src/main.rs,
   tests/crates/vlie-parser-tests/tests/it/structural_validation.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs]

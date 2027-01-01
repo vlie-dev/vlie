@@ -3,8 +3,6 @@
 
 //! Wave-batched diagnostic collection and between-wave Salsa database rebuilds.
 
-#[cfg(test)]
-mod tests;
 
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -80,7 +78,7 @@ impl RebuildCeiling {
 
 /// Simulate the retained interned data of a large check to cross the real
 /// rebuild ceiling with only a few waves of small sources.
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 pub fn seed_rebuild_pressure(db: &VlieDatabase) {
     for i in 0..=RebuildCeiling::CHECK.structs {
         vlie_salsa::TypeId::new(
@@ -142,7 +140,7 @@ fn rebuild_between_waves(db: &mut VlieDatabase, waves: &Waves<'_>) {
 /// `costs`, the most expensive file first, so the files that dominate the run
 /// are in the first waves rather than behind the last wave's barrier; without,
 /// the caller's.
-fn wave_order(
+pub fn wave_order(
     db: &VlieDatabase,
     units: &[vlie_salsa::SourceFile],
     costs: Option<&crate::StoreCosts>,

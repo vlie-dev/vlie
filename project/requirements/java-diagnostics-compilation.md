@@ -1018,7 +1018,7 @@ the ingestion boundary.
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_exchange.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/capture_kit.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_kit.rs,
-  crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/capture_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 
 A sync with capture on whose compile ran without the capture MUST state
@@ -1038,7 +1038,7 @@ a build whose javac reported nothing.
 - elaborates: [REQ-6930]
 - tests:
   [tests/crates/vlie-project-tests/tests/it/sync_core_api/capture_policy.rs,
-  crates/workspace/vlie-sync-gradle/src/capture_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/capture_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,

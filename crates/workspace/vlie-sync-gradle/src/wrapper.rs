@@ -12,9 +12,9 @@ use vlie_sync_core::tool;
 
 /// A Gradle release, as its major and minor version.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) struct GradleRelease {
-    pub(super) major: u32,
-    pub(super) minor: u32,
+pub struct GradleRelease {
+    pub major: u32,
+    pub minor: u32,
 }
 
 impl GradleRelease {
@@ -28,13 +28,13 @@ impl GradleRelease {
     /// system property.
     pub(super) const TOOLCHAIN_PATHS_AS_SYSTEM_PROPERTY: Self = Self::new(9, 2);
 
-    pub(super) const fn new(major: u32, minor: u32) -> Self {
+    pub const fn new(major: u32, minor: u32) -> Self {
         Self { major, minor }
     }
 
     /// The release a distribution's file name names, as in
     /// `gradle-6.0.1-bin.zip` or `gradle-9.1.0-rc-2-all.zip`.
-    pub(super) fn from_distribution(name: &str) -> Option<Self> {
+    pub fn from_distribution(name: &str) -> Option<Self> {
         let name = name.strip_prefix("gradle-")?;
         let name = name.strip_suffix(".zip").unwrap_or(name);
         Self::parse_version(name).map(|(release, _)| release)
@@ -42,7 +42,7 @@ impl GradleRelease {
 
     /// Parse the numeric release and patch, allowing Gradle's qualifiers
     /// after a hyphen and rejecting malformed numeric components.
-    pub(super) fn parse_version(name: &str) -> Option<(Self, u32)> {
+    pub fn parse_version(name: &str) -> Option<(Self, u32)> {
         let version = name.split('-').next()?;
         let mut parts = version.split('.');
         let major = parts.next()?.parse().ok()?;
@@ -59,7 +59,7 @@ impl GradleRelease {
     /// 17, and each Java version from 9 on runs the first release the table
     /// gives it and every later one. A release newer than the table's last
     /// row has no known ceiling.
-    pub(super) fn running_java(self) -> RangeInclusive<u32> {
+    pub fn running_java(self) -> RangeInclusive<u32> {
         const FIRST_RUNNING: [(u32, GradleRelease); 19] = [
             (9, GradleRelease::new(4, 3)),
             (10, GradleRelease::new(4, 7)),
@@ -123,7 +123,7 @@ pub(super) fn gradle_release(gradle: &Path) -> Option<GradleRelease> {
 /// own Gradle, and else the `gradle` on `PATH`. elasticsearch's
 /// `build-tools-internal` has no wrapper, and the `PATH` Gradle, newer
 /// than the 9.7.1 the repository pins, failed its dependency verification.
-pub(super) fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+pub fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
     let project = vlie_sync_inputs::build_inputs::resolved(&options.project_dir);
     let root = vlie_sync_inputs::build_inputs::resolved(root);
     if let Some(wrapper) = wrapper_in(&root)? {

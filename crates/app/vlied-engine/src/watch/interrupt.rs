@@ -29,24 +29,9 @@ impl Drop for HandlerLease {
 }
 
 #[cfg(unix)]
-pub(super) use unix::Guard;
+pub use unix::Guard;
 #[cfg(windows)]
-pub(super) use windows::Guard;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_one_watch_owns_the_process_interrupt_handler() {
-        let _serial = crate::watch::TEST_INTERRUPT_LOCK.lock();
-        let first = Guard::install().unwrap();
-        assert!(Guard::install().is_err());
-        drop(first);
-        let replacement = Guard::install().unwrap();
-        assert!(!replacement.is_interrupted());
-    }
-}
+pub use windows::Guard;
 
 #[cfg(unix)]
 mod unix {
@@ -61,13 +46,13 @@ mod unix {
 
     /// Catches `SIGINT` for the watch and restores the previous disposition
     /// on drop.
-    pub(in crate::watch) struct Guard {
+    pub struct Guard {
         previous: libc::sighandler_t,
         _lease: super::HandlerLease,
     }
 
     impl Guard {
-        pub(in crate::watch) fn install() -> std::io::Result<Self> {
+        pub fn install() -> std::io::Result<Self> {
             let lease = super::HandlerLease::acquire()?;
             INTERRUPTED.store(false, Ordering::SeqCst);
             // SAFETY: `handle_sigint` is an `extern "C"` function that performs
@@ -88,7 +73,7 @@ mod unix {
             })
         }
 
-        pub(in crate::watch) fn is_interrupted(&self) -> bool {
+        pub fn is_interrupted(&self) -> bool {
             INTERRUPTED.load(Ordering::SeqCst)
         }
     }
@@ -133,12 +118,12 @@ mod windows {
 
     /// Catches the console's Ctrl+C and Ctrl+Break for the watch and removes
     /// its handler on drop.
-    pub(in crate::watch) struct Guard {
+    pub struct Guard {
         _lease: super::HandlerLease,
     }
 
     impl Guard {
-        pub(in crate::watch) fn install() -> std::io::Result<Self> {
+        pub fn install() -> std::io::Result<Self> {
             let lease = super::HandlerLease::acquire()?;
             INTERRUPTED.store(false, Ordering::SeqCst);
             // SAFETY: `handle_ctrl` matches `PHANDLER_ROUTINE`, performs only
@@ -149,7 +134,7 @@ mod windows {
             Ok(Self { _lease: lease })
         }
 
-        pub(in crate::watch) fn is_interrupted(&self) -> bool {
+        pub fn is_interrupted(&self) -> bool {
             // The client's report covers an interrupt that arrived while the
             // engine was starting.
             INTERRUPTED.load(Ordering::SeqCst) || vlie::handoff::client_interrupted()

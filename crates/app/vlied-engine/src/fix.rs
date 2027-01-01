@@ -436,16 +436,16 @@ pub fn run_fix(
     })
 }
 
-struct AnalyzedView {
-    file_id: FileId,
-    sf: SourceFile,
-    shown: Vec<(Diagnostic, Severity)>,
+pub struct AnalyzedView {
+    pub file_id: FileId,
+    pub sf: SourceFile,
+    pub shown: Vec<(Diagnostic, Severity)>,
 }
 
 /// Select the matching action across all analyzed compilation views of a file,
 /// applying the same severity precedence as `merge_views` (most severe view
 /// wins; ties keep the first view in `vfs.ids_of` order).
-fn select_view_action(
+pub fn select_view_action(
     db: &VlieDatabase,
     vfs: &Vfs,
     formats: &FormatConfigs,
@@ -655,27 +655,29 @@ fn find_position_action(
     None
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static OFFERED_MEMBERSHIP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static OFFERED_MEMBERSHIP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Keep the first offered action for each ID and position in discovery order.
 #[derive(Default)]
-struct OfferedFixes {
+pub struct OfferedFixes {
     ordered: Vec<OfferedFix>,
     seen: FxHashSet<(String, Option<(u32, u32)>)>,
 }
 
 impl OfferedFixes {
-    fn push(&mut self, candidate: OfferedFix) {
-        #[cfg(test)]
+    /// Offered fixes in their first-seen order.
+    pub fn ordered(&self) -> &[OfferedFix] {
+        &self.ordered
+    }
+
+    pub fn push(&mut self, candidate: OfferedFix) {
+        #[cfg(feature = "test-utils")]
         OFFERED_MEMBERSHIP.with(|steps| steps.set(steps.get() + 1));
         if self.seen.insert((candidate.id.clone(), candidate.position)) {
             self.ordered.push(candidate);
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

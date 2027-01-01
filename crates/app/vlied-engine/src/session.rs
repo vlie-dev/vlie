@@ -69,7 +69,7 @@ impl Session {
         })
     }
 
-    #[cfg(test)]
+    /// Use an already loaded workspace for a read session.
     pub fn from_loaded(loaded: Loaded) -> Self {
         Self {
             loaded,
@@ -77,7 +77,7 @@ impl Session {
         }
     }
 
-    #[cfg(test)]
+    /// Recover the workspace owned by this session.
     pub fn into_loaded(self) -> Loaded {
         self.loaded
     }

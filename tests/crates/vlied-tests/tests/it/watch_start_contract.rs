@@ -3,12 +3,13 @@
 
 use std::path::PathBuf;
 
-use super::*;
+use vlied_engine::watch::*;
 
 /// `--jobs` reaches the watch's loaded session and wins over
 /// `[analysis].jobs` in `.vlie.toml`.
 #[test]
 fn the_jobs_flag_sets_the_session_worker_count() {
+    let _cache = crate::engine_test_cache();
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("A.java"), "class A {}\n").unwrap();
     std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
@@ -24,7 +25,7 @@ fn the_jobs_flag_sets_the_session_worker_count() {
             output_path: None,
             quiet: true,
             jobs,
-            scope: crate::WatchScope::All,
+            scope: vlied_engine::WatchScope::All,
             synced: false,
             min_severity: None,
             limit: None,
@@ -42,6 +43,7 @@ fn the_jobs_flag_sets_the_session_worker_count() {
 /// registers any root is.
 #[test]
 fn a_watcher_over_no_registered_root_fails() {
+    let _cache = crate::engine_test_cache();
     let roots = vec![PathBuf::from("/a"), PathBuf::from("/b")];
     let error = watch_roots(&roots, |_| Err("denied")).unwrap_err();
     assert!(error.contains("none of the 2"), "{error}");
@@ -60,6 +62,7 @@ fn a_watcher_over_no_registered_root_fails() {
 /// the watch has no change source and says why for each.
 #[test]
 fn both_change_sources_failing_is_no_change_source() {
+    let _cache = crate::engine_test_cache();
     let roots = vec![PathBuf::from("/a")];
     let watcher: Result<(), String> = watch_roots(&roots, |_| Err("denied"));
     let scanner: std::io::Result<()> = Err(std::io::Error::other("no thread"));

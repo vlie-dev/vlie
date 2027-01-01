@@ -5,8 +5,6 @@
 
 pub mod config;
 
-#[cfg(test)]
-mod tests;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,9 +42,26 @@ pub fn installed_diagnostics_config(db: &VlieDatabase) -> DiagnosticsConfig {
         .expect("invariant: load installs the diagnostic configuration")
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static TEST_WORKSPACE_CACHE: tempfile::TempDir = tempfile::tempdir().expect("workspace test cache");
+    static TEST_WORKSPACE_CACHE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Scoped workspace cache override for an isolated test fixture.
+#[cfg(feature = "test-utils")]
+pub struct TestWorkspaceCache(Option<PathBuf>);
+
+#[cfg(feature = "test-utils")]
+impl Drop for TestWorkspaceCache {
+    fn drop(&mut self) {
+        TEST_WORKSPACE_CACHE.with(|cache| *cache.borrow_mut() = self.0.take());
+    }
+}
+
+/// Install an isolated cache until the returned guard is dropped.
+#[cfg(feature = "test-utils")]
+pub fn test_workspace_cache(path: PathBuf) -> TestWorkspaceCache {
+    TestWorkspaceCache(TEST_WORKSPACE_CACHE.with(|cache| cache.replace(Some(path))))
 }
 
 /// The workspace's persistent store, unless `VLIE_STORE=0` turns it off for
@@ -55,9 +70,9 @@ pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<Che
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return None;
     }
-    #[cfg(test)]
-    let cache = TEST_WORKSPACE_CACHE.with(|cache| cache.path().to_path_buf());
-    #[cfg(not(test))]
+    #[cfg(feature = "test-utils")]
+    let cache = TEST_WORKSPACE_CACHE.with(|cache| cache.borrow().clone()).unwrap_or_else(vlie_core::user_cache_dir);
+    #[cfg(not(feature = "test-utils"))]
     let cache = vlie_core::user_cache_dir();
     vlie_item_tree::persist::open_workspace_store_for_model_in(
         project_root,
@@ -73,6 +88,11 @@ pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<Che
 pub struct PendingPersist(Option<std::thread::JoinHandle<()>>);
 
 impl PendingPersist {
+    /// Whether a persistence worker is still held by this handle.
+    pub fn is_pending(&self) -> bool {
+        self.0.is_some()
+    }
+
     pub fn join(&mut self) {
         if let Some(handle) = self.0.take()
             && handle.join().is_err()

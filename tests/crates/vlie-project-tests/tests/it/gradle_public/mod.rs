@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod compiler_tests;
+mod contracts;
 mod invocation_contract;
 mod kmp_exports;
 mod kotlin_model;

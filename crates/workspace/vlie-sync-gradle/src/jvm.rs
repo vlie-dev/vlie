@@ -13,19 +13,19 @@ use super::wrapper::GradleRelease;
 use vlie_sync_core::options::SyncOptions;
 
 /// The JVMs a Gradle sync can run Gradle on.
-pub(super) struct Jvms {
+pub struct Jvms {
     /// The home Gradle runs on unless a failure says to change it, the
     /// environment's `JAVA_HOME`.
-    pub(super) default: String,
+    pub default: String,
     /// Every installed JDK home, as [`discover_java_installations`] finds them.
-    pub(super) installed: Vec<PathBuf>,
+    pub installed: Vec<PathBuf>,
 }
 
 use vlie_sync_core::environment::SyncEnvironment;
 
 impl Jvms {
     /// The JVMs of the host the sync runs on.
-    pub(super) fn of_host(environment: &SyncEnvironment) -> Self {
+    pub fn of_host(environment: &SyncEnvironment) -> Self {
         Self {
             default: environment
                 .var("JAVA_HOME")
@@ -71,7 +71,7 @@ pub(super) fn has_toolchain_paths(root: &Path, options: &SyncOptions) -> bool {
 /// them as a system property: it deprecates the project property, which fails
 /// a build running with `org.gradle.warning.mode=fail`. Older releases, and
 /// one of unknown version, read the project property only.
-pub(super) fn toolchain_paths_arg(
+pub fn toolchain_paths_arg(
     release: Option<GradleRelease>,
     installed: &[PathBuf],
 ) -> Option<PathBuf> {
@@ -160,7 +160,7 @@ pub(super) fn supported_java_home(
 
 /// The class file major version a Gradle failure says it can't read, as in
 /// `Unsupported class file major version 69`.
-pub(super) fn unsupported_class_major(stderr: &str) -> Option<u32> {
+pub fn unsupported_class_major(stderr: &str) -> Option<u32> {
     let rest = stderr
         .split_once("Unsupported class file major version ")?
         .1;
@@ -172,7 +172,7 @@ pub(super) fn unsupported_class_major(stderr: &str) -> Option<u32> {
 }
 
 /// The newest installed JDK whose major version is below `major`.
-pub(super) fn java_home_below(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
+pub fn java_home_below(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
     installed
         .iter()
         .filter_map(|path| jdk_feature_version(path).map(|v| (v, path.clone())))
@@ -187,7 +187,7 @@ pub(super) fn java_home_below(installed: &[PathBuf], major: u32) -> Option<PathB
 /// runtime version 25. This build uses a Java 21 JVM.` Matching on it is
 /// narrower than guessing from the failure class, and a message that does not
 /// say this yields `None` rather than a speculative retry.
-pub(super) fn required_jvm_major(stderr: &str) -> Option<u32> {
+pub fn required_jvm_major(stderr: &str) -> Option<u32> {
     let marker = "requires at least JVM runtime version ";
     let rest = stderr.split_once(marker)?.1;
     rest.chars()
@@ -202,7 +202,7 @@ pub(super) fn required_jvm_major(stderr: &str) -> Option<u32> {
 /// Smallest sufficient rather than newest available: a build asking for 25 is
 /// likelier to work on 25 than on whatever is newest, and the pinned default
 /// exists precisely because bleeding-edge JDKs break older Gradle versions.
-pub(super) fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
+pub fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
     let mut candidates: Vec<(u32, PathBuf)> = installed
         .iter()
         .filter_map(|path| jdk_feature_version(path).map(|v| (v, path.clone())))
@@ -213,7 +213,7 @@ pub(super) fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<Pa
 }
 
 /// Every distinct local JDK home available to Gradle's retry and toolchains.
-pub(super) fn discover_java_installations(environment: &SyncEnvironment) -> Vec<PathBuf> {
+pub fn discover_java_installations(environment: &SyncEnvironment) -> Vec<PathBuf> {
     use vlie_runtime::jdk;
 
     let mut roots = jdk::system_install_roots(&jdk::unix_install_roots(), &jdk::program_files());
@@ -229,7 +229,7 @@ pub(super) fn discover_java_installations(environment: &SyncEnvironment) -> Vec<
 }
 
 /// Installation directories owned by mise and SDKMAN.
-pub(super) fn managed_java_roots(
+pub fn managed_java_roots(
     home: Option<&Path>,
     var: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> Vec<PathBuf> {
@@ -248,7 +248,7 @@ pub(super) fn managed_java_roots(
 
 /// Enumerate direct homes and installation directories, including macOS
 /// bundles. Canonicalize aliases and sort by feature version and path.
-pub(super) fn discover_java_installations_under(
+pub fn discover_java_installations_under(
     roots: &[PathBuf],
     homes: impl IntoIterator<Item = PathBuf>,
 ) -> Vec<PathBuf> {

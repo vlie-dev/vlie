@@ -70,10 +70,10 @@ vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
 vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
 vlied = { path = "../../../crates/app/vlied" }
-vlied-engine = { path = "../../../crates/app/vlied-engine" }
+vlied-engine = { path = "../../../crates/app/vlied-engine", features = ["test-utils"] }
 vlied-format = { path = "../../../crates/app/vlied-format", features = ["test-utils"] }
 vlied-output = { path = "../../../crates/app/vlied-output", features = ["test-utils"] }
-vlied-logging = { path = "../../../crates/app/vlied-logging" }
+vlied-logging = { path = "../../../crates/app/vlied-logging", features = ["test-utils"] }
 vlied-transport = { path = "../../../crates/app/vlied-transport", features = ["test-utils"] }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }

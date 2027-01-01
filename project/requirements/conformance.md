@@ -264,7 +264,7 @@ hides which one moved.
   tests/crates/vlie-oracle-tests/tests/it/out_flag.rs,
   tests/crates/vlie-oracle-tests/tests/it/verdicts.rs,
   tests/crates/vlie-oracle-tests/tests/it/kotlin_testdata.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
@@ -1690,8 +1690,8 @@ non-sealed, and a local class that extends a sealed class.
   [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
-  crates/workspace/vlie-sync-gradle/src/model_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/model_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,
@@ -1754,7 +1754,7 @@ the project; the file stays in the workspace for navigation.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/recovery.rs]
@@ -1772,8 +1772,8 @@ their output reports Errors the build never sees.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/invocation_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/wrapper_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/invocation_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/wrapper_tests.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested_merge.rs,
@@ -2518,7 +2518,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   tests/crates/vlie-oracle-tests/tests/oracle_contracts/project.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_toolchains.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/toolchain.rs,
-  crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/jvm_retry_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   crates/workspace/vlie-project-model/src/model.rs,
@@ -2552,9 +2552,9 @@ inner, reports setup lines.
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/compilations.rs]
 
@@ -2587,9 +2587,9 @@ reported 1,345 setup lines across the three projects.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs]
@@ -2616,9 +2616,9 @@ although the build compiles it.
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/lifecycle.rs,

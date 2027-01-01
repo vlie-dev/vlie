@@ -102,7 +102,7 @@ pub(super) fn extract_model(
 /// `None` under `--resync`, which reuses nothing, and for a file that
 /// fails decoding or validation, or has a malformed generation sidecar.
 /// Both files are removed so the run that follows reads its own output.
-pub(super) fn recover_interrupted(
+pub fn recover_interrupted(
     output_path: &Path,
     options: &SyncOptions,
     scope: ExtractionScope,
@@ -227,7 +227,7 @@ fn sync_and_merge_buildsrc(
 /// build being synced. Pulled out of [`sync_and_merge_buildsrc`] as a pure
 /// function so the remapping itself — the part with real logic to get
 /// wrong — is unit-testable without invoking Gradle.
-pub(super) fn merge_buildsrc_model(
+pub fn merge_buildsrc_model(
     root: &Path,
     raw: &mut ProjectConfig,
     buildsrc_raw: ProjectConfig,
@@ -244,7 +244,7 @@ pub(super) fn merge_buildsrc_model(
 /// annotation processor output stays in scope (#495). They don't carry the
 /// `generated` marker, so the exclusion keys on the path Gradle always
 /// writes them to.
-pub(super) fn drop_kotlin_dsl_roots(config: &mut ProjectConfig) {
+pub fn drop_kotlin_dsl_roots(config: &mut ProjectConfig) {
     let dsl = |path: &str| path.contains("generated-sources/kotlin-dsl");
     for module in &mut config.modules {
         module.source_roots.retain(|r| !dsl(&r.path));
@@ -261,7 +261,7 @@ pub(super) fn drop_kotlin_dsl_roots(config: &mut ProjectConfig) {
 /// `forkOptions.executable` runs javac's command line instead
 /// (`CommandLineJavaCompiler`), where a class name is an operand, so its
 /// arguments stay as the build wrote them.
-pub(super) fn drop_javac_operands(config: &mut ProjectConfig) {
+pub fn drop_javac_operands(config: &mut ProjectConfig) {
     for module in &mut config.modules {
         if let Some(compiler) = &mut module.compiler
             && !compiler.java_compiler_command_line
@@ -289,7 +289,7 @@ pub(super) fn drop_javac_operands(config: &mut ProjectConfig) {
 /// reports them unresolved. Only a compilation that carries the Gradle JVM
 /// changes, and only when a JDK 8 is installed; one the build points at a
 /// toolchain or a forked javac keeps its own home.
-pub(super) fn pin_legacy_source_platform(
+pub fn pin_legacy_source_platform(
     config: &mut ProjectConfig,
     gradle_jvm: &str,
     installed: &[PathBuf],

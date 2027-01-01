@@ -77,7 +77,7 @@ fn capture(sync_jdk: &Path, installed: &[&Path], projects: &[(&str, String)]) ->
         .offline_if(true)
         .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
     options.capture = Some(CaptureKit::prepare(sync_jdk, &options).unwrap());
-    crate::sync_gradle_full(&root, &options).unwrap();
+    super::sync_gradle_full(&root, &options).unwrap();
     load_captured(&root).expect("no captured.json")
 }
 

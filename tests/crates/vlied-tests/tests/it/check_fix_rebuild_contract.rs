@@ -3,11 +3,14 @@
 
 use vlie_core::ContentHash;
 
-use super::*;
-use crate::Measure;
+use std::sync::Arc;
+use vlie::cli::OutputFormat;
+use vlie_vfs::Vfs;
+use vlied_engine::{check_fix::*, Measure, CheckScope, CheckReporting, CheckRequest, Sources, Waves, WorkspaceSession};
 
 #[test]
 fn capped_views_are_incomplete_for_the_fixpoint() {
+    let _cache = crate::engine_test_cache();
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(
         tmp.path().join("A.java"),
@@ -25,7 +28,7 @@ fn capped_views_are_incomplete_for_the_fixpoint() {
         ),
     )
     .unwrap();
-    let (loaded, _) = crate::load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+    let (loaded, _) = vlied_engine::load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
     for name in ["A.java", "B.kt"] {
         let path = Vfs::canonical_path(&tmp.path().join(name));
         let id = loaded.vfs.lookup(&path).unwrap();
@@ -44,6 +47,7 @@ fn capped_views_are_incomplete_for_the_fixpoint() {
 /// when the final diagnostic collection rebuilds the database.
 #[test]
 fn dry_run_reports_and_restores_overlays_after_rebuild() {
+    let _cache = crate::engine_test_cache();
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let original = "import p.Unused;\nclass C0 {}\n";
@@ -67,7 +71,7 @@ fn dry_run_reports_and_restores_overlays_after_rebuild() {
     let loaded = prepared.loaded;
     loaded.store = None;
     let file = loaded.vfs.lookup(&root.join("C0.java")).unwrap();
-    crate::waves::seed_rebuild_pressure(&loaded.db);
+    vlied_engine::waves::seed_rebuild_pressure(&loaded.db);
 
     let dry = session
         .check_fix(

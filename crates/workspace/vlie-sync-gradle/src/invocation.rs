@@ -15,7 +15,7 @@ use vlie_sync_core::tool;
 
 /// The options every model run passes Gradle `release`, a release the
 /// wrapper doesn't name being taken as a current one.
-pub(super) fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf> {
+pub fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf> {
     let mut options = vec![
         // The init script resolves each project's configurations directly
         // inside its task action. Under Gradle's parallel project execution
@@ -71,7 +71,7 @@ pub(super) fn model_task_options(release: Option<GradleRelease>) -> Vec<PathBuf>
 
 /// What follows `prefix` on the lines of `stderr` that start with it, each
 /// once, in order.
-pub(super) fn prefixed_lines<'a>(stderr: &'a str, prefix: &str) -> Vec<&'a str> {
+pub fn prefixed_lines<'a>(stderr: &'a str, prefix: &str) -> Vec<&'a str> {
     let mut seen = FxHashSet::default();
     stderr
         .lines()
@@ -83,7 +83,7 @@ pub(super) fn prefixed_lines<'a>(stderr: &'a str, prefix: &str) -> Vec<&'a str> 
 /// The generators the init script found with a protoc plugin whose
 /// executable is missing, each as its task path and the plugins, from the
 /// `vlie-native-codegen:` lines it writes to standard error.
-pub(super) fn missing_protoc_plugins(stderr: &str) -> Vec<&str> {
+pub fn missing_protoc_plugins(stderr: &str) -> Vec<&str> {
     let mut found: Vec<&str> = stderr
         .lines()
         .filter_map(|line| line.trim().strip_prefix("vlie-native-codegen: "))
@@ -95,21 +95,20 @@ pub(super) fn missing_protoc_plugins(stderr: &str) -> Vec<&str> {
 
 /// The warnings the init script wrote about the build, as its
 /// `vlie-warning:` lines on standard error say them, each once.
-pub(super) fn build_warnings(stderr: &str) -> Vec<&str> {
+pub fn build_warnings(stderr: &str) -> Vec<&str> {
     prefixed_lines(stderr, "vlie-warning: ")
 }
 
 /// The bundled init script written to a directory of one sync's own, which
 /// is removed when the value is dropped.
-pub(super) struct InitScript {
+pub struct InitScript {
     dir: PathBuf,
     path: PathBuf,
 }
 
 impl InitScript {
     /// The script's path, to pass Gradle as `--init-script`.
-    #[cfg(test)]
-    pub(super) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.path
     }
 
@@ -123,10 +122,10 @@ impl InitScript {
         option.into()
     }
 
-    pub(super) fn model_args(&self, release: Option<GradleRelease>) -> Vec<PathBuf> {
+    pub fn model_args(&self, release: Option<GradleRelease>) -> Vec<PathBuf> {
         let mut args = vec![
             "--init-script".into(),
-            self.path.clone(),
+            self.path().to_path_buf(),
             "vliePrepareClasspath".into(),
             "vlieProjectModel".into(),
             "--continue".into(),
@@ -153,7 +152,7 @@ impl Drop for InitScript {
 /// to a directory named by the process and a counter, because syncs that run
 /// at once, from one process or from binaries of different versions, would
 /// otherwise overwrite each other's script at one shared path.
-pub(super) fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
+pub fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
     let init_script = include_str!("vlie-gradle-init.gradle");
 
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -178,7 +177,7 @@ pub(super) fn bundled_gradle_init_script() -> Result<InitScript, SyncError> {
 /// # Errors
 ///
 /// What [`tool::run`] gives.
-pub(super) fn invoke_gradle(
+pub fn invoke_gradle(
     gradle: &Path,
     args: &[PathBuf],
     root: &Path,
@@ -211,12 +210,6 @@ pub(super) fn invoke_gradle(
     {
         cmd.env("GRADLE_USER_HOME", home);
     }
-    // Parallel fixtures must not contend for the user's Gradle journal or
-    // leave a daemon running after the temporary project is removed. Each
-    // short-lived JVM runs one small build, so stop at the first JIT tier.
-    #[cfg(test)]
-    configure_test_gradle_command(&mut cmd, &options.project_dir);
-
     if options.verbose {
         options.report_info(&format!(
             "Invoking Gradle: {} {:?}",
@@ -229,23 +222,6 @@ pub(super) fn invoke_gradle(
         Some(kit) => kit.answering(options, run),
         None => run(),
     }
-}
-
-/// Isolate a test's Gradle process in its own writable `GRADLE_USER_HOME`
-/// seeded from `VLIE_TEST_GRADLE_STORE` (when set), without seeing the user's
-/// home or read-only dependency cache, and bounded to one worker and a 512 MiB
-/// first-tier JIT JVM.
-#[cfg(test)]
-pub(super) fn configure_test_gradle_command(cmd: &mut Command, project_dir: &Path) {
-    let home = project_dir.join(".gradle-home");
-    vlie_test_support::seed_gradle_user_home(&home).expect("seed test Gradle user home from store");
-    cmd.env("GRADLE_USER_HOME", home)
-        .env_remove("GRADLE_RO_DEP_CACHE")
-        .args([
-            "--no-daemon",
-            "--max-workers=1",
-            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
-        ]);
 }
 
 /// The arguments of `cmd` with the values of the build properties of

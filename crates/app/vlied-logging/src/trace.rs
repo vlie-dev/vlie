@@ -76,8 +76,7 @@ thread_local! {
 struct ActiveRecorder {
     generation: u64,
     started: Instant,
-    sender: Option<mpsc::SyncSender<TraceMessage>>,
-    dropped: Arc<AtomicU64>,
+    queue: TraceQueue,
     seen_threads: FxHashSet<u64>,
     writer: Option<JoinHandle<io::Result<()>>>,
 }
@@ -92,22 +91,9 @@ struct SpanRecord {
 }
 
 impl ActiveRecorder {
-    fn send(&self, message: TraceMessage) {
-        let Some(sender) = self.sender.as_ref() else {
-            return;
-        };
-        if sender.try_send(message).is_err() {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
     fn ensure_thread_name(&mut self, pid: u32, tid: u64, name: impl FnOnce() -> String) {
         if self.seen_threads.insert(tid) {
-            self.send(TraceMessage::ThreadName {
-                pid,
-                tid,
-                name: name(),
-            });
+            self.queue.thread_name(pid, tid, name());
         }
     }
 
@@ -115,7 +101,7 @@ impl ActiveRecorder {
         let pid = std::process::id();
         self.ensure_thread_name(pid, record.tid, thread_name);
         let (ts_us, dur_us) = span_micros(self.started, record.start, record.end);
-        self.send(TraceMessage::Complete {
+        self.queue.send(TraceMessage::Complete {
             name: record.name,
             cat: record.cat,
             ts_us,
@@ -128,14 +114,61 @@ impl ActiveRecorder {
 
     /// Close the event queue and let its writer append the final loss count
     /// after every retained event has been drained.
-    fn finish(mut self) -> io::Result<()> {
-        drop(self.sender.take());
-        if let Some(writer) = self.writer.take() {
+    fn finish(self) -> io::Result<()> {
+        drop(self.queue);
+        if let Some(writer) = self.writer {
             return writer
                 .join()
                 .map_err(|_| io::Error::other("trace writer thread panicked"))?;
         }
         Ok(())
+    }
+}
+
+/// Bounded producer of Chrome trace events. Closing it lets the writer
+/// drain retained events and record the precise number lost to backpressure.
+pub struct TraceQueue {
+    sender: mpsc::SyncSender<TraceMessage>,
+    dropped: Arc<AtomicU64>,
+}
+
+/// The writer side of a bounded trace queue, including its loss count.
+pub struct TraceDrain {
+    receiver: mpsc::Receiver<TraceMessage>,
+    dropped: Arc<AtomicU64>,
+}
+
+impl TraceQueue {
+    /// Create a queue with the supplied capacity and its exclusive drain.
+    pub fn bounded(capacity: usize) -> (Self, TraceDrain) {
+        let (sender, receiver) = mpsc::sync_channel(capacity);
+        let dropped = Arc::new(AtomicU64::new(0));
+        (
+            Self { sender, dropped: dropped.clone() },
+            TraceDrain { receiver, dropped },
+        )
+    }
+
+    /// Record the display name for a thread track.
+    pub fn thread_name(&self, pid: u32, tid: u64, name: String) {
+        self.send(TraceMessage::ThreadName { pid, tid, name });
+    }
+
+    fn send(&self, message: TraceMessage) {
+        if self.sender.try_send(message).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl TraceDrain {
+    /// Write every retained event and the final loss marker when the queue
+    /// closes. The producer may run on another thread during the drain.
+    ///
+    /// # Errors
+    /// Returns any serialization or file I/O error.
+    pub fn write(self, file: File) -> io::Result<()> {
+        write_trace(file, &self.receiver, &self.dropped)
     }
 }
 
@@ -385,6 +418,14 @@ impl Drop for RequestTraceGuard {
 }
 
 impl RequestTrace {
+    /// Hold the actual live state lock while a downstream test coordinates
+    /// a deterministic stop/finish interleaving.
+    #[cfg(feature = "test-utils")]
+    pub fn hold_state(&self) -> impl Drop + '_ {
+        self.0.state.lock()
+    }
+
+
     /// Excludes this connection from emitted traces (used for `Control::Trace`).
     pub fn exclude_from_trace(&self) {
         self.0.state.lock().excluded = true;
@@ -546,16 +587,22 @@ struct SpanData {
     args: BTreeMap<&'static str, serde_json::Value>,
 }
 
+/// Observe whether the recorder has frozen live-request registration.
+#[cfg(feature = "test-utils")]
+pub fn live_requests_locked() -> bool {
+    LIVE_REQUESTS.is_locked()
+}
+
 /// Whether live trace recording is currently active.
 #[inline]
-pub(crate) fn is_recording() -> bool {
+pub fn is_recording() -> bool {
     RECORDING.load(Ordering::Relaxed)
 }
 
 /// A `tracing_subscriber` layer that records `vlie_analysis::stage` spans only
 /// while a live trace session is active.
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct TraceLayer;
+pub struct TraceLayer;
 
 /// Whether `metadata` is a span or `tracing::enabled!` hint for analysis stages.
 #[inline]
@@ -568,7 +615,7 @@ fn is_stage_callsite(metadata: &Metadata<'_>) -> bool {
 /// A per-layer filter that disables [`TraceLayer`] completely unless a live
 /// trace recording session is active.
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct TraceFilter;
+pub struct TraceFilter;
 
 impl<S> Filter<S> for TraceFilter {
     fn enabled(&self, metadata: &Metadata<'_>, _ctx: &Context<'_, S>) -> bool {
@@ -593,7 +640,7 @@ impl<S> Filter<S> for TraceFilter {
 }
 
 /// Builds the filtered trace layer so it never suppresses sibling log layers.
-pub(crate) fn layer<S>() -> tracing_subscriber::filter::Filtered<TraceLayer, TraceFilter, S>
+pub fn layer<S>() -> tracing_subscriber::filter::Filtered<TraceLayer, TraceFilter, S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
@@ -711,7 +758,7 @@ fn micros_since(origin: Instant, point: Instant) -> u64 {
 /// Each end is truncated to microseconds from the origin, and `dur` is their
 /// difference. Truncating the duration on its own would let `ts + dur` fall
 /// short of the close offset and make a child appear to outlive its parent.
-fn span_micros(origin: Instant, start: Instant, end: Instant) -> (u64, u64) {
+pub fn span_micros(origin: Instant, start: Instant, end: Instant) -> (u64, u64) {
     let ts = micros_since(origin, start);
     let close = micros_since(origin, end).max(ts);
     (ts, close - ts)
@@ -801,18 +848,15 @@ impl TraceGuard {
             ));
         }
         let file = File::create(output)?;
-        let (sender, receiver) = mpsc::sync_channel(TRACE_QUEUE_CAPACITY);
-        let dropped = Arc::new(AtomicU64::new(0));
-        let writer_dropped = dropped.clone();
+        let (queue, drain) = TraceQueue::bounded(TRACE_QUEUE_CAPACITY);
         let writer = std::thread::Builder::new()
             .name("vlie-trace-writer".to_owned())
-            .spawn(move || write_trace(file, &receiver, &writer_dropped))?;
+            .spawn(move || drain.write(file))?;
         let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         *active = Some(ActiveRecorder {
             generation,
             started: Instant::now(),
-            sender: Some(sender),
-            dropped,
+            queue,
             seen_threads: FxHashSet::default(),
             writer: Some(writer),
         });
@@ -981,252 +1025,4 @@ fn write_trace(
     }
     writer.write_all(b"\n]}\n")?;
     writer.flush()
-}
-
-#[cfg(test)]
-mod tests {
-    use tracing_subscriber::layer::SubscriberExt as _;
-
-    use super::*;
-
-    #[test]
-    fn trace_finish_delivers_the_loss_marker_after_a_full_queue() {
-        let dir = tempfile::tempdir().unwrap();
-        let output = dir.path().join("trace.json");
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let dropped = Arc::new(AtomicU64::new(0));
-        let recorder = ActiveRecorder {
-            generation: 1,
-            started: Instant::now(),
-            sender: Some(sender),
-            dropped: dropped.clone(),
-            seen_threads: FxHashSet::default(),
-            writer: None,
-        };
-        // No receiver runs until the producer closes its full queue. Every
-        // subsequent event is lost, and the final marker must still arrive.
-        for tid in 0..10 {
-            recorder.send(TraceMessage::ThreadName {
-                pid: 1,
-                tid,
-                name: "test".into(),
-            });
-        }
-        recorder.finish().unwrap();
-        write_trace(File::create(&output).unwrap(), &receiver, &dropped).unwrap();
-        let json: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
-        let events = json["traceEvents"].as_array().unwrap();
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0]["name"], "thread_name");
-        assert_eq!(events[0]["tid"], 0);
-        assert_eq!(events[1]["name"], "vlie_trace_dropped");
-        assert_eq!(events[1]["args"]["dropped_events"], 9);
-    }
-
-    #[test]
-    fn a_child_span_never_ends_after_its_parent_once_truncated() {
-        let origin = Instant::now();
-        let at = |nanos| origin + std::time::Duration::from_nanos(nanos);
-        let (outer_ts, outer_dur) = span_micros(origin, at(900), at(3_000));
-        let (inner_ts, inner_dur) = span_micros(origin, at(2_000), at(3_000));
-        assert_eq!((outer_ts, outer_dur), (0, 3));
-        assert_eq!((inner_ts, inner_dur), (2, 1));
-    }
-
-    #[test]
-    fn inactive_trace_layer_keeps_max_level_off_and_records_when_active() {
-        let dir = tempfile::tempdir().unwrap();
-        let output = dir.path().join("trace.json");
-        let subscriber = tracing_subscriber::registry().with(layer());
-        let max_level =
-            || <TraceFilter as Filter<tracing_subscriber::Registry>>::max_level_hint(&TraceFilter);
-        tracing::subscriber::with_default(subscriber, || {
-            assert!(!is_recording());
-            assert_eq!(max_level(), Some(LevelFilter::OFF));
-
-            assert_eq!(
-                TraceGuard::start(Path::new("relative.json"))
-                    .err()
-                    .unwrap()
-                    .kind(),
-                io::ErrorKind::InvalidInput
-            );
-            assert!(TraceGuard::start(dir.path()).is_err());
-            let guard = TraceGuard::start(&output).unwrap();
-            assert_eq!(
-                TraceGuard::start(&output).err().unwrap().kind(),
-                io::ErrorKind::AlreadyExists
-            );
-            assert!(is_recording());
-            assert_eq!(max_level(), Some(LevelFilter::DEBUG));
-
-            let req_guard = RequestTraceGuard::start();
-            let req = req_guard.handle();
-            req.begin_phase("handshake", None, None);
-            req.end_phase("ok");
-            let id = RequestId::parse("req-1").unwrap();
-            req.set_method("command");
-            req.set_request(&id, 1234);
-            req.set_session_kind("check");
-            req.set_workspace("/tmp/ws".to_owned());
-            req.begin_phase("slot_wait", None, None);
-            req.end_phase("ok");
-            req.begin_phase("work", Some("check"), None);
-            {
-                let scope = vlie_lsp_protocol::logging::Scope::for_command_with_request_id(
-                    io::sink(),
-                    "check",
-                    PathBuf::from("/tmp/ws"),
-                    id.as_str(),
-                );
-                let _ctx = scope.context().enter();
-                let _stage =
-                    vlie_runtime::stage_spans::stage_span("parse", "diet_cst", || ("A.java", None));
-            }
-            req.end_phase("ok");
-            req.finish("ok", Some(0), None);
-            drop(req_guard);
-
-            guard.finish().unwrap();
-            assert!(!is_recording());
-            assert_eq!(max_level(), Some(LevelFilter::OFF));
-        });
-
-        let text = std::fs::read_to_string(&output).unwrap();
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let events = json["traceEvents"].as_array().unwrap();
-        let names: Vec<_> = events.iter().filter_map(|e| e["name"].as_str()).collect();
-        assert!(names.contains(&"daemon_request"), "{names:?}");
-        assert!(names.contains(&"handshake"), "{names:?}");
-        assert!(names.contains(&"slot_wait"), "{names:?}");
-        assert!(names.contains(&"work"), "{names:?}");
-        assert!(names.contains(&"analysis_stage"), "{names:?}");
-        let req_event = events
-            .iter()
-            .find(|e| e["name"] == "daemon_request")
-            .unwrap();
-        assert_eq!(req_event["args"]["request_id"], "req-1");
-        assert_eq!(req_event["args"]["status"], "ok");
-        assert_eq!(req_event["args"]["client"], 1234);
-        let handshake_event = events.iter().find(|e| e["name"] == "handshake").unwrap();
-        assert_eq!(handshake_event["args"]["request_id"], "req-1");
-        assert_eq!(handshake_event["tid"], req_event["tid"]);
-        let stage_event = events
-            .iter()
-            .find(|e| e["name"] == "analysis_stage")
-            .unwrap();
-        assert_eq!(stage_event["args"]["request_id"], "req-1");
-        assert_eq!(stage_event["args"]["stage"], "parse");
-        assert_eq!(stage_event["args"]["file"], "A.java");
-    }
-
-    #[test]
-    fn stopping_and_finishing_a_request_share_one_recording_boundary() {
-        let dir = tempfile::tempdir().unwrap();
-        let output = dir.path().join("trace.json");
-        let recording = TraceGuard::start(&output).unwrap();
-        let request = RequestTraceGuard::start();
-        let trace = request.handle();
-        trace.set_request(&RequestId::parse("cutoff").unwrap(), 99);
-        trace.begin_phase("work", Some("check"), None);
-
-        // Hold one live request's state so the recorder cannot take its
-        // snapshot. Finishing must still be able to emit until that cut.
-        let state = trace.0.state.lock();
-        let cutoff_is_atomic = std::thread::scope(|scope| {
-            let stop = scope.spawn(move || recording.finish().unwrap());
-            let deadline = Instant::now() + std::time::Duration::from_secs(60);
-            while is_recording() && !LIVE_REQUESTS.is_locked() && Instant::now() < deadline {
-                std::thread::yield_now();
-            }
-            let cutoff_is_atomic = is_recording() && LIVE_REQUESTS.is_locked();
-            let finish = scope.spawn(|| {
-                trace.end_phase("ok");
-                trace.finish("ok", Some(0), None);
-            });
-            drop(state);
-            finish.join().unwrap();
-            stop.join().unwrap();
-            cutoff_is_atomic
-        });
-        assert!(
-            cutoff_is_atomic,
-            "recording stopped before the live request snapshot"
-        );
-
-        let json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
-        let events = json["traceEvents"].as_array().unwrap();
-        for name in ["daemon_request", "work"] {
-            assert_eq!(
-                events
-                    .iter()
-                    .filter(|event| event["name"] == name && event["args"]["request_id"] == "cutoff")
-                    .count(),
-                1,
-                "missing or duplicate {name}: {events:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("first.json");
-        let second = dir.path().join("second.json");
-
-        // Request starts before recording 1 and stays in slot_wait across both recordings.
-        let req_guard = RequestTraceGuard::start();
-        let req = req_guard.handle();
-        let id = RequestId::parse("in-flight-1").unwrap();
-        req.set_method("command");
-        req.set_request(&id, 99);
-        req.set_session_kind("check");
-        req.begin_phase("slot_wait", None, None);
-        std::thread::sleep(std::time::Duration::from_millis(15));
-
-        let g1 = TraceGuard::start(&first).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(15));
-        g1.finish().unwrap();
-
-        let g2 = TraceGuard::start(&second).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(15));
-        req.end_phase("ok");
-        req.begin_phase("work", Some("check"), None);
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        req.end_phase("ok");
-        req.finish("ok", Some(0), None);
-        drop(req_guard);
-        g2.finish().unwrap();
-
-        let first_json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&first).unwrap()).unwrap();
-        let first_events = first_json["traceEvents"].as_array().unwrap();
-        let wait1 = first_events
-            .iter()
-            .find(|e| e["name"] == "slot_wait")
-            .expect("in-flight slot_wait missing from recording 1");
-        assert_eq!(wait1["ts"], 0);
-        assert_eq!(wait1["args"]["status"], "in_progress");
-
-        let second_json: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&second).unwrap()).unwrap();
-        let second_events = second_json["traceEvents"].as_array().unwrap();
-        let wait2 = second_events
-            .iter()
-            .find(|e| e["name"] == "slot_wait")
-            .expect("slot_wait missing from recording 2");
-        let work2 = second_events
-            .iter()
-            .find(|e| e["name"] == "work")
-            .expect("work missing from recording 2");
-        assert_eq!(wait2["ts"], 0);
-        let wait2_end = wait2["ts"].as_u64().unwrap() + wait2["dur"].as_u64().unwrap();
-        let work2_start = work2["ts"].as_u64().unwrap();
-        assert!(
-            wait2_end <= work2_start,
-            "clamped slot_wait ({wait2_end}) overlapped work ({work2_start})"
-        );
-    }
 }

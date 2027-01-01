@@ -67,11 +67,12 @@ requests, cancellation, and internal failures.
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs,
-  crates/app/vlied-format/src/organize.rs,
+  tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
-  crates/app/vlie-lsp/src/pull_diagnostics.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response
@@ -119,7 +120,7 @@ such as unknown types and missing methods on that type.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlied-engine/src/waves/tests.rs,
+  tests/crates/vlied-tests/tests/it/wave_order_contract.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 
@@ -376,7 +377,7 @@ of the inferred type of `expr`, so `str.` on a `String` offers
   tests/crates/vlie-ide-tests/tests/it/completion_overrides.rs,
   tests/crates/vlie-ide-tests/tests/core/member_stub_shadowing_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/member_stub_tests.rs,
-  crates/app/vlie-lsp/src/completion.rs,
+  tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 Completion MUST offer workspace, JDK, and dependency type names in type
@@ -431,7 +432,7 @@ type where none is.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp/src/assist.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_assist.rs,
   tests/crates/vlie-lsp-tests/tests/it/signature_help.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature_calls.rs,
@@ -498,7 +499,7 @@ names a parameter it MUST show the parameter's type, never a synthesized
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/completion_postfix.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_postfix_libraries.rs,
-  crates/app/vlie-lsp/src/completion.rs]
+  tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs]
 
 After `.` on a Kotlin expression, completion MUST offer the postfix
 templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after

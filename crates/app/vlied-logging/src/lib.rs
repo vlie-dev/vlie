@@ -3,9 +3,6 @@
 
 //! Daemon and command logging, bounded relay, and request tracing.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod log;
 pub mod logging;
 pub mod trace;

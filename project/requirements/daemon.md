@@ -79,14 +79,14 @@ resolve every candidate file from scratch.
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
   tests/crates/vlie-tests/tests/it/daemon_public.rs,
   src/client/relay/lsp.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
   tests/crates/vlie-ipc-tests/tests/it/local.rs,
   crates/app/vlied/src/daemon.rs,
   tests/crates/vlied-tests/tests/it/logging_contract.rs,
-  crates/app/vlied-transport/src/listen.rs,
+  tests/crates/vlied-tests/tests/it/transport_listening.rs,
   tests/crates/vlied-tests/tests/it/transport_listen.rs,
   crates/app/vlied/src/invocation.rs,
   tests/crates/vlied-tests/tests/it/main.rs,
@@ -113,7 +113,8 @@ The owner wants an agent never to think about the daemon's lifecycle
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/daemon.rs, src/client.rs,
+- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+  tests/crates/vlie-tests/tests/it/client_forwarding.rs,
   tests/crates/vlie-tests/tests/it/environment_public.rs,
   tests/crates/vlie-config-tests/tests/it/configuration.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
@@ -157,7 +158,7 @@ have been loaded.
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
-  src/daemon.rs,
+  tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
   tests/crates/vlie-tests/tests/it/daemon_public.rs,
   tests/crates/vlied-tests/tests/it/rotating_log.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs]
@@ -233,7 +234,7 @@ unsaved overlay is open.
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   crates/app/vlied/src/daemon/editors.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
-  crates/app/vlied-engine/src/worker_client.rs,
+  tests/crates/vlied-tests/tests/it/worker_request_contract.rs,
   tests/crates/vlied-tests/tests/it/worker_client_engine.rs,
   crates/app/vlied/src/mcp.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs,
@@ -426,7 +427,8 @@ millisecond budgets are established.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon/trace.rs,
-  crates/app/vlied-logging/src/trace.rs, src/daemon.rs,
+  tests/crates/vlied-tests/tests/it/trace_recording.rs,
+  tests/crates/vlie-tests/tests/it/daemon_log_paths.rs,
   tests/crates/vlie-tests/tests/it/daemon_public.rs]
 
 Each request handled by the `vlied` daemon MUST carry one correlation

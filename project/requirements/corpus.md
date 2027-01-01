@@ -436,7 +436,7 @@ whichever worker ran the project.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/generated.rs,
@@ -467,7 +467,7 @@ including Kotlin source-set refinement.
 - tests: [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
-  crates/app/vlied-format/src/organize.rs,
+  tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 

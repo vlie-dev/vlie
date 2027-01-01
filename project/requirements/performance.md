@@ -1562,7 +1562,7 @@ in the analyzed workload., high)
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_cost_priority.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_plan.rs,
-  crates/app/vlied-engine/src/waves/tests.rs]
+  tests/crates/vlied-tests/tests/it/wave_order_contract.rs]
 
 Per-unit cost recorded for scheduling MUST be measured after the shared
 dependencies (module graph, workspace type index, classpath module

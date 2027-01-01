@@ -14,6 +14,9 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
 vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }

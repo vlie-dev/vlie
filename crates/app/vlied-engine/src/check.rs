@@ -5,8 +5,6 @@
 //! working-set selection.
 
 mod metrics;
-#[cfg(test)]
-mod tests;
 mod working_set;
 
 use std::io::{BufWriter, Write as _};
@@ -494,7 +492,7 @@ pub fn ensure_complete_sources(layout: &vlie_workspace::SourceLayout) -> Result<
 /// Writes owned source-range type observations from the workspace database
 /// used for the diagnostic run. The ordinary check never calls this unless
 /// the conformance oracle requests the separate output.
-fn write_oracle_type_records(
+pub fn write_oracle_type_records(
     db: &vlie_salsa::VlieDatabase,
     vfs: &Vfs,
     analyzed: &[FileId],
@@ -517,7 +515,8 @@ fn write_oracle_type_records(
     writer.flush()
 }
 
-fn write_type_records(
+/// Write a stream of type records as a JSON array.
+pub fn write_type_records(
     writer: impl std::io::Write,
     records: impl Iterator<Item = vlie_core::type_record::TypeRecord>,
 ) -> std::io::Result<()> {

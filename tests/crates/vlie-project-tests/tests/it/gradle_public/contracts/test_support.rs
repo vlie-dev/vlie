@@ -106,3 +106,20 @@ pub(super) fn fake_jdk(dir: &Path, major: u32) -> PathBuf {
     .unwrap();
     home
 }
+
+/// Isolate a test's Gradle process in its own writable `GRADLE_USER_HOME`
+/// seeded from `VLIE_TEST_GRADLE_STORE` (when set), without seeing the user's
+/// home or read-only dependency cache, and bounded to one worker and a 512 MiB
+/// first-tier JIT JVM.
+pub(super) fn configure_test_gradle_command(cmd: &mut Command, project_dir: &Path) {
+    let home = project_dir.join(".gradle-home");
+    vlie_test_support::seed_gradle_user_home(&home).expect("seed test Gradle user home from store");
+    cmd.env("GRADLE_USER_HOME", home)
+        .env_remove("GRADLE_RO_DEP_CACHE")
+        .args([
+            "--no-daemon",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+        ]);
+}
+

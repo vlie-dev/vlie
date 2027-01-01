@@ -100,9 +100,8 @@ fn unplannable_classpath_producer_keeps_model_and_failure() {
 #[cfg(unix)]
 #[test]
 fn a_gradle_running_past_the_timeout_fails_the_sync() {
-    let (_tmp, root) = build("exec sleep 60");
+    let (_tmp, root) = build("echo $$ > wrapper.pid; exec sleep 60");
     let options = SyncOptions::new(root.clone()).timeout(Duration::from_secs(2));
-    let started = std::time::Instant::now();
     let synced = sync_gradle(&root, &options);
     assert!(
         matches!(
@@ -114,7 +113,14 @@ fn a_gradle_running_past_the_timeout_fails_the_sync() {
         ),
         "{synced:?}"
     );
-    assert!(started.elapsed() < Duration::from_secs(30));
+    let pid = std::fs::read_to_string(root.join("wrapper.pid")).unwrap();
+    let still_running = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .output()
+        .unwrap()
+        .status
+        .success();
+    assert!(!still_running, "timed out Gradle process still exists");
     assert!(!root.join(".vlie/project.json").exists());
 }
 

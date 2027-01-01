@@ -184,7 +184,7 @@ that cache until a lookup requests its class.
   tests/crates/vlie-project-tests/tests/it/project_trust_canonicalization.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/trust.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/unpacked.rs,
-  crates/workspace/vlie-sync-gradle/src/generation_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_tests.rs]
 
 Cache files MUST be written atomically on every platform, through
 write-to-temp, fsync, and rename, with a parent-directory fsync on
@@ -319,9 +319,9 @@ path identify the same files.
   crates/app/vlie-lsp-session/src/executor/resuming.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
   crates/app/vlie-lsp-session/src/usages/write_back.rs,
-  crates/app/vlied-engine/src/check/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
-  crates/app/vlied-engine/src/check_fix/tests.rs,
+  tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs]
 

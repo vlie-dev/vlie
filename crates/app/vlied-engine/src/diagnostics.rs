@@ -254,6 +254,3 @@ pub fn compilation_reports_with_class_files<'a>(
     })
     .collect()
 }
-
-#[cfg(test)]
-mod tests;

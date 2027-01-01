@@ -29,7 +29,7 @@ fn the_native_codegen_retry_reports_a_generator_warning_once() {
     let mut args = vec![PathBuf::from("vlieProjectModel")];
     let mut gen_state = GenerationState::default();
     for _ in 0..2 {
-        run_generation(&gradle, &mut args, tmp.path(), "", &options, &mut gen_state).unwrap();
+        run_generation(&gradle, &mut args, tmp.path(), "", &isolated_options(tmp.path(), &options), &mut gen_state).unwrap();
     }
     let warnings = warnings.lock();
     let generator = warnings.iter().filter(|w| w.contains(":bad")).count();

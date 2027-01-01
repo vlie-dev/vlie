@@ -170,10 +170,10 @@ a separate grant managed by the editor client.
 - status: approved
 - revised: 2026-12-09
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/invocation_tests.rs,
+- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/invocation_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/invocation_contract.rs,
-  crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/wrapper_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/jvm_retry_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/wrapper_tests.rs]
 
 When a Gradle model run writes no model and fails on a Java virtual
 machine (JVM) outside the Java versions the build's Gradle release runs
@@ -262,12 +262,12 @@ non-zero status and an actionable message.
 - tests:
   [tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -716,8 +716,8 @@ reported `J11002` that javac doesn't.
   crates/workspace/vlie-sync-core/src/options.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/failure_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/generation_failure_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/model_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/model_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-maven/src/lib.rs,
   tests/crates/vlie-project-tests/tests/it/maven_public/failure.rs,
@@ -739,7 +739,7 @@ the build system.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs]
+- tests: [tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/jvm_retry_tests.rs]
 
 When Gradle reports that the build requires a newer JVM runtime than the
 one running it, `vlie sync` MUST retry once with the smallest installed
@@ -768,7 +768,7 @@ per-module jar sets once references are resolved.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_input_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs]
 
 Gradle sync SHOULD skip classpath and source JAR resolution for modules
@@ -820,10 +820,10 @@ fall back gracefully when no convention matches.
   tests/crates/vlie-project-tests/tests/it/gradle_public/compiler_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
-  crates/workspace/vlie-sync-gradle/src/model_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/model_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/contracts/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   crates/workspace/vlie-sync-maven/src/lib.rs,
