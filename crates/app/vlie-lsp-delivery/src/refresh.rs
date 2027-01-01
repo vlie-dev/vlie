@@ -177,14 +177,6 @@ impl Refresh {
         !self.pending.is_empty() || !self.pending_declarations.is_empty()
     }
 
-    /// Take the features waiting as sent, as the dispatcher leaves them
-    /// once the collection window ends.
-    #[cfg(feature = "test-utils")]
-    pub fn settle(&mut self) {
-        self.pending.clear();
-        self.pending_declarations.clear();
-    }
-
     /// Whether any open file's declaration hash is kept.
     #[cfg(feature = "test-utils")]
     pub fn tracks_declarations(&self) -> bool {

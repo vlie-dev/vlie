@@ -131,12 +131,6 @@ impl Bridge {
         }
     }
 
-    /// Inspect input left unread when a call ends under output backpressure.
-    #[cfg(feature = "test-utils")]
-    pub fn into_input(self) -> Option<mpsc::Receiver<Vec<u8>>> {
-        self.input
-    }
-
     /// Feed an editor transport chunk to the persistent frame decoder.
     pub fn feed_editor(&mut self, bytes: &[u8]) {
         self.editor_frames.push(bytes);
@@ -173,34 +167,16 @@ impl Bridge {
         !self.unsent.is_empty()
     }
 
-    /// Exact queued chunks for downstream transport tests.
-    #[cfg(feature = "test-utils")]
-    pub fn pending_output(&self) -> impl Iterator<Item = &Chunk> {
-        self.unsent.chunks.iter().map(|waiting| &waiting.chunk)
-    }
-
     /// Exact output and answer queue byte counts.
     #[cfg(feature = "test-utils")]
     pub fn queued_bytes(&self) -> (usize, usize) {
         (self.unsent.output, self.unsent.answers)
     }
 
-    /// Whether a server request remains pending at the editor.
-    #[cfg(feature = "test-utils")]
-    pub fn pending_server_requests(&self) -> usize {
-        self.server_requests.len()
-    }
-
     /// Configuration cache revision observed after a decoded change.
     #[cfg(feature = "test-utils")]
     pub fn configuration_version(&self) -> u64 {
         self.configuration_version
-    }
-
-    /// Whether a valid configuration response is cached for replay.
-    #[cfg(feature = "test-utils")]
-    pub fn configuration_cached(&self) -> bool {
-        self.configuration.is_some()
     }
 
     /// Relay through the initial and replacement connections. The host

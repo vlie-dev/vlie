@@ -57,8 +57,6 @@ pub use self::jobs::{
     on_disk, on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job,
     spawn_prepared, spawn_resuming_job,
 };
-#[cfg(feature = "test-utils")]
-pub use self::requests::request_snapshot;
 pub use self::requests::{
     available, on_document, on_document_superseding, on_document_to_completion, on_snapshot,
     on_snapshot_prepared, on_snapshot_resuming, on_snapshot_to_completion, run_on_snapshot,

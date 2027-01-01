@@ -34,8 +34,9 @@ async fn watch_coverage_reattaches_orphaned_workspace() {
             .configure(Some(&gen_lsp_types::TraceValue::Messages), false, false);
         state.roots = vec![root.path().to_path_buf()];
         state.connection_roots = Some(state.roots.clone());
-        state.workspace.restore_roots_for_test(state.roots.clone());
+        assert!(!state.register_connection());
         state.workspace.started = true;
+        state.disconnect_connection();
         let old_generation = state.workspace.watch.generation();
         assert!(state.register_connection());
         assert!(state.workspace.watch.generation() > old_generation);

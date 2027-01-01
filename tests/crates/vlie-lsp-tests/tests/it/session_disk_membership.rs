@@ -129,7 +129,7 @@ async fn an_open_arrival_joins_its_other_compilation_when_the_discovery_ends() {
     };
     assert_eq!(state.workspace.vfs.ids_of(file).len(), 1);
     assert_eq!(shown(&state), "[]");
-    state.refresh.settle();
+    let _ = vlie_lsp_session::refresh::take_due(&mut state);
 
     reconcile_now(&mut state);
     let views = state.workspace.vfs.ids_of(file);
@@ -291,7 +291,7 @@ async fn a_delayed_discovery_that_only_reorders_asks_for_a_refresh() {
     let a_file = state.workspace.vfs.lookup(&a).unwrap();
     assert_eq!(members(&state), [z_file, a_file], "A waits at the end");
     assert!(state.refresh.is_pending());
-    state.refresh.settle();
+    let _ = vlie_lsp_session::refresh::take_due(&mut state);
 
     reconcile_now(&mut state);
     assert_eq!(members(&state), [a_file, z_file]);

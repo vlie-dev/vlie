@@ -444,8 +444,8 @@ always = true
         "PLUGIN = plugin(annotations = [], members = lambda cls: [])",
     )
     .unwrap();
-    let mut state =
-        closed_state().with_trust_config_dir(Some(config.path().to_path_buf()));
+    let mut state = closed_state();
+    state.set_trust_config_dir(Some(config.path().to_path_buf()));
     state.roots = vec![root.clone(), other.path().to_path_buf()];
     assert!(state.reload_project_configs(|_| true));
     let diagnostics = state.workspace.db.diagnostics_configs().to_vec();
@@ -481,8 +481,8 @@ always = true
 async fn trust_monitor_resumes_when_indexing_leaves_the_previous_database() {
     let root = tempfile::tempdir().unwrap();
     let config = tempfile::tempdir().unwrap();
-    let mut state =
-        closed_state().with_trust_config_dir(Some(config.path().to_path_buf()));
+    let mut state = closed_state();
+    state.set_trust_config_dir(Some(config.path().to_path_buf()));
     state.roots = vec![root.path().to_path_buf()];
     assert!(state.reload_project_configs(|_| true));
     indexed(&mut state);

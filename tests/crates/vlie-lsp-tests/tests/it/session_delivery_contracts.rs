@@ -3,8 +3,6 @@
 
 use std::time::Duration;
 use gen_lsp_types::Uri;
-use rustc_hash::FxHashMap;
-use vlie_core::FileId;
 use vlie_lsp_session::{uri, router::Router};
 use vlie_lsp_delivery::{Mode, internal_error_lines, log_internal_errors, sources};
 use vlie_lsp_session::delivery::{renumber, schedule};
@@ -17,12 +15,12 @@ use vlie_salsa::Db as _;
 async fn review_sync_debounce_owns_one_resettable_timer() {
     let mut state = vlie_lsp_tests::state::closed_state();
     schedule(&mut state);
-    let sender = state.delivery.probe().debounce_reset.as_ref().unwrap().clone();
+    let sender = state.delivery.debounce_reset().unwrap().clone();
     for _ in 0..100 {
         schedule(&mut state);
     }
-    assert!(sender.same_channel(state.delivery.probe().debounce_reset.as_ref().unwrap()));
-    assert_eq!(*sender.borrow(), state.delivery.probe().generation);
+    assert!(sender.same_channel(state.delivery.debounce_reset().unwrap()));
+    assert_eq!(*sender.borrow(), state.delivery.generation());
 }
 
 #[tokio::test]
@@ -75,26 +73,58 @@ async fn internal_errors_for_both_languages_reach_the_client_log() {
 
 /// A reload's new file ids keep the open documents' last publishes, so a
 /// close still clears them, and drop every other file's.
-#[test]
-fn a_renumbered_document_keeps_its_last_publish() {
-    let mut state = vlie_lsp_tests::state::closed_state();
-    let (open, other, new) = (FileId::new(3), FileId::new(4), FileId::new(0));
-    state.delivery.probe().published.insert(open, "open".to_owned());
-    state.delivery.probe().published.insert(other, "other".to_owned());
-    state.delivery.last_active = Some(open);
-    state
-        .delivery.probe()
-        .prior_diagnostics
-        .insert(open, Uri::from("file:///A.java"));
-    state.delivery.probe().closed.push_back(other);
+#[tokio::test]
+async fn a_renumbered_document_keeps_its_last_publish() {
+    use std::path::Path;
+    use vlie_lsp_delivery::WorkingSetView;
+    use vlie_lsp_delivery::push::ComputedReport;
+    use vlie_lsp_session::delivery::push::publish_computed;
+    use vlie_lsp_session::server::OpenDocument;
+    use vlie_vfs::FileLanguage;
+
+    let (client, mut wire) = vlie_lsp_tests::wire::Wire::capture();
+    let mut state = ServerState::new(client);
+    let path_a = Path::new("/A.java");
+    let path_b = Path::new("/B.java");
+    let open = state.workspace.vfs.intern_file(path_a, FileLanguage::Java);
+    let other = state.workspace.vfs.intern_file(path_b, FileLanguage::Java);
+    let new = state.workspace.vfs.intern_file(Path::new("/renumbered/A.java"), FileLanguage::Java);
+    let uri_a = uri::from_path(path_a);
+    let uri_b = uri::from_path(path_b);
+    state.open.insert(path_a.to_owned(), OpenDocument { file: open, version: 1 });
+    state.delivery.remember_opened(&state.workspace.db, open);
+    let held_a = report(1);
+    let held_b = report(2);
+    publish_computed(&mut state, vec![
+        ComputedReport { file: open, uri: uri_a.clone(), version: Some(1), report: held_a.clone() },
+        ComputedReport { file: other, uri: uri_b.clone(), version: None, report: held_b.clone() },
+    ]);
+    for expected in [&uri_a, &uri_b] {
+        let sent = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+        assert_eq!(sent["params"]["uri"], expected.0);
+    }
+    state.delivery.queue_closed(&state.open);
     renumber(&mut state, &[(open, new)]);
+    state.open.get_mut(path_a).unwrap().file = new;
     assert_eq!(state.delivery.last_active, Some(new));
-    assert!(state.delivery.probe().prior_diagnostics.contains_key(&new));
-    assert!(state.delivery.probe().closed.is_empty());
-    assert_eq!(
-        *state.delivery.probe().published,
-        FxHashMap::from_iter([(new, "open".to_owned())])
-    );
+    assert_eq!(state.delivery.retained_paths().collect::<Vec<_>>(), [path_a.to_owned()]);
+    let view = WorkingSetView {
+        sets: &state.workspace.working_sets, db: &state.workspace.db, vfs: &state.workspace.vfs,
+    };
+    assert!(state.delivery.closed_targets(&state.open, &view).is_empty());
+    let cleared = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    assert_eq!(cleared["params"]["uri"], uri_b.0);
+    assert_eq!(cleared["params"]["diagnostics"], serde_json::json!([]));
+
+    // The renumbered open file's result still deduplicates. The old closed
+    // file's result was forgotten, so an identical computation is sent.
+    publish_computed(&mut state, vec![
+        ComputedReport { file: new, uri: uri_a, version: Some(1), report: held_a },
+        ComputedReport { file: other, uri: uri_b.clone(), version: None, report: held_b },
+    ]);
+    let sent = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+    assert_eq!(sent["params"]["uri"], uri_b.0);
+    assert_eq!(sent["params"]["diagnostics"].as_array().unwrap().len(), 2);
 }
 
 /// REQ-9822: an internal error, `J90001` or `K90001`, is logged, and no
@@ -142,7 +172,11 @@ async fn pull_after_slow_warm_keeps_syntax_cap() {
         ),
     ] {
         let mut state = vlie_lsp_tests::state::closed_state();
-        *state.delivery.probe().mode = Mode::Pull;
+        state.client.filter().set_client(serde_json::json!({
+            "textDocument": {"diagnostic": {}}
+        }));
+        state.delivery.configure(state.client.filter(), state.encoding);
+        assert_eq!(state.delivery.mode(), Mode::Pull);
         state
             .workspace
             .db
@@ -207,12 +241,17 @@ async fn did_open_bypasses_debounce_in_push_and_pull_modes() {
         (Mode::Pull, "/w/A.kt", "kotlin", "class A\n"),
     ] {
         let mut state = vlie_lsp_tests::state::closed_state();
-        state.client.filter().set_client(serde_json::json!({
+        let mut capabilities = serde_json::json!({
             "workspace": {"semanticTokens": {"refreshSupport": true}}
-        }));
+        });
+        if mode == Mode::Pull {
+            capabilities["textDocument"] = serde_json::json!({"diagnostic": {}});
+        }
+        state.client.filter().set_client(capabilities);
         let logs = Arc::new(Mutex::new(Some(Vec::new())));
         state.workspace.db = vlie_salsa::VlieDatabase::with_logs(logs.clone());
-        *state.delivery.probe().mode = mode;
+        state.delivery.configure(state.client.filter(), state.encoding);
+        assert_eq!(state.delivery.mode(), mode);
 
         let doc_uri = uri::from_path(Path::new(path));
         let language_id: LanguageKind =
@@ -228,7 +267,7 @@ async fn did_open_bypasses_debounce_in_push_and_pull_modes() {
             },
         });
         assert_eq!(
-            state.delivery.probe().generation, 0,
+            state.delivery.generation(), 0,
             "didOpen must not schedule the edit debounce ({mode:?})"
         );
         let (expected_publish, expected_warm) = match mode {
@@ -254,7 +293,21 @@ async fn did_open_bypasses_debounce_in_push_and_pull_modes() {
                 .any(|event| event.contains("syntax_diagnostics(")),
             "didOpen must execute diagnostics queries before any pull ({mode:?}): {ran:?}"
         );
-        assert!(state.delivery.probe().published.is_empty());
+        assert_eq!(state.delivery.retained_paths().count(), 0);
+        // No result has been recorded before delivery. The empty report for
+        // this open file must still be sent on the first successful delivery.
+        let (client, mut wire) = vlie_lsp_tests::wire::Wire::capture();
+        let previous = std::mem::replace(&mut state.client, client);
+        let file = state.open_document(Path::new(path)).unwrap().file;
+        vlie_lsp_session::delivery::push::publish_computed(&mut state, vec![
+            vlie_lsp_delivery::push::ComputedReport {
+                file, uri: doc_uri.clone(), version: Some(1),
+                report: vlie_lsp_protocol::diagnostics::FileReport::empty(),
+            },
+        ]);
+        let first = wire.until(|message| message["method"] == "textDocument/publishDiagnostics").await;
+        assert_eq!(first["params"]["diagnostics"], serde_json::json!([]));
+        state.client = previous;
 
         state.did_change(DidChangeTextDocumentParams {
             text_document: VersionedTextDocumentIdentifier {
@@ -270,7 +323,7 @@ async fn did_open_bypasses_debounce_in_push_and_pull_modes() {
             ],
         });
         assert_eq!(
-            state.delivery.probe().generation, 1,
+            state.delivery.generation(), 1,
             "didChange must arm the edit debounce ({mode:?})"
         );
     }

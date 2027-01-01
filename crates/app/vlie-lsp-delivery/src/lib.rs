@@ -87,31 +87,11 @@ pub struct Delivery {
     saved_declarations: FxHashMap<FileId, vlie_ide_invalidation::DeclarationHash>,
 }
 
-/// Mutable diagnostic-delivery history for tests of deferred delivery.
-#[cfg(feature = "test-utils")]
-pub struct DeliveryProbe<'a> {
-    pub mode: &'a mut Mode,
-    pub generation: u64,
-    pub debounce_reset: &'a Option<tokio::sync::watch::Sender<u64>>,
-    pub prior_diagnostics: &'a mut BTreeMap<FileId, Uri>,
-    pub closed: &'a mut VecDeque<FileId>,
-    pub published: &'a mut FxHashMap<FileId, String>,
-    pub saved_declarations: &'a mut FxHashMap<FileId, vlie_ide_invalidation::DeclarationHash>,
-}
-
-#[cfg(feature = "test-utils")]
 impl Delivery {
-    /// Seed or inspect the retained state without sending a protocol message.
-    pub fn probe(&mut self) -> DeliveryProbe<'_> {
-        DeliveryProbe {
-            mode: &mut self.mode,
-            generation: self.generation,
-            debounce_reset: &self.debounce_reset,
-            prior_diagnostics: &mut self.prior_diagnostics,
-            closed: &mut self.closed,
-            published: &mut self.published,
-            saved_declarations: &mut self.saved_declarations,
-        }
+    /// Observe the reset channel's identity for the debounce allocation probe.
+    #[cfg(feature = "test-utils")]
+    pub fn debounce_reset(&self) -> Option<&tokio::sync::watch::Sender<u64>> {
+        self.debounce_reset.as_ref()
     }
 }
 
@@ -119,12 +99,6 @@ impl Delivery {
 pub struct DebounceElapsed(pub u64);
 
 impl Delivery {
-    /// Queue the files whose last published diagnostics may need clearing.
-    #[cfg(feature = "test-utils")]
-    pub fn queue_prior_diagnostics_for_test(&mut self) {
-        self.closed = self.prior_diagnostics.keys().copied().collect();
-    }
-
     /// The mode and rendering the client's capabilities ask for.
     pub fn configure(&mut self, filter: &CapabilityFilter, encoding: vlie_lsp_protocol::position::Encoding) {
         let negotiated = filter.negotiated();

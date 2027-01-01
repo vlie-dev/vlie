@@ -147,14 +147,6 @@ pub struct WorkspaceData {
     pub root_generation: u64,
 }
 
-#[cfg(feature = "test-utils")]
-impl WorkspaceData {
-    /// Restore the previous folder union of an orphaned workspace fixture.
-    pub fn restore_roots_for_test(&mut self, roots: Vec<PathBuf>) {
-        self.roots = roots;
-    }
-}
-
 impl Default for WorkspaceData {
     fn default() -> Self {
         Self {
@@ -394,14 +386,6 @@ impl ServerState {
             requested_jobs: None,
             file_ops: crate::workspace::FileOpsGuard::default(),
         }
-    }
-
-    /// Override the directory holding `trust.toml` when consulting the per-user
-    /// trust list (`None` uses [`vlie_core::user_config_dir`]).
-    #[cfg(feature = "test-utils")]
-    pub fn with_trust_config_dir(mut self, trust_config_dir: Option<PathBuf>) -> Self {
-        self.trust_config_dir = trust_config_dir;
-        self
     }
 
     /// Configure an explicit workspace index cache base before indexing.

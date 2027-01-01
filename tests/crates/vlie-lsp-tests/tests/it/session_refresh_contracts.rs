@@ -94,7 +94,7 @@ async fn a_reached_level_stales_tokens_and_pulled_diagnostics_once() {
             [Feature::Diagnostics, Feature::SemanticTokens],
             "{path}"
         );
-        state.refresh.settle();
+        let _ = vlie_lsp_session::refresh::take_due(&mut state);
         state.open_files_parsed();
         assert_eq!(level_features(&state), [], "{path}");
         let (path, language, text) = documents[1 - first];

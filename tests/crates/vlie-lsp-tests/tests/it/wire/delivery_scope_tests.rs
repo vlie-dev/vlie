@@ -355,7 +355,7 @@ fn routes(
         std::future::ready(Ok(Value::Null))
     });
     router.request::<QueueTick, _>(|state, _| {
-        state.delivery.queue_prior_diagnostics_for_test();
+        state.delivery.queue_closed(&state.open);
         vlie_lsp_session::delivery::push::tick(state);
         std::future::ready(Ok(Value::Null))
     });

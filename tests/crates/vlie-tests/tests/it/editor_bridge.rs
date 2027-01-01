@@ -338,6 +338,18 @@ fn sent_by_editor(bridge: &mut Bridge, messages: &[&str]) -> Connection {
     connection
 }
 
+/// Drain the bridge's real output queue through an editor-owned channel.
+fn editor_output(bridge: &mut Bridge) -> Vec<(StreamKind, Vec<u8>)> {
+    let (output, mut editor) = mpsc::channel(16);
+    bridge.offer(&output).unwrap();
+    assert!(!bridge.has_pending_output());
+    let mut messages = Vec::new();
+    while let Ok(message) = editor.try_recv() {
+        messages.push(message);
+    }
+    messages
+}
+
 /// REQ-9810: the bridge answers an invalid message itself, passes the next one
 /// on, and ends the server's request that an invalid response names.
 #[test]
@@ -354,8 +366,8 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
         &mut bridge,
         &["{", r#"{"id":3,"method":"m"}"#, &response, valid],
     );
-    for (_, bytes) in bridge.pending_output() {
-        frames.push(bytes);
+    for (_, bytes) in editor_output(&mut bridge) {
+        frames.push(&bytes);
     }
     for (code, id) in [
         (-32700, Value::Null),
@@ -376,7 +388,8 @@ fn an_invalid_message_of_the_editor_is_answered_and_not_passed_on() {
     assert_eq!(failure["id"], 7);
     assert_eq!(failure["error"]["code"], -32600);
     assert_eq!(next(&mut frames)["id"], 4);
-    assert_eq!(bridge.pending_server_requests(), 0);
+    let repeated = json!({"jsonrpc":"2.0","id":id,"result":null});
+    assert!(from_editor(&mut bridge, &repeated, &Signals::new()).is_none());
 }
 
 /// REQ-9810: an invalid message of the server is logged, and the editor's
@@ -394,11 +407,11 @@ fn an_invalid_message_of_the_server_ends_the_request_it_answers() {
     }
     let mut frames = FrameDecoder::default();
     let mut logged = 0;
-    for (kind, bytes) in bridge.pending_output() {
-        if *kind == StreamKind::Stderr {
+    for (kind, bytes) in editor_output(&mut bridge) {
+        if kind == StreamKind::Stderr {
             logged += 1;
         } else {
-            frames.push(bytes);
+            frames.push(&bytes);
         }
     }
     assert_eq!(logged, 2);
@@ -499,19 +512,24 @@ fn an_undecodable_message_is_not_mirrored() {
 /// replacement, which asks the editor again.
 #[test]
 fn an_undecodable_configuration_is_not_kept() {
-    let mut bridge = Bridge::default();
-    let mut connection = Connection::new(Method::Lsp);
     let request = json!({"jsonrpc":"2.0","id":7,"method":"workspace/configuration","params":{
         "items":[{"section":"vlie"}]
     }});
     let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
     for (result, kept) in [(deep.as_str(), false), ("[{}]", true)] {
+        let mut bridge = Bridge::default();
+        let mut connection = Connection::new(Method::Lsp);
         let mut frames = FrameDecoder::default();
         frames.push(&from_server(&mut bridge, &request, &mut connection).unwrap());
         let id = &next(&mut frames)["id"];
         let response = format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#);
         assert_eq!(sent_by_editor(&mut bridge, &[&response]).outgoing().len(), 1);
-        assert_eq!(bridge.configuration_cached(), kept, "{result}");
+        bridge.begin_attempt();
+        assert_eq!(
+            from_server(&mut bridge, &request, &mut connection).is_none(),
+            kept,
+            "{result}"
+        );
     }
 }
 
@@ -607,7 +625,12 @@ async fn unread_answers_of_the_bridge_hold_the_editor_back() {
         matches!(end, CallEnd::Outcome(Outcome::Exited(0))),
         "{end:?}"
     );
-    assert_eq!(bridge.into_input().unwrap().try_recv(), Ok(b"more".to_vec()));
+    // The channel held exactly one chunk and no other sender could have
+    // replaced it. A full single-slot channel proves the bridge left it unread.
+    assert!(matches!(
+        input.try_send(Vec::new()),
+        Err(mpsc::error::TrySendError::Full(_))
+    ));
 }
 
 /// REQ-0767: a replacement that answers the replay with an invalid response is
