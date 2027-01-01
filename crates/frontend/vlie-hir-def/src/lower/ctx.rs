@@ -531,7 +531,7 @@ impl<'db> LoweringCtx<'db> {
     /// Allocate a binding a desugaring introduces, such as a `for` loop's
     /// iterator. It has no source and no name lookup finds it, so a source
     /// identifier spelling the same name never resolves to it: only the
-    /// desugaring's own [`Expr::LocalRef`](crate::Expr::LocalRef)s use it.
+    /// desugaring's own [`Expr::LocalRef`] expressions use it.
     pub fn alloc_synthetic_binding(&mut self, binding: Binding<'db>) -> BindingId<'db> {
         let id = self.bindings.alloc(binding);
         self.source_map.binding_map_back.insert(id, None);

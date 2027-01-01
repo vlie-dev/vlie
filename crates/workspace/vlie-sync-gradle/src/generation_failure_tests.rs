@@ -264,6 +264,8 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         assert!(!synced.is_complete());
         assert!(synced.modules[0].compilations[0].generated_sources_incomplete);
         assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
+        assert!(!root.join(".vlie/sync-output.json").exists());
+        assert!(!root.join(".vlie/sync-generation.json").exists());
     }
 
     // Case 2: interrupted sync left raw `sync-output.json` + `sync-generation.json`.
@@ -285,6 +287,7 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         assert!(!synced.is_complete());
         assert!(!synced.modules[0].compilations[0].generated_sources_incomplete);
         assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
+        assert!(!vlie_dir.join("sync-output.json").exists());
         assert!(
             !vlie_dir.join("sync-generation.json").exists(),
             "sidecar generation state must be removed once the recovered model is published"

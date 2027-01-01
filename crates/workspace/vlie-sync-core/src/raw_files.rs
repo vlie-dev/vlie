@@ -17,12 +17,10 @@ pub fn raw_output_path(root: &Path) -> PathBuf {
     vlie_core::join_path(root, Path::new(SYNC_OUTPUT))
 }
 
-/// Companion generation-state sidecar path for `output_path`.
+/// Companion `sync-generation.json` path for Gradle's `output_path`.
 #[must_use]
 pub fn state_path_for(output_path: &Path) -> PathBuf {
-    let mut os = output_path.as_os_str().to_os_string();
-    os.push(".generation");
-    PathBuf::from(os)
+    output_path.with_file_name("sync-generation.json")
 }
 
 /// Clear an earlier attempt's raw model and sidecar before starting another run.
@@ -31,6 +29,14 @@ pub fn state_path_for(output_path: &Path) -> PathBuf {
 /// Returns [`SyncError::IoError`] if an existing file cannot be removed.
 pub fn clear_raw_files(output_path: &Path) -> Result<(), SyncError> {
     remove_if_present(output_path)?;
+    clear_generation_state(output_path)
+}
+
+/// Remove the generation state when the new outcome is empty.
+///
+/// # Errors
+/// Returns [`SyncError::IoError`] if the sidecar cannot be removed.
+pub fn clear_generation_state(output_path: &Path) -> Result<(), SyncError> {
     remove_if_present(&state_path_for(output_path))
 }
 

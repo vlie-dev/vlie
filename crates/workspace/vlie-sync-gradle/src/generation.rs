@@ -16,6 +16,7 @@ use super::invocation::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 use vlie_sync_core::capture::CaptureKit;
 use vlie_sync_core::config::{FailedBuild, ProjectConfig};
 use vlie_sync_core::options::{SyncError, SyncOptions};
+use vlie_sync_core::raw_files::{clear_generation_state, state_path_for};
 
 #[path = "generation_tasks.rs"]
 mod tasks;
@@ -138,11 +139,6 @@ fn has_skip_native_codegen(args: &[PathBuf]) -> bool {
         .any(|arg| arg.as_os_str() == "-PvlieSkipNativeCodegen=true")
 }
 
-/// Sidecar path storing [`GenerationOutcome`] beside `sync-output.json`.
-pub(super) fn state_path_for(output_path: &Path) -> PathBuf {
-    output_path.with_file_name("sync-generation.json")
-}
-
 /// Persist `outcome` beside `output_path` before the model run starts,
 /// so interrupted recovery restores its source-generation attribution.
 pub(super) fn save_outcome(
@@ -151,7 +147,7 @@ pub(super) fn save_outcome(
 ) -> Result<(), SyncError> {
     let path = state_path_for(output_path);
     if outcome.is_empty() {
-        return remove_if_present(&path);
+        return clear_generation_state(output_path);
     }
     vlie_runtime::fs::write_atomic(&path, |file| {
         serde_json::to_writer(file, outcome).map_err(|error| {
@@ -180,21 +176,6 @@ pub(super) fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, Sync
     })
 }
 
-/// Clear an earlier attempt's model and sidecar before starting another
-/// run. An unreadable or unremovable stale file must not be used as output.
-pub(crate) fn clear_raw_files(output_path: &Path) -> Result<(), SyncError> {
-    remove_if_present(output_path)?;
-    remove_if_present(&state_path_for(output_path))
-}
-
-fn remove_if_present(path: &Path) -> Result<(), SyncError> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// Returns `true` when every failed task in `output` was a user-source Java or
 /// Kotlin compilation error (with no non-compile producer, generator, or
 /// non-task build failures).
@@ -221,12 +202,6 @@ pub(super) fn is_only_user_compile_failure(output: &std::process::Output) -> boo
         &mut outcome,
     );
     summary.generator_failures == 0 && summary.ignored_compile_failures > 0
-}
-
-/// Remove `output_path` and its companion generation-state sidecar.
-pub(crate) fn remove_raw_files(output_path: &Path) {
-    let _ = std::fs::remove_file(output_path);
-    let _ = std::fs::remove_file(state_path_for(output_path));
 }
 
 struct GenerationContext<'a> {

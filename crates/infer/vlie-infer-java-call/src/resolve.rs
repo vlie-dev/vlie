@@ -466,11 +466,12 @@ pub fn implicit_receiver_for_property<'db>(
 /// parameters only after being reparameterized along the path from the
 /// enclosing type down to `owner` — never as `owner`'s bare, declared
 /// placeholders. `owner`'s own type arguments *as seen from* the enclosing
-/// type (found by walking [`parameterized_supertypes`] from the enclosing
-/// type's identity instantiation), or `None` when `owner` declares no type
-/// parameters of its own (nothing to substitute) or the enclosing type's own
-/// identity args aren't available (a static context, or no enclosing type at
-/// all).
+/// type (found by walking
+/// [`vlie_ty_hierarchy::supertypes::parameterized_supertypes`] from
+/// the enclosing type's identity instantiation), or `None` when
+/// `owner` declares no type parameters of its own (nothing to
+/// substitute) or the enclosing type's own identity args aren't
+/// available (a static context, or no enclosing type at all).
 ///
 /// This is vavr's `HashMap<K, V>` calling its own inherited
 /// `Value<T>.toJavaMap(...)`: `owner` is `Value`, and `T` is `Value`'s own
@@ -1477,11 +1478,12 @@ pub fn record_context_name<'db>(
 /// declaration exists and was filtered out for visibility, which
 /// `resolve_name_in_body` cannot distinguish from a true miss (an invisible
 /// candidate at one step falls through to later steps exactly like nothing was
-/// found there). [`resolve_name_in_body_any`] runs the same tower without the
-/// visibility filter: a hit there over an empty filtered result means "found,
-/// but access is denied", not "does not exist" — flag the specific access
-/// violation and tell the caller to skip its own "unresolved" diagnostic, so
-/// each condition produces exactly one diagnostic, never both.
+/// found there).
+/// [`vlie_ty_hierarchy::qualified_anonymous::resolve_name_in_body_any`]
+/// runs the same tower without the visibility filter. A hit there over
+/// an empty filtered result means access is denied: flag the specific
+/// access violation and tell the caller to skip its own "unresolved"
+/// diagnostic, so each condition produces exactly one diagnostic.
 pub fn report_bare_name_inaccessible<'db>(
     ctx: &mut InferenceContext<'db>,
     scope: ScopeIdx<'db>,

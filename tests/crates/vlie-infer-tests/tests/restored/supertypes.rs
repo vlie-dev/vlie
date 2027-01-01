@@ -1067,6 +1067,78 @@ fn kotlin_body_member_class_preserves_parameterized_supertype() {
     );
 }
 
+/// A qualified anonymous creation's inherited member types need the
+/// creating body's inference, which this integration test links.
+#[test]
+fn nested_class_in_qualified_anonymous_is_not_returned_for_value_namespace() {
+    use vlie_resolve::{Namespace, ResolvedName, WrittenFacts};
+
+    let mut fixture = TestDb::new();
+    let (sf, _) = fixture.add_java(
+        "class Outer {\n\
+             class Inner {\n\
+                 class SuperNested {}\n\
+             }\n\
+         }\n\
+         class Test {\n\
+             void m(Outer o) {\n\
+                 o.new Inner() {\n\
+                     class OwnNested {}\n\
+                     void f() {\n\
+                         OwnNested a = null;\n\
+                         SuperNested b = null;\n\
+                     }\n\
+                 };\n\
+             }\n\
+         }\n",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let fim = vlie_resolve::file_import_map(db, sf);
+    let funcs = vlie_hir::file_functions(db, sf);
+    let inner_f = funcs
+        .iter()
+        .copied()
+        .find(|func| {
+            func.inner_step(db).is_some()
+                && vlie_hir::anonymous_method_item(db, *func)
+                    .is_some_and(|m| m.name.as_str() == "f")
+        })
+        .expect("anonymous method f");
+    let bwsm = vlie_hir::function_body(db, inner_f);
+
+    for nested_name in ["OwnNested", "SuperNested"] {
+        let values = vlie_infer::resolve_name_in_body(
+            db,
+            &fim,
+            inner_f,
+            &bwsm,
+            bwsm.scopes.root,
+            nested_name,
+            Namespace::Value,
+            &WrittenFacts,
+        );
+        assert!(
+            values.is_empty(),
+            "nested class `{nested_name}` must not be returned for Namespace::Value, got {values:?}"
+        );
+        let types = vlie_infer::resolve_name_in_body(
+            db,
+            &fim,
+            inner_f,
+            &bwsm,
+            bwsm.scopes.root,
+            nested_name,
+            Namespace::Type,
+            &WrittenFacts,
+        );
+        assert!(
+            matches!(types.as_slice(), [ResolvedName::Type(_)]),
+            "nested class `{nested_name}` should resolve for Namespace::Type, got {types:?}"
+        );
+    }
+}
+
 #[test]
 fn qualified_anonymous_nested_anonymous_and_local_inherit_members() {
     let (mut db, sf) = TestDb::single_java(

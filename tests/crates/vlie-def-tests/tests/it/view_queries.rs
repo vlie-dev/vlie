@@ -662,3 +662,163 @@ fn a_projected_member_maps_to_its_kotlin_declaration() {
     let pool = ClassViewKey::POOL;
     assert_eq!(declared_member(db, pool, box_, 5), member(box_, 5));
 }
+
+/// REQ-2441: the source and JVM views share Kotlin method-parameter
+/// owners. This test exercises the linked Kotlin JVM projection provider.
+#[test]
+fn method_type_param_owner_returns_none_for_missing_or_error_class_and_maps_kotlin_facade() {
+    use vlie_def::{
+        ItemLoc, MemberDeclKind, Name, classpath_type_id, method_type_param_owner, source_facade,
+        source_method_type_param_owner, type_decl,
+    };
+    use vlie_salsa::{DeclOrigin, TypeId};
+
+    let mut fixture = TestDb::new();
+    let (kt_sf, kt_file) = fixture.add_file_at(
+        "/w/p/Util.kt",
+        "package p\n\
+         @JvmName(\"renamed\") fun <T> id(x: T): T = x\n\
+         val <T> T.prop: T get() = this\n\
+         class Box {\n\
+             @JvmName(\"boxRenamed\") fun <T> pick(x: T): T = x\n\
+             val <T> T.memberProp: T get() = this\n\
+             val plainField: Int = 1\n\
+         }\n\
+         class Empty\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    let (_, java_file) = fixture.add_file_at(
+        "/w/p/Use.java",
+        "package p; class Use { int field; }",
+        vlie_salsa::Language::Java,
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+
+    // Missing or error origins never synthesize a `DeclOrigin::Error` owner.
+    let error_class = TypeId::new(
+        db,
+        DeclOrigin::Error,
+        FqName::from_segments("p", &["Missing"]),
+    );
+    assert!(method_type_param_owner(db, kt_file, error_class, 0).is_none());
+
+    let missing_source = TypeId::new(
+        db,
+        DeclOrigin::Source(kt_file),
+        FqName::from_segments("p", &["NoSuchClass"]),
+    );
+    assert!(method_type_param_owner(db, kt_file, missing_source, 0).is_none());
+
+    let missing_bytecode = TypeId::new(
+        db,
+        DeclOrigin::Bytecode,
+        FqName::from_segments("p", &["NoSuchBytecode"]),
+    );
+    assert!(method_type_param_owner(db, kt_file, missing_bytecode, 0).is_none());
+
+    // Known source classes reject out-of-range indices and fields.
+    let empty_class = TypeId::new(
+        db,
+        DeclOrigin::Source(kt_file),
+        FqName::from_segments("p", &["Empty"]),
+    );
+    assert!(method_type_param_owner(db, kt_file, empty_class, 99).is_none());
+
+    let java_use = TypeId::new(
+        db,
+        DeclOrigin::Source(java_file),
+        FqName::from_segments("p", &["Use"]),
+    );
+    // Member 0 of `Use` is a Java field, not a method/constructor.
+    assert!(method_type_param_owner(db, java_file, java_use, 0).is_none());
+    assert!(method_type_param_owner(db, java_file, java_use, 5).is_none());
+
+    // A Kotlin source file facade validates top-level item kind and maps
+    // `@JvmName` functions and generic properties to their canonical
+    // Kotlin source name in both Declared and JVM views.
+    let facade = source_facade(db, kt_sf).expect("Util.kt has a facade");
+    // Item 2 is `class Box`, not a function/property; item 99 is out of range.
+    assert!(method_type_param_owner(db, kt_file, facade, 2).is_none());
+    assert!(method_type_param_owner(db, kt_file, facade, 99).is_none());
+
+    let jvm_view = ClassViewKey::of_file(db, java_file);
+    let jvm_facade = type_decl_in(db, jvm_view, facade);
+    let renamed_idx = jvm_facade
+        .members_by_name(db, &Name::new("renamed"))
+        .first()
+        .expect("UtilKt exposes renamed")
+        .member_index;
+    let get_prop_idx = jvm_facade
+        .members_by_name(db, &Name::new("getProp"))
+        .first()
+        .expect("UtilKt exposes getProp")
+        .member_index;
+
+    let declared_id = method_type_param_owner(db, kt_file, facade, 0)
+        .expect("facade id has a declared-view owner");
+    let jvm_id = method_type_param_owner(db, java_file, facade, renamed_idx)
+        .expect("facade renamed has a jvm-view owner");
+    let direct_id = source_method_type_param_owner(db, kt_file, &ItemLoc::top_level(0), 0, "id");
+    assert_eq!(declared_id, direct_id);
+    assert_eq!(jvm_id, direct_id);
+    assert_eq!(jvm_id.fqn(db).class_path.as_ref(), &["id"]);
+
+    let declared_prop = method_type_param_owner(db, kt_file, facade, 1)
+        .expect("facade prop has a declared-view owner");
+    let jvm_prop = method_type_param_owner(db, java_file, facade, get_prop_idx)
+        .expect("facade getProp has a jvm-view owner");
+    let direct_prop =
+        source_method_type_param_owner(db, kt_file, &ItemLoc::top_level(1), 0, "prop");
+    assert_eq!(declared_prop, direct_prop);
+    assert_eq!(jvm_prop, direct_prop);
+    assert_eq!(jvm_prop.fqn(db).class_path.as_ref(), &["prop"]);
+
+    // Member `@JvmName` function and generic property getter on `Box` also
+    // derive canonical Kotlin names across Declared and JVM views.
+    let box_tid = TypeId::new(
+        db,
+        DeclOrigin::Source(kt_file),
+        FqName::from_segments("p", &["Box"]),
+    );
+    let jvm_box = type_decl_in(db, jvm_view, box_tid);
+    let box_renamed_idx = jvm_box
+        .members_by_name(db, &Name::new("boxRenamed"))
+        .first()
+        .expect("Box exposes boxRenamed")
+        .member_index;
+    let box_prop_idx = jvm_box
+        .members_by_name(db, &Name::new("getMemberProp"))
+        .first()
+        .expect("Box exposes getMemberProp")
+        .member_index;
+    assert_eq!(
+        method_type_param_owner(db, java_file, box_tid, box_renamed_idx),
+        method_type_param_owner(db, kt_file, box_tid, 0)
+    );
+    assert_eq!(
+        method_type_param_owner(db, java_file, box_tid, box_prop_idx),
+        method_type_param_owner(db, kt_file, box_tid, 1)
+    );
+
+    // Bytecode validation: reject fields and out-of-range slots when JDK is present.
+    if let Some(jdk) = vlie_stubs::jdk_jar_entry() {
+        let mut bc_fixture = TestDb::new();
+        let (_, f) = bc_fixture.add_java("class C {}");
+        let cp =
+            vlie_salsa::ClasspathInput::new(bc_fixture.db(), Arc::from([jdk.clone()].as_slice()));
+        bc_fixture.db_mut().set_classpath(cp);
+        bc_fixture.seal_workspace();
+        let bdb = bc_fixture.db();
+        let system = classpath_type_id(bdb, "java.lang", "System").expect("System on JDK");
+        let system_decl = type_decl(bdb, system);
+        let out_field = system_decl
+            .members(bdb)
+            .iter()
+            .find(|m| m.name.as_str() == "out" && matches!(m.kind, MemberDeclKind::Field { .. }))
+            .expect("System.out field")
+            .member_index;
+        assert!(method_type_param_owner(bdb, f, system, out_field).is_none());
+        assert!(method_type_param_owner(bdb, f, system, 99_999).is_none());
+    }
+}

@@ -448,13 +448,21 @@ pub(super) mod tests {
         let mut run = crates(&jobs);
         run.sort_unstable();
         // Only the parts of a crate that is split name it more than once.
-        assert_eq!(
-            run.iter().filter(|name| **name == "vlie-project").count(),
-            4
-        );
+        for name in &expected {
+            let count = graph.test_splits.get(*name).map_or(1, |split| {
+                split.jobs.get() + usize::from(split.group.is_some())
+            });
+            assert_eq!(
+                run.iter().filter(|krate| *krate == name).count(),
+                count,
+                "{name}"
+            );
+        }
         run.dedup();
         assert_eq!(run, expected);
-        let whole = jobs.iter().filter(|job| job.crates != "vlie-project");
+        let whole = jobs
+            .iter()
+            .filter(|job| !graph.test_splits.contains_key(&job.crates));
         assert!(whole.clone().count() > 1);
         for job in whole {
             assert_eq!((&*job.filter, &*job.partition), ("", ""), "{}", job.name);
@@ -481,19 +489,26 @@ pub(super) mod tests {
             let mut jobs = jobs.iter();
             jobs.find(|job| job.name == name).expect("a job of its own")
         };
-        let bazel = of("vlie-project Bazel");
+        let bazel = of("vlie-project-tests Bazel");
         assert_eq!((&*bazel.mise, &*bazel.sync), ("bazel", ""));
         assert!(bazel.tools.contains(&TestTool::Android));
         for part in 1..=3 {
-            let builds = of(&format!("vlie-project {part} of 3"));
+            let builds = of(&format!("vlie-project-tests {part} of 3"));
             assert_eq!(
                 (&*builds.mise, &*builds.sync),
                 ("gradle maven", "gradle java")
             );
             assert!(!builds.tools.contains(&TestTool::Android));
         }
+        let project = of("vlie-project");
+        assert_eq!((&*project.mise, &*project.sync), ("gradle maven", ""));
+        assert_eq!((&*project.filter, &*project.partition), ("", ""));
         assert_eq!(of("vlie-oracle").mise, "kotlin");
         assert_eq!(of("vlie-xtask").mise, "");
+        assert_eq!(
+            of("vlie-xtask-verify").tools,
+            BTreeSet::from([TestTool::Rust])
+        );
     }
 
     #[test]
@@ -634,20 +649,22 @@ pub(super) mod tests {
         };
         assert_eq!(
             with(TestTool::Android),
-            ["vlie-project", "vlie-project-tests", "vlie-sync-bazel"]
+            ["vlie-project-tests", "vlie-sync-bazel"]
         );
         assert_eq!(
             with(TestTool::Bazel),
             [
-                "vlie-project",
                 "vlie-project-tests",
                 "vlie-sync-bazel",
                 "vlie-workspace",
                 "vlie-workspace-tests",
             ]
         );
-        // Its tests start the `cargo` and the `rustfmt` the repository pins.
-        assert_eq!(with(TestTool::Rust), ["vlie-xtask", "vlie-xtask-tests"]);
+        // Tests that start Cargo or rustfmt get the pinned Rust toolchain.
+        assert_eq!(
+            with(TestTool::Rust),
+            ["vlie-xtask", "vlie-xtask-tests", "vlie-xtask-verify"]
+        );
     }
 
     /// A test that needs the JDK or the Kotlin libraries fails in CI without

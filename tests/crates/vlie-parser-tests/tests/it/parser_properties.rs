@@ -435,6 +435,37 @@ proptest! {
     }
 }
 
+#[test]
+fn malformed_annotation_lambda_recovery_keeps_the_edited_text() {
+    let source = include_str!("../../../../layers/cst/kotlin/decl_annotation_context_leak.kt");
+    // The failed property-part lookahead is shared by getters, setters and
+    // explicit backing fields, including when a semicolon precedes them.
+    for (property, part) in [
+        ("var test7", "get() = 42"),
+        ("var test7;", "set(value) { field = value }"),
+        ("var test7", "field = 42"),
+    ] {
+        let source = source
+            .replacen("var test7", property, 1)
+            .replacen("get() = 42", part, 1);
+        let insertion =
+            source.find("@Suppress(").expect("annotation in fixture") + "@Suppress(".len();
+        let edit = TextEdit::new(
+            TextRange::empty((insertion as u32).into()),
+            "by lazy { ".to_owned(),
+        );
+        let malformed = apply_edits(&source, std::slice::from_ref(&edit));
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let (green, errors) = parse(&malformed, Language::Kotlin, mode);
+            assert_eq!(SyntaxNode::new_root(green).text().to_string(), malformed);
+            assert!(!errors.is_empty(), "{mode:?}: {part}");
+        }
+        check_reparse(&source, &edit, Language::Kotlin).expect("an equal reparse");
+        let no_op = TextEdit::new(TextRange::empty(0.into()), String::new());
+        check_reparse(&malformed, &no_op, Language::Kotlin).expect("an equal reparse");
+    }
+}
+
 /// A reparser that declines every generated edit would pass the properties
 /// above, so a fixed sample of their edits must reach the incremental path.
 #[test]

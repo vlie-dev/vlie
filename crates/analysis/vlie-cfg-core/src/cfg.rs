@@ -5,7 +5,7 @@
 //!
 //! The CFG is built from a typed HIR [`Body`](vlie_hir::Body) by
 //! [`cfg()`](crate::builder::cfg). Blocks live in an
-//! [`Arena`](la_arena::Arena); edges are implicit in each block's
+//! [`Arena`]; edges are implicit in each block's
 //! [`Terminator`] and exception handler. A Kotlin graph also has dead edges,
 //! [`BasicBlock::dead_successor`], which carry assignment facts past a jump
 //! and are no control flow. There is no `petgraph` dependency — traversal

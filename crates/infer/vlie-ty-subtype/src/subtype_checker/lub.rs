@@ -265,13 +265,13 @@ impl<'db> super::SubtypeChecker<'db> {
     /// whole set at once so the order of `types` never changes it: the
     /// erased supertypes every type shares, cut to the minimal ones, none of
     /// which has another below it, each parameterized by merging every
-    /// type's parameterization of it ([`Self::merge_parameterizations`]), as
-    /// one class or interface or an intersection of several. `Integer` and
+    /// type's parameterization of it, as one class or interface or an
+    /// intersection of several. `Integer` and
     /// `String` give `Serializable & Comparable<? extends Serializable &
     /// Comparable<?> & ...> & Constable & ConstantDesc`, as javac's does. A
     /// set holding anything but class, interface and intersection types,
     /// once each capture stands for its upper bound, takes
-    /// [`Self::compute_fallback_supertype`].
+    /// `Self::compute_fallback_supertype`.
     pub fn compute_jls_lub(&mut self, types: &[Type<'db>]) -> Type<'db> {
         let db = self.db;
         let is_bottom = |t: Type<'db>| {

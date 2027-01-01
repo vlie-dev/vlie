@@ -688,8 +688,8 @@ fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
     );
 }
 
-/// A new run's record must not vouch for a raw output that could not be
-/// removed before starting the run.
+/// A new run's record must not vouch for raw output or generation state
+/// that could not be removed before starting the run.
 #[test]
 fn a_new_run_is_not_recorded_until_stale_output_is_removed() {
     struct CountingBackend(std::cell::Cell<usize>);
@@ -707,20 +707,22 @@ fn a_new_run_is_not_recorded_until_stale_output_is_removed() {
         }
     }
 
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join(".vlie/sync-output.json")).unwrap();
-    let options = SyncOptions::new(root.clone())
-        .capture_mode(vlie_sync_core::CaptureMode::Disabled)
-        .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
-    let backend = CountingBackend(std::cell::Cell::new(0));
-    let result = vlie_sync_core::sync_locked(
-        &root,
-        &options,
-        Some(vlie_project_model::BuildSystem::Gradle),
-        &backend,
-    );
-    assert!(matches!(result, Err(SyncError::IoError(_))));
-    assert!(vlie_sync_core::run::load_run(&root).is_none());
-    assert_eq!(backend.0.get(), 0);
+    for stale in [".vlie/sync-output.json", ".vlie/sync-generation.json"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join(stale)).unwrap();
+        let options = SyncOptions::new(root.clone())
+            .capture_mode(vlie_sync_core::CaptureMode::Disabled)
+            .with_trust_policy(vlie_project_model::TrustPolicy::ClientTrusted);
+        let backend = CountingBackend(std::cell::Cell::new(0));
+        let result = vlie_sync_core::sync_locked(
+            &root,
+            &options,
+            Some(vlie_project_model::BuildSystem::Gradle),
+            &backend,
+        );
+        assert!(matches!(result, Err(SyncError::IoError(_))), "{stale}");
+        assert!(vlie_sync_core::run::load_run(&root).is_none(), "{stale}");
+        assert_eq!(backend.0.get(), 0, "{stale}");
+    }
 }

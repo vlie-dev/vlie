@@ -306,7 +306,8 @@ pub struct LentStaged {
     pub db: VlieDatabase,
     pub vfs: Arc<Vfs>,
     pub config: DiagnosticsConfig,
-    /// As [`StagedLoaded::checked`].
+    /// Declaring [`FileId`]s of staged files and their dependents in
+    /// the working set.
     pub checked: Vec<FileId>,
 }
 

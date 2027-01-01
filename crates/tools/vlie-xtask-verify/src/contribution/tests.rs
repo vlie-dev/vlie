@@ -259,6 +259,11 @@ fn dependabot_updates_every_locked_package_and_action() {
     ] {
         assert!(supported.contains(path), "{path}");
     }
+    let members = crate::verify::graph::workspace_member_dirs(&root).expect("workspace members");
+    for member in members {
+        let path = format!("{member}/Cargo.toml");
+        assert!(supported.contains(&path), "{path} gets no accepted update");
+    }
 }
 
 #[test]
@@ -272,6 +277,7 @@ updates:
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
 "#,
+        &[],
     )
     .expect("a configuration");
     for path in [
@@ -291,6 +297,33 @@ updates:
     ] {
         assert!(!files.contains(path), "{path}");
     }
+    let cargo = SupportedFiles::parse(
+        "updates: [{package-ecosystem: cargo, directories: [/, /standalone]}]",
+        &[
+            "crates/frontend/example".to_owned(),
+            "tests/crates/example-tests".to_owned(),
+        ],
+    )
+    .expect("a Cargo configuration");
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/frontend/example/Cargo.toml",
+        "tests/crates/example-tests/Cargo.toml",
+        "standalone/Cargo.toml",
+        "standalone/Cargo.lock",
+    ] {
+        assert!(cargo.contains(path), "{path}");
+    }
+    for path in [
+        "crates/example/Cargo.toml",
+        "crates/frontend/example/Cargo.lock",
+        "crates/frontend/example/fixtures/Cargo.toml",
+        "tests/crates/other/Cargo.toml",
+        "standalone/other/Cargo.toml",
+    ] {
+        assert!(!cargo.contains(path), "{path}");
+    }
     let unknown = "updates: [{package-ecosystem: gomod, directories: [/]}]";
-    assert!(SupportedFiles::parse(unknown).is_err());
+    assert!(SupportedFiles::parse(unknown, &[]).is_err());
 }

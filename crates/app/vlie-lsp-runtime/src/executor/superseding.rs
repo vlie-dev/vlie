@@ -32,7 +32,7 @@ use crate::guard::{Claim, ClaimSlot};
 /// Cancellation state shared by a request or job, its queued snapshot and
 /// its worker.
 ///
-/// [`CancelHandle::supersede`] marks the request cancelled, releases any
+/// `CancelHandle::supersede` marks the request cancelled, releases any
 /// unclaimed database snapshot waiting for an analysis thread, and wakes the
 /// request's future.
 #[derive(Clone)]

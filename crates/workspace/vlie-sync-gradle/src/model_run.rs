@@ -5,9 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::generation::{
-    self, GenerationOutcome, GenerationState, remove_raw_files, run_generation, save_outcome,
-};
+use super::generation::{self, GenerationOutcome, GenerationState, run_generation, save_outcome};
 use super::invocation::{InitScript, build_warnings, invoke_gradle};
 use super::jvm::{Jvms, fitting_java_home, supported_java_home, toolchain_paths_arg};
 use super::report;
@@ -16,6 +14,7 @@ use super::wrapper::{GradleRelease, gradle_release};
 use vlie_sync_core::config::ProjectConfig;
 use vlie_sync_core::model_file::ModelError;
 use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
+use vlie_sync_core::raw_files::{clear_raw_files, remove_raw_files};
 use vlie_sync_core::refinement::ExtractionScope;
 use vlie_sync_core::{DownloadFailure, tool};
 
@@ -137,7 +136,7 @@ pub(super) fn run_model(
             && other.to_string_lossy() != java_home_used.as_str()
         {
             *java_home_used = other.to_string_lossy().into_owned();
-            generation::clear_raw_files(output_path)?;
+            clear_raw_files(output_path)?;
             gen_state.reset_for_retry(&args);
             run_generation(
                 gradle,

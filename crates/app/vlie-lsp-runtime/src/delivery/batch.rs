@@ -193,9 +193,9 @@ impl Batch {
         snapshots.next_snapshot().filter(|_| self.admission.holds())
     }
 
-    /// Like [`Self::diagnostics`], starting from an already-[`Self::admitted`]
-    /// `first` snapshot so callers that partition cached and uncached targets
-    /// reuse it.
+    /// Run the diagnostics batch starting from an already
+    /// [admitted](Self::admitted) `first` snapshot so callers that
+    /// partition cached and uncached targets reuse it.
     pub fn diagnostics_from(
         &self,
         first: VlieDatabase,

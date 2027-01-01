@@ -40,6 +40,7 @@ pub struct At {
 #[derive(Debug, Default)]
 pub(super) struct Speculations {
     no_declaration_at: BTreeSet<At>,
+    no_property_part_at: BTreeSet<At>,
     no_type_annotation_arguments_at: BTreeSet<At>,
     missing_braces: BTreeMap<At, bool>,
 }
@@ -158,6 +159,20 @@ impl Parser<'_> {
             let pos = at.pos + offset;
             self.speculations.no_declaration_at.insert(At { pos, ..at });
         }
+    }
+
+    /// Begin an accessor or backing-field attempt after a positive
+    /// lookahead. A malformed annotation can read farther than predicted.
+    pub fn begin_try_property_part(&self) -> Option<(At, super::Checkpoint)> {
+        let at = self.here();
+        (!self.speculations.no_property_part_at.contains(&at)).then(|| (at, self.checkpoint()))
+    }
+
+    /// Restore the property boundary when no accessor or backing field
+    /// follows the modifiers, remembering that answer across rollbacks.
+    pub fn fail_try_property_part(&mut self, at: At, checkpoint: super::Checkpoint) {
+        self.rollback(checkpoint);
+        self.speculations.no_property_part_at.insert(at);
     }
 }
 

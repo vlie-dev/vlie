@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{field, integer, message_problems, pattern, text};
+use crate::verify::graph::workspace_member_dirs;
 use vlie_xtask_core::github::{GitHub, encode_query};
 use vlie_xtask_core::workspace::workspace_root;
 
@@ -30,8 +31,8 @@ static ACTIONS_FILE: LazyLock<Regex> =
 const SECURITY_ONLY: [&str; 1] = ["editors/vscode/test/e2e/maven/pom.xml"];
 
 /// The files that a Dependabot update can change: the manifests and the lock
-/// files of each location that `.github/dependabot.yml` names. The list has no
-/// second copy here, so a location that Dependabot starts to update is accepted.
+/// files of each location that `.github/dependabot.yml` names, including the
+/// manifests of the members that share the root workspace's lock file.
 pub(super) struct SupportedFiles(Vec<Regex>);
 
 #[derive(Deserialize)]
@@ -51,10 +52,11 @@ impl SupportedFiles {
         let path = root.join(CONFIGURATION);
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
-        Self::parse(&text).with_context(|| format!("parsing {}", path.display()))
+        let members = workspace_member_dirs(root)?;
+        Self::parse(&text, &members).with_context(|| format!("parsing {}", path.display()))
     }
 
-    pub(super) fn parse(configuration: &str) -> Result<Self> {
+    pub(super) fn parse(configuration: &str, workspace_members: &[String]) -> Result<Self> {
         let configuration: Configuration = oneyaml::from_str(configuration)?;
         let mut files: Vec<Regex> = SECURITY_ONLY
             .iter()
@@ -64,8 +66,13 @@ impl SupportedFiles {
             for directory in &ecosystem.directories {
                 let directory = directory.trim_matches('/');
                 let names = match (ecosystem.name.as_str(), directory) {
-                    // The members of the root workspace share its lock file.
-                    ("cargo", "") => r"(?:Cargo\.(?:toml|lock)|crates/[^/]+/Cargo\.toml)",
+                    ("cargo", "") => {
+                        // The members of the root workspace share its lock file.
+                        files.extend(workspace_members.iter().map(|member| {
+                            pattern(&format!(r"^{}/Cargo\.toml$", regex::escape(member)))
+                        }));
+                        r"Cargo\.(?:toml|lock)"
+                    }
                     ("cargo", _) => r"Cargo\.(?:toml|lock)",
                     ("npm", _) => r"package(?:-lock)?\.json",
                     ("github-actions", "") => r"\.github/workflows/[^/]+\.ya?ml",

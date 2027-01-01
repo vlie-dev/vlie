@@ -457,7 +457,7 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         t
     }
 
-    /// JLS 18.4's second method, as javac applies it ([`fresh_type_variable`]).
+    /// JLS 18.4's second method, as javac applies it.
     fn fresh_type_variable(
         &self,
         db: &'db dyn Db,

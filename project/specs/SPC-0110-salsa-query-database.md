@@ -632,9 +632,9 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   above its attribute, past doc comments and other attributes, that
   names the blocking type in backticks without leaning on another
   opt-out's comment, and says why the value still holds no borrow
-  (`REQ-1040`). `vlie-core` declares no `salsa` dependency in any
-  dependency table (`REQ-1047`), so `Diagnostic` and the other common
-  types reach Salsa values as `'static` owned data.
+  (`REQ-1040`). `vlie-core` and `vlie-diagnostics` declare no `salsa`
+  dependency in any dependency table (`REQ-1047`), so common types reach
+  Salsa values as `'static` owned data.
   `tests/crates/vlie-salsa-tests/tests/it/salsa_value_guard.rs` enforces
   both rules: it scans every Rust source under `crates/` with comments
   and string literals masked, fails on an `unsafe(non_salsa_values)`,
@@ -642,9 +642,10 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   opt-out whose comment is missing, empty, a cross-reference (a phrase
   such as "as on" or "like" before a backticked name that is not a
   type), or names no type, reporting file, line and item, and fails when
-  `crates/base/vlie-core/Cargo.toml` names a Salsa package directly,
-  renamed, inherited from the workspace, or under a target-specific
-  table. It pins no opt-out count.
+  either `crates/base/vlie-core/Cargo.toml` or
+  `crates/base/vlie-diagnostics/Cargo.toml` names a Salsa package
+  directly, renamed, inherited from the workspace, or under a
+  target-specific table. It pins no opt-out count.
 - **In-memory only**: The Salsa query graph stays in memory and is never
   serialized (`REQ-1041`); persistent workspace indexes live in
   `vlie-store` (LMDB) as inputs attached via `SourceFile::persisted`

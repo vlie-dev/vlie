@@ -3,7 +3,7 @@
 
 //! A type inference gives, as the declaration syntax of the reader's
 //! language: every class by its qualified name and every type parameter by
-//! its own, for [`super::Types`] to write in the overriding file.
+//! its own, for `super::Types` to write in the overriding file.
 
 use smol_str::SmolStr;
 use vlie_core::TargetPlatform;

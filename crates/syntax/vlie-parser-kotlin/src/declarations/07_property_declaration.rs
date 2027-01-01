@@ -93,7 +93,11 @@ pub(crate) enum PropertyPart {
 /// `get`, `set` and `field` are common names, so the token after one tells
 /// whether it is a part or starts something else.
 pub(crate) fn property_part_at(p: &Parser, offset: usize) -> Option<PropertyPart> {
-    let at = skip_modifiers(p, offset);
+    property_part_head_at(p, skip_modifiers(p, offset))
+}
+
+/// Classify the actual head of a property part after parsing its modifiers.
+pub(crate) fn property_part_head_at(p: &Parser, at: usize) -> Option<PropertyPart> {
     if p.nth(at) != SyntaxKind::IDENT {
         return None;
     }

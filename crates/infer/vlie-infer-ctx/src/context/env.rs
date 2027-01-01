@@ -576,7 +576,7 @@ impl<'db> InferenceContext<'db> {
     /// recursing into them.
     ///
     /// A Java expression whose value javac capture-converts carries the
-    /// capture (ADR-0610): see [`Self::captured_value`].
+    /// capture (ADR-0610): see `Self::captured_value`.
     pub fn expr_ty(&self, id: ExprId<'db>) -> InferTy<'db> {
         match self.captured_value(id, self.recorded_ty(id)) {
             InferTy::Resolved(ty) => InferTy::Resolved(self.pcla.substitute_fixed(self.db, ty)),
@@ -671,8 +671,9 @@ impl<'db> InferenceContext<'db> {
         matches!(self.file_import_map.language, vlie_core::Language::Java)
     }
 
-    /// A [`TypePrinter`] whose display convention matches the file's language,
-    /// so Java diagnostics render `int`/`boolean` (not Kotlin's `Int`/`Boolean`).
+    /// A [`vlie_ty_base::TypePrinter`] whose display convention matches
+    /// the file's language, so Java diagnostics render `int`/`boolean`
+    /// and Kotlin diagnostics render `Int`/`Boolean`.
     pub fn type_printer(&self) -> vlie_ty_base::TypePrinter<'db> {
         let kotlin = self.file_import_map.language.is_kotlin();
         vlie_ty_base::TypePrinter::new(self.db).with_kotlin_style(kotlin)

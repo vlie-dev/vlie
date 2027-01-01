@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 
 use vlie_runtime::jdk_feature_version;
 
-use super::SYNC_OUTPUT;
-use super::generation::{self, GenerationOutcome, apply_generation_outcome, load_outcome};
+use super::generation::{GenerationOutcome, apply_generation_outcome, load_outcome};
 use super::invocation::{InitScript, invoke_gradle};
 use super::jvm::Jvms;
 use super::model_run::{ModelRunContext, read_model_output, run_model};
@@ -18,6 +17,7 @@ use vlie_sync_core::Extracted;
 use vlie_sync_core::config::ProjectConfig;
 use vlie_sync_core::model_file::ModelError;
 use vlie_sync_core::options::{SyncError, SyncOptions};
+use vlie_sync_core::raw_files::{clear_raw_files, raw_output_path, remove_raw_files};
 use vlie_sync_core::refinement::ExtractionScope;
 
 /// Why a model recovered from an interrupted sync is incomplete, as its
@@ -34,7 +34,7 @@ pub(super) fn extract_model(
     java_home: &mut String,
     scope: ExtractionScope,
 ) -> Result<Extracted, SyncError> {
-    let output_path = root.join(SYNC_OUTPUT);
+    let output_path = raw_output_path(root);
 
     // A model recovered from an interrupted run, or salvaged from a run that
     // failed after writing it, may lack what the failing part would have
@@ -107,7 +107,7 @@ pub(super) fn recover_interrupted(
     options: &SyncOptions,
     scope: ExtractionScope,
 ) -> Result<Option<(ProjectConfig, GenerationOutcome)>, SyncError> {
-    let remove = || generation::clear_raw_files(output_path);
+    let remove = || clear_raw_files(output_path);
     if options.resync {
         remove()?;
         return Ok(None);
@@ -189,9 +189,9 @@ fn sync_and_merge_buildsrc(
     }
     // Only this run's output is read, so whatever an earlier run left is
     // removed first.
-    let output_path = buildsrc_dir.join(SYNC_OUTPUT);
+    let output_path = raw_output_path(&buildsrc_dir);
     let result: Result<ProjectConfig, SyncError> = (|| {
-        generation::clear_raw_files(&output_path)?;
+        clear_raw_files(&output_path)?;
         let output = invoke_gradle(gradle, &args, &buildsrc_dir, java_home, options)?;
         let (mut model, failure, downloads) = read_model_output(
             &buildsrc_dir,
@@ -206,7 +206,7 @@ fn sync_and_merge_buildsrc(
         report::record_downloads(&mut model, downloads);
         Ok(model)
     })();
-    generation::remove_raw_files(&output_path);
+    remove_raw_files(&output_path);
     match result {
         Ok(buildsrc_raw) => {
             for warning in merge_buildsrc_model(root, raw, buildsrc_raw) {

@@ -8,6 +8,10 @@ repository.workspace = true
 publish.workspace = true
 description = "Code generation and repository verification tasks for Vlie xtask"
 
+# Code generation tests run the pinned rustfmt before comparing output.
+[package.metadata.vlie]
+test-tools = ["rust"]
+
 [lints]
 workspace = true
 

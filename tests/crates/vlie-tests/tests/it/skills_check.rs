@@ -571,8 +571,9 @@ fn collect_blocks(
 
 #[test]
 fn repository_agent_skills_follow_the_contract() {
-    let root = Path::new("skills");
-    let report = check_skills(root, env!("CARGO_PKG_VERSION"))
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills");
+    assert!(root.is_dir(), "missing skills at {}", root.display());
+    let report = check_skills(&root, env!("CARGO_PKG_VERSION"))
         .unwrap_or_else(|error| panic!("{}: {error}", root.display()));
     assert!(report.errors.is_empty(), "\n{}", report.errors.join("\n"));
 }
@@ -580,8 +581,9 @@ fn repository_agent_skills_follow_the_contract() {
 /// The shipped skills have a tighter budget than the general contract.
 #[test]
 fn shipped_skill_bodies_are_at_most_120_lines() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills");
     for name in ["vlie-cli", "vlie-mcp"] {
-        let path = PathBuf::from("skills").join(name).join("SKILL.md");
+        let path = root.join(name).join("SKILL.md");
         let source = fs::read_to_string(&path).unwrap();
         let mut report = Report::default();
         let (body, _) = check_frontmatter(

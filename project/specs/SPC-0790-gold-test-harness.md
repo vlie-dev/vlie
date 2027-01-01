@@ -310,9 +310,10 @@ crates or fixtures is kept by hand.
   jobs get the opposite filter and one slice each of what it picks, so
   all jobs together run each test once, and a new test needs no entry.
   The jobs read the same archive and install only the tools of their own
-  tests. `vlie-project` is split into three jobs for its Gradle and
-  Maven builds and one for Bazel, the only one that prepares the Android
-  tools.
+  tests. `vlie-project-tests` is split into three jobs for its Gradle
+  and Maven builds and one for Bazel, which prepares the Android tools.
+  The remaining `vlie-project` dispatcher tests run together, and
+  `vlie-sync-gradle` splits its tests over two jobs.
 - **Gold fixtures** — the fixtures of `tests/diagnostics/` and
   `tests/pipeline/` share jobs of their own, one for each 150 fixtures
   and at most eight. They are dealt out in turn, which spreads the

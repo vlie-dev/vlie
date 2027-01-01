@@ -7,7 +7,7 @@
 //! trust live in [`vlie_project_model`]. Shared sync runtime lives in
 //! [`vlie_sync_core`], and the Maven, Gradle, and Bazel sync backends live in
 //! `vlie-sync-maven`, `vlie-sync-gradle`, and `vlie-sync-bazel`. This crate
-//! combines the three backends behind [`sync`], [`sync_gradle`],
+//! combines the three backends behind [`sync()`], [`sync_gradle`],
 //! [`sync_maven`], [`sync_bazel`], and [`ensure_model_current`], and
 //! re-exports the unified public API.
 //!

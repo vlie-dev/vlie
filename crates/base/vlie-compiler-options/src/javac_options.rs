@@ -134,9 +134,9 @@ pub struct JavacOptions {
     pub class_names: Vec<SmolStr>,
     /// The elements of the path options javac's file manager reads that
     /// don't exist, each option's in order and each once
-    /// ([`JavacOptions::find_missing_path_elements`]). Whoever reads the
-    /// build fills it, outside the database, so the check that reports them
-    /// reads no file system.
+    /// ([`JavacOptions::find_missing_path_elements_with`]). Whoever
+    /// reads the build fills it outside the database, so the check
+    /// that reports them reads no file system.
     pub missing_path_elements: Vec<PathBuf>,
 }
 
@@ -192,9 +192,9 @@ impl JavacOptions {
     /// them: `--processor-path` (`-processorpath`), `--module-path` (`-p`),
     /// and each `--patch-module` entry.
     ///
-    /// Call [`JavacOptions::find_missing_path_elements`] before this method
-    /// when `missing_path_elements` should preserve the raw spellings from
-    /// the compiler arguments.
+    /// Call [`JavacOptions::find_missing_path_elements_with`] before
+    /// this method when `missing_path_elements` should preserve the
+    /// raw spellings from the compiler arguments.
     pub fn resolve_paths(&mut self, base: &Path) {
         if let Some(entries) = self.processor_path.as_mut() {
             for entry in entries.iter_mut() {

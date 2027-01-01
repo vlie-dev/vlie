@@ -233,17 +233,23 @@ fn a_hand_written_partial_eq_is_found_however_its_header_is_written() {
 
 #[test]
 fn hand_written_partial_eq_impls_are_reviewed() {
-    let sources = rust_files(&workspace_crates());
+    let root = workspace_crates();
+    let sources = rust_files(&root);
     assert!(
         !sources.is_empty(),
         "found no Rust sources under {:?}; the guard would pass vacuously",
-        workspace_crates()
+        root
     );
 
     let mut found: Vec<(String, String)> = Vec::new();
     for path in &sources {
         // Test modules are not Salsa query outputs.
-        if path.components().any(|c| c.as_os_str() == "tests") {
+        if path
+            .strip_prefix(&root)
+            .expect("a file below the crate directory")
+            .components()
+            .any(|c| c.as_os_str() == "tests")
+        {
             continue;
         }
         for name in manual_partial_eq_targets(read(path)) {
@@ -263,7 +269,7 @@ fn hand_written_partial_eq_impls_are_reviewed() {
          suppresses invalidation of every dependent memo — a defect no batch \
          test can observe. Prefer `#[derive(PartialEq)]`. If a manual impl is \
          genuinely required, add it to REVIEWED in \
-         crates/vlie-salsa/tests/it/partial_eq_guard.rs with the reason it is safe.",
+         tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs with the reason it is safe.",
         unreviewed.len(),
         unreviewed
             .iter()

@@ -17,8 +17,8 @@ use vlie_infer_solve::property::declared_typing_body;
 
 /// The type of the property `property`, member `index` of the class or
 /// position `loc` of `file`, which declares none, read by this body as
-/// [`InferenceContext::inferred_return_type`] reads a function's. `None`
-/// when no body gives it one, or the type depends on itself.
+/// [`InferenceContext::implicit_return_type`] reads a function's.
+/// `None` when no body gives it one, or the type depends on itself.
 pub fn inferred_property_type<'db>(
     ctx: &InferenceContext<'db>,
     file: SourceFile,

@@ -398,7 +398,8 @@ pub fn checked_type<'db>(ctx: &InferenceContext<'db>, e: ExprId<'db>) -> Option<
 }
 
 /// Extract positive (then-branch) and negative (else-branch) flow narrowings
-/// implied by `condition`, using the statically monomorphized [`ExprWalk`].
+/// implied by `condition`, using the statically monomorphized
+/// [`vlie_infer_ctx::ExprWalk`].
 pub fn narrowings_of<'db, Walk: vlie_infer_ctx::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     condition: ExprId<'db>,

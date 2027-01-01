@@ -957,7 +957,8 @@ fn the_resource_holds_what_api_returns() {
 /// The published reference is what the declarations say.
 #[test]
 fn the_published_reference_is_current() {
-    expect_test::expect_file!["../../reference.md"].assert_eq(&vlie_script::reference());
+    expect_test::expect_file!["../../../../../crates/ext/vlie-script/reference.md"]
+        .assert_eq(&vlie_script::reference());
 }
 
 /// A call the manifest's range doesn't admit is refused by its declaration.

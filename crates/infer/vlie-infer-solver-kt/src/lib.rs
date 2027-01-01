@@ -375,11 +375,12 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
     }
 
     /// K2's `VariableFixationFinder`: fix the variable of greatest
-    /// [`readiness::FixationReadiness`], computed lexicographically across K2's
-    /// readiness qualities. Ties go to declaration order, as K2's `maxByOrNull`
-    /// chooses the earliest candidate. Only when no open variable has any
-    /// proper non-declared constraint does a proper declared upper bound break
-    /// ties ahead of wholly unbounded variables.
+    /// fixation readiness, computed lexicographically across K2's
+    /// readiness qualities. Ties go to declaration order, as K2's
+    /// `maxByOrNull` chooses the earliest candidate. Only when no open
+    /// variable has any proper non-declared constraint does a proper
+    /// declared upper bound break ties ahead of wholly unbounded
+    /// variables.
     fn next_to_fix(
         &self,
         db: &'db dyn Db,

@@ -244,8 +244,9 @@ pub(super) fn join_call<'db>(
 
 /// Capture a propagated nested call's return type before it meets the enclosing
 /// call's parameter: ground wildcards (such as `Collectors.toList()`'s `?`) and
-/// `? super` wildcards are captured via [`capture_java_type`], while a
-/// covariant wildcard whose bound mentions an inference variable
+/// `? super` wildcards are captured via
+/// [`vlie_infer_ctx::utils::capture_java_type`], while a covariant
+/// wildcard whose bound mentions an inference variable
 /// (`Class<? extends α>`) stays uncaptured so `reduce_type_argument` matches
 /// javac's `Infer.generateReturnConstraints` (`g(toClass(c))` with
 /// `<T> Class<? extends T> toClass(Class<T>)`).

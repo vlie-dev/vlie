@@ -201,7 +201,7 @@ pub struct SubtypeChecker<'db> {
     /// Each lub this checker computed outside a merge, keyed by its operand
     /// set sorted by identity with repeats and transparent operands removed,
     /// so the same set in any order is one entry. A lub inside a merge
-    /// depends on the sets on [`Self::lub_in_progress`], so it is neither
+    /// depends on the sets on `Self::lub_in_progress`, so it is neither
     /// read from nor written to the memo.
     pub lub_memo: FxHashMap<Box<[Type<'db>]>, Type<'db>>,
     /// Whether two different rigid type variables are two types in an

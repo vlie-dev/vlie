@@ -1927,7 +1927,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/analysis/vlie-analysis-java-hir/src/tests.rs,
+- tests:
+  [tests/crates/vlie-analysis-tests/tests/deep_analysis_default_stack.rs,
   crates/analysis/vlie-analysis-jpms/src/module_graph/exports_leaks/type_syntax.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/syntax/vlie-parser/src/parser/reparse/tests.rs,

@@ -97,7 +97,7 @@ impl Membership {
 /// removal displaced.
 ///
 /// A created directory names a whole tree to walk and read, so it is left
-/// to [`rescan::later`] and the main loop reads none of it (REQ-6049).
+/// to `rescan::later` and the main loop reads none of it (REQ-6049).
 pub fn sync_paths(
     state: &mut ServerState,
     changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,

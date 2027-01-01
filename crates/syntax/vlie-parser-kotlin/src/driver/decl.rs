@@ -10,9 +10,7 @@ use vlie_syntax_kind::SyntaxKind;
 
 use super::types::KtTypeTask;
 use super::{KtDriver, KtTask};
-use crate::declarations::{
-    self, AnnotationKind, ClassBody, ConsumedModifiers, FunHeader, PropertyPart,
-};
+use crate::declarations::{self, AnnotationKind, ClassBody, ConsumedModifiers, FunHeader};
 use crate::{statements, types};
 use vlie_syntax::parser::core::{
     BodyContext, Checkpoint, MemberBodies, NewlineState, SpeculationAt as At,
@@ -155,7 +153,12 @@ pub(super) enum KtDeclTask {
     /// Loop over the accessors and the backing field of a property.
     PropertyParts { m: Marker },
     /// Go on with a property's part after its modifiers.
-    PropertyPartAfterModifiers { m: Marker, part: PropertyPart },
+    PropertyPartAfterModifiers {
+        property: Marker,
+        part: Marker,
+        at: At,
+        cp: Box<Checkpoint>,
+    },
     /// Go on with a backing field after its type.
     BackingFieldAfterType,
     /// Go on with an accessor after its return type.
@@ -386,8 +389,13 @@ impl KtDriver<'_, '_> {
                 is_const,
             } => self.step_property_after_type(m, has_type_params, is_const),
             KtDeclTask::PropertyParts { m } => self.step_property_parts(m),
-            KtDeclTask::PropertyPartAfterModifiers { m, part } => {
-                self.step_property_part_after_modifiers(m, part);
+            KtDeclTask::PropertyPartAfterModifiers {
+                property,
+                part,
+                at,
+                cp,
+            } => {
+                self.step_property_part_after_modifiers(property, part, at, *cp);
             }
             KtDeclTask::BackingFieldAfterType => {
                 if self.p.eat(SyntaxKind::EQ) {

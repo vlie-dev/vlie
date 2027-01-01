@@ -8,17 +8,9 @@ repository.workspace = true
 publish.workspace = true
 description = "Project model facade and build-system sync dispatcher for the Vlie platform"
 
-# What the tests start: CI installs it in this crate's job only.
+# The remaining dispatcher tests run Gradle and Maven with the current JDK.
 [package.metadata.vlie]
-# The real Gradle and Maven builds take most of the time, so several jobs share
-# them. The Bazel tests wait for their Android tools, so they have their own.
-test-tools = ["gradle", "gradle-5", "jdk", "jdk-11", "maven"]
-test-jobs = 3
-
-[package.metadata.vlie.test-group]
-name = "Bazel"
-filter = "test(/bazel/)"
-test-tools = ["android", "bazel", "jdk"]
+test-tools = ["gradle", "jdk", "maven"]
 
 [lints]
 workspace = true

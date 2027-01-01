@@ -12,7 +12,7 @@ use super::{KtDriver, KtTask};
 use crate::declarations::{self, ConsumedModifiers, FunHeader, PropertyPart};
 use crate::statements::{self, EntryKeyword};
 use crate::types;
-use vlie_syntax::parser::core::MemberBodies;
+use vlie_syntax::parser::core::{Checkpoint, MemberBodies, SpeculationAt as At};
 use vlie_syntax::parser::marker::Marker;
 
 impl KtDriver<'_, '_> {
@@ -223,16 +223,32 @@ impl KtDriver<'_, '_> {
         }
         // `val x: Int = 1; private set`
         let separated = usize::from(self.p.at(SyntaxKind::SEMICOLON));
-        if let Some(part) = declarations::property_part_at(self.p, separated) {
+        if let Some(part) = declarations::property_part_head_at(self.p, separated) {
+            self.p.eat(SyntaxKind::SEMICOLON);
+            let part_marker = self.p.start();
+            self.start_property_part(m, part_marker, part);
+            return;
+        }
+        if declarations::property_part_at(self.p, separated).is_some()
+            && let Some((at, cp)) = self.p.begin_try_property_part()
+        {
             if separated == 1 {
                 self.p.bump(); // ;
             }
-            self.push_decl(KtDeclTask::PropertyParts { m });
-            let m = self.p.start();
-            self.push_decl(KtDeclTask::PropertyPartAfterModifiers { m, part });
+            let part = self.p.start();
+            self.push_decl(KtDeclTask::PropertyPartAfterModifiers {
+                property: m,
+                part,
+                at,
+                cp: Box::new(cp),
+            });
             self.push_decl(KtDeclTask::Modifiers);
             return;
         }
+        self.finish_property_parts(m);
+    }
+
+    fn finish_property_parts(&mut self, m: Marker) {
         // `val a = 1 val b = 2`: a declaration after a member or top-level
         // property needs a line of its own or a `;`. A diet parse skips what
         // the initializer holds, so only the full parse reports it.
@@ -247,7 +263,28 @@ impl KtDriver<'_, '_> {
         m.complete(self.p, SyntaxKind::KT_PROPERTY_DECL);
     }
 
-    pub(super) fn step_property_part_after_modifiers(&mut self, m: Marker, part: PropertyPart) {
+    pub(super) fn step_property_part_after_modifiers(
+        &mut self,
+        property: Marker,
+        m: Marker,
+        at: At,
+        cp: Checkpoint,
+    ) {
+        // The lookahead and recovering annotation parser may read different
+        // amounts of malformed input. The actual head commits the property
+        // part; otherwise leave the modifiers to the following declaration
+        // or its recovery.
+        let Some(part) = declarations::property_part_head_at(self.p, 0) else {
+            m.abandon(self.p);
+            self.p.fail_try_property_part(at, cp);
+            self.finish_property_parts(property);
+            return;
+        };
+        self.start_property_part(property, m, part);
+    }
+
+    fn start_property_part(&mut self, property: Marker, m: Marker, part: PropertyPart) {
+        self.push_decl(KtDeclTask::PropertyParts { m: property });
         self.p.bump(); // get, set or field
         let kind = match part {
             PropertyPart::Getter => SyntaxKind::KT_GETTER,

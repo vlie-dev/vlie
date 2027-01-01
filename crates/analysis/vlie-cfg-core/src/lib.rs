@@ -7,9 +7,9 @@
 //! materialization ([`cfg()`], [`builder::cfg_with_flow`],
 //! [`builder::kotlin_cfg`]), the generic forward/backward worklist solver
 //! ([`solve`] / [`Analysis`]), dominator trees and SSA construction
-//! ([`Dominators`], [`SsaForm`]), definite assignment ([`definite_assignment`]),
-//! liveness ([`liveness`]), reachability ([`unreachable_code`]), and DOT graph
-//! formatting.
+//! ([`Dominators`], [`SsaForm`]), definite assignment
+//! ([`definite_assignment()`]), liveness ([`liveness()`]), reachability
+//! ([`unreachable_code`]), and DOT graph formatting.
 
 #[cfg(test)]
 use vlie_test_support as _;

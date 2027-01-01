@@ -344,8 +344,8 @@ one thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   and
   `tests/crates/vlie-hir-tests/tests/it/deep_nesting_default_stack.rs`
   and the `deep_analysis` tests in
-  `crates/analysis/vlie-analysis-java-hir/src/tests.rs` cover Java and
-  Kotlin.
+  `tests/crates/vlie-analysis-tests/tests/deep_analysis_default_stack.rs`
+  cover Java and Kotlin.
 
 ## Failure paths
 

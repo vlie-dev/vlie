@@ -190,7 +190,7 @@ pub fn split_leaves<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> Vec<E
 /// `explicit.param.do.not.conform.to.bounds`, and among the inapplicable
 /// candidates of J11002 when it isn't, and a call typed with no applicable
 /// candidate prefers one that fits
-/// ([`vlie_infer_ctx::state::CallSelection::typed_candidate`]).
+/// (`CallSelectionOps::typed_candidate`).
 pub fn with_explicit_type_args<'db>(
     ctx: &InferenceContext<'db>,
     lists: Vec<Candidate<'db>>,

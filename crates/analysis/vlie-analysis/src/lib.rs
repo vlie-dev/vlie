@@ -105,7 +105,7 @@ pub mod hir;
 pub mod semantic;
 
 /// Name-spelling rules across Java and Kotlin, including the reference-backed
-/// [`use_site`] query.
+/// [`crate::spelling::use_site`] query.
 pub mod spelling {
     pub use vlie_analysis_jpms::references::use_site;
     pub use vlie_analysis_nav::spelling::*;

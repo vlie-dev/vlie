@@ -284,24 +284,16 @@ fn a_layer_is_restored_under_the_key_it_was_saved_with() -> Result<()> {
 #[test]
 fn a_step_for_a_tool_names_one_of_a_manifest() -> Result<()> {
     let root = repo_root()?;
-    let mut named = BTreeSet::new();
-    let mut manifests = vec![root.join("Cargo.toml")];
-    for entry in fs::read_dir(root.join("crates"))? {
-        manifests.push(entry?.path().join("Cargo.toml"));
-    }
-    for manifest in manifests.iter().filter(|path| path.is_file()) {
-        let table: toml::Table = toml::from_str(&fs::read_to_string(manifest)?)?;
-        let needs = table
-            .get("package")
-            .and_then(|package| package.get("metadata")?.get("vlie"));
-        let group = needs.and_then(|needs| needs.get("test-group"));
-        for table in needs.into_iter().chain(group) {
-            let tools = table.get("test-tools").and_then(toml::Value::as_array);
-            for tool in tools.into_iter().flatten() {
-                named.insert(tool.as_str().context("a tool's name")?.to_owned());
-            }
-        }
-    }
+    let graph = vlie_xtask_verify::verify::graph::WorkspaceGraph::load(&root)?;
+    let named: BTreeSet<String> = graph
+        .test_tools
+        .values()
+        .flatten()
+        .map(|tool| {
+            let value = serde_json::to_value(tool)?;
+            Ok(value.as_str().context("a tool's name")?.to_owned())
+        })
+        .collect::<Result<_>>()?;
 
     let jobs = jobs(TESTS)?;
     // These are layers of the test environment.

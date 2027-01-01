@@ -1505,7 +1505,7 @@ decides.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/frontend/vlie-def-model/src/decl_queries/tests.rs,
-  crates/frontend/vlie-def-model/src/decl_queries/tests/classpath.rs,
+  tests/crates/vlie-def-tests/tests/it/view_queries.rs,
   tests/crates/vlie-infer-tests/tests/restored/walk.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,

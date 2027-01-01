@@ -40,8 +40,9 @@ impl FileTypes {
         Self::from_tree(tree, file.language(db), file.path(db).as_str())
     }
 
-    /// Project declaration names directly from an [`ItemTree`] without
-    /// creating extra per-file Salsa memos when reading a shared sibling tree.
+    /// Project declaration names directly from a [`crate::ItemTree`]
+    /// without creating extra per-file Salsa memos when reading a
+    /// shared sibling tree.
     pub fn from_tree(tree: &crate::ItemTree, language: Language, path: &str) -> Self {
         let package = Self::package(tree);
         let classes = tree

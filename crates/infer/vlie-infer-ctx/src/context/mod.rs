@@ -362,9 +362,11 @@ pub struct DelegateConstraint<'db> {
     pub property_type: Type<'db>,
 }
 
-/// A deferred `K17005`/`K17006` stability check for a narrowed local read whose
-/// variable has closure writes in the body, settled at [`InferenceContext::fixup`]
-/// once [`InferenceContext::in_place_closures`] covers every call in the body.
+/// A deferred `K17005`/`K17006` stability check for a narrowed local
+/// read whose variable has closure writes in the body, settled at
+/// [`InferenceContext::fixup_with_lowering_facts`] once
+/// [`InferenceContext::in_place_closures`] covers every call in the
+/// body.
 #[derive(Debug)]
 pub struct PendingLocalSmartcast<'db> {
     /// Original read, even when a value-producing assertion carries the check.
@@ -399,8 +401,9 @@ pub struct UnstableTypeTest<'db> {
 pub enum SmartcastDemand<'db> {
     /// A member property, whose smart cast isn't stable.
     Member(UnstableSmartcast<'db>),
-    /// A local that a closure writes. [`InferenceContext::fixup`] tells
-    /// whether its smart cast is stable.
+    /// A local that a closure writes.
+    /// [`InferenceContext::fixup_with_lowering_facts`] tells whether
+    /// its smart cast is stable.
     Local(PendingLocalSmartcast<'db>),
 }
 
@@ -490,19 +493,20 @@ pub struct InProgressResult<'db> {
     pub method_type_args: FxHashMap<ExprId<'db>, (vlie_salsa::TypeId<'db>, Vec<Type<'db>>)>,
     /// Type-ref resolutions for cast / type-check / new / array / lambda-return expressions.
     pub type_ref_resolutions: FxHashMap<TypeRefSource<'db>, Type<'db>>,
-    /// See [`vlie_hir::InferenceResult::type_names`]. An expression recorded as
-    /// a [`TypeName::Type`] is a **static type reference** (a classifier name
-    /// used as a qualifier, e.g. `Outer` in `Outer.Nested` or the inner
-    /// `Outer.Inner` in `Outer.Inner.Nested`) rather than an instance value,
-    /// which tells a static nested-type access apart from an instance one
+    /// See [`vlie_hir::InferenceExtras::type_names`]. An expression
+    /// recorded as a [`TypeName::Type`] is a **static type reference**
+    /// (a classifier name used as a qualifier, e.g. `Outer` in
+    /// `Outer.Nested` or the inner `Outer.Inner` in
+    /// `Outer.Inner.Nested`) rather than an instance value, which
+    /// tells a static nested-type access apart from an instance one
     /// (`o.Nested`).
     pub type_names: FxHashMap<ExprId<'db>, TypeName<'db>>,
     /// Call expressions structurally resolved to the function that contains them
-    /// — see [`vlie_hir::InferenceResult::self_recursive_calls`].
+    /// — see [`vlie_hir::InferenceExtras::self_recursive_calls`].
     pub self_recursive_calls: FxHashSet<ExprId<'db>>,
-    /// See [`vlie_hir::InferenceResult::anonymous_creation_throws`].
+    /// See [`vlie_hir::InferenceExtras::anonymous_creation_throws`].
     pub anonymous_creation_throws: FxHashMap<u32, Option<Box<[vlie_salsa::TypeId<'db>]>>>,
-    /// See [`vlie_hir::InferenceResult::anonymous_supertypes`].
+    /// See [`vlie_hir::InferenceExtras::anonymous_supertypes`].
     pub anonymous_supertypes: FxHashMap<u32, Type<'db>>,
     /// Collected diagnostics, using the shared pipeline-wide type directly.
     pub diagnostics: Vec<Diagnostic>,

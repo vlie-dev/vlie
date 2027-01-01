@@ -47,7 +47,7 @@ pub use self::writes::{
 /// safe call, safe cast, or contract call carries its `on_not_null`/`on_null`
 /// facts. Implications belong to the value represented by the place.
 /// Writes to any implicated target drop
-/// those facts in [`FlowFacts::clear_target`].
+/// those facts in `FlowFacts::clear_target`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VariableImplications<'db> {
     pub on_true: NarrowingVec<'db>,

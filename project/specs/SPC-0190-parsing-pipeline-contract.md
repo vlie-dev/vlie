@@ -151,7 +151,11 @@ field follows the annotations and modifiers of Kotlin source. It keeps
 each answer across rollbacks, so nesting doesn't multiply the parsing
 work. A place is the token position together with the parser state that
 steers the parse, the taken share of the recursion budget included, so
-an answer found past the budget isn't given within it.
+an answer found past the budget isn't given within it. Property-part
+lookahead proposes an accessor or backing field. The parser confirms the
+head after reading modifiers and annotations. If recovery consumes a
+different token sequence, it restores the property boundary and leaves
+those modifiers to the next declaration or its recovery.
 
 The first four stages run synchronously inside `parse_java`,
 `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink`

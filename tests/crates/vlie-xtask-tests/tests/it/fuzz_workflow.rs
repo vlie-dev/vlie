@@ -305,7 +305,7 @@ fn the_seed_step_gives_every_target_its_inputs() -> Result<()> {
     write("fuzz/seeds/project_files/a.editorconfig", b"[*]")?;
     write("fuzz/seeds/project_files/project.json", b"{}")?;
     write("extensions/a/a.star", b"A = 1")?;
-    let jars = root.join("../vlie-stubs-tests/tests/fixtures");
+    let jars = root.join("tests/crates/vlie-stubs-tests/tests/fixtures");
     fs::create_dir_all(&jars)?;
     let archives: [(&str, &[&str]); 3] = [
         ("classes.jar", &["p/A.class"]),

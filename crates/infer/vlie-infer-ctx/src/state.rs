@@ -342,7 +342,7 @@ pub struct CallDiagnosis<'db> {
     pub applicability: Applicability,
     /// The method the call selects by fixed arity, with the argument types
     /// the diagnosis read, whose last argument J11008 checks once the
-    /// invocation is typed ([`CallDiagnosis::check_typed`]).
+    /// invocation is typed (`CallDiagnosisOps::check_typed`).
     pub fixed_arity_varargs: Option<(Candidate<'db>, Vec<Type<'db>>)>,
 }
 
@@ -353,11 +353,10 @@ pub struct CallDiagnosis<'db> {
 /// per call site: a bare call's and a constructor call's in place, and a
 /// Java call through a receiver's over the methods of the name its type has,
 /// a local or anonymous class's read from its body ([`ReceiverSelection`]).
-/// A call no method applies to is typed through the candidate
-/// [`CallSelection::typed_candidate`] takes from the same selection. A
-/// diamond creation's is made among its constructors read as generic
-/// methods (`crate::walk::call::DiamondSelection`), which its inference and its
-/// diagnosis read.
+/// A call no method applies to is typed through a recovery candidate
+/// taken from the same selection. A diamond creation's is made among
+/// its constructors read as generic methods ([`DiamondSelection`]),
+/// which its inference and its diagnosis read.
 pub struct CallSelection<'db> {
     /// Every candidate, as the call's explicit type arguments make it.
     pub lists: Vec<Candidate<'db>>,
@@ -377,8 +376,7 @@ pub struct CallSelection<'db> {
     /// candidate in the winning phase.
     pub has_unique_best: bool,
     /// Whether an argument whose type didn't resolve leaves open which of
-    /// several candidates with different results the call invokes
-    /// ([`undecided`]).
+    /// several candidates with different results the call invokes.
     pub undecided: bool,
 }
 
@@ -482,8 +480,8 @@ pub struct ReferenceSite<'db> {
     /// What the arity rules read of each of `candidates` whose declaration
     /// can be read, in their order.
     pub arities: Vec<MemberArity<'db>>,
-    /// Whether any of `arities` is accessible, which decides what
-    /// [`ReferenceSite::considers`] excludes.
+    /// Whether any of `arities` is accessible, in which case
+    /// inaccessible candidates are excluded from the arity rules.
     pub any_accessible: bool,
     /// The one method of an exact reference; `None` for an inexact one.
     pub exact: Option<ExactMethod<'db>>,
@@ -518,9 +516,9 @@ impl<'db> Declaration<'db> {
 /// unbound reference's receiver, and its return type, both in the method's
 /// own type parameters, owned by `owner`, with its class's type parameters
 /// taken from the type it is a member of. Instantiated apart
-/// ([`ReferencedMethod::instantiate`]) or, for an inexact reference to a
-/// generic method in argument position, joined to the enclosing invocation's
-/// solve (ADR-0652, JLS 18.2.1).
+/// (`ReferencedMethodOps::instantiate`) or, for an inexact reference
+/// to a generic method in argument position, joined to the enclosing
+/// invocation's solve (ADR-0652, JLS 18.2.1).
 #[derive(Clone, Debug)]
 pub struct ReferencedMethod<'db> {
     /// The owner of the method's type-parameter placeholders.

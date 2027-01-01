@@ -88,7 +88,7 @@ impl Budget {
     /// runs on a permit of its own, one permit each, taken without waiting,
     /// because a batch that waited for permits while holding one could wait
     /// on another batch doing the same. The batch leaves
-    /// [`REQUEST_RESERVE`] permits free for the background requests and
+    /// `REQUEST_RESERVE` permits free for the background requests and
     /// jobs that start while it runs, and a request or job already waiting
     /// has the semaphore's queue, which permits a batch returns go to
     /// first. The coordinator participates, with one additional worker

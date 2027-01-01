@@ -264,8 +264,9 @@ where
 
 /// [`on_document`] for a request a newer one of its method for the same
 /// document supersedes (REQ-1355), holding `ticket` from that method's
-/// [`Superseding`] tracker. A superseded request drops its unclaimed
-/// snapshot, takes no rerun, and answers `-32800 RequestCancelled` at once;
+/// [`super::Superseding`] tracker. A superseded request drops its
+/// unclaimed snapshot, takes no rerun, and answers
+/// `-32800 RequestCancelled` at once;
 /// `work` gets the request's [`CancelHandle`] to stop early on its own.
 pub fn on_document_superseding<R, T, F>(
     state: &mut ServerState,

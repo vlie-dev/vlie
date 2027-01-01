@@ -92,6 +92,16 @@ struct Members {
     members: Vec<String>,
 }
 
+/// The member directories listed in the root Cargo workspace manifest.
+pub(crate) fn workspace_member_dirs(root: &Path) -> Result<Vec<String>> {
+    let path = root.join("Cargo.toml");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let workspace: Root =
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    Ok(workspace.workspace.members)
+}
+
 impl Package {
     fn read(root: &Path, dir: &str) -> Result<Self> {
         let path = root.join(dir).join("Cargo.toml");
@@ -254,13 +264,9 @@ pub struct WorkspaceGraph {
 impl WorkspaceGraph {
     /// Reads the manifests alone.
     pub fn load(root: &Path) -> Result<Self> {
-        let path = root.join("Cargo.toml");
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        let workspace: Root =
-            toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let members = workspace_member_dirs(root)?;
         let packages = std::iter::once("")
-            .chain(workspace.workspace.members.iter().map(String::as_str))
+            .chain(members.iter().map(String::as_str))
             .map(|dir| Package::read(root, dir))
             .collect::<Result<Vec<_>>>()?;
         let graph = Self::new(packages);

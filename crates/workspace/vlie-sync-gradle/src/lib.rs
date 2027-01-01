@@ -55,9 +55,8 @@ use vlie_sync_core::options::BuildTool;
 #[cfg(test)]
 use wrapper::GradleRelease;
 
-/// Where, under a build's root, the init script writes the model a Gradle
-/// run extracts, before the sync post-processes and promotes it.
-const SYNC_OUTPUT: &str = ".vlie/sync-output.json";
+#[cfg(test)]
+use vlie_sync_core::raw_files::SYNC_OUTPUT;
 
 /// Sync the Gradle build at `root` alone, with no build nested in it, and
 /// write its model to `.vlie/project.json`.

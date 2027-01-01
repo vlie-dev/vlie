@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Guard: every manual `SalsaValue` opt-out names its blocker, and
-//! `vlie-common` stays free of Salsa.
+//! `vlie-core` and `vlie-diagnostics` stay free of Salsa.
 //!
 //! A value Salsa retains across revisions implements `SalsaValue`, whose
 //! derive checks structurally that no field borrows storage a later revision
@@ -18,8 +18,8 @@
 //! query no longer needs simply disappears from the scan.
 //!
 //! The deriving types reach Salsa through `vlie-salsa` and the crates above
-//! it, never through `vlie-common`, which the second test keeps free of any
-//! `salsa` dependency in every dependency table (REQ-1047). See
+//! it. The second test keeps `vlie-core` and `vlie-diagnostics` free of
+//! any `salsa` dependency in every dependency table (REQ-1047). See
 //! `project/specs/SPC-0110-salsa-query-database.md` for the rule.
 
 mod fixtures;
@@ -98,24 +98,22 @@ fn every_salsa_value_opt_out_names_its_blocker() {
 }
 
 #[test]
-fn vlie_common_does_not_depend_on_salsa() {
+fn vlie_core_and_diagnostics_do_not_depend_on_salsa() {
     let crates = workspace_crates();
-    let manifest = parse_manifest(&crates.join("vlie-common/Cargo.toml"));
     let workspace = parse_manifest(
         &crates
             .parent()
             .expect("the workspace root is the parent of crates/")
             .join("Cargo.toml"),
     );
-    assert!(
-        manifest.get("package").is_some(),
-        "crates/vlie-common/Cargo.toml has no [package]; the guard would pass vacuously"
-    );
-    let found = salsa_dependencies(&manifest, &workspace);
-    assert!(
-        found.is_empty(),
-        "crates/vlie-common/Cargo.toml depends on Salsa through {found:?}: the lowest \
-         common crate stays free of `salsa` (REQ-1047), so a type it defines is \
-         retained by Salsa as `'static` owned data, not through a derive there"
-    );
+    for package in ["vlie-core", "vlie-diagnostics"] {
+        let manifest = parse_manifest(&crates.join("base").join(package).join("Cargo.toml"));
+        assert_eq!(manifest["package"]["name"].as_str(), Some(package));
+        let found = salsa_dependencies(&manifest, &workspace);
+        assert!(
+            found.is_empty(),
+            "{package} depends on Salsa through {found:?}: common types \
+             reach Salsa as 'static owned data (REQ-1047)"
+        );
+    }
 }

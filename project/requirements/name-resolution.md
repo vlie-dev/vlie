@@ -38,7 +38,8 @@ NOT shadow an inherited overload that genuinely matches the call.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-infer-tests/tests/restored/supertypes.rs]
 
 A simple type name written inside a nested class MUST resolve against
 that class's own nested types, then each lexically enclosing class's
@@ -315,7 +316,8 @@ member types (JLS 6.3, 8.1.4).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-infer-tests/tests/restored/supertypes.rs]
 
 In a qualified class instance creation `outer.new Inner()`, the name
 `Inner` MUST resolve only as a member type of the compile-time type of
