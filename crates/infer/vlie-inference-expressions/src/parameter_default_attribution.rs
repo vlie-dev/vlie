@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Parameter default attribution.
+//! Attributes a parameter default against its declared type.
 
 use vlie_type_model::InferTy;
 

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Property value checks.
+//! Checks that an attributed value is compatible with the declaring property type.
 
 use vlie_hir_queries::ExprId;
 use vlie_type_model::{InferTy, Type};

@@ -173,7 +173,7 @@ pub fn check_lints(ctx: &mut InferenceContext<'_>) {
                 && constructor_of_raw_type(
                     ctx,
                     id,
-                    vlie_inference_functional::body_scope_type_lookup::enclosing_class_type_with_identity_args(ctx),
+                    vlie_inference_type_lookup::body_scope_type_lookup::enclosing_class_type_with_identity_args(ctx),
                 ) =>
             {
                 if let Some(&at) = ctx.bwsm.source_map.invocation_site_in_body(&id) {
@@ -856,7 +856,7 @@ fn is_safe_varargs<'db>(
         }
         // A local or anonymous class is declared in the body being walked.
         // Its annotations are read where the body declares it (JLS 6.3).
-        _ => match vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+        _ => match vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
             ctx,
             &type_ref,
             vlie_type_hierarchy::supertypes::body_declaration_position(ctx.db, owner),
@@ -1148,7 +1148,7 @@ fn redundant_local_types<'db>(ctx: &InferenceContext<'db>, found: &mut Vec<Diagn
         if !standalone || !single_declarator(ctx, *pat) {
             continue;
         }
-        let declared = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+        let declared = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
             ctx,
             type_ref,
             ctx.pat_position(*pat),
@@ -1226,7 +1226,7 @@ fn redundant_method_type_arguments<'db>(ctx: &InferenceContext<'db>, found: &mut
         if params.len() != args.len() {
             continue;
         }
-        let explicit = vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types(
+        let explicit = vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types(
             ctx,
             type_args,
             ctx.expr_position(id),

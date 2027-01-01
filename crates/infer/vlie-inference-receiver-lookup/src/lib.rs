@@ -4,58 +4,55 @@
 //! Receiver and member scope lookup, candidate signatures, callable and
 //! operand types, and lookup constraints.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-/// Assignment plugin configuration.
+/// Checks whether the assignment plugin is configured for a written target.
 pub mod assignment_plugin_configuration;
-/// Bare call scope.
+/// Locates declaration and property scopes for an unqualified call.
 pub mod bare_call_scope;
-/// Call site.
+/// Describes call sites, creation constructors and diamond inference inputs.
 pub mod call_site;
-/// Unwrapping callable value types.
+/// Unwraps a callable receiver to the function type it exposes.
 pub mod callable_type;
-/// Callback signatures.
+/// Describes callback inputs and expected function signatures for candidate mapping.
 pub mod callback_signatures;
-/// Candidate signatures.
+/// Determines candidate parameters and owner arguments as seen by the caller.
 pub mod candidate_signatures;
-/// Module `checked_callback_thrown`.
+/// Obtains checked exceptions thrown by a Java callback argument.
 pub mod checked_callback_thrown;
-/// Convention receiver context.
+/// Determines the body context for conventional receiver and member lookup.
 pub mod convention_receiver_context;
-/// Delegate operator contracts.
+/// Describes constraints and lookup results of Kotlin delegate operators.
 pub mod delegate_operator_contracts;
-/// Extension declarations.
+/// Finds the declaration and receiver type of an extension member.
 pub mod extension_declarations;
-/// Extension property level.
+/// Represents the priority level of an extension property candidate.
 pub mod extension_property_level;
-/// Implicit parameter types.
+/// Obtains the known type and target of an implicit lambda parameter.
 pub mod implicit_parameter_types;
-/// Intrinsic operator shapes.
+/// Recognizes intrinsic operator forms from the attributed operand shapes.
 pub mod intrinsic_operator_shapes;
-/// Java accessor shapes.
+/// Recognizes Java getter and setter shapes exposed as Kotlin properties.
 pub mod java_accessor_shapes;
-/// Java invocation parts.
+/// Describes the nested and inferred portions of a Java invocation.
 pub mod java_invocation_parts;
-/// Kotlin member signatures.
+/// Obtains Kotlin member parameter signatures from source and classpath declarations.
 pub mod kotlin_member_signatures;
 /// Lexical receiver tower.
 pub mod lexical_receiver_tower;
-/// Module `lint_denotes_type`.
+/// Checks optional javac warnings that distinguish values from type names.
 pub mod lint_denotes_type;
-/// Module `nullable_inference`.
+/// Determines when Kotlin infers a variable or its definitely-not-null form.
 pub mod nullable_inference;
-/// Operand types.
+/// Determines operand primitive types, conversion and nullability.
 pub mod operand_types;
-/// Operator candidate shapes.
+/// Describes operator candidates and failed convention lookups.
 pub mod operator_candidate_shapes;
-/// Overload inputs.
+/// Collects argument shapes and visibility verdicts for overload applicability.
 pub mod overload_inputs;
-/// Property declarations.
+/// Finds a property declaration, accessor and omitted type source.
 pub mod property_declarations;
-/// Module `receiver_bounds`.
+/// Checks receiver upper bounds for Kotlin member selection and extension applicability.
 pub mod receiver_bounds;
-/// Implicit and explicit receiver scope and class qualification.
+/// Finds the enclosing, lexical and qualified receivers available at an expression.
 pub mod receiver_scope;
-/// Visibility and expansion of type closures.
+/// Checks whether a type and the members reachable from it are visible to the consumer.
 pub mod visible_type_closure;

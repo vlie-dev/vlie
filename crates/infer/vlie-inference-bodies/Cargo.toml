@@ -46,12 +46,21 @@ salsa = "0.28"
 vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
 vlie-inference-type-attribution = { path = "../vlie-inference-type-attribution" }
 vlie-inference-functional = { path = "../vlie-inference-functional" }
-vlie-inference-invocation-java = { path = "../vlie-inference-invocation-java" }
+vlie-inference-operand-attribution = { path = "../vlie-inference-operand-attribution" }
+vlie-inference-receiver-constraints = { path = "../vlie-inference-receiver-constraints" }
+vlie-inference-type-lookup = { path = "../vlie-inference-type-lookup" }
+vlie-inference-invocation-checks = { path = "../vlie-inference-invocation-checks" }
+vlie-inference-member-attribution = { path = "../vlie-inference-member-attribution" }
 vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
-vlie-inference-candidate-mapping-kotlin = { path = "../vlie-inference-candidate-mapping-kotlin" }
-vlie-inference-flow-attribution-kotlin = { path = "../vlie-inference-flow-attribution-kotlin" }
-vlie-inference-references-kotlin = { path = "../vlie-inference-references-kotlin" }
-vlie-inference-call-completion-kotlin = { path = "../vlie-inference-call-completion-kotlin" }
+vlie-inference-callback-attribution = { path = "../vlie-inference-callback-attribution" }
+vlie-inference-candidate-mapping = { path = "../vlie-inference-candidate-mapping" }
+vlie-inference-candidate-preparation = { path = "../vlie-inference-candidate-preparation" }
+vlie-inference-contract-attribution-kotlin = { path = "../vlie-inference-contract-attribution-kotlin" }
+vlie-inference-branch-coverage = { path = "../vlie-inference-branch-coverage" }
+vlie-inference-flow-attribution = { path = "../vlie-inference-flow-attribution" }
+vlie-inference-expression-disambiguation = { path = "../vlie-inference-expression-disambiguation" }
+vlie-inference-call-completion = { path = "../vlie-inference-call-completion" }
+vlie-inference-call-selection = { path = "../vlie-inference-call-selection" }
 vlie-inference-expressions = { path = "../vlie-inference-expressions" }
 vlie-inference-diagnostics = { path = "../vlie-inference-diagnostics" }
 vlie-inference-lowering-facts = { path = "../vlie-inference-lowering-facts" }
@@ -59,13 +68,3 @@ vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
 inventory = "0.3"
 parking_lot = { workspace = true }
-
-[dev-dependencies]
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-type-views = { path = "../vlie-type-views", features = ["test-utils"] }
-vlie-inference-context = { path = "../vlie-inference-context", features = ["test-utils"] }
-vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
-vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
-tempfile = "3"

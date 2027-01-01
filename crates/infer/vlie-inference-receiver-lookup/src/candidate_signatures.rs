@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Candidate signatures.
+//! Determines candidate parameters and owner arguments as seen by the caller.
 
 use std::sync::Arc;
 

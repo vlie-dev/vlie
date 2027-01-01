@@ -4,48 +4,45 @@
 //! Expression and statement attribution for operators, assignments,
 //! calls, delegates, parameters, and literals.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-/// Module `assign_operator`.
+/// Selects the operator implementing a Kotlin compound assignment.
 pub mod assign_operator;
-/// Assignment plugin attribution.
+/// Attributes the configured Kotlin assignment plugin's operator call.
 pub mod assignment_plugin_attribution;
-/// Callable applicability.
+/// Checks applicability of callable member candidates to the given invocation.
 pub mod callable_applicability;
-/// Delegate contract attribution.
+/// Checks delegate-receiver constraints and conventional property operator contracts.
 pub mod delegate_contract_attribution;
-/// Class, field, index and construction expression lookup.
+/// Attributes class, field, index and member-access expressions.
 pub mod expression_lookup;
-/// Extension property priority.
+/// Selects the most specific applicable extension property.
 pub mod extension_property_priority;
-/// Implicit parameter class recording.
+/// Records the inferred implicit parameter class at a lambda receiver.
 pub mod implicit_parameter_class_recording;
-/// Invocation candidate attribution and finishing.
+/// Attributes invocations and reports rejected arguments and constructors.
 pub mod invocation_attribution;
-/// Iteration and component conventions.
+/// Resolves iterator and destructuring component operators and detects ambiguity.
 pub mod iteration_and_component_conventions;
-/// Java member attribution.
+/// Attributes Java member invocations through their selected receiver.
 pub mod java_member_attribution;
-/// Lambda and constructor-signature scheduling.
+/// Schedules deferred lambda attribution and completes constructor signatures.
 pub mod lambda_and_constructor_scheduling;
-/// Literal receiver dispatch.
+/// Selects the receiver type for operator calls on integer literals.
 pub mod literal_receiver_dispatch;
-/// Module `named_arguments`.
+/// Determines the available parameter names for a Kotlin named argument.
 pub mod named_arguments;
-/// Operator attribution.
+/// Attributes conventional operators, indexed writes and comparison results.
 pub mod operator_attribution;
-/// Operator overload selection.
+/// Collects operator candidates and selects the applicable overload.
 pub mod operator_overload_selection;
-/// Module `operator_report`.
+/// Reports Kotlin operator lookup failures.
 pub mod operator_report;
-/// Parameter default attribution.
+/// Attributes a parameter default against its declared type.
 pub mod parameter_default_attribution;
-/// Module `processor_facts`.
+/// Applies annotation processor plugin facts during Java inference.
 pub mod processor_facts;
-/// Property call dispatch.
+/// Dispatches Java and Kotlin property values through their callable members.
 pub mod property_call_dispatch;
-/// Property value checks.
+/// Checks that an attributed value is compatible with the declaring property type.
 pub mod property_value_checks;
-/// Statement and control-flow expression attribution.
+/// Checks statements, declared locals and unsafe calls during the body walk.
 pub mod statement_attribution;

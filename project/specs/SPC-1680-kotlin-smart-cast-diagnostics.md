@@ -27,7 +27,7 @@ states:
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
 | Gold fixtures     | `245` in `tests/diagnostics/kotlin/17-smart-casts`, the theme's flow-typing fixtures among them                                                          |
-| Emitting crate    | `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-expressions` (`flow.rs`), `vlie-inference-call-completion-kotlin` (`unstable_smartcast.rs`) |
+| Emitting crate    | `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-expressions` (`flow.rs`), `vlie-inference-call-selection` (`unstable_smartcast.rs`) |
 
 ## Scope
 
@@ -148,7 +148,7 @@ lint category, and `Counterpart::Kotlinc` in
 - `resolve::member_callee_cast`
   (`crates/infer/vlie-inference-receiver-lookup/src/lib.rs`) and
   `invoke::invoke_member_callee`
-  (`crates/infer/vlie-inference-candidate-mapping-kotlin/src/property_invoke_candidates.rs`)
+  (`crates/infer/vlie-inference-candidate-mapping/src/property_invoke_candidates.rs`)
   check a member property called as a value, bare (`f()`), through
   `this` (`this.f()`), or through a qualified receiver (`c.f()`). A
   stable one is called at its narrowed type. An unstable one holds a

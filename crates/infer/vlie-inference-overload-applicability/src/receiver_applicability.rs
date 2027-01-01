@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `call` in `vlie-inference-overload-applicability`.
+//! Checks whether an invocation receiver satisfies a candidate's constraints.
 
 use crate::candidate_constraints::CandidateOps as _;
 use std::sync::Arc;
@@ -14,8 +14,8 @@ use crate::receiver_reachability::Reached;
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
-use vlie_inference_functional::receiver_call_constraints::builder_receiver_fits;
-use vlie_inference_functional::receiver_call_constraints::extension_receiver;
+use vlie_inference_receiver_constraints::receiver_call_constraints::builder_receiver_fits;
+use vlie_inference_receiver_constraints::receiver_call_constraints::extension_receiver;
 use vlie_inference_type_attribution::invocation_types::ExtensionReceiver;
 
 /// Whether a Kotlin call through a receiver of type `actual`, or a call

@@ -28,7 +28,3 @@ salsa = "0.28"
 [features]
 default = []
 test-utils = ["vlie-salsa/test-utils"]
-
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

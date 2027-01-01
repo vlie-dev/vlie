@@ -62,7 +62,7 @@ both in javac lint category `static`, off by default), matching
 
 - **Emitting stages**: `vlie-parser-java`
   (`declarations/05_parameter_lists.rs`),
-  `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-bodies`
+  `vlie-inference-member-attribution` (`call.rs`), `vlie-inference-bodies`
   (`expr.rs`), `vlie-inference-receiver-lookup` (`lib.rs`),
   `vlie-inference-diagnostics` (`lint.rs`), and
   `vlie-analysis-declarations-java` (`context.rs`).
@@ -117,7 +117,7 @@ type variable, inner class of a generic enclosing class, or receiver
 parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
 
 - In `vlie-inference-receiver-lookup` (`lib.rs`),
-  `vlie-inference-invocation-java` (`call.rs`), a simple field or method
+  `vlie-inference-member-attribution` (`call.rs`), a simple field or method
   name needs an instance of the nearest lexical class that declares or
   inherits the selected member. A type qualifier supplies no instance
   for `Type.field` or `Type.method()`. An explicit value receiver
@@ -213,7 +213,7 @@ innerness is decided by `vlie_hir_queries::is_inner_body_class` because
   `"Abstract method '{0}' cannot be accessed directly through 'super' — there is no implementation to call. Call a concrete implementation instead."`,
   where `{0}` is the method name.
 
-Emitted by `vlie-inference-invocation-java` (`call.rs`). Fires when
+Emitted by `vlie-inference-member-attribution` (`call.rs`). Fires when
 `super.m(...)` selects an abstract method without an implementation in
 the effective supertype scope (REQ-4454, JLS 15.12.3). The superclass
 can come from source or from a class file, such as `Record`, whose

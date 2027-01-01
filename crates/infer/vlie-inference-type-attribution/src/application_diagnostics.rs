@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Application diagnostics.
+//! Classifies invocation argument failures and creates their diagnostics.
 
 use vlie_hir_queries::ExprId;
 use vlie_salsa::TypeId;

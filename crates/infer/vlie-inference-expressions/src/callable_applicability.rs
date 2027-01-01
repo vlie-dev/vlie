@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Callable applicability.
+//! Checks applicability of callable member candidates to the given invocation.
 
 use vlie_hir_queries::{ExprId, FunctionLoc, MemberId};
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
@@ -9,13 +9,13 @@ use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{Db, DeclOrigin};
 use vlie_type_model::{InferTy, Type};
 
-use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
+use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::{Candidate, Site};
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
-use vlie_inference_candidate_mapping_kotlin::extension_candidate::candidate;
-use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::extensions_accepting;
+use vlie_inference_candidate_preparation::extension_candidate::candidate;
+use vlie_inference_candidate_mapping::extension_overload_mapping::extensions_accepting;
 use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 use vlie_inference_receiver_lookup::extension_declarations::top_level_property_type;
 
@@ -87,7 +87,7 @@ pub fn callable_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     return false;
                 };
                 let Some(probed) =
-                    vlie_inference_candidate_mapping_kotlin::delegate_extension_probe::extension_probe(ctx, &ext, recv_ty)
+                    vlie_inference_candidate_preparation::delegate_extension_probe::extension_probe(ctx, &ext, recv_ty)
                 else {
                     return false;
                 };
@@ -98,7 +98,7 @@ pub fn callable_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 };
                 ty
             };
-            !vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_not_invokable(
+            !vlie_inference_candidate_preparation::candidate_preparation::value_not_invokable(
                 ctx,
                 call,
                 &InferTy::Resolved(prop_ty),
@@ -164,7 +164,7 @@ pub fn callables_applicable_to_call<'db, Walk: vlie_inference_context::ExprWalk<
         vlie_name_resolution::file_import_map(db, file),
     );
     let explicit_type_args =
-        vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types(
+        vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types(
             &ctx,
             type_args,
             ctx.expr_position(call),

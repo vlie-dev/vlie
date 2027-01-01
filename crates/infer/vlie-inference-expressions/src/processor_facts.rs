@@ -71,7 +71,7 @@ pub fn inferred_local(
     }
     let resolved = base(
         ctx.db,
-        vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, at),
+        vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, at),
     )?;
     locals
         .iter()
@@ -185,7 +185,7 @@ fn local_or_anon_sneaky_throws<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<T
 /// `written`, a type a plugin wrote for the class under inference, resolved
 /// in that class's file and enclosing/body scope.
 fn resolve_in_declaring_file<'db>(ctx: &InferenceContext<'db>, written: &TypeRef) -> Type<'db> {
-    vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, None)
+    vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, None)
 }
 
 /// When an extension class's method is tried for a call: before the
@@ -234,7 +234,7 @@ pub fn extension_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .collect();
         let result = crate::invocation_attribution::lookup_method_in_type::<Walk>(
             ctx,
-            &vlie_inference_functional::receiver_call_constraints::ReceiverCall {
+            &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args: &ext_args,
@@ -347,7 +347,7 @@ pub fn delegated_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         );
         let result = crate::invocation_attribution::lookup_method_in_type::<Walk>(
             ctx,
-            &vlie_inference_functional::receiver_call_constraints::ReceiverCall {
+            &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args,
@@ -362,7 +362,7 @@ pub fn delegated_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .map(|result| {
             // Selection is diagnosed as for a call on the delegate's type,
             // the methods the class doesn't gain still left out.
-            let call = vlie_inference_functional::receiver_call_constraints::ReceiverCall {
+            let call = vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
                 expr_id,
                 method_name,
                 args,
@@ -470,7 +470,7 @@ pub fn helper_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let arg_tys: Vec<_> = args.iter().map(|a| ctx.expr_ty(*a)).collect();
     crate::invocation_attribution::lookup_method_in_type::<Walk>(
         ctx,
-        &vlie_inference_functional::receiver_call_constraints::ReceiverCall {
+        &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall {
             expr_id,
             method_name,
             args,

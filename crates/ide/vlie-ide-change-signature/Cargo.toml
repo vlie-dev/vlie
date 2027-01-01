@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-source-generation = { path = "../vlie-ide-source-generation" }
 vlie-analysis-symbols = { path = "../../analysis/vlie-analysis-symbols" }
 vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-source-index = { path = "../../frontend/vlie-source-index" }

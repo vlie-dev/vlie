@@ -4,12 +4,9 @@
 //! Overload applicability, receiver compatibility, functional
 //! signatures, candidate constraint assembly, and selection.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Call constraints.
 pub mod call_constraints;
-/// Callable-reference arities, exact signatures and target matching.
+/// Builds callable reference signatures from source and binary member declarations.
 pub mod callable_reference_signatures;
 /// Candidate constraints.
 pub mod candidate_constraints;
@@ -17,11 +14,11 @@ pub mod candidate_constraints;
 pub mod delegate_receiver_solving;
 /// Functional descriptors.
 pub mod functional_descriptors;
-/// Member value-type lookup.
+/// Resolves member types through the receiver and its instantiated supertypes.
 pub mod member_type_lookup;
 /// Overload selection.
 pub mod overload_selection;
-/// Applicability of callable receivers and receiver arguments.
+/// Checks whether an invocation receiver satisfies a candidate's constraints.
 pub mod receiver_applicability;
 /// Receiver reachability.
 pub mod receiver_reachability;

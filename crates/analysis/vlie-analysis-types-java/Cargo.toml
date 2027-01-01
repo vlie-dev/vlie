@@ -32,7 +32,3 @@ vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rowan = "0.17"
 smol_str = { workspace = true }
 vlie-analysis-annotations-java = { path = "../vlie-analysis-annotations-java" }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

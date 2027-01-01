@@ -4,9 +4,6 @@
 //! Kotlin diagnostic checks for Java type annotations, nullability, and
 //! read-only collection mutability.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 use smol_str::SmolStr;
 use vlie_core::KotlincChange;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
@@ -219,7 +216,7 @@ pub fn check_enhanced_dispatch_receiver<'db>(
                 && let TypeKind::Applied { base: ext_base, .. } = ext_recv.kind(db)
                 && is_mutable_kotlin_collection(db, *ext_base)
             {
-                let has_read_only_overload = vlie_inference_references_kotlin::qualified_call_candidates::extensions_in_scope(
+                let has_read_only_overload = vlie_inference_expression_disambiguation::qualified_call_candidates::extensions_in_scope(
                     ctx,
                     access_expr,
                     target.member_name,

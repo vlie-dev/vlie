@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Assignment plugin configuration.
+//! Checks whether the assignment plugin is configured for a written target.
 
 use vlie_hir_queries::{Expr, ExprId};
 

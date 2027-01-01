@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `call` in `vlie-inference-expressions`.
+//! Attributes invocations and reports rejected arguments and constructors.
 
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
@@ -16,35 +16,35 @@ use vlie_inference_context::context::{Expected, InferenceContext};
 
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
-use vlie_inference_call_completion_kotlin::call_result_completion::report_refused_value;
-use vlie_inference_call_completion_kotlin::call_result_completion::resolve_generic_method;
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::erased_invocation_type;
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::kotlin_constructors;
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::made_diamond_selection;
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::typing_diamond_selection;
-use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::has_static_property;
+use vlie_inference_call_completion::call_result_completion::report_refused_value;
+use vlie_inference_call_completion::call_result_completion::resolve_generic_method;
+use vlie_inference_candidate_preparation::candidate_preparation::erased_invocation_type;
+use vlie_inference_candidate_preparation::candidate_preparation::kotlin_constructors;
+use vlie_inference_candidate_preparation::candidate_preparation::made_diamond_selection;
+use vlie_inference_candidate_preparation::candidate_preparation::typing_diamond_selection;
+use vlie_inference_candidate_mapping::receiver_call_candidates::has_static_property;
 use vlie_inference_context::state::DiamondSelection;
 use vlie_inference_context::utils::owner_is_java;
 use vlie_inference_context::utils::resolve_type_param_bound_types;
 use vlie_inference_context::utils::substitute_type_params;
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
-use vlie_inference_functional::receiver_call_constraints::check_self_recursion;
-use vlie_inference_functional::receiver_call_constraints::erased_type_params;
-use vlie_inference_functional::receiver_call_constraints::kotlin_constructor_outer;
-use vlie_inference_functional::receiver_call_constraints::record_dispatch_receiver;
-use vlie_inference_functional::receiver_call_constraints::report_inaccessible_constructor;
-use vlie_inference_invocation_java::receiver_and_constructor_selection::SelectionLookup;
-use vlie_inference_invocation_java::receiver_and_constructor_selection::creation_constructors;
-use vlie_inference_invocation_java::receiver_and_constructor_selection::sam_constructor_applicable;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::check_self_recursion;
+use vlie_inference_receiver_constraints::receiver_call_constraints::erased_type_params;
+use vlie_inference_receiver_constraints::receiver_call_constraints::kotlin_constructor_outer;
+use vlie_inference_receiver_constraints::receiver_call_constraints::record_dispatch_receiver;
+use vlie_inference_receiver_constraints::receiver_call_constraints::report_inaccessible_constructor;
+use vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup;
+use vlie_inference_invocation_checks::receiver_and_constructor_selection::creation_constructors;
+use vlie_inference_invocation_checks::receiver_and_constructor_selection::sam_constructor_applicable;
 use vlie_inference_receiver_lookup::call_site::AnonymousDiamond;
 use vlie_inference_receiver_lookup::call_site::CreationConstructors;
 use vlie_inference_receiver_lookup::call_site::DiamondSolve;
 use vlie_inference_receiver_lookup::call_site::instantiated_parameters;
 use vlie_inference_receiver_lookup::call_site::invocation_is_unchecked;
-use vlie_inference_references_kotlin::qualified_call_candidates::argument_types;
-use vlie_inference_references_kotlin::qualified_call_candidates::diagnose_receiver_call;
-use vlie_inference_references_kotlin::qualified_call_candidates::record_builder_bounds;
-use vlie_inference_references_kotlin::qualified_call_candidates::record_kotlin_invocation_facts;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::argument_types;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::diagnose_receiver_call;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::record_builder_bounds;
+use vlie_inference_expression_disambiguation::qualified_call_candidates::record_kotlin_invocation_facts;
 use vlie_inference_type_attribution::invocation_types::Pass;
 use vlie_inference_type_attribution::invocation_types::classifier_invoke_receiver;
 use vlie_inference_type_attribution::invocation_types::is_unchecked_invocation;
@@ -89,7 +89,7 @@ pub fn check_selected_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>
     // owned by `selected.0` is an in-scope type variable of the caller (such
     // as `new Box<T>(...)`, `this(...)`, or `other.accept(...)` inside
     // `Box<T>`).
-    let erased = vlie_inference_invocation_java::invocation_checks::is_erased_by_raw_type(
+    let erased = vlie_inference_invocation_checks::invocation_checks::is_erased_by_raw_type(
         ctx,
         &member,
         is_implicit_self,
@@ -157,11 +157,11 @@ pub fn check_supertype_constructor<'db, Walk: vlie_inference_context::ExprWalk<'
         .filter_map(|name| vlie_inference_context::state::Candidate::of(ctx, name, site))
         .collect();
     let select = |arg_tys: &[InferTy<'db>]| {
-        vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection::of_candidates::<
+        vlie_inference_call_selection::kotlin_call_selection::KotlinSelection::of_candidates::<
             Walk,
         >(ctx, candidates.clone(), call, arg_tys, args, &[])
     };
-    let selection = vlie_inference_call_completion_kotlin::unstable_smartcast::search(
+    let selection = vlie_inference_call_selection::unstable_smartcast::search(
         ctx,
         args,
         &arg_tys,
@@ -175,7 +175,7 @@ pub fn check_supertype_constructor<'db, Walk: vlie_inference_context::ExprWalk<'
     )
     .unwrap_or_else(|| select(&arg_tys));
     if let Some(constructor) = selection.applicable_candidate() {
-        let settled = vlie_inference_call_completion_kotlin::unstable_smartcast::settle_arguments::<
+        let settled = vlie_inference_call_selection::unstable_smartcast::settle_arguments::<
             Walk,
         >(ctx, call, constructor, args, &arg_tys);
         if selection.is_unique(ctx) {
@@ -248,7 +248,7 @@ pub fn class_name_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> InferTy<'db> {
     if let Some(result) =
         SelectionLookup::at_class_name(ctx, call, class).and_then(|lookup| {
-            vlie_inference_call_completion_kotlin::kotlin_receiver_completion::type_receiver_call::<
+            vlie_inference_call_completion::kotlin_receiver_completion::type_receiver_call::<
                 Walk,
             >(
                 ctx,
@@ -382,7 +382,7 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db
         made.selection
             .record_navigation_candidates(ctx, expr_id, candidates.iter().cloned());
         if let Some(creation) = &inaccessible
-            && vlie_inference_candidate_mapping_kotlin::candidate_diagnostics::report_inaccessible_creation(
+            && vlie_inference_candidate_preparation::candidate_diagnostics::report_inaccessible_creation(
                 ctx,
                 expr_id,
                 creation,
@@ -394,7 +394,7 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db
             ctx.diamond_selections.insert(expr_id, made);
             return;
         }
-        let diagnosis = vlie_inference_candidate_mapping_kotlin::candidate_diagnostics::diagnose_call_application(
+        let diagnosis = vlie_inference_candidate_preparation::candidate_diagnostics::diagnose_call_application(
             ctx,
             expr_id,
             &class_name,
@@ -413,7 +413,7 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db
         // `<T>super(..)` select among the constructors as a method call's do
         // (JLS 15.9.3, 15.12.2.1).
         let type_args =
-            vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, expr_id);
+            vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, expr_id);
         let selection = vlie_inference_context::state::CallSelection::of_call(
             ctx,
             &candidates,
@@ -425,13 +425,13 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db
         );
         selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned());
         if let Some(creation) = &inaccessible
-            && vlie_inference_candidate_mapping_kotlin::candidate_diagnostics::report_inaccessible_creation(
+            && vlie_inference_candidate_preparation::candidate_diagnostics::report_inaccessible_creation(
                 ctx, expr_id, creation, &selection, args, arg_tys,
             )
         {
             return;
         }
-        vlie_inference_candidate_mapping_kotlin::candidate_diagnostics::diagnose_call_application(
+        vlie_inference_candidate_preparation::candidate_diagnostics::diagnose_call_application(
             ctx,
             expr_id,
             &class_name,
@@ -474,7 +474,7 @@ pub fn diagnose_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db
                     .iter()
                     .map(|t| ctx.table.resolve_completely(t.clone(), None, ctx.db))
                     .collect();
-                typed = vlie_inference_call_completion_kotlin::java_invocation_completion::infer_generic_invocation::<Walk>(
+                typed = vlie_inference_call_completion::java_invocation_completion::infer_generic_invocation::<Walk>(
                     ctx,
                     expr_id,
                     &candidate,
@@ -724,7 +724,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // A reattributed call can reach the class after taking a factory.
     ctx.in_progress.call_resolutions.remove(expr_id);
     let name = ctx.selected_name_range(expr_id);
-    vlie_inference_invocation_java::member_access_and_type_resolution::report_inaccessible_type(
+    vlie_inference_member_attribution::member_access_and_type_resolution::report_inaccessible_type(
         ctx, tid, name,
     );
     let decl = ctx.type_decl(tid);
@@ -759,12 +759,12 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .flatten();
     let selection = selected.is_none().then(|| {
         let candidates = kotlin_constructors(ctx, tid, outer);
-        let witnesses = vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types(
+        let witnesses = vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types(
             ctx,
             call.type_args,
             ctx.expr_position(call.expr_id),
         );
-        vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection::of_candidates::<Walk>(
+        vlie_inference_call_selection::kotlin_call_selection::KotlinSelection::of_candidates::<Walk>(
             ctx,
             candidates,
             call.expr_id,
@@ -774,7 +774,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         )
     });
     if let Some(selection) = &selection {
-        vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::kotlin_overload_ambiguity(
+        vlie_inference_call_selection::kotlin_call_diagnostics::kotlin_overload_ambiguity(
             ctx,
             call.expr_id,
             call.method_name,
@@ -808,7 +808,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         } else {
             infer_sam_constructor_type::<Walk>(ctx, tid, call.type_args, call.args).unwrap_or(class)
         };
-        return vlie_inference_call_completion_kotlin::java_nullability_sam::infer_sam_constructor_call(
+        return vlie_inference_call_selection::java_nullability_sam::infer_sam_constructor_call(
             ctx,
             expr_id,
             tid,
@@ -819,11 +819,11 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     if !constructs
         && let Some(value) = classifier_invoke_receiver(ctx, tid)
-        && vlie_inference_call_completion_kotlin::function_value_dispatch::invoke_applicable::<Walk>(
+        && vlie_inference_call_completion::function_value_dispatch::invoke_applicable::<Walk>(
             ctx, call, value,
         )
         && let Some(result) =
-            vlie_inference_call_completion_kotlin::function_value_dispatch::value_call::<Walk>(
+            vlie_inference_call_completion::function_value_dispatch::value_call::<Walk>(
                 ctx, call, value,
             )
     {
@@ -887,7 +887,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     vlie_inference_type_attribution::functional_targets::sam_constructor_parameter(
                         ctx,
                         tid,
-                        &vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(
+                        &vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(
                             ctx,
                             call.expr_id,
                         ),
@@ -914,7 +914,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 };
                 ctx.in_progress.diagnostics.push(diagnostic);
             }
-            return vlie_inference_call_completion_kotlin::java_nullability_sam::infer_sam_constructor_call(
+            return vlie_inference_call_selection::java_nullability_sam::infer_sam_constructor_call(
                 ctx,
                 call.expr_id,
                 tid,
@@ -926,7 +926,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return class;
     };
     if let Some(constructor) = selected {
-        let arg_tys = vlie_inference_call_completion_kotlin::unstable_smartcast::settle_arguments::<
+        let arg_tys = vlie_inference_call_selection::unstable_smartcast::settle_arguments::<
             Walk,
         >(ctx, expr_id, constructor, call.args, call.arg_tys);
         let call = &ReceiverCall {
@@ -975,7 +975,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     if !report_hidden_constructors::<Walk>(ctx, call, tid, &constructors)
         && let Some(selection) = &selection
-        && !vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::diagnose_kt_mapping_errors::<Walk>(
+        && !vlie_inference_call_selection::kotlin_call_diagnostics::diagnose_kt_mapping_errors::<Walk>(
             ctx,
             call.expr_id,
             call.method_name,
@@ -984,7 +984,7 @@ pub fn infer_constructor_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             call.arg_tys,
         )
     {
-        vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::diagnose_kt_nullability_arg_errors(
+        vlie_inference_call_selection::kotlin_call_diagnostics::diagnose_kt_nullability_arg_errors(
             ctx,
             selection,
             call.args,
@@ -1040,7 +1040,7 @@ pub fn infer_sam_constructor_type<'db, Walk: vlie_inference_context::ExprWalk<'d
         .map(|i| resolve_type_param_bound_types(ctx, tid, i))
         .collect();
     let joined: Vec<_> =
-        vlie_inference_call_completion_kotlin::kotlin_call_postponed::joint_argument::<Walk>(
+        vlie_inference_call_selection::postponed_argument_facts::joint_argument::<Walk>(
             ctx,
             *lambda_expr,
             sam_fn,
@@ -1097,7 +1097,7 @@ pub fn kotlin_call_on_classes<
         .into_iter()
         .filter_map(|class| SelectionLookup::at_site(ctx, call, class))
         .collect();
-    let (selected, result) = vlie_inference_call_completion_kotlin::kotlin_receiver_completion::type_receiver_call_among::<
+    let (selected, result) = vlie_inference_call_completion::kotlin_receiver_completion::type_receiver_call_among::<
         Walk,
     >(ctx, &lookups, fallback)?;
     Some((lookups.get(selected)?.site, result))
@@ -1146,7 +1146,7 @@ pub fn report_hidden_constructors<'db, Walk: vlie_inference_context::ExprWalk<'d
             vlie_inference_context::state::Site::ImplicitSelf,
         )
         .is_some_and(|candidate| {
-            vlie_inference_call_completion_kotlin::bare_call_applicability::takes_arguments::<Walk>(
+            vlie_inference_call_completion::bare_call_applicability::takes_arguments::<Walk>(
                 ctx, call, candidate,
             )
         })
@@ -1213,7 +1213,7 @@ pub fn settle_sam_argument<'db>(
         return;
     };
     let written =
-        vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, call.expr_id);
+        vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, call.expr_id);
     // A target of unknown parts can't tell whether it needs the smart cast.
     if let Some(target) =
         vlie_inference_type_attribution::functional_targets::sam_constructor_parameter(
@@ -1221,7 +1221,7 @@ pub fn settle_sam_argument<'db>(
         )
         && !target.has_error(ctx.db)
     {
-        vlie_inference_call_completion_kotlin::unstable_smartcast::settle_for_target(
+        vlie_inference_call_selection::unstable_smartcast::settle_for_target(
             ctx, *argument, target,
         );
     }
@@ -1255,7 +1255,7 @@ pub fn solve_diamond<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // method references are attributed against the chosen constructor, and
     // in argument position with no proper target it keeps its context open
     // for the enclosing invocation.
-    let inferred = vlie_inference_call_completion_kotlin::java_invocation_completion::infer_generic_invocation::<Walk>(
+    let inferred = vlie_inference_call_completion::java_invocation_completion::infer_generic_invocation::<Walk>(
         ctx,
         expr_id,
         &selected,
@@ -1285,7 +1285,7 @@ pub fn static_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> Option<InferTy<'db>> {
     if let Some(result) =
         SelectionLookup::at_class_name(ctx, call, class).and_then(|lookup| {
-            vlie_inference_call_completion_kotlin::kotlin_receiver_completion::type_receiver_call::<
+            vlie_inference_call_completion::kotlin_receiver_completion::type_receiver_call::<
                 Walk,
             >(
                 ctx,
@@ -1300,7 +1300,7 @@ pub fn static_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return None;
     }
     let (_, ty) =
-        vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
+        vlie_inference_candidate_mapping::extension_member_lookup::member_property(
             ctx,
             class,
             call.method_name,
@@ -1320,7 +1320,7 @@ pub fn type_class_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     tid: TypeId<'db>,
 ) -> Option<InferTy<'db>> {
     let takes_call = call.pass == Pass::Final
-        || vlie_inference_call_completion_kotlin::bare_call_applicability::is_applicable::<Walk>(
+        || vlie_inference_call_completion::bare_call_applicability::is_applicable::<Walk>(
             ctx,
             call,
             &Reached::declared(ResolvedName::Type(tid)),
@@ -1349,7 +1349,7 @@ pub fn type_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if vlie_inference_context::utils::is_java(ctx) {
         crate::java_member_attribution::type_receiver_selection::<Walk>(ctx, lookup)
     } else {
-        vlie_inference_call_completion_kotlin::kotlin_receiver_completion::type_receiver_call::<Walk>(
+        vlie_inference_call_completion::kotlin_receiver_completion::type_receiver_call::<Walk>(
             ctx,
             lookup,
             vlie_inference_receiver_lookup::kotlin_member_signatures::ArityFallback::Allowed,

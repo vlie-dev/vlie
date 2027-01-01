@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin override signatures.
+//! Compares Kotlin override signatures using erased arrays and parameter types.
 
 use vlie_type_model::{Nullability, Type, TypeKind};
 

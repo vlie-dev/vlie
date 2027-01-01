@@ -213,8 +213,8 @@ fn is_hidden<'db>(
     }
     let extended = bare
         .then(|| {
-            vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::implicit_receiver_of(ctx, expr, name).or_else(|| {
-                vlie_inference_candidate_mapping_kotlin::extension_property_lookup::implicit_receiver_of(ctx, expr, name)
+            vlie_inference_candidate_preparation::bare_call_receiver_selection::implicit_receiver_of(ctx, expr, name).or_else(|| {
+                vlie_inference_candidate_preparation::extension_property_lookup::implicit_receiver_of(ctx, expr, name)
             })
         })
         .flatten();

@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Function value checks.
+//! Checks callable values for nullability and missing invoke members.
 
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use crate::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the

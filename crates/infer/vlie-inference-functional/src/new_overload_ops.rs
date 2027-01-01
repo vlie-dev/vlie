@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `new_overload_ops` in `vlie-inference-functional`.
+//! Determines whether an added overload changes the declarations reached by existing calls.
 
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::MemberId;

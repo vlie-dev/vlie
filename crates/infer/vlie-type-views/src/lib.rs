@@ -3,10 +3,7 @@
 
 //! Java and Kotlin type projections and platform type reads.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub mod capture_fixtures;
 /// Kotlin function and reflective callable class helpers.
 pub mod function_class;

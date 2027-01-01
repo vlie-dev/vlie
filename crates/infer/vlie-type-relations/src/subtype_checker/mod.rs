@@ -236,7 +236,7 @@ pub struct SubtypeChecker<'db> {
     /// conservative result.
     hit_cycle_or_limit: bool,
     /// Step counter for [`Self::invariant_arg_compatible`] complexity tests.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub invariant_steps: usize,
 }
 
@@ -259,7 +259,7 @@ impl<'db> SubtypeChecker<'db> {
             subtype_memo: FxHashMap::default(),
             invariant_memo: FxHashMap::default(),
             hit_cycle_or_limit: false,
-            #[cfg(any(test, feature = "test-utils"))]
+            #[cfg(feature = "test-utils")]
             invariant_steps: 0,
         }
     }
@@ -290,7 +290,7 @@ impl<'db> SubtypeChecker<'db> {
             subtype_memo: FxHashMap::default(),
             invariant_memo: FxHashMap::default(),
             hit_cycle_or_limit: false,
-            #[cfg(any(test, feature = "test-utils"))]
+            #[cfg(feature = "test-utils")]
             invariant_steps: 0,
         }
     }
@@ -1398,7 +1398,7 @@ impl<'db> SubtypeChecker<'db> {
     /// Unresolved markers retain the applicability leniency, including its
     /// indifference to nullability.
     fn invariant_arg_compatible(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
-        #[cfg(any(test, feature = "test-utils"))]
+        #[cfg(feature = "test-utils")]
         {
             self.invariant_steps += 1;
         }

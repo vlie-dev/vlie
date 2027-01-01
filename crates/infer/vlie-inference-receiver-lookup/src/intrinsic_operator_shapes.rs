@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Intrinsic operator shapes.
+//! Recognizes intrinsic operator forms from the attributed operand shapes.
 
 use vlie_hir_queries::{Expr, ExprId, UnaryOp};
 use vlie_name_resolution::ConventionName;

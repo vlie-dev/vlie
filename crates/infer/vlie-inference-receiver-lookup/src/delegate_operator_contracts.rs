@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Delegate operator contracts.
+//! Describes constraints and lookup results of Kotlin delegate operators.
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};

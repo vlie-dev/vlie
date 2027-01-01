@@ -11,7 +11,7 @@ use vlie_type_model::{InferTy, Type};
 use vlie_inference_context::context::InferenceContext;
 
 use crate::operator_overload_selection::Selection;
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Inapplicable;
 use vlie_inference_type_attribution::operator_lookup_result::Miss;
 
@@ -61,7 +61,7 @@ pub fn report<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         Selection::Ambiguous => (DiagnosticKind::KOverloadResolutionAmbiguity, at.operator),
         Selection::Absent(miss) => {
             if !vlie_inference_type_attribution::invocation_types::members_are_known(ctx, receiver)
-                || vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
+                || vlie_inference_candidate_mapping::extension_member_lookup::member_property(
                     ctx,
                     receiver,
                     call.method_name,
@@ -73,7 +73,7 @@ pub fn report<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             }
             match miss {
                 Miss::Receiver => {
-                    match vlie_inference_call_completion_kotlin::call_result_completion::receiver_miss::<Walk>(
+                    match vlie_inference_call_completion::call_result_completion::receiver_miss::<Walk>(
                         ctx,
                         call.expr_id,
                         call.method_name,
@@ -86,11 +86,11 @@ pub fn report<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         kind => (kind, at.operator),
                     }
                 }
-                _ if !vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(ctx, call.args, call.arg_tys) => {
+                _ if !vlie_inference_call_selection::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(ctx, call.args, call.arg_tys) => {
                     return;
                 }
                 Miss::Invisible(function) => {
-                    vlie_inference_invocation_java::member_access_and_type_resolution::check_function_visible(ctx, function, at.operator);
+                    vlie_inference_member_attribution::member_access_and_type_resolution::check_function_visible(ctx, function, at.operator);
                     return;
                 }
                 Miss::NotOperator => (DiagnosticKind::KOperatorModifierRequired, at.modifier),
@@ -99,7 +99,7 @@ pub fn report<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             }
         }
     };
-    vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::report_kotlin_overload(
+    vlie_inference_call_selection::kotlin_call_diagnostics::report_kotlin_overload(
         ctx,
         kind,
         range,
@@ -117,13 +117,13 @@ pub fn is_unresolved<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> bool {
     matches!(selection, Selection::Absent(Miss::Receiver))
         && matches!(
-            vlie_inference_call_completion_kotlin::call_result_completion::receiver_miss::<Walk>(
+            vlie_inference_call_completion::call_result_completion::receiver_miss::<Walk>(
                 ctx,
                 call.expr_id,
                 call.method_name,
                 receiver,
                 vlie_inference_receiver_lookup::call_site::ReceiverAccess::Call,
             ),
-            vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved
+            vlie_inference_candidate_mapping::receiver_call_candidates::ReceiverMiss::Unresolved
         )
 }

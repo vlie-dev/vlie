@@ -25,7 +25,7 @@ use vlie_inference_flow_facts::InferenceFlow;
 
 use crate::expr::infer_expr;
 use vlie_inference_expressions::lambda_and_constructor_scheduling::infer_lambda_deferred;
-use vlie_inference_references_kotlin::patterns::infer_pat;
+use vlie_inference_expression_disambiguation::patterns::infer_pat;
 
 /// Infer the types of `detached`, a Kotlin body lowered as one of the
 /// declared function `func`, whose value parameters start with those that
@@ -100,7 +100,7 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                         .collect();
                     let ty = if anonymous.is_some() {
                         let own = (!method_tp_names.is_empty())
-                        .then(|| vlie_inference_functional::body_scope_type_lookup::own_type_param_owner(ctx))
+                        .then(|| vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(ctx))
                         .flatten()
                         .map(|o| (method_tp_names.as_slice(), o));
                         if !method_tp_names.is_empty() && own.is_none() {
@@ -111,7 +111,7 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                     } else if method_tp_names.is_empty() {
                         resolve_type_ref_with_owner(ctx.db, ctx.fim(), tr, owner)
                     } else if let Some(method_owner) =
-                        vlie_inference_functional::body_scope_type_lookup::own_type_param_owner(ctx)
+                        vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(ctx)
                     {
                         let cls_tp = owner
                             .map(|o| vlie_hir_queries::class_type_params(ctx.db, ctx.view, o))
@@ -214,7 +214,7 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                 .collect();
             let method_owner = (!method_tp_names.is_empty())
                 .then(|| {
-                    vlie_inference_functional::body_scope_type_lookup::own_type_param_owner(ctx)
+                    vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(ctx)
                 })
                 .flatten();
             // Class-level type param names for enclosing resolution.
@@ -266,7 +266,7 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
             Some(m) => m,
             None if ctx.func.inner_class(ctx.db).is_some() => {
                 let class =
-                    vlie_inference_functional::body_scope_type_lookup::innermost_class(ctx)?;
+                    vlie_inference_type_lookup::body_scope_type_lookup::innermost_class(ctx)?;
                 body_class = vlie_hir_queries::local_class_item(ctx.db, class)?;
                 body_class
                     .members
@@ -297,7 +297,7 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
             .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
             .collect();
         let method_owner = (!method_tp_names.is_empty())
-            .then(|| vlie_inference_functional::body_scope_type_lookup::own_type_param_owner(ctx))
+            .then(|| vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(ctx))
             .flatten();
         // Class-level type param names for enclosing resolution.
         let cls_tp_arc = owner
@@ -419,7 +419,7 @@ fn kotlin_result_target<'db>(
     }
     let declared = match property {
         Some(property) if vlie_inference_type_attribution::property_typing_body::is_getter(ctx) => {
-            vlie_inference_functional::property_type_inference::signature_type(
+            vlie_inference_type_lookup::property_type_inference::signature_type(
                 ctx,
                 property,
                 property.type_ref.as_ref()?,
@@ -430,7 +430,7 @@ fn kotlin_result_target<'db>(
             Some(result) => result,
             None => {
                 let written = written_result_type(ctx)?;
-                vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, &written, None)
+                vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, &written, None)
             }
         },
     };
@@ -503,7 +503,7 @@ pub fn kotlin_written_return_ty<'db>(ctx: &InferenceContext<'db>) -> Option<Type
         Some(result) => result,
         None => {
             let tr = written_result_type(ctx)?;
-            vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, &tr, None)
+            vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, &tr, None)
         }
     };
     if !vlie_type_views::kotlin_view::type_is_known_for_comparison(ctx.db, ty)
@@ -604,7 +604,7 @@ pub fn bind_context_params<'db>(
     at: Option<rowan::TextSize>,
 ) {
     for (pat, written) in params {
-        let ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, at);
+        let ty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, written, at);
         infer_pat::<crate::worklist_walk::WorklistWalk>(ctx, *pat, InferTy::Resolved(ty));
     }
 }
@@ -614,7 +614,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let property =
         vlie_inference_receiver_lookup::property_declarations::property_under_inference(ctx);
     let accessor = property.as_ref().is_some_and(|property| {
-        vlie_inference_references_kotlin::accessor_parameter_binding::bind_accessor_params::<
+        vlie_inference_expression_disambiguation::accessor_parameter_binding::bind_accessor_params::<
             crate::worklist_walk::WorklistWalk,
         >(ctx, property)
     });
@@ -636,7 +636,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     }
 
     if !vlie_inference_context::utils::is_java(ctx) {
-        vlie_inference_candidate_mapping_kotlin::contracts::preclassify_in_place_closures(ctx);
+        vlie_inference_contract_attribution_kotlin::contracts::preclassify_in_place_closures(ctx);
         vlie_inference_type_attribution::class_facts::assume(ctx);
     }
 
@@ -650,7 +650,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     let field_ty = java_field_type(ctx);
     let property_ty = property.as_ref().and_then(|property| {
         let ty = property.stored_type_ref().or(property.type_ref.as_ref())?;
-        Some(vlie_inference_functional::property_type_inference::signature_type(ctx, property, ty))
+        Some(vlie_inference_type_lookup::property_type_inference::signature_type(ctx, property, ty))
     });
     let property_value = property_ty.filter(|_| {
         !accessor
@@ -705,7 +705,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
                     .flatten()
             })
         {
-            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_for_target(
+            vlie_inference_call_selection::unstable_smartcast::settle_for_target(
                 ctx, body_expr, expected,
             );
             if ctx.record_lowering_facts {
@@ -731,7 +731,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         // body against a non-null declared return type.
         maybe_emit_return_platform_coercion(ctx, body_expr, &inferred, ReturnForm::ExpressionBody);
         if let Some(field_ty) = field_ty {
-            vlie_inference_invocation_java::assignment_and_nullability_checks::check_java_assignment(
+            vlie_inference_invocation_checks::assignment_and_nullability_checks::check_java_assignment(
                 ctx,
                 body_expr,
                 &inferred,
@@ -793,7 +793,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     // Every lambda is typed for good now, so each is checked once against
     // its target function type.
     if matches!(ctx.fim().language, vlie_core::Language::Java) {
-        vlie_inference_invocation_java::functional_argument_checks::check_java_lambda_congruence(
+        vlie_inference_invocation_checks::functional_argument_checks::check_java_lambda_congruence(
             ctx,
         );
         vlie_inference_overload_applicability::functional_descriptors::check_java_functional_exprs(
@@ -827,7 +827,7 @@ pub fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
 /// and non-`Unit` targets settle only when the declared type fits the target.
 fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
     if ctx.lambda_value_exits.is_empty()
-        || vlie_inference_call_completion_kotlin::unstable_smartcast::is_settled(ctx)
+        || vlie_inference_call_selection::unstable_smartcast::is_settled(ctx)
     {
         return;
     }
@@ -861,17 +861,17 @@ fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
         };
         let is_unit = vlie_type_views::kotlin_view::is_unit(ctx.db, ctx.view, target);
         for ret_expr in exits.returns {
-            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_for_target(
+            vlie_inference_call_selection::unstable_smartcast::settle_for_target(
                 ctx, ret_expr, target,
             );
         }
         for tail_expr in exits.tails {
             if is_unit {
-                vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_any_value(
+                vlie_inference_call_selection::unstable_smartcast::settle_in_any_value(
                     ctx, tail_expr,
                 );
             } else {
-                vlie_inference_call_completion_kotlin::unstable_smartcast::settle_for_target(
+                vlie_inference_call_selection::unstable_smartcast::settle_for_target(
                     ctx, tail_expr, target,
                 );
             }

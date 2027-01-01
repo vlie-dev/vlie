@@ -4,9 +4,6 @@
 //! Post-walk diagnostic passes: checked exceptions, lints, deprecation,
 //! switch labels, DSL scopes, final fields, and guards.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Checked-exception flow analysis (`J23001` / `J23003`).
 pub mod checked;
 /// Deprecated member and type usage diagnostics (`J30001` / `J30002`).

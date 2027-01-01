@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Functional applicability.
+//! Checks lambda and method-reference compatibility with functional overload candidates.
 
 use vlie_hir_queries::ExprId;
 use vlie_type_model::{InferTy, Type, TypeKind};
@@ -369,7 +369,7 @@ pub fn report_constructor_bound_failure<'db>(
             !bound.has_error(db) && !bound.has_type_param(db) && !checker.is_subtype(lower, bound)
         });
         if violated {
-            crate::receiver_call_constraints::report_inference_failure(ctx, expr_id, true);
+            vlie_inference_receiver_constraints::receiver_call_constraints::report_inference_failure(ctx, expr_id, true);
             return true;
         }
     }

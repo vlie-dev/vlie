@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java member attribution.
+//! Attributes Java member invocations through their selected receiver.
 
 use vlie_hir_queries::ExprId;
-use vlie_inference_candidate_mapping_kotlin::candidate_diagnostics::ReceiverSelectionOps as _;
+use vlie_inference_candidate_preparation::candidate_diagnostics::ReceiverSelectionOps as _;
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_inference_overload_applicability::overload_selection::CallSelectionOps as _;
 use vlie_name_resolution::ResolvedName;
@@ -15,9 +15,9 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::Candidate;
 
-use vlie_inference_call_completion_kotlin::java_invocation_completion::check_against_formal;
-use vlie_inference_candidate_mapping_kotlin::java_argument_mapping::formal_at;
-use vlie_inference_candidate_mapping_kotlin::java_argument_mapping::invocation_type;
+use vlie_inference_call_completion::java_invocation_completion::check_against_formal;
+use vlie_inference_candidate_mapping::java_argument_mapping::formal_at;
+use vlie_inference_candidate_mapping::java_argument_mapping::invocation_type;
 /// Schedules the Java invocation `expr_id` in the walk: its outer instance
 /// and receiver, each a standalone expression (JLS 15.12, 8.8.7.1), then each
 /// argument with no target, then the invocation itself. No argument is typed
@@ -62,7 +62,7 @@ pub fn check_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             && vlie_inference_type_attribution::application_diagnostics::met_by_form(ctx, arg)
             && !formal.has_error(ctx.db)
         {
-            let recorded = vlie_inference_functional::body_scope_type_lookup::project_callback_type(
+            let recorded = vlie_inference_type_lookup::body_scope_type_lookup::project_callback_type(
                 ctx.db, ctx.view, formal,
             );
             ctx.in_progress
@@ -81,7 +81,7 @@ pub fn check_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// 9.2).
 pub fn type_member_through<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
-    lookup: &vlie_inference_invocation_java::receiver_and_constructor_selection::SelectionLookup<
+    lookup: &vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup<
         '_,
         'db,
     >,
@@ -144,7 +144,7 @@ pub fn type_member_through<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         vlie_inference_context::state::Site::Receiver(receiver),
     )?;
     let result =
-        vlie_inference_call_completion_kotlin::call_result_completion::type_selected_member::<Walk>(
+        vlie_inference_call_completion::call_result_completion::type_selected_member::<Walk>(
             ctx,
             call.expr_id,
             &candidate,
@@ -168,14 +168,14 @@ pub fn type_member_through<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// method of the name.
 pub fn type_receiver_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
-    lookup: &vlie_inference_invocation_java::receiver_and_constructor_selection::SelectionLookup<
+    lookup: &vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup<
         '_,
         'db,
     >,
 ) -> Option<InferTy<'db>> {
     let call = lookup.call;
     let candidates =
-        vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates(
+        vlie_inference_candidate_mapping::receiver_call_candidates::receiver_call_candidates(
             ctx,
             lookup.tid,
             call.method_name,
@@ -184,7 +184,7 @@ pub fn type_receiver_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>
         return None;
     }
     let made =
-        vlie_inference_candidate_mapping_kotlin::candidate_preparation::select_through_receiver(
+        vlie_inference_candidate_preparation::candidate_preparation::select_through_receiver(
             ctx,
             call,
             lookup.site,
@@ -220,12 +220,12 @@ pub fn type_receiver_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>
 /// a method of the name.
 pub fn type_selection_among<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
-    call: &vlie_inference_functional::receiver_call_constraints::ReceiverCall<'_, 'db>,
+    call: &vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall<'_, 'db>,
     classes: &[Type<'db>],
 ) -> Option<(Type<'db>, InferTy<'db>)> {
-    let lookups: Vec<vlie_inference_invocation_java::receiver_and_constructor_selection::SelectionLookup<'_, 'db>> = classes
+    let lookups: Vec<vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup<'_, 'db>> = classes
         .iter()
-        .filter_map(|&class| vlie_inference_invocation_java::receiver_and_constructor_selection::SelectionLookup::at_site(ctx, call, class))
+        .filter_map(|&class| vlie_inference_invocation_checks::receiver_and_constructor_selection::SelectionLookup::at_site(ctx, call, class))
         .collect();
     if let [lookup] = lookups.as_slice() {
         return type_receiver_selection::<Walk>(ctx, lookup).map(|result| (lookup.site, result));
@@ -242,7 +242,7 @@ pub fn type_selection_among<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let mut met: Vec<(usize, Candidate<'db>)> = Vec::new();
     for (i, lookup) in lookups.iter().enumerate() {
         for name in
-            vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates(
+            vlie_inference_candidate_mapping::receiver_call_candidates::receiver_call_candidates(
                 ctx,
                 lookup.tid,
                 call.method_name,
@@ -288,7 +288,7 @@ pub fn type_selection_among<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let (reached_by, lists): (Vec<usize>, Vec<Candidate<'db>>) = met.into_iter().unzip();
     let candidates: Vec<ResolvedName<'db>> = lists.iter().map(|c| c.name.clone()).collect();
     let type_args =
-        vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, call.expr_id);
+        vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, call.expr_id);
     let selection = vlie_inference_context::state::CallSelection::of_candidates(
         ctx,
         lists,

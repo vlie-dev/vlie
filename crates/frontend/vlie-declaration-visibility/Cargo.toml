@@ -24,7 +24,3 @@ smol_str = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = "1"
 salsa = "0.28"
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

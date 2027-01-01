@@ -18,7 +18,7 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 - `vlie-analysis-declarations-kotlin` (`semantic/receivers.rs`):
   `K07001`–`K07003`.
 - `vlie-analysis-hir-kotlin` (`hir/outer_receivers.rs`): `K07004`.
-- `vlie-inference-invocation-java` (`call.rs`), `vlie-inference-bodies`
+- `vlie-inference-member-attribution` (`call.rs`), `vlie-inference-bodies`
   (`expr.rs`): `K07005`.
   (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
   `K07005` only in comments to document that `K13012` defers abstract
@@ -188,7 +188,7 @@ Every descriptor in this theme has severity `Error` and carries
 - Message:
   `"Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead."`
 - Emission: inference
-  (`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`
+  (`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`
   and `walk/expr.rs`); FIR `ABSTRACT_SUPER_CALL`.
 
 ### Conditions

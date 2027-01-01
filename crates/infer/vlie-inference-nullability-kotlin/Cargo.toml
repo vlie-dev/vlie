@@ -29,8 +29,5 @@ vlie-type-nullability-java = { path = "../vlie-type-nullability-java" }
 vlie-inference-context = { path = "../vlie-inference-context" }
 vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }
 vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
-vlie-inference-references-kotlin = { path = "../vlie-inference-references-kotlin" }
+vlie-inference-expression-disambiguation = { path = "../vlie-inference-expression-disambiguation" }
 smol_str = { workspace = true }
-
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

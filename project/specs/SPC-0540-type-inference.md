@@ -772,7 +772,7 @@ During fixup:
   materialization of the completed structural and typed flow.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
-  property of a Java getter, `vlie-inference-candidate-mapping-kotlin`
+  property of a Java getter, `vlie-inference-candidate-mapping`
   (`setter_access.rs`) records the setter it calls, keyed by the target.
   `call_resolutions` keeps the getter the write reads first. A plain `=`
   records the setter in `call_resolutions`.

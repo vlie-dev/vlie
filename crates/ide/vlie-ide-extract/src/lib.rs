@@ -8,7 +8,7 @@ pub mod refactor {
     pub mod selection;
 
     pub use extract::ExtractLocal;
-    use vlie_ide_edit::types;
+    use vlie_ide_source_generation::types;
     use vlie_ide_parameter_edits::change_signature;
 }
 

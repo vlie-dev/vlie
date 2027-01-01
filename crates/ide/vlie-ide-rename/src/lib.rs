@@ -23,7 +23,8 @@ pub mod rename;
 
 pub use rename::{RenameError, prepare_rename, rename};
 
-use vlie_ide_edit::{formatting, imports, member_stub, transaction};
+use vlie_ide_edit::{formatting, imports, transaction};
+use vlie_ide_source_generation::member_stub;
 use vlie_ide_symbol_search::workspace_symbols;
 use vlie_ide_text_search::text_search;
 use {vlie_ide_declaration_rendering::hover, vlie_ide_navigation_targets::target};

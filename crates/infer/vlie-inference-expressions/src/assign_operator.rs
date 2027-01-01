@@ -19,7 +19,7 @@ use smol_str::SmolStr;
 use vlie_declaration_types::MemberDeclKind;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BinaryOp, CompoundAssignOperator, Expr, ExprId};
-use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use vlie_inference_candidate_preparation::java_property_lookup::JavaPropertyOps as _;
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_item_tree::Modifiers;
 use vlie_name_resolution::{ConventionName, ResolvedName};
@@ -33,7 +33,7 @@ use vlie_type_relations::SubtypeChecker;
 use crate::operator_attribution::IndexedWrite;
 use crate::operator_overload_selection::{Selected, Selection};
 use crate::operator_report::{self, Reported};
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::WriteKind;
 use vlie_inference_type_attribution::operator_lookup_result::Miss;
 
@@ -122,7 +122,7 @@ impl<'db> Assignment<'db> {
             .insert(self.expr_id, CompoundAssignOperator::Value);
         let value = ctx.expr_ty(self.args[0]);
         let stored =
-            vlie_inference_functional::numeric_and_condition_attribution::binary_op_combine(
+            vlie_inference_operand_attribution::numeric_and_condition_attribution::binary_op_combine(
                 ctx,
                 self.expr_id,
                 self.receiver.clone(),
@@ -199,14 +199,14 @@ impl<'db> Assignment<'db> {
                     ctx,
                     &ctx.expr_ty(*receiver),
                 )),
-                _ => vlie_inference_candidate_mapping_kotlin::extension_property_lookup::implicit_receiver_of(
+                _ => vlie_inference_candidate_preparation::extension_property_lookup::implicit_receiver_of(
                     ctx,
                     self.target,
                     &resolved_ext,
                 ),
             }?;
             let ty =
-                vlie_inference_candidate_mapping_kotlin::delegate_extension_probe::extension_probe(
+                vlie_inference_candidate_preparation::delegate_extension_probe::extension_probe(
                     ctx, &prop, ext_recv,
                 )?
                 .probe();
@@ -217,14 +217,14 @@ impl<'db> Assignment<'db> {
                 vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, &ctx.expr_ty(*receiver))
             }
             _ => dispatch.unwrap_or_else(|| {
-                vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_property(
+                vlie_inference_member_attribution::member_access_and_type_resolution::implicit_receiver_for_property(
                     ctx,
                     owner,
                     member_index,
                 )
             }),
         };
-        let ty = vlie_inference_candidate_mapping_kotlin::value_member_lookup::member_type_from_index_via_receiver(
+        let ty = vlie_inference_candidate_preparation::value_member_lookup::member_type_from_index_via_receiver(
             ctx,
             owner,
             member_index,
@@ -391,7 +391,7 @@ impl<'db> Assignment<'db> {
             Some(false) => self.take_assign::<Walk>(ctx, assign, assign_name),
             Some(true) => {
                 let range = operator_attribution::operator_range(ctx, self.expr_id);
-                vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::report_kotlin_overload(
+                vlie_inference_call_selection::kotlin_call_diagnostics::report_kotlin_overload(
                     ctx,
                     DiagnosticKind::KOverloadResolutionAmbiguity,
                     range,
@@ -468,7 +468,7 @@ impl<'db> Assignment<'db> {
             [SmolStr::new(assign_name.as_str()), SmolStr::new(found)],
         ));
         if java {
-            vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::report_kotlin_overload(
+            vlie_inference_call_selection::kotlin_call_diagnostics::report_kotlin_overload(
                 ctx,
                 DiagnosticKind::KOperatorModifierRequired,
                 range,
@@ -618,7 +618,7 @@ fn assignable<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, target_ty: Ty
     let mut checker = SubtypeChecker::with_rigid(
         ctx.db,
         ctx.view,
-        vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
+        vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
     );
     checker.is_assignable(result, target_ty)
 }

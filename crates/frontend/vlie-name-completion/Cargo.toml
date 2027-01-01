@@ -25,6 +25,3 @@ smol_str = { workspace = true }
 smallvec = "1"
 salsa = "0.28"
 vlie-name-resolution = { path = "../vlie-name-resolution" }
-
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

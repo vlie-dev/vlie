@@ -34,14 +34,3 @@ vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rowan = "0.17"
 salsa = "0.28"
 smol_str = { workspace = true }
-
-[dev-dependencies]
-vlie-analysis-suppression = { path = "../vlie-analysis-suppression" }
-vlie-analysis-symbols = { path = "../vlie-analysis-symbols" }
-vlie-cfg-queries = { path = "../vlie-cfg-queries" }
-vlie-analysis-inheritance-kotlin = { path = "../vlie-analysis-inheritance-kotlin" }
-vlie-analysis-hir-kotlin = { path = "../vlie-analysis-hir-kotlin" }
-vlie-analysis-hir-context = { path = "../vlie-analysis-hir-context" }
-parking_lot = { workspace = true }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

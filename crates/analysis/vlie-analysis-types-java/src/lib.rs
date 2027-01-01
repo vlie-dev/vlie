@@ -3,9 +3,6 @@
 
 //! Java type-use, conversion, overload, and related type diagnostics.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod auxiliary;
 pub mod class_file_access;
 pub mod compatibility;

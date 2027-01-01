@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Iteration and component conventions.
+//! Resolves iterator and destructuring component operators and detects ambiguity.
 
 use vlie_hir_queries::{ExprId, FunctionLoc, InferenceResult};
 use vlie_salsa::Db;
@@ -9,21 +9,21 @@ use vlie_type_model::{InferTy, Nullability, Type};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_call_completion_kotlin::delegate_operator_selection::lookup_operator;
+use vlie_inference_call_selection::delegate_operator_selection::lookup_operator;
 use vlie_inference_receiver_lookup::delegate_operator_contracts::{
     OperatorLookup, push_ambiguity_error,
 };
 
-use vlie_inference_call_completion_kotlin::invoke_modifier_checks::report_missing_modifier;
+use vlie_inference_call_selection::invoke_modifier_checks::report_missing_modifier;
 /// The receiver type when at least one concrete class type bounds `ty` (after
 /// peeling type aliases, flexible types, captured types, intersections, and
 /// type parameter bounds via [`vlie_inference_receiver_lookup::receiver_scope::member_classes`]).
-use vlie_inference_functional::convention_receiver_types::ForLoop;
-use vlie_inference_functional::convention_receiver_types::can_be_null;
-use vlie_inference_functional::convention_receiver_types::resolved_class_receiver;
+use vlie_inference_receiver_constraints::convention_receiver_types::ForLoop;
+use vlie_inference_receiver_constraints::convention_receiver_types::can_be_null;
+use vlie_inference_receiver_constraints::convention_receiver_types::resolved_class_receiver;
 use vlie_inference_receiver_lookup::convention_receiver_context::body_context;
 use vlie_inference_receiver_lookup::convention_receiver_context::is_boolean;
-use vlie_inference_references_kotlin::extension_conventions::extension_takes;
+use vlie_inference_expression_disambiguation::extension_conventions::extension_takes;
 use vlie_inference_type_attribution::iteration_steps::Steps;
 
 /// Which of the functions `members` an operator can call from the body of
@@ -43,7 +43,7 @@ pub fn operator_functions<'db>(
                 owner: member.owner,
                 member_index: member.index,
             };
-            vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(
+            vlie_inference_candidate_mapping::operator_extension_lookup::is_operator(
                 &ctx, &name,
             )
         })

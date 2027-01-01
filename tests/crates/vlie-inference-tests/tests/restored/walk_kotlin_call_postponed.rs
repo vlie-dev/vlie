@@ -19,9 +19,8 @@ use crate::infer_compat::context::{
 };
 use crate::infer_compat::refinements::{LocalRead, NarrowTarget, Narrowing};
 use crate::infer_compat::walk::call::post_call_args;
-use crate::infer_compat::walk::kotlin_call::postponed::{
-    SavedCallState, clear_call_state, suspend_kotlin_call,
-};
+use vlie_inference_call_completion::kotlin_call_postponed::suspend_kotlin_call;
+use vlie_inference_call_snapshots::call_snapshot::{SavedCallState, clear_call_state};
 
 #[test]
 fn rejected_suspend_kotlin_call_restores_all_state_without_trace() {

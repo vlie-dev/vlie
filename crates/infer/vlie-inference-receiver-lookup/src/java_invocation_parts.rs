@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java invocation parts.
+//! Describes the nested and inferred portions of a Java invocation.
 
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_salsa::TypeId;

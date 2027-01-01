@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Implicit parameter types.
+//! Obtains the known type and target of an implicit lambda parameter.
 
 use vlie_hir_queries::{Expr, ExprId, ImplicitParam, NarrowTarget, ParameterlessLambda};
 use vlie_type_model::{InferVarFlavour, Type, TypeKind};

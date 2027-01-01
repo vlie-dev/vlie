@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Property declarations.
+//! Finds a property declaration, accessor and omitted type source.
 
 use vlie_hir_queries::{BodyOwner, FunctionLoc, InnerMember, ItemLoc};
 use vlie_item_tree::{PropertyItem, TypeRef};

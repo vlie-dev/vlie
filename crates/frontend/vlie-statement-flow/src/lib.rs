@@ -3,8 +3,5 @@
 
 //! Java statement normal-completion graph traversal.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod reader;
 pub use reader::{CompletionReader, Liveness, RegionState, graph_for_body};

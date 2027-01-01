@@ -108,7 +108,7 @@ fn record_property_reads<'db>(
                 vlie_inference_overload_applicability::source_extension_property::source_property(
                     ctx, owner, index,
                 )?;
-            if vlie_inference_invocation_java::property_cycles::read_type_ref(
+            if vlie_inference_member_attribution::property_cycles::read_type_ref(
                 ctx,
                 Some(owner),
                 file.file_id(ctx.db),
@@ -326,7 +326,7 @@ fn local_uses<'db>(
                         return None;
                     }
                     Use::Read(local(
-                        &vlie_inference_references_kotlin::callable_ref_mod::referenced_names(
+                        &vlie_inference_expression_disambiguation::callable_ref_mod::referenced_names(
                             ctx,
                             id,
                             method_name,

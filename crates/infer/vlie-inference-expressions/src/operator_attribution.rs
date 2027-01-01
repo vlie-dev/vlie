@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Operator attribution.
+//! Attributes conventional operators, indexed writes and comparison results.
 
 use rowan::TextRange;
 use smol_str::SmolStr;
@@ -16,7 +16,7 @@ use vlie_inference_context::expression_walk::{Step, sched_child_with_expected};
 
 use crate::operator_overload_selection::{self, Selected, Selection};
 use crate::operator_report::{self, Reported};
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::is_unknown;
 
 /// The convention the Kotlin binary operator `op` calls, and whether its
@@ -26,10 +26,10 @@ use vlie_inference_receiver_lookup::operator_candidate_shapes::is_unknown;
 /// sign of `compareTo`, which kotlinc types without reading its return type.
 use vlie_inference_context::utils::is_string;
 use vlie_inference_context::utils::number;
-use vlie_inference_functional::operator_argument_shapes::arithmetic_signature;
-use vlie_inference_functional::operator_argument_shapes::left_receiver_convention;
-use vlie_inference_functional::operator_argument_shapes::token_range;
-pub use vlie_inference_invocation_java::operator_diagnostic_range::operator_range;
+use vlie_inference_operand_attribution::operator_argument_shapes::arithmetic_signature;
+use vlie_inference_operand_attribution::operator_argument_shapes::left_receiver_convention;
+use vlie_inference_operand_attribution::operator_argument_shapes::token_range;
+pub use vlie_inference_invocation_checks::operator_diagnostic_range::operator_range;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::WriteKind;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::built_in_sign;
 use vlie_inference_receiver_lookup::intrinsic_operator_shapes::folded_integer_sign;
@@ -179,7 +179,7 @@ pub fn check_comparison_result<'db>(
         [SmolStr::new(found)],
     ));
     if java {
-        vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::report_kotlin_overload(
+        vlie_inference_call_selection::kotlin_call_diagnostics::report_kotlin_overload(
             ctx,
             DiagnosticKind::KOperatorModifierRequired,
             range,
@@ -217,7 +217,7 @@ pub fn infer_when_in<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let mut subject_ty = operator_overload_selection::argument_types(ctx, &[subject]);
     if let [InferTy::Resolved(ty)] = &mut subject_ty[..]
         && let Some(target) =
-            vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<Walk>(
+            vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<Walk>(
                 ctx, subject,
             )
     {
@@ -260,7 +260,7 @@ pub fn infer_with_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         {
             let any_nullable = vlie_type_views::kotlin_view::top_class(ctx.db, ctx.view)
                 .with_top_nullability(ctx.db, vlie_type_model::Nullability::Nullable);
-            vlie_inference_call_completion_kotlin::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
+            vlie_inference_call_completion::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
                 ctx,
                 &[any_nullable],
                 false,
@@ -379,7 +379,7 @@ pub fn post_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             &args,
             &[None],
         );
-        let disagree = vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::positions_candidates_disagree_on::<Walk>(
+        let disagree = vlie_inference_call_completion::invocation_and_lambda_attribution::positions_candidates_disagree_on::<Walk>(
             ctx,
             operator,
             Some(&receiver_ty),
@@ -397,7 +397,7 @@ pub fn post_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 {
                     return None;
                 }
-                vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::chosen_expected_types::<Walk>(
+                vlie_inference_call_completion::invocation_and_lambda_attribution::chosen_expected_types::<Walk>(
                     ctx,
                     operator,
                     Some(&receiver_ty),
@@ -589,14 +589,14 @@ pub fn record_indexed_assignment<'db, Walk: vlie_inference_context::ExprWalk<'db
     if let Some((base, _)) = index_target(ctx, target) {
         vlie_inference_context::pcla::semi_fix_receiver(ctx, base);
     }
-    let stored = vlie_inference_references_kotlin::integer_literal::given_type(ctx, value);
+    let stored = vlie_inference_expression_disambiguation::integer_literal::given_type(ctx, value);
     let Some(write) = IndexedWrite::of(ctx, target, value, stored) else {
         if let Some((base, indices)) = index_target(ctx, target)
             && let InferTy::Resolved(ty) = ctx.access_receiver_ty(target, base)
             && vlie_type_views::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
         {
             let int_ty = ctx.value_type(PrimitiveType::Int);
-            vlie_inference_call_completion_kotlin::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
+            vlie_inference_call_completion::call_result_completion::finalize_nested_kotlin_args_against_params::<Walk>(
                 ctx,
                 &[int_ty],
                 false,
@@ -730,11 +730,11 @@ pub fn settle_built_in_operands<'db>(
         && matches!(receiver, InferTy::Resolved(ty) if is_string(ctx.db, *ty));
     for &arg in args {
         if concatenates {
-            vlie_inference_call_completion_kotlin::unstable_smartcast::settle_in_any_value(
+            vlie_inference_call_selection::unstable_smartcast::settle_in_any_value(
                 ctx, arg,
             );
         } else {
-            vlie_inference_call_completion_kotlin::unstable_smartcast::report_needed(ctx, arg);
+            vlie_inference_call_selection::unstable_smartcast::report_needed(ctx, arg);
         }
     }
 }
@@ -749,11 +749,11 @@ pub fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
 ) {
-    vlie_inference_call_completion_kotlin::unstable_smartcast::settle_receiver(
+    vlie_inference_call_selection::unstable_smartcast::settle_receiver(
         ctx,
         receiver,
         |ctx, declared| {
-            vlie_inference_call_completion_kotlin::unstable_smartcast::search(ctx, args, arg_tys, |arg_tys| {
+            vlie_inference_call_selection::unstable_smartcast::search(ctx, args, arg_tys, |arg_tys| {
                 let call = ReceiverCall {
                     expr_id,
                     method_name: convention.as_str(),
@@ -762,7 +762,7 @@ pub fn settle_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     type_args: &[],
                     pass: vlie_inference_type_attribution::invocation_types::Pass::Final,
                 };
-                vlie_inference_call_completion_kotlin::extension_applicability::takes_receiver::<Walk>(ctx, &call, declared)
+                vlie_inference_call_completion::extension_applicability::takes_receiver::<Walk>(ctx, &call, declared)
                     .then_some(())
             })
             .is_some()

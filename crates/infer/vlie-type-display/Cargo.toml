@@ -19,7 +19,3 @@ vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 rustc-hash = { workspace = true }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

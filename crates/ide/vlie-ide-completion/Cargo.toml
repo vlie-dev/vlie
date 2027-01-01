@@ -18,13 +18,13 @@ workspace = true
 test-utils = []
 
 [dependencies]
+vlie-ide-source-generation = { path = "../vlie-ide-source-generation" }
 vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
 vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-ide-symbol-search = { path = "../vlie-ide-symbol-search" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 tracing = { workspace = true }
 vlie-ide-signature = { path = "../vlie-ide-signature" }
-vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
 vlie-core = { path = "../../base/vlie-core" }

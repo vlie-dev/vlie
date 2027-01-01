@@ -29,7 +29,3 @@ vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 smol_str = { workspace = true }
 vlie-analysis-declarations-kotlin = { path = "../vlie-analysis-declarations-kotlin" }
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

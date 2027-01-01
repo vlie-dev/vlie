@@ -39,11 +39,3 @@ vlie-binary-declarations = { path = "../vlie-binary-declarations" }
 vlie-metadata-kotlin = { path = "../vlie-metadata-kotlin" }
 vlie-class-file = { path = "../vlie-class-file" }
 vlie-binary-archives = { path = "../vlie-binary-archives" }
-
-[dev-dependencies]
-tracing-subscriber = { workspace = true }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-xxhash-rust.workspace = true
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support", features = ["prerequisites"] }
-tempfile = "3"
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }

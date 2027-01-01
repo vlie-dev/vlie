@@ -4,9 +4,6 @@
 //! Kotlin DataFrame compiler plugin schema inference and generated
 //! column property lookup.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 mod schema_properties;
 
 pub use schema_properties::schema_properties;

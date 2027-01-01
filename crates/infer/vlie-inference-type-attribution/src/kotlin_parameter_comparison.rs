@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin parameter comparison.
+//! Compares Kotlin parameter types for candidate signature matching.
 
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{Nullability, Type, TypeKind};

@@ -428,7 +428,7 @@ impl<'db> InferenceFlow<'db> {
             .truncate(checkpoint.loop_regions_len);
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn new(db: &'db dyn Db, view: vlie_declaration_index::ClassViewKey<'db>) -> Self {
         Self::with_skeleton(
             db,
@@ -501,7 +501,7 @@ impl<'db> InferenceFlow<'db> {
     }
 
     /// Active implications for `binding` in the current layer, if any.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn implications(&self, binding: BindingId<'db>) -> Option<&VariableImplications<'db>> {
         self.implications_for(&NarrowTarget::Local(binding))
     }
@@ -690,7 +690,7 @@ impl<'db> InferenceFlow<'db> {
     /// as alternative condition outcomes.
     ///
     /// Returns a new layer representing the merge point.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn merge_facts(
         db: &'db dyn Db,
         view: vlie_declaration_index::ClassViewKey<'db>,

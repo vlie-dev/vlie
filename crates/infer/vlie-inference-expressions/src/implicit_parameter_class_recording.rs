@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Implicit parameter class recording.
+//! Records the inferred implicit parameter class at a lambda receiver.
 
 use vlie_hir_queries::{
     CapturedIt, ClassImplicitParams, ImplicitParam, InnerClass, ParameterlessLambda,
@@ -10,10 +10,10 @@ use vlie_name_resolution::ResolvedName;
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_call_completion_kotlin::implicit_parameter_candidates::CallCandidate;
-use vlie_inference_call_completion_kotlin::implicit_parameter_candidates::candidates_at;
+use vlie_inference_call_completion::implicit_parameter_candidates::CallCandidate;
+use vlie_inference_call_completion::implicit_parameter_candidates::candidates_at;
 /// The implicit parameter that `it` names somewhere.
-use vlie_inference_functional::implicit_parameter_context::named_in;
+use vlie_inference_type_lookup::implicit_parameter_context::named_in;
 use vlie_inference_receiver_lookup::implicit_parameter_types::implicit_it_type;
 
 /// Record what `it` names where the body declares `class`, which an `it` in

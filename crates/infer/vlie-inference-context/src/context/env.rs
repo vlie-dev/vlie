@@ -171,7 +171,7 @@ impl<'db> InferenceContext<'db> {
     }
 
     /// Snapshot the implicit-return reads recorded so far, for test assertions.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn implicit_returns_read_snapshot(&self) -> FxHashSet<FunctionLoc<'db>> {
         self.implicit_returns_read.borrow().clone()
     }
@@ -431,7 +431,7 @@ impl<'db> InferenceContext<'db> {
             sam_conversions: FxHashMap::default(),
             kotlin_reference_sites: FxHashMap::default(),
             smart_cast_declared_types: FxHashMap::default(),
-            #[cfg(any(test, feature = "test-utils"))]
+            #[cfg(feature = "test-utils")]
             speculative_rollback_entries: 0,
         }
     }

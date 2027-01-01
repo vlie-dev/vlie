@@ -104,7 +104,7 @@ fn named<'db>(
     selector: Option<Selector<'db>>,
 ) -> Named<'db> {
     let member = |owner: TypeId<'db>, name: &SmolStr, qualified: bool| {
-        if vlie_inference_functional::body_scope_type_lookup::type_declares_enum_constant(
+        if vlie_inference_type_lookup::body_scope_type_lookup::type_declares_enum_constant(
             ctx, owner, name,
         ) {
             Named::EnumConstant {
@@ -130,7 +130,7 @@ fn named<'db>(
                 None => match selector {
                     Some(Selector::Enum(tid))
                         if !qualified
-                            && vlie_inference_functional::body_scope_type_lookup::type_declares_enum_constant(
+                            && vlie_inference_type_lookup::body_scope_type_lookup::type_declares_enum_constant(
                                 ctx, tid, name,
                             ) =>
                     {
@@ -566,7 +566,7 @@ fn check_switch<'db>(
                     let Pat::TypeTest { type_ref, .. } = &ctx.bwsm.body.pats[pat] else {
                         continue;
                     };
-                    let pattern_ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+                    let pattern_ty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                         ctx,
                         type_ref,
                         Some(range.start()),

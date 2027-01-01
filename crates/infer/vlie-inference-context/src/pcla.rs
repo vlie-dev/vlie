@@ -291,7 +291,7 @@ impl<'db> Pcla<'db> {
     }
 
     /// Whether this body has contributed any postponed constraints.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn is_empty(&self) -> bool {
         self.session.pending_bounds().next().is_none()
     }

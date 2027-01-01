@@ -4,9 +4,6 @@
 //! Opt-in per-body lowering facts extraction and compiler-independent
 //! semantic type records.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Opt-in per-body lowering facts extraction.
 pub mod lowering_facts;
 /// Compiler-independent semantic type observations.

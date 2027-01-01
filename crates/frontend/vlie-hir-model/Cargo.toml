@@ -33,9 +33,3 @@ smallvec = "1"
 smol_str = { workspace = true }
 text-size = { workspace = true }
 salsa = "0.28"
-
-[dev-dependencies]
-vlie-declarations-kotlin = { path = "../vlie-declarations-kotlin" }
-vlie-extension-declarations = { path = "../vlie-extension-declarations" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

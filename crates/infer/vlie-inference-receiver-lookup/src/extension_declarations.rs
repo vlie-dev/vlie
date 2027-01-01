@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Extension declarations.
+//! Finds the declaration and receiver type of an extension member.
 
 use vlie_hir_queries::{FunctionLoc, MemberId};
 use vlie_item_tree::Item;

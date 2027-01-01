@@ -36,7 +36,3 @@ rustc-hash = { workspace = true }
 vlie-binary-declarations = { path = "../vlie-binary-declarations" }
 vlie-metadata-kotlin = { path = "../vlie-metadata-kotlin" }
 vlie-class-file = { path = "../vlie-class-file" }
-
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-tempfile = "3"

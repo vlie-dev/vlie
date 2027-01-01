@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Intrinsic operator attribution.
+//! Records intrinsic operator signatures and operand targets.
 
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_name_resolution::ConventionName;
@@ -41,7 +41,7 @@ pub fn index_target<'db>(
 }
 
 /// Whether the call of `convention` on `receiver` with the arguments `args`
-/// is one the walk types itself (`vlie_inference_functional::numeric_and_condition_attribution::binary_op_combine`,
+/// is one the walk types itself (`vlie_inference_operand_attribution::numeric_and_condition_attribution::binary_op_combine`,
 /// [`built_in_sign`](vlie_inference_receiver_lookup::intrinsic_operator_shapes::built_in_sign)):
 /// a concatenation, arithmetic on two numbers of the same signedness, or on
 /// a `Char`, the sign and the increment of a number, the negation of a

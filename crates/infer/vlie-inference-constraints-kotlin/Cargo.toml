@@ -28,13 +28,3 @@ vlie-inference-constraints = { path = "../vlie-inference-constraints" }
 rustc-hash = { workspace = true }
 smallvec = "1"
 salsa = "0.28"
-
-[dev-dependencies]
-vlie-type-display = { path = "../vlie-type-display" }
-vlie-inference-constraints-java = { path = "../vlie-inference-constraints-java" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-inference-constraints = { path = "../vlie-inference-constraints", features = ["test-utils"] }
-vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-binary-archives = { path = "../../frontend/vlie-binary-archives" }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }

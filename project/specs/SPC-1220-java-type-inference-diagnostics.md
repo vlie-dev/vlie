@@ -106,7 +106,7 @@ or `Object`, while inference bound conflicts are covered by
 - **Message**:
   `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
 
-Emitted by `vlie-inference-invocation-java` (`call.rs`),
+Emitted by `vlie-inference-member-attribution` (`call.rs`),
 `vlie-inference-bodies` (`expr.rs`) and
 `vlie-analysis-declarations-java` (`generics.rs`):
 
@@ -269,7 +269,7 @@ functional interface reaches it (REQ-5413, JLS 15.13).
   `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
 Emitted by `vlie-inference-functional` (`func.rs`),
-`vlie-inference-invocation-java` (`overload.rs`). Fires on the block
+`vlie-inference-member-attribution` (`overload.rs`). Fires on the block
 body of an implicitly typed lambda argument (parameters omitted or
 declared `var`) that directly contains both a bare `return;` and a value
 `return expr;` (excluding returns inside nested lambdas or class bodies)

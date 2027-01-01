@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Implicit parameter inference.
+//! Informs implicit callback parameter types from the current target.
 
 use vlie_hir_queries::{ExprId, ImplicitParam, ParameterlessLambda};
 use vlie_type_model::{InferTy, Type};

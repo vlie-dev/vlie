@@ -3,9 +3,6 @@
 
 //! Owned JVM and Kotlin binary declaration records and type models.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod class_stub;
 pub mod kotlin_model;
 

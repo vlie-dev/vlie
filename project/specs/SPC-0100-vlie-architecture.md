@@ -377,25 +377,35 @@ together (`default-members`).
 | Crate                                     | Purpose                                                                                                                                                 |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vlie-inference-bodies`                   | Tracked body inference, inference diagnostics, and cyclic body queries.                                                                                 |
-| `vlie-inference-call-completion-kotlin`   | Kotlin call applicability, postponed argument completion, overload selection, invoke and delegate dispatch, and Java generic invocation interoperation. |
-| `vlie-inference-candidate-mapping-kotlin` | Kotlin callable and property candidate mapping, receiver and argument binding, overload preparation, and candidate facts.                               |
 | `vlie-inference-constraints`              | Shared constraint solving sessions, bounds, forks, substitution, and constraint reduction.                                                              |
+| `vlie-inference-branch-coverage` | Type-dependent branch coverage and exhaustiveness of Java switch and Kotlin when expressions. |
+| `vlie-inference-call-completion` | Call result and argument completion, postponed callback scheduling, receiver and function-value dispatch, and Java generic invocation attribution. |
+| `vlie-inference-call-selection` | Call applicability and overload selection, retained argument facts, smartcast selection, diagnostics, and delegate operator selection. |
+| `vlie-inference-call-snapshots` | Speculative call inference state snapshots, rollback, and clearing recorded call results. |
+| `vlie-inference-callback-attribution` | Lambda and method-reference target attribution, callback compatibility, implicit parameters, and functional throws clauses. |
+| `vlie-inference-candidate-mapping` | Mapping callable, extension, constructor and property-invoke candidates to arguments and receivers in Java and Kotlin. |
+| `vlie-inference-candidate-preparation` | Candidate preparation and diagnostics, receiver and property lookup, and argument binding across Java and Kotlin. |
+| `vlie-inference-contract-attribution-kotlin` | Kotlin contract effects and stable places for flow narrowing. |
+| `vlie-inference-expression-disambiguation` | Callable-reference matching, argument and pattern attribution, path and field resolution, and qualified invocation candidate disambiguation. |
+| `vlie-inference-flow-attribution` | Flow narrowing, contract effects, equality, assignment and loop invalidation, and smart-cast attribution in Java and Kotlin. |
+| `vlie-inference-functional` | Functional-interface and callable-value applicability, method reference targets, and lambda argument constraints. |
+| `vlie-inference-invocation-checks` | Invocation applicability and argument diagnostics, constructor selection, and receiver nullability checks. |
+| `vlie-inference-member-attribution` | Class, field and member type resolution, implicit receivers, property cycles, and callable receiver attribution. |
+| `vlie-inference-operand-attribution` | Numeric, conditional, assignment annotation, and switch case operand attribution. |
+| `vlie-inference-receiver-constraints` | Receiver call constraints, convention receiver types, and extension receiver compatibility. |
+| `vlie-inference-type-lookup` | Type lookup in a body scope, enclosing classes and local property declarations. |
 | `vlie-inference-constraints-java`         | Java constraint solving policy and JLS applicability reductions.                                                                                        |
 | `vlie-inference-constraints-kotlin`       | Kotlin constraint solving policy, readiness, completion modes, capture approximation, and bounds checks.                                                |
 | `vlie-inference-context`                  | Per-body inference state, type and resolution tables, worklist, walker interface, and postponed lambda constraint store.                                |
 | `vlie-inference-dataframe-kotlin`         | Kotlin DataFrame compiler plugin schema inference and generated column property lookup.                                                                 |
 | `vlie-inference-diagnostics`              | Post-walk diagnostic passes: checked exceptions, lints, deprecation, switch labels, DSL scopes, final fields, and guards.                               |
 | `vlie-inference-expressions`              | Expression and statement attribution for operators, assignments, calls, delegates, parameters, and literals.                                            |
-| `vlie-inference-flow-attribution-kotlin`  | Kotlin smart-cast application and invalidation, condition, when, alias, contract, and loop facts.                                                       |
 | `vlie-inference-flow-facts`               | Persistent control-flow facts, narrowing, aliases, graph edges, and joins.                                                                              |
-| `vlie-inference-functional`               | Functional target and callable-value applicability, receiver and property type inference, Java poly expressions, and switch case checks.                |
 | `vlie-inference-interface`                | Cold-path body-inference provider registration and shared inference work accounting.                                                                    |
-| `vlie-inference-invocation-java`          | Java overload selection, applicability diagnostics, diamond inference, and processor facts.                                                             |
 | `vlie-inference-lowering-facts`           | Opt-in per-body lowering facts extraction and compiler-independent semantic type records.                                                               |
 | `vlie-inference-nullability-kotlin`       | Kotlin diagnostic checks for Java type annotations, nullability, and read-only collection mutability.                                                   |
 | `vlie-inference-overload-applicability`   | Overload applicability, receiver compatibility, functional signatures, candidate constraint assembly, and selection.                                    |
 | `vlie-inference-receiver-lookup`          | Receiver and member scope lookup, candidate signatures, callable and operand types, and lookup constraints.                                             |
-| `vlie-inference-references-kotlin`        | Kotlin callable-reference matching, name and member attribution, invocation candidate selection, and pattern and argument attribution.                  |
 | `vlie-inference-type-attribution`         | Context-sensitive type projections, functional targets, invocation, operand, iteration, and property type attribution.                                  |
 | `vlie-type-display`                       | Human-readable type rendering and structured type text.                                                                                                 |
 | `vlie-type-hierarchy`                     | Type-reference resolution, parameterized supertypes, declared bounds, known_subtypes, and body class signatures.                                        |
@@ -438,7 +448,8 @@ together (`default-members`).
 | `vlie-ide-declaration-rendering` | Source and binary declaration rendering, attached library documents and documentation, hover, library-aware destinations, and owned API type presentation. |
 | `vlie-ide-decorations`           | Inlay hints, inline values, code lenses, and document colors.                                                                                              |
 | `vlie-ide-diagnostic-reports`    | Diagnostic report merging, severity floors, compilation selection, and report caching.                                                                     |
-| `vlie-ide-edit`                  | Editing primitives: transactions (SPC-0350), formatting, on-type indentation, imports, member stubs, overrides, and fix-provider contracts.                |
+| `vlie-ide-edit`                  | Validated refactoring transactions, code-action provider contracts, document formatting, and edit construction.                |
+| `vlie-ide-source-generation` | Generation of source type syntax, member declarations, import text, and formatting of generated source. |
 | `vlie-ide-extract`         | Extraction refactorings and expression selection.                                                                                                        |
 | `vlie-ide-invalidation`          | Declaration fingerprints, dependency closures, affected-file selection, and portable index representation.                                                 |
 | `vlie-ide-navigation-targets`    | Cross-document definition, declaration and hierarchy targets, call hierarchy, document links, and target parsing.                                          |
@@ -448,7 +459,7 @@ together (`default-members`).
 | `vlie-ide-semantic-tokens`       | Semantic token classification, ranges, and protocol-neutral token legend.                                                                                  |
 | `vlie-ide-signature`             | Signature help, overload presentation, argument mapping, and active parameter selection.                                                                   |
 | `vlie-ide-symbol-queries`        | Symbol identity, references, usage indexes, monikers, implementation and hierarchy queries, source structure, and navigation primitives.                   |
-| `vlie-ide-symbol-search`         | Per-file declaration indexes, per-module FSTs, symbol match ranking, and library symbol search.                                                            |
+| `vlie-ide-symbol-search`         | Per-file declaration indexes, symbol match ranking, library symbol search, and importable type queries.                                                            |
 | `vlie-ide-text-search`           | Trigram indexes, regular expression filtering, and attached library source search.                                                                         |
 | `vlie-ide-workspace-indexes`     | Shared persisted content and usage index roster and IDE memo capacity policy.                                                                              |
 
@@ -801,8 +812,8 @@ and Salsa queries so results carry the same meaning across interfaces
 formats only and own no semantic rules (`REQ-1010`).
 
 Java calls use the JLS overload phases in
-`vlie-inference-invocation-java::overload`. Kotlin calls use
-`vlie-inference-call-completion-kotlin::kotlin_call` and the ordered
+`vlie-inference-member-attribution::overload`. Kotlin calls use
+`vlie-inference-call-completion::kotlin_call` and the ordered
 scope tower from `vlie-name-resolution`. Both use the body-local
 constraint engine and declaration queries (SPC-0550, SPC-0570).
 

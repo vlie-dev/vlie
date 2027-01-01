@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `func` in `vlie-inference-type-attribution`.
+//! Constructs and instantiates expected functional argument and lambda result types.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir_queries::{Expr, ExprId};

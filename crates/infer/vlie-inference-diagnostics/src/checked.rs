@@ -370,7 +370,7 @@ fn declared_method_throws<'db>(
     let enclosing = || {
         call.and_then(|c| invocation_receiver(ctx, c, owner))
             .map(|receiver| {
-                vlie_inference_functional::body_scope_type_lookup::EnclosingTypes::of(
+                vlie_inference_type_lookup::body_scope_type_lookup::EnclosingTypes::of(
                     ctx, owner, receiver,
                 )
             })
@@ -455,7 +455,7 @@ fn invocation_class_args<'db>(
         {
             return None;
         }
-        vlie_inference_invocation_java::member_access_and_type_resolution::owner_args_seen_from(
+        vlie_inference_member_attribution::member_access_and_type_resolution::owner_args_seen_from(
             ctx, t, owner,
         )
     };
@@ -468,7 +468,7 @@ fn invocation_class_args<'db>(
             receiver: Some(r), ..
         } => seen_from(*r)?,
         Expr::Call { receiver: None, .. } => {
-            vlie_inference_invocation_java::member_access_and_type_resolution::implicit_self_type_args_for_owner(ctx, owner)?
+            vlie_inference_member_attribution::member_access_and_type_resolution::implicit_self_type_args_for_owner(ctx, owner)?
         }
         Expr::New { .. } => seen_from(call)?,
         Expr::NewAnonymous {
@@ -492,7 +492,7 @@ fn invocation_receiver<'db>(
             receiver: Some(r), ..
         } => *r,
         Expr::Call { receiver: None, .. } => {
-            return Some(vlie_inference_invocation_java::member_access_and_type_resolution::implicit_receiver_for_owner(
+            return Some(vlie_inference_member_attribution::member_access_and_type_resolution::implicit_receiver_for_owner(
                 ctx, owner,
             ));
         }
@@ -589,7 +589,7 @@ fn catch_typeref_to_tid<'db>(
     tr: &TypeRef,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    let ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
+    let ty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
     base_tid(ctx.db, ty).filter(|tid| !matches!(tid.origin(ctx.db), DeclOrigin::Error))
 }
 
@@ -608,7 +608,7 @@ fn resolve_header_type_ref<'db>(
         .filter_map(|(i, tp)| Some((tp.name.as_str(), u16::try_from(i).ok()?)))
         .collect();
     let method_owner = (!method_tp_names.is_empty())
-        .then(|| vlie_inference_functional::body_scope_type_lookup::own_type_param_owner(ctx))
+        .then(|| vlie_inference_type_lookup::body_scope_type_lookup::own_type_param_owner(ctx))
         .flatten();
     if !method_tp_names.is_empty() && method_owner.is_none() {
         return Type::new_error(ctx.db);
@@ -1379,7 +1379,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         let diagnostic = if vlie_hir_queries::is_default_constructor(self.db(), self.ctx.func) {
             // The class the constructor belongs to, a local one included.
             let class_name =
-                match vlie_inference_functional::body_scope_type_lookup::enclosing_class_type(
+                match vlie_inference_type_lookup::body_scope_type_lookup::enclosing_class_type(
                     self.ctx,
                 )
                 .kind(self.db())

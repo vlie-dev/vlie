@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java poly arguments.
+//! Collects and completes Java poly-expression arguments and their nested inference constraints.
 
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_type_model::{InferTy, Type};

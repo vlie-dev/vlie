@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Call site.
+//! Describes call sites, creation constructors and diamond inference inputs.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir_queries::{Expr, ExprId};

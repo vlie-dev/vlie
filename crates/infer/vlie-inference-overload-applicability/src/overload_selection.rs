@@ -37,7 +37,7 @@ use vlie_inference_functional::functional_applicability::pertinent_arg_types;
 use vlie_inference_functional::functional_applicability::return_more_specific;
 use vlie_inference_functional::functional_applicability::same_args;
 use vlie_inference_functional::functional_applicability::unknown_types;
-use vlie_inference_invocation_java::invocation_checks::tie;
+use vlie_inference_invocation_checks::invocation_checks::tie;
 use vlie_inference_receiver_lookup::overload_inputs::Meets;
 use vlie_inference_receiver_lookup::overload_inputs::PHASES;
 use vlie_inference_receiver_lookup::overload_inputs::Potential;
@@ -604,7 +604,7 @@ pub fn functional_more_specific<'db>(
             SubtypeChecker::with_rigid(
                 ctx.db,
                 ctx.view,
-                vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx)
+                vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx)
                     .clone(),
             )
             .is_subtype_or_primitive_widening(ret_a, ret_b)
@@ -768,7 +768,7 @@ pub fn is_applicable<'db>(
     // An argument that is itself a type variable is still checked through the
     // variables' bounds alone: several paths can give one variable two owners
     // yet, which a rigid check would read as two unrelated types.
-    let rigid = vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx);
+    let rigid = vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx);
     let mut rigid_checker = SubtypeChecker::with_rigid(db, ctx.view, rigid.clone());
     let uncaptured = arguments_stay_uncaptured(ctx, &sig.name);
     let mut lenient_checker = SubtypeChecker::new(db, ctx.view);
@@ -799,7 +799,7 @@ pub fn is_applicable<'db>(
                     }
                     Meets::ByType(leaf_ty) => {
                         let leaf_ty = if uncaptured {
-                            vlie_inference_functional::body_scope_type_lookup::upward_projection(
+                            vlie_inference_type_lookup::body_scope_type_lookup::upward_projection(
                                 db, ctx.view, leaf_ty,
                             )
                         } else {
@@ -831,7 +831,7 @@ pub fn is_applicable<'db>(
             continue;
         }
         let arg = if uncaptured {
-            vlie_inference_functional::body_scope_type_lookup::upward_projection(db, ctx.view, arg)
+            vlie_inference_type_lookup::body_scope_type_lookup::upward_projection(db, ctx.view, arg)
         } else {
             captured_argument(ctx, arg, param, index)
         };
@@ -913,7 +913,7 @@ pub fn is_never_functional<'db>(
         // variable of the invoked candidate) is never a functional interface.
         TypeKind::TypeParam { owner, .. } => {
             own_owner != Some(*owner)
-                && vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx)
+                && vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx)
                     .contains(owner)
         }
         TypeKind::Array(_) | TypeKind::Primitive(_) => true,
@@ -1224,7 +1224,7 @@ pub fn more_specific<'db>(
     }
     let generics = candidate_generics(ctx, b);
     let mut rigid = rustc_hash::FxHashSet::clone(
-        vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx),
+        vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx),
     );
     if let Some(own_a) = a.type_params.as_ref() {
         rigid.insert(own_a.owner);
@@ -1513,7 +1513,7 @@ pub fn search_is_ambiguous<'db>(
 /// phase has any: recovery is the caller's choice, since only the caller
 /// knows whether it is typing an expression (recover) or deciding a
 /// diagnostic (do not). `type_args` are the call's explicit type arguments,
-/// from [`vlie_inference_invocation_java::invocation_checks::explicit_type_arg_types`]; see
+/// from [`vlie_inference_invocation_checks::invocation_checks::explicit_type_arg_types`]; see
 /// [`vlie_inference_functional::java_poly_arguments::with_explicit_type_args`].
 pub fn select_best_candidate<'db>(
     ctx: &InferenceContext<'db>,

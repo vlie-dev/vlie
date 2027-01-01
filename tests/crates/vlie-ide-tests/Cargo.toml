@@ -17,6 +17,7 @@ test-crate = true
 workspace = true
 
 [dependencies]
+vlie-ide-source-generation = { path = "../../../crates/ide/vlie-ide-source-generation" }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }

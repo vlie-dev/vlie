@@ -53,7 +53,7 @@ impl<'db> Property<'db> {
             } else {
                 formal
             };
-            vlie_inference_functional::receiver_call_constraints::record_postponed_from_expected(
+            vlie_inference_receiver_constraints::receiver_call_constraints::record_postponed_from_expected(
                 ctx,
                 expr,
                 self.receiver,

@@ -3,9 +3,6 @@
 
 //! Subtype, cast, member, and SAM relations.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Castability and pattern-matching type conversions.
 pub mod castability;
 /// Functional interface (SAM) classification.

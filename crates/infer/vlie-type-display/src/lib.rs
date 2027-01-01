@@ -3,9 +3,6 @@
 
 //! Human-readable type rendering and structured type text.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Type text and structured components for presentation.
 pub mod type_printer;
 

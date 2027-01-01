@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java postponed arguments.
+//! Tracks deferred Java invocation arguments and their nested constraint paths.
 
 use vlie_hir_queries::ExprId;
 use vlie_salsa::TypeId;

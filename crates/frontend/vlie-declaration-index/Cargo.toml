@@ -35,13 +35,3 @@ rustc-hash = { workspace = true }
 inventory = "0.3"
 smallvec = "1"
 salsa = "0.28"
-
-[dev-dependencies]
-vlie-runtime = { path = "../../base/vlie-runtime" }
-vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
-vlie-class-file = { path = "../vlie-class-file" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-tempfile = "3"
-zip = { workspace = true }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }

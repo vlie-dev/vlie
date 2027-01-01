@@ -28,10 +28,3 @@ rustc-hash = { workspace = true }
 smallvec = "1"
 smol_str = { workspace = true }
 text-size = { workspace = true }
-
-[dev-dependencies]
-vlie-declarations-kotlin = { path = "../vlie-declarations-kotlin" }
-vlie-extension-declarations = { path = "../vlie-extension-declarations" }
-vlie-hir-model = { path = "../vlie-hir-model", features = ["test-utils"] }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

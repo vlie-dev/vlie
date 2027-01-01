@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Assignment plugin binary types.
+//! Resolves binary types named by the Kotlin assignment plugin.
 
 use vlie_inference_receiver_lookup::assignment_plugin_configuration::resolve_nested_binary_tail;
 

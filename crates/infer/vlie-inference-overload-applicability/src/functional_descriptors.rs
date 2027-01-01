@@ -804,7 +804,7 @@ fn check_lambda<'db>(
             .iter()
             .flatten()
             .map(|tr| {
-                vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+                vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                     ctx,
                     tr,
                     ctx.expr_position(lambda),
@@ -870,7 +870,7 @@ fn check_lambda<'db>(
                     .filter(|tr| !is_var(tr))
                     .is_some_and(|tr| {
                         let declared =
-                            vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+                            vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                                 ctx,
                                 tr,
                                 ctx.expr_position(lambda),
@@ -1226,7 +1226,7 @@ fn method_ref_access_denied<'db>(
     bound: bool,
 ) -> bool {
     use vlie_item_tree::Visibility;
-    if vlie_inference_invocation_java::member_access_and_type_resolution::member_access_denied(
+    if vlie_inference_member_attribution::member_access_and_type_resolution::member_access_denied(
         ctx,
         owner,
         member.visibility,
@@ -1235,7 +1235,7 @@ fn method_ref_access_denied<'db>(
     }
     let class_visibility = ctx.type_decl(qualifier).visibility(ctx.db);
     if class_visibility == Visibility::Private
-        && vlie_inference_invocation_java::member_access_and_type_resolution::member_access_denied(
+        && vlie_inference_member_attribution::member_access_and_type_resolution::member_access_denied(
             ctx,
             qualifier,
             Visibility::Private,
@@ -1350,7 +1350,7 @@ fn check_method_ref_declaration<'db>(
             else {
                 return false;
             };
-            let array = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+            let array = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                 ctx,
                 &array.clone(),
                 ctx.expr_position(mref),

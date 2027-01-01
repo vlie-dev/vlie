@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `resolve` in `vlie-inference-receiver-lookup`.
+//! Checks whether a type and the members reachable from it are visible to the consumer.
 
 use vlie_salsa::DeclOrigin;
 use vlie_type_model::{Type, TypeKind};

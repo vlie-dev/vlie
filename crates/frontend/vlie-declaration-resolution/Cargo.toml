@@ -37,11 +37,3 @@ inventory = "0.3"
 smol_str = { workspace = true }
 smallvec = "1"
 salsa = "0.28"
-
-[dev-dependencies]
-zip = { workspace = true }
-tempfile = "3"
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-binary-archives = { path = "../vlie-binary-archives" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

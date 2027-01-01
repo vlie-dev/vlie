@@ -21,7 +21,7 @@ use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use crate::{ChangedSignatures, NewOverload};
-use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
+use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::state::CallSelection;
 use vlie_inference_context::state::{Candidate, Receiver, Site};
@@ -113,7 +113,7 @@ pub struct Call<'a, 'db> {
 impl<'db> Reference<'db> {
     /// The reference `id`, which writes a qualifier.
     fn qualified(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> Self {
-        match vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier(
+        match vlie_inference_invocation_checks::functional_argument_checks::method_ref_qualifier(
             ctx, id, None,
         ) {
             Some((ty, bound)) => Self::Qualified {
@@ -236,7 +236,7 @@ impl<'a, 'db> Call<'a, 'db> {
         args: &[ExprId<'db>],
     ) -> KotlinSelection<'db> {
         let types =
-            vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, self.id);
+            vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, self.id);
         let arguments: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         if args == self.args {
             return KotlinSelection::of_candidates::<crate::worklist_walk::WorklistWalk>(
@@ -245,7 +245,7 @@ impl<'a, 'db> Call<'a, 'db> {
         }
         // The written call maps its own arguments, and `args` aren't those.
         let candidates =
-            vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::with_explicit_type_args(
+            vlie_inference_candidate_mapping::kotlin_candidate_members::with_explicit_type_args(
                 ctx, candidates, self.id, &types,
             );
         let arguments: Vec<_> = arguments
@@ -274,7 +274,7 @@ impl<'a, 'db> Call<'a, 'db> {
                 .settles_on_first(ctx);
         }
         let types =
-            vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, self.id);
+            vlie_inference_invocation_checks::invocation_checks::explicit_type_args_at(ctx, self.id);
         let arguments: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
         CallSelection::of_candidates(ctx, candidates.to_vec(), &arguments, args, &types)
             .settles_on_first()
@@ -285,7 +285,7 @@ impl<'a, 'db> Call<'a, 'db> {
         let InferTy::Resolved(function) = ctx.expr_ty(self.id) else {
             return None;
         };
-        vlie_inference_candidate_mapping_kotlin::callable_ref_target::function_parameters(
+        vlie_inference_callback_attribution::callable_ref_target::function_parameters(
             ctx, function,
         )
     }
@@ -449,7 +449,7 @@ impl<'a, 'db> Call<'a, 'db> {
             return ty.map(|ty| (ty, site)).into_iter().collect();
         }
         if vlie_inference_context::utils::is_java(ctx) {
-            vlie_inference_functional::body_scope_type_lookup::implicit_receiver_candidates(ctx)
+            vlie_inference_type_lookup::body_scope_type_lookup::implicit_receiver_candidates(ctx)
                 .into_iter()
                 .map(|ty| (ty, Site::ImplicitSelf))
                 .collect()
@@ -570,7 +570,7 @@ impl<'a, 'db> Call<'a, 'db> {
             }
         }
         if !vlie_inference_context::utils::is_java(ctx) {
-            for function in vlie_inference_references_kotlin::callable_ref_mod::referenced_names(
+            for function in vlie_inference_expression_disambiguation::callable_ref_mod::referenced_names(
                 ctx, self.id, name,
             ) {
                 let level = match function {
@@ -599,7 +599,7 @@ impl<'a, 'db> Call<'a, 'db> {
         self.receiver.is_none()
             && !vlie_inference_context::utils::is_java(ctx)
             && self.name_after(overload).is_some_and(|name| {
-                vlie_inference_references_kotlin::callable_ref_mod::referenced_names(
+                vlie_inference_expression_disambiguation::callable_ref_mod::referenced_names(
                     ctx, self.id, name,
                 )
                 .iter()
@@ -631,7 +631,7 @@ impl<'a, 'db> Call<'a, 'db> {
             return false;
         };
         let rivals: Vec<_> =
-            vlie_inference_invocation_java::functional_argument_checks::reference_candidates(
+            vlie_inference_invocation_checks::functional_argument_checks::reference_candidates(
                 ctx, self.id, name,
             )
             .into_iter()

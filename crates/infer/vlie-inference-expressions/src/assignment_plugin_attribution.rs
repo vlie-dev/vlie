@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Assignment plugin attribution.
+//! Attributes the configured Kotlin assignment plugin's operator call.
 
 use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
@@ -10,7 +10,7 @@ use vlie_hir_queries::{CompoundAssignOperator, ExprId};
 use crate::{operator_attribution, operator_overload_selection};
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 
 use crate::operator_overload_selection::Selection;
 use vlie_inference_receiver_lookup::assignment_plugin_configuration::ASSIGN;
@@ -46,11 +46,11 @@ pub fn infer_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // An operator leaves its one member's arguments to the check of the
         // operand; the value of an assignment has no other check.
         Selection::Absent(Miss::Arguments(Inapplicable::OneMember)) => {
-            if vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(
+            if vlie_inference_call_selection::kotlin_call_diagnostics::kt_arguments_are_judged::<Walk>(
                 ctx, &args, &arg_tys,
             ) {
                 let range = operator_attribution::operator_range(ctx, expr_id);
-                vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::report_kotlin_overload(
+                vlie_inference_call_selection::kotlin_call_diagnostics::report_kotlin_overload(
                     ctx,
                     DiagnosticKind::KInapplicableCandidate,
                     range,

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `func` in `vlie-inference-overload-applicability`.
+//! Builds callable reference signatures from source and binary member declarations.
 
 use crate::candidate_constraints::CandidateOps as _;
 use rustc_hash::FxHashSet;
@@ -23,9 +23,9 @@ use vlie_inference_functional::reference_targets::concrete;
 use vlie_inference_functional::reference_targets::method_ref_declared_result;
 use vlie_inference_functional::reference_targets::proper_may_be_subclass_of;
 use vlie_inference_functional::reference_targets::reference_members;
-use vlie_inference_invocation_java::functional_argument_checks::array_constructor_ref_type;
-use vlie_inference_invocation_java::functional_argument_checks::method_ref_qualifier;
-use vlie_inference_invocation_java::functional_argument_checks::method_ref_type_args;
+use vlie_inference_invocation_checks::functional_argument_checks::array_constructor_ref_type;
+use vlie_inference_invocation_checks::functional_argument_checks::method_ref_qualifier;
+use vlie_inference_invocation_checks::functional_argument_checks::method_ref_type_args;
 use vlie_inference_receiver_lookup::callback_signatures::ExactMethodRef;
 use vlie_inference_receiver_lookup::callback_signatures::MethodRefOwner;
 use vlie_inference_receiver_lookup::callback_signatures::ReferenceMembers;
@@ -463,7 +463,7 @@ impl<'db> ReferenceSiteOps<'db> for vlie_inference_context::state::ReferenceSite
                     pending.extend(parts.iter().rev().copied());
                 }
                 TypeKind::TypeParam { owner, index }
-                    if vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner) =>
+                    if vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner) =>
                 {
                     if let Some(bounds) = vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
                         db, ctx.view, *owner, *index,
@@ -722,7 +722,7 @@ pub fn exact_constructor<'db>(
         }
     }
     let class_args =
-        vlie_inference_invocation_java::member_access_and_type_resolution::java_captured_type_args(
+        vlie_inference_member_attribution::member_access_and_type_resolution::java_captured_type_args(
             ctx, tid, qualifier,
         );
     let params = read
@@ -801,7 +801,7 @@ pub fn exact_method<'db>(
     // class's type variables; a static method names none of them.
     let receiver_args = |class: TypeId<'db>| {
         (!is_static)
-            .then(|| vlie_inference_invocation_java::member_access_and_type_resolution::java_captured_type_args(ctx, class, qualifier))
+            .then(|| vlie_inference_member_attribution::member_access_and_type_resolution::java_captured_type_args(ctx, class, qualifier))
             .flatten()
     };
     let as_member = |class: TypeId<'db>, args: &Option<Vec<Type<'db>>>, t: Type<'db>| match args {

@@ -1030,7 +1030,7 @@ pub struct InferenceContext<'db> {
     pub smart_cast_declared_types: FxHashMap<ExprId<'db>, (Type<'db>, Type<'db>)>,
     /// Count of map/set entries saved or restored during speculative call
     /// suspension trials, used by tests to assert subtree-bounded rollback work.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub speculative_rollback_entries: usize,
 }
 

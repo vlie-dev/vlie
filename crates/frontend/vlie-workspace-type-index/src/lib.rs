@@ -4,9 +4,6 @@
 //! Raw workspace type lookup, Kotlin file facades, and source callable
 //! tables.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod source_callables;
 pub mod source_facades;
 pub mod workspace_types;

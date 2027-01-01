@@ -3,7 +3,4 @@
 
 //! Documentation link and target resolution.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod documentation;

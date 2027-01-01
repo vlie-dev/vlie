@@ -99,7 +99,7 @@ mod new_overload;
 pub mod worklist_walk;
 
 /// Match and switch exhaustiveness flow facts.
-pub use vlie_inference_flow_attribution_kotlin::flow_match;
+pub use vlie_inference_branch_coverage::flow_match;
 /// Inference and type-system work counters.
 pub use vlie_inference_interface::counters;
 /// Compiler-independent semantic type observations.
@@ -121,7 +121,7 @@ pub use vlie_inference_context::{
 pub use vlie_inference_dataframe_kotlin::dataframe_enabled;
 pub use vlie_inference_dataframe_kotlin::schema_properties;
 pub use vlie_inference_expressions::iteration_and_component_conventions::operator_functions;
-pub use vlie_inference_invocation_java::implicit_receiver_queries::{
+pub use vlie_inference_member_attribution::implicit_receiver_queries::{
     ImplicitReceivers, implicit_receivers_at,
 };
 pub use vlie_type_display::{TypePart, TypePrinter};
@@ -188,13 +188,13 @@ pub fn callables_applicable_to_call<'db>(
         crate::worklist_walk::WorklistWalk,
     >(db, func, call, receiver, candidates)
 }
-pub use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::{
+pub use vlie_inference_candidate_mapping::extension_overload_mapping::{
     ExtensionOverload, extensions_accepting,
 };
-pub use vlie_inference_candidate_mapping_kotlin::function_throws::function_type_throws;
+pub use vlie_inference_callback_attribution::function_throws::function_type_throws;
 pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
 pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
-pub use vlie_inference_references_kotlin::extension_overload_candidates::extension_overloads;
+pub use vlie_inference_expression_disambiguation::extension_overload_candidates::extension_overloads;
 
 inventory::submit! {
     vlie_inference_interface::body_inference_hooks::BodyInferenceProvider {
@@ -237,10 +237,10 @@ inventory::submit! {
 
 inventory::submit! {
     vlie_inference_context::walk_query_hooks::ResolveHooksProvider {
-        resolve_type_ref_in_body_scope: vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope,
-        kotlin_member_hidden: vlie_inference_invocation_java::member_access_and_type_resolution::kotlin_member_hidden,
+        resolve_type_ref_in_body_scope: vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope,
+        kotlin_member_hidden: vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_member_hidden,
         resolve_narrow_target: |ctx, expr| {
-            vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_narrow_target::<crate::worklist_walk::WorklistWalk>(
+            vlie_inference_contract_attribution_kotlin::narrow_places::resolve_narrow_target::<crate::worklist_walk::WorklistWalk>(
                 ctx, expr,
             )
         },
@@ -1558,7 +1558,7 @@ fn inference_inner<'db>(
     }
     let kotlin = sf.language(db).is_kotlin();
     let captured_subjects = if kotlin {
-        vlie_inference_candidate_mapping_kotlin::captured_type::captured_subjects(&ctx)
+        vlie_inference_candidate_mapping::captured_type::captured_subjects(&ctx)
     } else {
         Vec::new()
     };
@@ -1571,7 +1571,7 @@ fn inference_inner<'db>(
         vlie_inference_lowering_facts::extract_lowering_facts,
     );
     let result = if kotlin {
-        let coverage = vlie_inference_flow_attribution_kotlin::flow_match::kotlin_when_coverage(
+        let coverage = vlie_inference_branch_coverage::flow_match::kotlin_when_coverage(
             db,
             file_id,
             &bwsm_for_match,
@@ -1580,7 +1580,7 @@ fn inference_inner<'db>(
         result.with_match_flow(coverage, Vec::new())
     } else {
         let switches =
-            vlie_inference_flow_attribution_kotlin::flow_match::expected_exhaustive_switches(
+            vlie_inference_branch_coverage::flow_match::expected_exhaustive_switches(
                 db,
                 view,
                 &bwsm_for_match.body,

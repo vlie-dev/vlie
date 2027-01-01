@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `receivers` in `vlie-inference-receiver-lookup`.
+//! Finds the enclosing, lexical and qualified receivers available at an expression.
 
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc, PropertyReceiver, ScopeIdx};
 use vlie_name_resolution::ResolvedName;

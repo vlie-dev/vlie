@@ -58,7 +58,7 @@ impl<'db> vlie_inference_context::ExprWalk<'db> for WorklistWalk {
         type_ref: Option<&vlie_item_tree::TypeRef>,
         method_name: &str,
     ) -> InferTy<'db> {
-        vlie_inference_references_kotlin::callable_ref_mod::infer_kotlin_callable_ref::<
+        vlie_inference_expression_disambiguation::callable_ref_mod::infer_kotlin_callable_ref::<
             crate::worklist_walk::WorklistWalk,
         >(ctx, expr_id, receiver, type_ref, method_name)
     }
@@ -101,7 +101,7 @@ impl<'db> vlie_inference_context::ExprWalk<'db> for WorklistWalk {
         vlie_inference_flow_facts::NarrowingVec<'db>,
         vlie_inference_flow_facts::NarrowingVec<'db>,
     ) {
-        vlie_inference_flow_attribution_kotlin::refinements_conditions::extract_narrowings::<Self>(
+        vlie_inference_flow_attribution::refinements_conditions::extract_narrowings::<Self>(
             ctx,
             condition,
             |e| vlie_inference_type_attribution::operand_attribution::checked_type(ctx, e),
@@ -129,7 +129,7 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::SaveRefinements => ctx.refinements.defer_continuation(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
             Step::SettleSafeCallReceiver(expr) => {
-                vlie_inference_call_completion_kotlin::unstable_smartcast::take_safe_call_receiver(
+                vlie_inference_call_selection::unstable_smartcast::take_safe_call_receiver(
                     ctx, expr,
                 );
             }
@@ -137,7 +137,7 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::ForkElvis(expr) => {
                 let entry = ctx.refinements.freeze_point();
                 let null_only =
-                    vlie_inference_flow_attribution_kotlin::refinements_conditions::is_null_value(
+                    vlie_inference_flow_attribution::refinements_conditions::is_null_value(
                         ctx, expr,
                     ) && !vlie_inference_context::context::branch_result_is_postponed(
                         &ctx.bwsm.body,
@@ -169,13 +169,13 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
                     .record_point(FlowPoint::Enter(HirNode::Expr(id)));
                 stack.push(Step::CheckFlowReachability(id));
                 crate::expr::eval_one(ctx, id, &mut stack);
-                vlie_inference_references_kotlin::integer_literal::record_contextual_type(ctx, id);
+                vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(ctx, id);
             }
             // The enclosing candidate checks this call after resuming its atoms.
             Step::CheckFlowReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
             Step::CheckFlowReachability(id) => {
                 if ctx.refinements.has_active_loop() {
-                    vlie_inference_flow_attribution_kotlin::loop_control_facts::resolve_lambda_args(
+                    vlie_inference_flow_attribution::loop_control_facts::resolve_lambda_args(
                         ctx, id,
                     );
                 }
@@ -305,7 +305,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         }
         PostStep::Expr(expr) => {
             crate::expr::post_expr(ctx, expr, stack);
-            vlie_inference_references_kotlin::integer_literal::record_contextual_type(ctx, expr);
+            vlie_inference_expression_disambiguation::integer_literal::record_contextual_type(ctx, expr);
         }
         PostStep::AssignValue { target, value } => {
             // The value is in an assignment context (JLS 15.26 / Kotlin): it
@@ -319,7 +319,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
                     _ => None,
                 }
             } else {
-                match vlie_inference_candidate_mapping_kotlin::property_assignment_types::assigned_type::<
+                match vlie_inference_candidate_mapping::property_assignment_types::assigned_type::<
                     crate::worklist_walk::WorklistWalk,
                 >(ctx, target)
                 {
@@ -337,7 +337,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             value,
             expected,
         } => {
-            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(
+            if vlie_inference_candidate_mapping::assignment_plugin_receiver_fit::takes(
                 ctx, target,
             ) {
                 sched_child(stack, value);
@@ -356,7 +356,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         PostStep::EqualityOperand { lhs, rhs } => {
             let lhs_ty = ctx.expr_ty(lhs);
             let lhs_ty = ctx.table.shallow_resolve(lhs_ty);
-            match vlie_inference_invocation_java::member_access_and_type_resolution::resolve_context_operand(ctx, rhs, &lhs_ty) {
+            match vlie_inference_member_attribution::member_access_and_type_resolution::resolve_context_operand(ctx, rhs, &lhs_ty) {
                 Some(ty) => ctx.in_progress.record_expr(rhs, ty),
                 None => sched_operand(stack, rhs, false),
             }
@@ -394,7 +394,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             crate::worklist_walk::WorklistWalk,
         >(ctx, expr, then_branch, else_branch),
         PostStep::WhenGuard(guard) => {
-            vlie_inference_functional::numeric_and_condition_attribution::post_when_guard::<
+            vlie_inference_operand_attribution::numeric_and_condition_attribution::post_when_guard::<
                 crate::worklist_walk::WorklistWalk,
             >(ctx, guard);
         }
@@ -407,7 +407,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             crate::worklist_walk::WorklistWalk,
         >(ctx, stack, expr, arm, result, lub_from_first),
         PostStep::CompleteKotlinCall { expr, resumed } => {
-            vlie_inference_call_completion_kotlin::kotlin_call_postponed::complete_kotlin_call::<
+            vlie_inference_call_completion::kotlin_call_postponed::complete_kotlin_call::<
                 crate::worklist_walk::WorklistWalk,
             >(ctx, stack, expr, resumed);
         }
@@ -432,9 +432,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
 }
 
 /// Record that `expr` evaluated to a non-null value, with every fact this
-/// proves ([`vlie_inference_flow_attribution_kotlin::refinements_facts::non_null_facts`]).
+/// proves ([`vlie_inference_flow_attribution::refinements_facts::non_null_facts`]).
 pub fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    for (target, fact) in vlie_inference_flow_attribution_kotlin::refinements_facts::non_null_facts::<
+    for (target, fact) in vlie_inference_flow_attribution::refinements_facts::non_null_facts::<
         crate::worklist_walk::WorklistWalk,
     >(ctx, expr)
     {
@@ -447,7 +447,7 @@ pub fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'
 /// `returns(null) implies` contract facts recorded for `expr`.
 fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     if let Some(target) =
-        vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target::<
+        vlie_inference_contract_attribution_kotlin::narrow_places::resolve_fact_target::<
             crate::worklist_walk::WorklistWalk,
         >(ctx, expr)
     {

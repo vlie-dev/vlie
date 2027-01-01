@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Property typing body.
+//! Finds the body that supplies a property's declared or omitted type.
 
 use vlie_hir_queries::{FunctionLoc, ItemLoc};
 use vlie_item_tree::PropertyItem;

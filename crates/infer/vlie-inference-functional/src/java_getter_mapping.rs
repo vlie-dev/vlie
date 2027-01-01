@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java getter mapping.
+//! Matches Java getter methods to properties and compares their types.
 
 use vlie_type_model::Type;
 

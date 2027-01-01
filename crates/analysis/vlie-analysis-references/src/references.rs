@@ -338,7 +338,7 @@ fn receiver_class<'db>(
     }
 }
 
-#[cfg(any(test, feature = "reference-test-probes"))]
+#[cfg(feature = "reference-test-probes")]
 thread_local! {
     /// The bodies this thread has read usage contexts from.
     pub static CONTEXT_BODIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -366,7 +366,7 @@ fn body_references<'db>(
         let body_base = vlie_hir_queries::body_base_offset(db, func);
         let inference = vlie_inference_bodies::inference(db, func);
         let of_uses = contexts.is_some().then(|| {
-            #[cfg(any(test, feature = "reference-test-probes"))]
+            #[cfg(feature = "reference-test-probes")]
             CONTEXT_BODIES.set(CONTEXT_BODIES.get() + 1);
             (
                 enclosing_class(db, file, func),

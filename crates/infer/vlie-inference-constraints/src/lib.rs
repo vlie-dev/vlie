@@ -29,9 +29,6 @@ use rustc_hash::FxHashMap;
 use vlie_salsa::Db;
 use vlie_type_model::{InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 /// Bounds.
 pub mod bounds;
 /// Constraints.
@@ -580,14 +577,14 @@ fn bound_source_class(source: BoundSource) -> u8 {
     }
 }
 
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static INFERENCE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Returns the number of incorporation steps on this test thread and resets
 /// the counter. This measures solver work independently of wall time.
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub fn take_inference_steps() -> usize {
     INFERENCE_STEPS.replace(0)
 }
@@ -730,24 +727,24 @@ impl<'db> InferenceSession<'db> {
     }
 
     /// Whether the session still holds unresolved fork points.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn has_pending_forks(&self) -> bool {
         !self.fork_points.is_empty()
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn push_fork_for_test(&mut self, fork: ForkPoint<'db>) {
         self.fork_points.push(fork);
     }
 
     /// Pending incorporation queue, exposed for solver tests only.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn queue_for_test(&self) -> &[(InferVarId, Bound<'db>)] {
         &self.queue
     }
 
     /// Transactional cycle-group fixing entry point, exposed for solver tests only.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn try_fix_cycle_group_for_test(
         &mut self,
         db: &'db dyn Db,
@@ -964,7 +961,7 @@ impl<'db> InferenceSession<'db> {
         {
             salsa::Database::unwind_if_revision_cancelled(db);
             steps += 1;
-            #[cfg(any(test, feature = "test-utils"))]
+            #[cfg(feature = "test-utils")]
             INFERENCE_STEPS.set(INFERENCE_STEPS.get() + 1);
             if steps > MAX_STEPS {
                 self.unsettled = true;

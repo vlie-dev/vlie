@@ -28,9 +28,3 @@ serde = { version = "1", features = ["derive"] }
 vlie-store = { path = "../../base/vlie-store" }
 xxhash-rust = { workspace = true }
 vlie-name-resolution = { path = "../vlie-name-resolution" }
-
-[dev-dependencies]
-tempfile = "3"
-parking_lot = { workspace = true }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

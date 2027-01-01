@@ -75,7 +75,7 @@ pub fn extract_lowering_facts<'db>(input: LoweringFactsInput<'_, 'db>) -> BodyLo
         // approximation as the attributed callback type. Java retains
         // captures that belong to source expressions.
         let ty = if is_java {
-            vlie_inference_functional::body_scope_type_lookup::project_invocation_captures(
+            vlie_inference_type_lookup::body_scope_type_lookup::project_invocation_captures(
                 db, view, ty,
             )
         } else if ty.has_transient_capture(db) {
@@ -844,7 +844,7 @@ fn classify_kotlin_coercions<'db>(
     // Platform type (`T!`) checked against a non-null Kotlin target (`T`).
     if from_platform
         && to.nullability(db) == Nullability::NotNull
-        && vlie_inference_flow_attribution_kotlin::refinements_facts::type_excludes_null(
+        && vlie_inference_flow_attribution::refinements_facts::type_excludes_null(
             db, view, to,
         )
     {

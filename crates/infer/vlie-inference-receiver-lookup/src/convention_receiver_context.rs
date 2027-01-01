@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Convention receiver context.
+//! Determines the body context for conventional receiver and member lookup.
 
 use vlie_declaration_types::MemberDeclKind;
 use vlie_hir_queries::FunctionLoc;

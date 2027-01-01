@@ -44,7 +44,7 @@ states:
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                                                                                                                          |
 | Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                                                                                                                                |
-| Emitting crates               | `vlie-inference-invocation-java` (`call.rs`, `overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-diagnostics` (`deprecation.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-annotations-java` (`class_file_access.rs`, `auxiliary.rs`), `vlie-name-resolution` (`import_map.rs`) |
+| Emitting crates               | `vlie-inference-member-attribution` (`call.rs`, `overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-inference-diagnostics` (`deprecation.rs`), `vlie-analysis-modules` (`module_graph/diagnostics.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`), `vlie-analysis-annotations-java` (`class_file_access.rs`, `auxiliary.rs`), `vlie-name-resolution` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs` carry
@@ -223,7 +223,7 @@ qualifier (`LOG.debug`) reaching the hiding field fires here
 overload selection considers only accessible methods declared or
 inherited by the receiver type (JLS §15.12.2.1), so an inaccessible
 method never shadows an accessible one (`REQ-2326`). `CallMembers`
-(`crates/infer/vlie-inference-invocation-java/src/receiver_and_constructor_selection.rs`)
+(`crates/infer/vlie-inference-invocation-checks/src/receiver_and_constructor_selection.rs`)
 gates `lookup_method_in_type` per declaring class (`contributes`) rather
 than by membership in `members_over_type_closure`'s deduplicated set,
 because the deduplicated set keeps one method per signature and a

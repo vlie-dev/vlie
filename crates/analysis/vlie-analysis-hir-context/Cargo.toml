@@ -25,7 +25,3 @@ vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-type-model = { path = "../../frontend/vlie-type-model" }
 vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
 rowan = "0.17"
-
-[dev-dependencies]
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

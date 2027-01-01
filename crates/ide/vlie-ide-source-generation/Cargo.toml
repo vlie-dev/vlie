@@ -1,0 +1,37 @@
+[package]
+name = "vlie-ide-source-generation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Generation of source type syntax, member declarations, import text, and formatting of generated source."
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-ide-declaration-rendering = { path = "../vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
+vlie-formatter = { path = "../../syntax/vlie-formatter" }
+vlie-analysis = { path = "../../analysis/vlie-analysis" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
+vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }
+vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
+vlie-declaration-types = { path = "../../frontend/vlie-declaration-types" }
+vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
+vlie-declarations-kotlin = { path = "../../frontend/vlie-declarations-kotlin" }
+vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
+vlie-inference-bodies = { path = "../../infer/vlie-inference-bodies" }
+vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
+vlie-name-resolution = { path = "../../frontend/vlie-name-resolution" }
+vlie-binary-declarations = { path = "../../frontend/vlie-binary-declarations" }
+vlie-metadata-kotlin = { path = "../../frontend/vlie-metadata-kotlin" }
+vlie-type-model = { path = "../../frontend/vlie-type-model" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+smol_str = { workspace = true }
+thiserror = "2"

@@ -16,8 +16,8 @@ use vlie_type_model::{InferTy, Type};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
-use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::effective_kotlin_parameters;
+use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
+use vlie_inference_candidate_preparation::kotlin_call_mapping::effective_kotlin_parameters;
 use vlie_inference_context::state::{Candidate, Site};
 use vlie_inference_receiver_lookup::overload_inputs::arg_type;
 

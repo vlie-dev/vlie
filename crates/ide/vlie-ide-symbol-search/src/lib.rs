@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Per-file declaration indexes, per-module FSTs, symbol match ranking,
-//! and library symbol search.
+//! Per-file declaration indexes, symbol match ranking, library symbol search, and importable type queries.
 //!
 //! # Testing
 //!
@@ -13,4 +12,5 @@
 //! | Camel-case matching runs linearly on long repeated humps and folds expanding Unicode humps consistently. | a pure data structure or algorithm | REQ-1344 | `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs::camel_case_handles_adversarial_humps_without_backtracking` |
 //! | Shared source-set files appear once across multi-compilation workspace symbol queries. | a pure data structure or algorithm | REQ-8600 | `tests/crates/vlie-ide-tests/tests/it/workspace_symbols.rs::shared_file_across_compilations_appears_once_in_workspace_symbols` |
 
+pub mod importable;
 pub mod workspace_symbols;

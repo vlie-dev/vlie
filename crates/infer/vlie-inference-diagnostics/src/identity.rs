@@ -268,7 +268,7 @@ fn explicit_type_arguments<'db>(
         if !type_param_requires_identity(ctx.db, ctx.view, type_params, argument.index) {
             continue;
         }
-        let ty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+        let ty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
             ctx,
             &argument.type_ref,
             ctx.expr_position(id),

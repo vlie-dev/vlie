@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Operand attribution.
+//! Checks operand conversions, comparisons, boxing and record pattern types.
 
 use vlie_hir_queries::{Expr, ExprId, PatId};
 use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};

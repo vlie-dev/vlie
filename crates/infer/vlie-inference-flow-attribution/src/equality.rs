@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What Kotlin's `==` and `===` tell about the types of two equal operands.
+//!
+//! Two values that are one object, or that the `equals` of `Any` calls equal,
+//! have each other's type. Whether `==` calls that `equals` depends on the
+//! left operand, which it is called on.
+
+use vlie_core::{KotlincChange, Language};
+use vlie_declaration_types::{DeclKind, MemberDeclKind};
+use vlie_hir_queries::ExprId;
+use vlie_item_tree::Modifiers;
+use vlie_salsa::{TypeId, WellKnownType};
+use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
+
+use crate::refinements_conditions::is_non_null_equality_literal;
+use crate::refinements_facts::type_facts;
+use vlie_inference_context::context::InferenceContext;
+use vlie_inference_context::refinements::collect_assigned_targets;
+use vlie_inference_flow_facts::{NarrowingVec, checker_for, excludes_null};
+use vlie_inference_type_lookup::body_scope_type_lookup::is_final_class;
+use vlie_inference_receiver_lookup::receiver_scope::member_classes;
+use vlie_type_relations::functional::redeclares_object_method;
+
+/// Which comparison Kotlin code writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Equality {
+    /// `==`, `!=` and a condition of a `when` with a subject, which call
+    /// `equals`.
+    Structural,
+    /// `===` and `!==`, which compare the objects.
+    Identity,
+}
+
+/// The facts that hold where `lhs` and `rhs` compared equal and each has the
+/// type of the other: those about `lhs`, and those about `rhs`. A comparison
+/// with `null` gives other facts (`null_comparison_subject`).
+pub fn equal_type_facts<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    lhs: ExprId<'db>,
+    rhs: ExprId<'db>,
+    equality: Equality,
+) -> (NarrowingVec<'db>, NarrowingVec<'db>) {
+    let none = || (Vec::new(), Vec::new());
+    // A literal on the right tells nothing but that the value isn't null.
+    if ctx.fim().language == Language::Java || is_non_null_equality_literal(ctx, rhs) {
+        return none();
+    }
+    let known = |operand| {
+        ctx.table
+            .peek_resolved(&ctx.expr_ty(operand), ctx.db)
+            .filter(|ty| {
+                !vlie_inference_constraints::contains_unresolved_type(ctx.db, *ty)
+                    && !ty.has_infer_var(ctx.db)
+            })
+    };
+    let (Some(left), Some(right)) = (known(lhs), known(rhs)) else {
+        return none();
+    };
+    let nullable = |ty: Type<'db>| ty.nullability(ctx.db) == Nullability::Nullable;
+    if nullable(left) && nullable(right) {
+        return none();
+    }
+    let identity = equality == Equality::Identity && !is_non_null_equality_literal(ctx, lhs);
+    if !identity && !compares_by_identity(ctx, left) {
+        return none();
+    }
+    // Both operands have types in this body, including its rigid type
+    // parameters. Only a genuine subtype relation makes a fact redundant.
+    let adds = |own: Type<'db>, other: Type<'db>| {
+        (excludes_null(ctx.db, ctx.view, other) && !excludes_null(ctx.db, ctx.view, own))
+            || !checker_for(ctx.db, ctx.view, [own, other]).is_subtype(own, other)
+    };
+    let (mut of_left, mut of_right) = none();
+    let right_for_left = if excludes_null(ctx.db, ctx.view, left) {
+        vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, right)
+    } else {
+        right
+    };
+    let left_for_right = if excludes_null(ctx.db, ctx.view, right) {
+        vlie_type_hierarchy::kotlin_nullability::non_null(ctx.db, ctx.view, left)
+    } else {
+        left
+    };
+    if adds(left, right_for_left) {
+        // The right operand can assign the place the left one read.
+        let written = collect_assigned_targets(ctx, rhs);
+        of_left.extend(
+            type_facts::<Walk>(ctx, lhs, right_for_left)
+                .into_iter()
+                .filter(|(target, _)| !written.iter().any(|w| target.is_within(w))),
+        );
+    }
+    if adds(right, left_for_right) {
+        of_right = type_facts::<Walk>(ctx, rhs, left_for_right);
+    }
+    (of_left, of_right)
+}
+
+/// Whether the `equals` of a value of type `ty` accepts no value of another
+/// class: it is that of `Any`, of an enum or of `String`. One of the classes
+/// that `ty` is, or that bound it, is enough.
+fn compares_by_identity<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    if matches!(ty.kind(ctx.db), TypeKind::TypeParam { .. })
+        && !ctx.kotlinc_has(KotlincChange::TypeParameterEquality)
+    {
+        return true;
+    }
+    member_classes(ctx, ty)
+        .into_iter()
+        .any(|class| class_compares_by_identity(ctx, class))
+}
+
+fn class_compares_by_identity<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> bool {
+    let db = ctx.db;
+    if vlie_inference_context::utils::is_string(db, class) {
+        return true;
+    }
+    let TypeKind::Applied { base, .. } = class.kind(db) else {
+        return false;
+    };
+    if vlie_inference_context::utils::number(db, &InferTy::Resolved(class)).is_some()
+        || !vlie_type_hierarchy::supertypes::hierarchy_resolved(db, ctx.view, class)
+    {
+        return false;
+    }
+    let decl = ctx.type_decl(*base);
+    // `Enum` declares a final `equals`, which compares by identity.
+    if decl.kind(db) == DeclKind::Enum {
+        return !decl.modifiers(db).contains(Modifiers::EXPECT);
+    }
+    if !is_final_class(ctx, *base) {
+        return false;
+    }
+    let supertypes = vlie_type_hierarchy::supertypes::parameterized_supertypes(db, ctx.view, class);
+    std::iter::once(&class)
+        .chain(supertypes.iter())
+        .all(|ty| match ty.kind(db) {
+            TypeKind::Applied { base, .. } => {
+                base.is(db, WellKnownType::KotlinAny)
+                    || base.is(db, WellKnownType::JavaLangObject)
+                    || !declares_equality(ctx, *base)
+            }
+            _ => false,
+        })
+}
+
+/// Whether `class` has an `equals` of its own that overrides that of `Any`,
+/// written or generated, or is an `expect` class, whose actual one may.
+fn declares_equality<'db>(ctx: &InferenceContext<'db>, class: TypeId<'db>) -> bool {
+    let db = ctx.db;
+    let decl = ctx.type_decl(class);
+    let kind = decl.kind(db);
+    if kind.is_interface_like() {
+        return false;
+    }
+    let modifiers = decl.modifiers(db);
+    [
+        Modifiers::DATA,
+        Modifiers::VALUE,
+        Modifiers::INLINE,
+        Modifiers::EXPECT,
+    ]
+    .into_iter()
+    .any(|modifier| modifiers.contains(modifier))
+        || matches!(kind, DeclKind::Record | DeclKind::ValueClass)
+        || decl.members(db).iter().any(|member| {
+            member.name.as_str() == "equals"
+                && !member.modifiers.contains(Modifiers::STATIC)
+                && matches!(
+                    member.kind,
+                    MemberDeclKind::Method {
+                        receiver_type_index: None,
+                        ..
+                    }
+                )
+                && redeclares_object_method(db, ctx.view, class, "equals", member.member_index)
+        })
+}

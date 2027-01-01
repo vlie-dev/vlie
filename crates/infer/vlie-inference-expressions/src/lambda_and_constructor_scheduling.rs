@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `func` in `vlie-inference-expressions`.
+//! Schedules deferred lambda attribution and completes constructor signatures.
 
 use vlie_hir_queries::{Expr, ExprId};
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
@@ -14,20 +14,20 @@ use vlie_inference_context::context::{Expected, InferenceContext, LambdaFrame};
 
 use vlie_inference_context::expression_walk::{PostStep, Step, push_post};
 use vlie_inference_context::state::{Candidate, Site};
-use vlie_inference_references_kotlin::patterns::infer_pat;
+use vlie_inference_expression_disambiguation::patterns::infer_pat;
 
-use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::expected_from_overloads;
-use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::finish_lambda_body;
-use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::infer_lambda_body;
-use vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::resolve_call_targets;
-use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
-use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::bind_lambda_implicit_scope;
-use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::begin_lambda_body;
+use vlie_inference_call_completion::invocation_and_lambda_attribution::expected_from_overloads;
+use vlie_inference_call_completion::invocation_and_lambda_attribution::finish_lambda_body;
+use vlie_inference_call_completion::invocation_and_lambda_attribution::infer_lambda_body;
+use vlie_inference_call_completion::invocation_and_lambda_attribution::resolve_call_targets;
+use vlie_inference_candidate_mapping::lambda_candidate_mapping::map_kotlin_candidate;
+use vlie_inference_callback_attribution::method_reference_attribution::bind_lambda_implicit_scope;
+use vlie_inference_flow_attribution::smart_cast_invalidation::begin_lambda_body;
 use vlie_inference_functional::reference_targets::lambda_block_return_value_type;
 use vlie_inference_functional::reference_targets::refine_sam_return_type_arg;
 /// The codes a lambda body that misses its target's result is reported under.
-use vlie_inference_invocation_java::functional_argument_checks::value_function_params;
-use vlie_inference_invocation_java::functional_argument_checks::written_receiver;
+use vlie_inference_invocation_checks::functional_argument_checks::value_function_params;
+use vlie_inference_invocation_checks::functional_argument_checks::written_receiver;
 use vlie_inference_overload_applicability::functional_descriptors::function_type;
 use vlie_inference_receiver_lookup::callback_signatures::anonymous_context_params;
 use vlie_inference_receiver_lookup::callback_signatures::coerces_to_unit;
@@ -37,8 +37,8 @@ use vlie_inference_receiver_lookup::callback_signatures::is_function_n;
 use vlie_inference_receiver_lookup::callback_signatures::kotlin_literal_result;
 use vlie_inference_receiver_lookup::callback_signatures::parameter_type;
 use vlie_inference_receiver_lookup::callback_signatures::uses_contextual_function_result;
-use vlie_inference_references_kotlin::callback_candidate_filtering::bind_lambda_context_params;
-use vlie_inference_references_kotlin::callback_candidate_filtering::filter_signature_candidates;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::bind_lambda_context_params;
+use vlie_inference_expression_disambiguation::callback_candidate_filtering::filter_signature_candidates;
 use vlie_inference_type_attribution::functional_targets::kotlin_sam_target;
 use vlie_inference_type_attribution::functional_targets::sam_constructor_parameter;
 use vlie_inference_type_attribution::functional_targets::standalone_result;
@@ -54,7 +54,7 @@ pub fn finish_constructor_signature<'db, Walk: vlie_inference_context::ExprWalk<
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
-) -> Option<vlie_inference_call_completion_kotlin::kotlin_call_postponed::Targets<'db>> {
+) -> Option<vlie_inference_call_completion::kotlin_call_postponed::Targets<'db>> {
     let mut expected =
         expected_from_overloads::<Walk>(ctx, expr_id, args, known_arg_tys, candidates)?;
     let params: Vec<Option<Type<'db>>> = expected
@@ -78,7 +78,7 @@ pub fn finish_constructor_signature<'db, Walk: vlie_inference_context::ExprWalk<
             _ if known => Expected::Type(InferTy::Resolved(ty)),
             TypeKind::TypeParam { owner, index }
                 if owner == class
-                    && vlie_inference_functional::implicit_parameter_context::is_uninformed(
+                    && vlie_inference_type_lookup::implicit_parameter_context::is_uninformed(
                         ctx,
                         class,
                         index,
@@ -166,7 +166,7 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         if let Some(Some(tr)) = param_types.get(idx)
             && !tr.is_var()
         {
-            *pty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
+            *pty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
         }
     }
 
@@ -207,7 +207,7 @@ pub fn infer_lambda_deferred<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // unsolved at this point — the fixup phase re-substitutes it
     // afterward (see `InferenceContext::fixup`).
     if let InferTy::Resolved(actual_ret) = body_ty {
-        vlie_inference_call_completion_kotlin::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
+        vlie_inference_call_completion::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
             ctx, expr_id, fn_ret, actual_ret,
         );
     }
@@ -287,7 +287,7 @@ pub fn post_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if let Some(expected_ret) = postponed_target
                 && let InferTy::Resolved(actual_ret) = body_ty
             {
-                vlie_inference_call_completion_kotlin::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
+                vlie_inference_call_completion::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
                     ctx,
                     expr_id,
                     expected_ret,
@@ -327,7 +327,7 @@ pub fn post_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             suspend,
         } => {
             if let InferTy::Resolved(actual_ret) = body_ty {
-                vlie_inference_call_completion_kotlin::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
+                vlie_inference_call_completion::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
                     ctx, expr_id, ret, actual_ret,
                 );
             }
@@ -354,7 +354,7 @@ pub fn post_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         LambdaFrame::Sam { target, ret } => {
             let body_ty = standalone_result(ctx, body_ty);
             if let InferTy::Resolved(actual_ret) = body_ty {
-                vlie_inference_call_completion_kotlin::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
+                vlie_inference_call_completion::call_result_completion::record_lambda_return_postponed_bindings::<Walk>(
                     ctx, expr_id, ret, actual_ret,
                 );
             }
@@ -512,7 +512,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             let ty = type_ref_opt
                 .as_ref()
                 .map(|tr| {
-                    vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at)
+                    vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at)
                 })
                 .map(|written| parameter_type(ctx, signature, *pat_id, written))
                 .unwrap_or_else(|| Type::new_error(ctx.db));
@@ -529,7 +529,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         param_tys.extend(implicit_param);
         let ret_expected = return_type.map(|tr| {
             InferTy::Resolved(
-                vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at),
+                vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at),
             )
         });
         if let Some(target) = expected_ret_for_postponed {
@@ -570,7 +570,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         let target = match ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)) {
             Some(target) => Expected::Type(target),
             None if matches!(ctx.expected(), Expected::CallbackInputs(_))
-                || vlie_inference_candidate_mapping_kotlin::implicit_parameter_entry::gives_no_target(ctx) =>
+                || vlie_inference_callback_attribution::implicit_parameter_entry::gives_no_target(ctx) =>
             {
                 Expected::Nothing
             }
@@ -596,7 +596,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if let Some(Some(tr)) = param_types.get(idx)
                 && !tr.is_var()
             {
-                *pty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
+                *pty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
             }
         }
         bind_lambda_implicit_scope(
@@ -653,7 +653,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if let Some(Some(tr)) = param_types.get(idx)
                 && !tr.is_var()
             {
-                *pty = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
+                *pty = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, tr, at);
             }
         }
         bind_lambda_implicit_scope(
@@ -706,7 +706,7 @@ pub fn schedule_lambda<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // Case C: defer — fresh Var params, push to the deferred list, record a
     // fresh Var. The body is not scheduled here; Phase 2 re-infers it.
     let entry = ctx.refinements.reserve_lambda_entry(expr_id);
-    vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_assigned_narrowings(
+    vlie_inference_flow_attribution::smart_cast_invalidation::clear_assigned_narrowings(
         ctx, body,
     );
     let param_vars: Vec<InferTy<'_>> = params.iter().map(|_| ctx.table.fresh_var()).collect();
@@ -736,7 +736,7 @@ pub fn superclass_constructor_signature<'db, Walk: vlie_inference_context::ExprW
         return None;
     }
     let at = ctx.expr_position(expr_id);
-    let class = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, class, at);
+    let class = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(ctx, class, at);
     let TypeKind::Applied {
         base,
         args: written,

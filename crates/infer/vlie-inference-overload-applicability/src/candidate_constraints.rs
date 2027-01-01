@@ -31,7 +31,7 @@ use vlie_inference_context::state::OwnTypeParams;
 use vlie_inference_context::state::Receiver;
 use vlie_inference_context::state::Site;
 use vlie_inference_context::state::TypeArgFit;
-use vlie_inference_invocation_java::candidate_receiver_result::receiver_result;
+use vlie_inference_member_attribution::candidate_receiver_result::receiver_result;
 use vlie_inference_receiver_lookup::candidate_signatures::Scope;
 use vlie_inference_receiver_lookup::candidate_signatures::expression_body_result;
 use vlie_inference_receiver_lookup::candidate_signatures::owner_arguments;
@@ -306,14 +306,14 @@ impl<'db> CandidateOps<'db> for vlie_inference_context::state::Candidate<'db> {
         let dispatch = receiver
             .filter(|_| declared.extended.is_some())
             .map(|receiver| receiver.whole);
-        let raw = vlie_inference_invocation_java::invocation_checks::is_erased_by_raw_type(
+        let raw = vlie_inference_invocation_checks::invocation_checks::is_erased_by_raw_type(
             ctx,
             name,
             implicit_self,
             receiver.and_then(|r| r.written),
         );
         let accessible =
-            vlie_inference_invocation_java::invocation_checks::member_accessible(ctx, name);
+            vlie_inference_invocation_checks::invocation_checks::member_accessible(ctx, name);
         let is_abstract =
             vlie_inference_receiver_lookup::overload_inputs::is_abstract_member(ctx, name);
         if raw {
@@ -361,17 +361,17 @@ impl<'db> CandidateOps<'db> for vlie_inference_context::state::Candidate<'db> {
         // captured `E` and `add("x")` on a `List<Integer>` meets `Integer`.
         let cls_subst: Option<ClsSubst<'db>> = owner.and_then(|owner| match site {
             Site::ImplicitSelf => {
-                vlie_inference_invocation_java::member_access_and_type_resolution::implicit_self_type_args_for_owner(ctx, owner)
+                vlie_inference_member_attribution::member_access_and_type_resolution::implicit_self_type_args_for_owner(ctx, owner)
                     .map(|solved| (owner, solved))
             }
             Site::Receiver(r) if java => {
-                vlie_inference_invocation_java::member_access_and_type_resolution::java_captured_type_args(ctx, owner, r.ty)
+                vlie_inference_member_attribution::member_access_and_type_resolution::java_captured_type_args(ctx, owner, r.ty)
                     .map(|solved| (owner, solved))
             }
             Site::Receiver(r) => owner_arguments(ctx, owner, r.ty).map(|args| {
                 (
                     owner,
-                    vlie_inference_invocation_java::member_access_and_type_resolution::type_args_as_solved(ctx, owner, &args),
+                    vlie_inference_member_attribution::member_access_and_type_resolution::type_args_as_solved(ctx, owner, &args),
                 )
             }),
             Site::Declared => None,
@@ -388,7 +388,7 @@ impl<'db> CandidateOps<'db> for vlie_inference_context::state::Candidate<'db> {
         let enclosing = owner
             .zip(receiver)
             .map(|(owner, r)| {
-                vlie_inference_functional::body_scope_type_lookup::EnclosingTypes::of(
+                vlie_inference_type_lookup::body_scope_type_lookup::EnclosingTypes::of(
                     ctx, owner, r.ty,
                 )
             })
@@ -992,7 +992,7 @@ impl<'db> Declared<'db> {
                 .map(|body| CandidateResult::inferred(ctx, *file, body))
             }
             (None, None) => local.and_then(|p| {
-                match vlie_inference_invocation_java::property_cycles::body_class_property_source(
+                match vlie_inference_member_attribution::property_cycles::body_class_property_source(
                     ctx, owner, p,
                 )? {
                     BodyClassType::Written(ty) => Some(CandidateResult::declared(ty)),

@@ -35,13 +35,19 @@ vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-inference-diagnostics = { path = "../../../crates/infer/vlie-inference-diagnostics" }
 vlie-inference-context = { path = "../../../crates/infer/vlie-inference-context", features = ["test-utils"] }
 vlie-inference-expressions = { path = "../../../crates/infer/vlie-inference-expressions" }
-vlie-inference-invocation-java = { path = "../../../crates/infer/vlie-inference-invocation-java" }
+vlie-inference-member-attribution = { path = "../../../crates/infer/vlie-inference-member-attribution" }
 vlie-inference-functional = { path = "../../../crates/infer/vlie-inference-functional" }
-vlie-inference-candidate-mapping-kotlin = { path = "../../../crates/infer/vlie-inference-candidate-mapping-kotlin" }
-vlie-inference-call-completion-kotlin = { path = "../../../crates/infer/vlie-inference-call-completion-kotlin", features = ["test-utils"] }
-vlie-inference-flow-attribution-kotlin = { path = "../../../crates/infer/vlie-inference-flow-attribution-kotlin" }
+vlie-inference-receiver-constraints = { path = "../../../crates/infer/vlie-inference-receiver-constraints" }
+vlie-inference-type-lookup = { path = "../../../crates/infer/vlie-inference-type-lookup" }
+vlie-inference-callback-attribution = { path = "../../../crates/infer/vlie-inference-callback-attribution" }
+vlie-inference-candidate-mapping = { path = "../../../crates/infer/vlie-inference-candidate-mapping" }
+vlie-inference-candidate-preparation = { path = "../../../crates/infer/vlie-inference-candidate-preparation" }
+vlie-inference-call-completion = { path = "../../../crates/infer/vlie-inference-call-completion" }
+vlie-inference-call-snapshots = { path = "../../../crates/infer/vlie-inference-call-snapshots", features = ["test-utils"] }
+vlie-inference-branch-coverage = { path = "../../../crates/infer/vlie-inference-branch-coverage" }
+vlie-inference-flow-attribution = { path = "../../../crates/infer/vlie-inference-flow-attribution" }
 vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
-vlie-inference-references-kotlin = { path = "../../../crates/infer/vlie-inference-references-kotlin" }
+vlie-inference-expression-disambiguation = { path = "../../../crates/infer/vlie-inference-expression-disambiguation" }
 vlie-inference-lowering-facts = { path = "../../../crates/infer/vlie-inference-lowering-facts" }
 vlie-inference-receiver-lookup = { path = "../../../crates/infer/vlie-inference-receiver-lookup" }
 vlie-inference-type-attribution = { path = "../../../crates/infer/vlie-inference-type-attribution" }

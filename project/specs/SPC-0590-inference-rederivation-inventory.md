@@ -31,7 +31,7 @@ states:
 | Property                 | Value                                                                                                                                                                                                                                                                       |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)                                                                                                                                                      |
-| Owning crate and modules | `vlie-inference-constraints` (`src/`), `vlie-inference-overload-applicability` (`solve/mod.rs`), `vlie-inference-invocation-java` (`overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-type-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
+| Owning crate and modules | `vlie-inference-constraints` (`src/`), `vlie-inference-overload-applicability` (`solve/mod.rs`), `vlie-inference-member-attribution` (`overload.rs`), `vlie-inference-receiver-lookup` (`lib.rs`), `vlie-type-hierarchy` (`supertypes/mod.rs`), `vlie-salsa` (`core_types.rs`) |
 
 All 29 inventory behaviors are implemented in the constraint engine
 (`SPC-0570`, `SPC-0580`), covering capture conversion, `throws`

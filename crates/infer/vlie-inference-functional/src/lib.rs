@@ -1,46 +1,19 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Functional target and callable-value applicability, receiver and
-//! property type inference, Java poly expressions, and switch case
-//! checks.
+//! Functional-interface and callable-value applicability, method reference targets, and lambda argument constraints.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
-/// Module `bare_type`.
-pub mod bare_type;
-/// Binary assignment annotations.
-pub mod binary_assignment_annotations;
-/// Body scope type lookup.
-pub mod body_scope_type_lookup;
-/// Convention receiver types.
-pub mod convention_receiver_types;
-/// Extension receiver match.
-pub mod extension_receiver_match;
-/// Function value checks.
+/// Checks callable values for nullability and missing invoke members.
 pub mod function_value_checks;
-/// Functional applicability.
+/// Checks lambda and method-reference compatibility with functional overload candidates.
 pub mod functional_applicability;
-/// Implicit parameter context.
-pub mod implicit_parameter_context;
-/// Java getter mapping.
+/// Matches Java getter methods to properties and compares their types.
 pub mod java_getter_mapping;
-/// Java poly arguments.
+/// Collects and completes Java poly-expression arguments and their nested inference constraints.
 pub mod java_poly_arguments;
-/// Kotlin override signatures.
+/// Compares Kotlin override signatures using erased arrays and parameter types.
 pub mod kotlin_override_signatures;
-/// Module `new_overload_ops`.
+/// Determines whether an added overload changes the declarations reached by existing calls.
 pub mod new_overload_ops;
-/// Numeric and condition attribution.
-pub mod numeric_and_condition_attribution;
-/// Operator argument shapes.
-pub mod operator_argument_shapes;
-/// Property type inference.
-pub mod property_type_inference;
-/// Receiver call constraints.
-pub mod receiver_call_constraints;
-/// Reference targets.
+/// Resolves functional targets and method-reference parameter and return types.
 pub mod reference_targets;
-/// Module `switch_check_case_label`.
-pub mod switch_check_case_label;

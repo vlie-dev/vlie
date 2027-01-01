@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Extension property priority.
+//! Selects the most specific applicable extension property.
 
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
@@ -9,7 +9,7 @@ use vlie_type_model::Type;
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
+use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::state::Candidate;
 
 /// The property of `level` whose extension receiver is the most specific, by

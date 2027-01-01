@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Delegate contract attribution.
+//! Checks delegate-receiver constraints and conventional property operator contracts.
 
 use vlie_hir_queries::ExprId;
 use vlie_salsa::TypeId;
@@ -10,14 +10,14 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 use vlie_inference_context::context::InferenceContext;
 use vlie_type_relations::SubtypeChecker;
 
-use vlie_inference_call_completion_kotlin::delegate_operator_selection::lookup_operator;
+use vlie_inference_call_selection::delegate_operator_selection::lookup_operator;
 /// Outcome of resolving one delegate-operator convention by name over a
 /// receiver type. Also reused by [`super::iteration_and_component_conventions`] for the `for`-loop
 /// (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions,
 /// which share the exact same receiver-scoped resolution shape.
-use vlie_inference_invocation_java::delegate_receiver_constraints::probe_delegate_receiver_ty;
-use vlie_inference_invocation_java::delegate_receiver_constraints::record_delegate_constraints;
-use vlie_inference_invocation_java::delegate_receiver_constraints::this_ref_type;
+use vlie_inference_member_attribution::delegate_receiver_constraints::probe_delegate_receiver_ty;
+use vlie_inference_member_attribution::delegate_receiver_constraints::record_delegate_constraints;
+use vlie_inference_member_attribution::delegate_receiver_constraints::this_ref_type;
 use vlie_inference_receiver_lookup::delegate_operator_contracts::DelegateContractKinds;
 use vlie_inference_receiver_lookup::delegate_operator_contracts::OperatorLookup;
 use vlie_inference_receiver_lookup::delegate_operator_contracts::kproperty_star_type;
@@ -123,7 +123,7 @@ pub fn check_delegate_contract<'db, Walk: vlie_inference_context::ExprWalk<'db>>
                 && let (InferTy::Resolved(actual), Some(InferTy::Resolved(expected))) =
                     (&ty, declared)
             {
-                vlie_inference_functional::receiver_call_constraints::record_postponed_from_expected(
+                vlie_inference_receiver_constraints::receiver_call_constraints::record_postponed_from_expected(
                     ctx,
                     delegate_expr,
                     *actual,
@@ -257,7 +257,7 @@ pub fn prepare_delegate_constraint<'db, Walk: vlie_inference_context::ExprWalk<'
         None => None,
         Some(recv_expr) => Some(probe_delegate_receiver_ty(ctx, recv_expr)?),
     };
-    let candidates = match vlie_inference_call_completion_kotlin::invocation_and_lambda_attribution::call_candidates::<Walk>(
+    let candidates = match vlie_inference_call_completion::invocation_and_lambda_attribution::call_candidates::<Walk>(
         ctx,
         call_expr,
         receiver_ty.as_ref(),

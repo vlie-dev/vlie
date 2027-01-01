@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Candidate throws types.
+//! Determines the thrown types of an invocation candidate.
 
 use vlie_salsa::{DeclOrigin, TypeId};
 

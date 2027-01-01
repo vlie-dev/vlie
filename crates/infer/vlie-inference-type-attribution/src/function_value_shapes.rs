@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `invoke` in `vlie-inference-type-attribution`.
+//! Identifies callable and extension-function types and their parameter shapes.
 
 use vlie_type_model::{Nullability, Type, TypeKind};
 

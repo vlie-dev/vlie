@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `invoke` in `vlie-inference-receiver-lookup`.
+//! Unwraps a callable receiver to the function type it exposes.
 
 use vlie_type_model::{Nullability, Type, TypeKind};
 

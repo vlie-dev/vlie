@@ -4,9 +4,6 @@
 //! Visible-name enumeration, candidate names, and completion query
 //! capacity.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod completion_types;
 pub mod visible_names;
 

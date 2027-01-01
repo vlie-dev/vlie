@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java accessor type checks.
+//! Checks the types of Java accessor candidates.
 
 use vlie_salsa::TypeId;
 use vlie_type_model::{Nullability, Type, TypeArg, TypeKind};

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java accessor shapes.
+//! Recognizes Java getter and setter shapes exposed as Kotlin properties.
 
 use vlie_salsa::TypeId;
 

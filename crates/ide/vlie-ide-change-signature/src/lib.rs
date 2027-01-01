@@ -12,7 +12,8 @@
 #[path = "signature/mod.rs"]
 pub mod refactor_signature;
 
-use vlie_ide_edit::{formatting, member_stub, transaction};
+use vlie_ide_edit::{formatting, transaction};
+use vlie_ide_source_generation::member_stub;
 use {
     vlie_ide_symbol_queries::{
         access, cursor_scope, expression_types, file_references, implementation, references, symbol,
@@ -44,7 +45,7 @@ pub(crate) mod hierarchy {
 
 /// Internal refactor bridge for paths inside `refactor_signature`.
 pub(crate) mod refactor {
-    pub use vlie_ide_edit::types;
+    pub use vlie_ide_source_generation::types;
     pub use vlie_ide_parameter_edits::change_signature;
     pub use vlie_ide_parameter_edits::helpers as extract;
 }

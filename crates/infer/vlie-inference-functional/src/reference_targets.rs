@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Reference targets.
+//! Resolves functional targets and method-reference parameter and return types.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir_queries::{Expr, ExprId};
@@ -36,7 +36,7 @@ pub fn concrete<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
     match t.kind(ctx.db) {
         TypeKind::Primitive(_) => true,
         TypeKind::TypeParam { owner, .. } => {
-            crate::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner)
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner)
         }
         TypeKind::Applied { args, outer, .. } => {
             outer.is_none_or(|o| concrete(ctx, o))
@@ -323,7 +323,7 @@ pub fn method_ref_declared_result<'db>(
         site_tid,
         Nullability::NotNull,
     );
-    crate::receiver_call_constraints::get_class_at(ctx, declared, site)
+    vlie_inference_receiver_constraints::receiver_call_constraints::get_class_at(ctx, declared, site)
 }
 
 /// A sole nominal lower or equal bound supplies a callback's member shape
@@ -394,7 +394,7 @@ pub fn proper_may_be_subclass_of<'db>(
                 false
             }
             TypeKind::TypeParam { owner, index }
-                if crate::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner) =>
+                if vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner) =>
             {
                 match vlie_type_hierarchy::declared_bounds::declared_bounds_as_written(
                     db, ctx.view, *owner, *index,
@@ -554,7 +554,7 @@ pub fn refine_sam_return_type_arg<'db>(
     let unsolved = match sam_ret.kind(ctx.db) {
         TypeKind::Error => true,
         TypeKind::TypeParam { owner, .. } => {
-            !crate::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner)
+            !vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).contains(owner)
         }
         _ => vlie_inference_context::utils::type_contains_any_postponed(ctx, sam_ret),
     };
@@ -633,7 +633,7 @@ pub fn same_candidate_type<'db>(
 /// enclosing classes or the enclosing method are fixed in scope and
 /// therefore solved.
 pub fn type_is_unsolved<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
-    let rigid = crate::body_scope_type_lookup::rigid_type_param_owners(ctx);
+    let rigid = vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx);
     t.has_error(ctx.db)
         || t.has_infer_var(ctx.db)
         || t.mentions_type_param_where(ctx.db, &|owner, _| !rigid.contains(&owner))

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Invocation types.
+//! Provides invocation receiver, argument and resolution types used by the body walk.
 
 use rustc_hash::FxHashSet;
 use vlie_hir_queries::{Expr, ExprId};

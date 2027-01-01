@@ -3,9 +3,6 @@
 
 //! Java annotation declaration, value and deprecation checks.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod annotation_values;
 pub mod annotations;
 pub mod deprecation;

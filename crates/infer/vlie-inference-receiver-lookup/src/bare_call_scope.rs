@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Bare call scope.
+//! Locates declaration and property scopes for an unqualified call.
 
 use vlie_hir_queries::{ExprId, ScopeIdx};
 use vlie_name_resolution::ResolvedName;

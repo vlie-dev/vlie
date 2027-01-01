@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Operator overload selection.
+//! Collects operator candidates and selects the applicable overload.
 
 use std::cell::RefCell;
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
@@ -14,18 +14,18 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 pub use vlie_inference_receiver_lookup::operator_candidate_shapes::is_unknown;
-pub use vlie_inference_references_kotlin::operator_argument_types::argument_types;
+pub use vlie_inference_expression_disambiguation::operator_argument_types::argument_types;
 
-use vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::KotlinChoice;
-use vlie_inference_call_completion_kotlin::kotlin_call_selection::KotlinSelection;
+use vlie_inference_call_selection::kotlin_call_diagnostics::KotlinChoice;
+use vlie_inference_call_selection::kotlin_call_selection::KotlinSelection;
 use vlie_inference_context::state::Applicability;
 use vlie_inference_context::state::CallCandidates;
 use vlie_inference_context::state::Candidate;
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
-use vlie_inference_candidate_mapping_kotlin::extension_operator_cache_key::extension_cache_key;
-use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator;
+use vlie_inference_candidate_mapping::extension_operator_cache_key::extension_cache_key;
+use vlie_inference_candidate_mapping::operator_extension_lookup::is_operator;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Callable;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::ExtensionCacheKey;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Inapplicable;
@@ -87,7 +87,7 @@ impl<'a, 'db> Search<'a, 'db> {
                 .any(|(expr, arg)| {
                     is_unknown(ctx.db, arg)
                         && !ctx.nested_calls.contains_key(expr)
-                        && !vlie_inference_call_completion_kotlin::kotlin_call_postponed::has_nested_branch_call::<Walk>(ctx, *expr)
+                        && !vlie_inference_call_selection::postponed_argument_facts::has_nested_branch_call::<Walk>(ctx, *expr)
                 })
         {
             return Selection::Unknown;
@@ -96,7 +96,7 @@ impl<'a, 'db> Search<'a, 'db> {
         if matches!(receiver.kind(ctx.db), TypeKind::Never) {
             return Selection::Unknown;
         }
-        vlie_inference_call_completion_kotlin::unstable_smartcast::search(
+        vlie_inference_call_selection::unstable_smartcast::search(
             ctx,
             self.call.args,
             self.call.arg_tys,
@@ -221,7 +221,7 @@ impl<'a, 'db> Search<'a, 'db> {
         let ctx = self.ctx;
         let classes = vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver);
         let mut members =
-            vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::members_of_classes(
+            vlie_inference_candidate_mapping::kotlin_candidate_members::members_of_classes(
                 ctx,
                 &classes,
                 self.call.method_name,
@@ -236,7 +236,7 @@ impl<'a, 'db> Search<'a, 'db> {
             let mapped = self.map_arguments(&mut member.candidate);
             let candidate = &member.candidate;
             let hidden = matches!(candidate.name, ResolvedName::Member { owner, member_index }
-                if vlie_inference_invocation_java::member_access_and_type_resolution::kotlin_member_hidden(ctx, *site_id, owner, member_index));
+                if vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_member_hidden(ctx, *site_id, owner, member_index));
             let operator = self.takes(&candidate.name);
             match (operator, hidden) {
                 (true, false) => {
@@ -363,7 +363,7 @@ impl<'a, 'db> Search<'a, 'db> {
         if let [name] = &names[..]
             && let ResolvedName::Local(binding) = name.name
         {
-            return vlie_inference_call_completion_kotlin::call_result_completion::local_extension::<Walk>(
+            return vlie_inference_call_completion::call_result_completion::local_extension::<Walk>(
                 ctx,
                 binding,
                 self.call,
@@ -413,7 +413,7 @@ impl<'a, 'db> Search<'a, 'db> {
         accepts: &dyn Fn(&Reached<'db>) -> bool,
     ) -> smallvec::SmallVec<[Reached<'db>; 1]> {
         let ctx = self.ctx;
-        vlie_inference_references_kotlin::qualified_call_candidates::extensions_in_scope_matching(
+        vlie_inference_expression_disambiguation::qualified_call_candidates::extensions_in_scope_matching(
             ctx,
             self.call.expr_id,
             self.call.method_name,
@@ -426,7 +426,7 @@ impl<'a, 'db> Search<'a, 'db> {
                     ResolvedName::Captured { .. } => true,
                     _ => {
                         vlie_inference_type_attribution::invocation_types::is_extension_function(ctx, name)
-                            && vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::takes_value(ctx, name, receiver)
+                            && vlie_inference_candidate_mapping::extension_overload_mapping::takes_value(ctx, name, receiver)
                     }
                 }) && accepts(name)
             },
@@ -451,7 +451,7 @@ impl<'a, 'db> Search<'a, 'db> {
             return Miss::NotOperator;
         }
         if missed.members.is_empty() {
-            let hidden = vlie_inference_candidate_mapping_kotlin::candidate_preparation::hidden_extensions_in_scope(
+            let hidden = vlie_inference_candidate_preparation::candidate_preparation::hidden_extensions_in_scope(
                 ctx,
                 self.call.expr_id,
                 self.call.method_name,
@@ -511,7 +511,7 @@ impl<'a, 'db> Search<'a, 'db> {
         &self,
         candidate: &Candidate<'db>,
     ) -> bool {
-        vlie_inference_candidate_mapping_kotlin::method_reference_attribution::potentially_applicable(self.ctx, candidate, self.call.args)
+        vlie_inference_callback_attribution::method_reference_attribution::potentially_applicable(self.ctx, candidate, self.call.args)
             && self.applies::<Walk>(candidate)
     }
 
@@ -557,7 +557,7 @@ impl<'a, 'db> Search<'a, 'db> {
     ) -> bool {
         match &name.name {
             ResolvedName::Local(binding) => {
-                vlie_inference_call_completion_kotlin::call_result_completion::local_extension::<Walk>(
+                vlie_inference_call_completion::call_result_completion::local_extension::<Walk>(
                     self.ctx, *binding, self.call, None,
                 )
                 .is_some()
@@ -576,7 +576,7 @@ impl<'a, 'db> Search<'a, 'db> {
         {
             return cached.clone();
         }
-        let result = vlie_inference_candidate_mapping_kotlin::extension_candidate::candidate(
+        let result = vlie_inference_candidate_preparation::extension_candidate::candidate(
             self.ctx,
             self.call.expr_id,
             name,
@@ -601,7 +601,7 @@ impl<'a, 'db> Search<'a, 'db> {
         } else {
             vlie_inference_receiver_lookup::call_site::last_argument_of(self.ctx, self.call.expr_id)
         };
-        vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::map_arguments(
+        vlie_inference_candidate_preparation::kotlin_call_mapping::map_arguments(
             self.ctx,
             candidate,
             self.call.expr_id,
@@ -618,7 +618,7 @@ impl<'a, 'db> Search<'a, 'db> {
         receiver: Type<'db>,
         selected: impl FnOnce(Candidate<'db>) -> Selected<'db>,
     ) -> Option<Selection<'db>> {
-        let choice = vlie_inference_call_completion_kotlin::kotlin_call_diagnostics::kotlin_choice(
+        let choice = vlie_inference_call_selection::kotlin_call_diagnostics::kotlin_choice(
             self.ctx,
             selection,
             self.call.arg_tys,
@@ -684,7 +684,7 @@ impl<'db> Selected<'db> {
         {
             return None;
         }
-        vlie_inference_call_completion_kotlin::unstable_smartcast::settle_for_target(
+        vlie_inference_call_selection::unstable_smartcast::settle_for_target(
             ctx, operand, declared,
         );
         (ctx.expr_ty(operand) == InferTy::Resolved(declared)).then_some(base)
@@ -805,7 +805,7 @@ impl<'db> Selected<'db> {
             },
             Selected::Local(candidate) => candidate.clone(),
         };
-        vlie_inference_call_completion_kotlin::unstable_smartcast::settle_arguments::<Walk>(
+        vlie_inference_call_selection::unstable_smartcast::settle_arguments::<Walk>(
             ctx,
             call.expr_id,
             &candidate,
@@ -825,7 +825,7 @@ impl<'db> Selected<'db> {
         vlie_inference_context::utils::begin_call(ctx, call.expr_id);
         match self {
             Selected::Local(function) => {
-                vlie_inference_call_completion_kotlin::call_result_completion::type_value_call::<Walk>(
+                vlie_inference_call_completion::call_result_completion::type_value_call::<Walk>(
                     ctx, call, &function,
                 )
             }
@@ -839,12 +839,12 @@ impl<'db> Selected<'db> {
                     call.expr_id,
                     receiver,
                 );
-                vlie_inference_functional::receiver_call_constraints::check_self_recursion(
+                vlie_inference_receiver_constraints::receiver_call_constraints::check_self_recursion(
                     ctx,
                     call.expr_id,
                     &candidate.name,
                 );
-                let result = vlie_inference_call_completion_kotlin::call_result_completion::type_selected_member::<Walk>(
+                let result = vlie_inference_call_completion::call_result_completion::type_selected_member::<Walk>(
                     ctx,
                     call.expr_id,
                     &candidate,
@@ -870,16 +870,16 @@ impl<'db> Selected<'db> {
                     call.expr_id,
                     &candidate.name,
                 );
-                vlie_inference_functional::receiver_call_constraints::check_self_recursion(
+                vlie_inference_receiver_constraints::receiver_call_constraints::check_self_recursion(
                     ctx,
                     call.expr_id,
                     &candidate.name,
                 );
                 let name = candidate.name.clone();
-                vlie_inference_call_completion_kotlin::call_result_completion::infer_call_result::<Walk>(
+                vlie_inference_call_completion::call_result_completion::infer_call_result::<Walk>(
                     ctx,
                     call,
-                    &vlie_inference_call_completion_kotlin::call_result_completion::ResultReceiver {
+                    &vlie_inference_call_completion::call_result_completion::ResultReceiver {
                         expr: None,
                         inferred: &Some(InferTy::Resolved(receiver)),
                         resolved: Some(receiver),

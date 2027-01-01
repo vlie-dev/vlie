@@ -71,7 +71,7 @@ pub fn solve_receiver<'db>(
         SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
-            vlie_inference_functional::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
+            vlie_inference_type_lookup::body_scope_type_lookup::rigid_type_param_owners(ctx).clone(),
         )
         .with_flexible_platform()
         .is_subtype(receiver, formal)

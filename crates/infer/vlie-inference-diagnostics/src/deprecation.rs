@@ -540,7 +540,7 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
                 .method_ref(&id)
                 .is_some_and(|site| site.class_type_qualifier);
             if !has_cst_class_type {
-                let resolved = vlie_inference_invocation_java::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
+                let resolved = vlie_inference_member_attribution::member_access_and_type_resolution::resolve_type_ref_in_body_scope(
                     ctx,
                     tr,
                     ctx.expr_position(id),

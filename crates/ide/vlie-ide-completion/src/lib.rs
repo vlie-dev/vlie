@@ -19,7 +19,8 @@ pub use completion::{
 };
 
 use vlie_ide_declaration_rendering::render;
-use vlie_ide_edit::{formatting, importable, member_stub};
+use vlie_ide_source_generation::{formatting, member_stub};
+use vlie_ide_symbol_search::importable;
 use vlie_ide_signature as signature;
 use vlie_ide_symbol_search::workspace_symbols;
 use {

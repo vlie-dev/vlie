@@ -366,7 +366,7 @@ narrowing is warning `J08012` instead.
   `"'{0}' cannot be dereferenced. Use a wrapper type, or a static helper."`,
   where `{0}` is the primitive type.
 
-Fires in `vlie-inference-invocation-java` (`call.rs`),
+Fires in `vlie-inference-member-attribution` (`call.rs`),
 `vlie-inference-receiver-lookup` (`lib.rs`) when a `.member` field
 access or method call receiver infers to a primitive type (REQ-4503).
 
@@ -810,7 +810,7 @@ intersection containing a non-interface component other than `Object`
   where `{0}` is the target functional interface.
 
 Fires in `vlie-type-relations` (`functional.rs`),
-`vlie-inference-invocation-java` (`overload.rs`) at a lambda whose
+`vlie-inference-member-attribution` (`overload.rs`) at a lambda whose
 parameter count or explicit (non-`var`) parameter types differ from its
 target function type, compared by mutual subtyping (REQ-5470, JLS
 15.27.3). Dimensions after a Java lambda parameter's name are part of

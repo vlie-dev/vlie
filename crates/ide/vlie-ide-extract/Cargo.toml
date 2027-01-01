@@ -18,6 +18,7 @@ workspace = true
 test-utils = []
 
 [dependencies]
+vlie-ide-source-generation = { path = "../vlie-ide-source-generation" }
 vlie-ide-symbol-queries = { path = "../vlie-ide-symbol-queries" }
 vlie-ide-edit = { path = "../vlie-ide-edit" }
 vlie-ide-parameter-edits = { path = "../vlie-ide-parameter-edits" }

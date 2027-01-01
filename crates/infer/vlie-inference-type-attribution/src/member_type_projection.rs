@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `resolve` in `vlie-inference-type-attribution`.
+//! Projects member types, captures and inherited fields through the actual receiver.
 
 use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc, ScopeIdx};

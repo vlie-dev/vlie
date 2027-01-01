@@ -1,33 +1,33 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Property call dispatch.
+//! Dispatches Java and Kotlin property values through their callable members.
 
-use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use vlie_inference_candidate_preparation::java_property_lookup::JavaPropertyOps as _;
 use vlie_name_resolution::{ConventionName, ResolvedName};
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::JavaProperty;
-use vlie_inference_functional::receiver_call_constraints::ReceiverCall;
+use vlie_inference_receiver_constraints::receiver_call_constraints::ReceiverCall;
 
-use vlie_inference_call_completion_kotlin::function_value_dispatch::invoked_by_extension;
-use vlie_inference_call_completion_kotlin::function_value_dispatch::invoked_by_scoped_extension;
-use vlie_inference_call_completion_kotlin::function_value_dispatch::invokes_itself;
-use vlie_inference_call_completion_kotlin::function_value_dispatch::value_call;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::accessible_property;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::competing_extension_property;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_value_before;
-use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::own_property;
+use vlie_inference_call_completion::function_value_dispatch::invoked_by_extension;
+use vlie_inference_call_completion::function_value_dispatch::invoked_by_scoped_extension;
+use vlie_inference_call_completion::function_value_dispatch::invokes_itself;
+use vlie_inference_call_completion::function_value_dispatch::value_call;
+use vlie_inference_candidate_mapping::property_invoke_candidates::accessible_property;
+use vlie_inference_candidate_mapping::property_invoke_candidates::competing_extension_property;
+use vlie_inference_candidate_mapping::property_invoke_candidates::member_value_before;
+use vlie_inference_candidate_mapping::property_invoke_candidates::own_property;
 use vlie_inference_functional::function_value_checks::record_property;
 use vlie_inference_functional::function_value_checks::report_nullable_function;
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
 /// call's arguments. `on` says which receiver of the call that is. `None` when the receiver has no such property that the
 /// call can access, or its value doesn't take them.
-use vlie_inference_invocation_java::function_receiver_calls::receiver_function_params;
-use vlie_inference_invocation_java::function_receiver_calls::takes_receiver;
+use vlie_inference_member_attribution::function_receiver_calls::receiver_function_params;
+use vlie_inference_member_attribution::function_receiver_calls::takes_receiver;
 use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
 
 /// The type of the bare `call` as a call of the value of the property a Java
@@ -40,14 +40,14 @@ use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
 pub fn bare_java_property_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
-    callees: &vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::Callees<'db>,
+    callees: &vlie_inference_candidate_preparation::bare_call_receiver_selection::Callees<'db>,
 ) -> Option<InferTy<'db>> {
     let taken = callees.applicable && !callees.names.is_empty();
     let receivers = if taken {
-        vlie_inference_invocation_java::bare_call_receiver_scope::receivers_before(
+        vlie_inference_member_attribution::bare_call_receiver_scope::receivers_before(
             ctx,
             call.expr_id,
-            &vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::declarations(
+            &vlie_inference_candidate_preparation::bare_call_receiver_selection::declarations(
                 &callees.names,
             ),
         )
@@ -79,7 +79,7 @@ pub fn deferred_member_property_call<'db, Walk: vlie_inference_context::ExprWalk
                 ctx,
                 call,
                 class,
-                vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn::Implicit(
+                vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn::Implicit(
                     receiver.id,
                 ),
                 &|ctx, value| has_deferred_invoke::<Walk>(ctx, call, value),
@@ -204,7 +204,7 @@ pub fn implicit_member_value_call<'db, Walk: vlie_inference_context::ExprWalk<'d
 }
 
 /// Invoke a member property whose smart-cast stability was evaluated by
-/// [`vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast`]. When the property is unstable, the
+/// [`vlie_inference_flow_attribution::smart_cast_application::member_callee_cast`]. When the property is unstable, the
 /// deferred diagnostic is committed only if the invocation applies on the
 /// narrowed type and not on the declared type (and no nullable-receiver
 /// `invoke` extension answers the declared type).
@@ -229,7 +229,7 @@ pub fn invoke_member_callee<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             ..*call
         };
         if let Some((function, result)) =
-            vlie_inference_call_completion_kotlin::extension_applicability::type_extension_call::<
+            vlie_inference_call_completion::extension_applicability::type_extension_call::<
                 Walk,
             >(ctx, &invoke, cast.declared, false)
         {
@@ -239,7 +239,7 @@ pub fn invoke_member_callee<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     .iter()
                     .map(|arg| vlie_inference_receiver_lookup::overload_inputs::arg_type(ctx, arg))
                     .collect();
-                vlie_inference_call_completion_kotlin::invoke_modifier_checks::check_invoke_modifier::<Walk>(
+                vlie_inference_call_selection::invoke_modifier_checks::check_invoke_modifier::<Walk>(
                     ctx,
                     call.expr_id,
                     cast.declared,
@@ -277,12 +277,12 @@ pub fn member_property_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
-    on: vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn<'db>,
+    on: vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn<'db>,
 ) -> Option<InferTy<'db>> {
     member_property_call_matching::<Walk>(ctx, call, receiver, on, &|ctx, value| {
         matches!(
             on,
-            vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn::Written
+            vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn::Written
         ) || !has_deferred_invoke::<Walk>(ctx, call, value)
     })
 }
@@ -292,7 +292,7 @@ pub fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
-    on: vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn<'db>,
+    on: vlie_inference_contract_attribution_kotlin::narrow_places::CalledOn<'db>,
     accepts: &dyn Fn(&InferenceContext<'db>, Type<'db>) -> bool,
 ) -> Option<InferTy<'db>> {
     let field_scope = if vlie_inference_receiver_lookup::receiver_scope::call_class_qualifier(
@@ -316,7 +316,7 @@ pub fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk
     // doesn't take the call: reading that one's type makes nothing recursive.
     let mut declared = false;
     let member = ctx.typed_if_chosen(|ctx| {
-        if vlie_inference_invocation_java::member_access_and_type_resolution::kotlin_property_hidden(
+        if vlie_inference_member_attribution::member_access_and_type_resolution::kotlin_property_hidden(
             ctx,
             receiver,
             call.method_name,
@@ -324,14 +324,14 @@ pub fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk
         ) {
             return None;
         }
-        let (property, ty) = vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
+        let (property, ty) = vlie_inference_candidate_mapping::extension_member_lookup::member_property(
             ctx,
             receiver,
             call.method_name,
             field_scope,
         )?;
         declared = true;
-        if vlie_inference_invocation_java::property_cycles::is_recursive_property(ctx, &property) {
+        if vlie_inference_member_attribution::property_cycles::is_recursive_property(ctx, &property) {
             return None;
         }
         let result = match property {
@@ -343,7 +343,7 @@ pub fn member_property_call_matching<'db, Walk: vlie_inference_context::ExprWalk
                 receiver: owner,
                 member_index,
             } => {
-                let cast = vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<Walk>(
+                let cast = vlie_inference_flow_attribution::smart_cast_application::member_callee_cast::<Walk>(
                     ctx,
                     call.expr_id,
                     on,
@@ -398,7 +398,7 @@ pub fn nearer_member_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>
     let applies = |value: Type<'db>| {
         value.nullability(ctx.db) != Nullability::Nullable
             && receiver_function_params(ctx, value, receiver).is_some_and(|(params, ret)| {
-                vlie_inference_call_completion_kotlin::bare_call_applicability::takes_arguments::<
+                vlie_inference_call_completion::bare_call_applicability::takes_arguments::<
                     Walk,
                 >(
                     ctx,
@@ -432,7 +432,7 @@ pub fn property_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     property: &JavaProperty<'db>,
 ) -> Option<InferTy<'db>> {
     let result = value_call::<Walk>(ctx, call, property.ty(ctx))?;
-    vlie_inference_candidate_mapping_kotlin::java_property_value::call_value(
+    vlie_inference_candidate_preparation::java_property_value::call_value(
         ctx,
         call.expr_id,
         property,
