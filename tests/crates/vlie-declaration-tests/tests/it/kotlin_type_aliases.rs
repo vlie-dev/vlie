@@ -10,7 +10,8 @@ use vlie_declarations_kotlin::{
     declared_type_alias, expand_type_alias, expanded_alias_decl, package_type_alias,
     type_alias_decl, type_alias_in_declaration_scope, type_alias_in_scope, type_alias_named,
 };
-use vlie_item_tree::{Name, Nullability, TypeRef, Visibility};
+use vlie_item_tree::{Name, TypeRef, Visibility};
+use vlie_type_model::Nullability;
 use vlie_salsa::{Db, FileId, TestDb};
 
 /// A database whose classpath is the Kotlin standard library, `None` when
