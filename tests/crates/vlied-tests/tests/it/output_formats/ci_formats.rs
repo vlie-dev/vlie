@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 
 use super::{compilation_diag, diag, diag_with_severity, sorted_keys};
-use crate::output::{OutputFormat, format_github, format_gitlab, format_sarif, render_check};
+use vlie::cli::OutputFormat;
+use vlied_output::output::{format_github, format_gitlab, format_sarif, render_check};
 
 /// REQ-8857: `github` maps every severity (`Error` → `error`, `Warning` →
 /// `warning`, `Information | Hint` → `notice`) and emits 1-indexed lines and

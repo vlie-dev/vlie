@@ -313,6 +313,7 @@ or Kotlin reach the same declaration.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_limit.rs,
   crates/app/vlied-output/src/output/limit/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_limit.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
@@ -337,7 +338,8 @@ command's exit code.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_limit.rs,
-  crates/app/vlied-output/src/output/limit/tests.rs]
+  crates/app/vlied-output/src/output/limit/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_limit.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When a result limit truncates a list of diagnostics, the retained
@@ -389,6 +391,7 @@ the caller can refine its target.
   crates/app/vlied-engine/src/navigation/inspection.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs,
   crates/app/vlied-output/src/output/limit/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_limit.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
@@ -450,7 +453,7 @@ changes from breaking fix application.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/fix_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -914,7 +917,7 @@ the floor is serialized or written.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/tools/vlie-corpus/src/check_corpus/check/tests.rs,
-  crates/app/vlied-output/src/output/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs]
 
@@ -931,8 +934,8 @@ paths and a `message`. Consumers MUST recognize the notice by the
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
-  crates/app/vlied-output/src/agent/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
+  tests/crates/vlied-tests/tests/it/agent_output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The `json` output format MUST express `range` as 0-indexed line and
@@ -944,7 +947,7 @@ character offsets, following the LSP convention.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The `compact` output format MUST print one diagnostic per line as
@@ -957,7 +960,7 @@ The `compact` output format MUST print one diagnostic per line as
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Every output format MUST be deterministic: no timestamps, diagnostics
@@ -972,7 +975,7 @@ identifier.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/app/vlied-engine/src/diagnostics/tests.rs,
-  crates/app/vlied-output/src/output/tests.rs]
+  tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 Every output format MUST print file paths relative to the project root,
 or as `<stdin>` in stdin mode.
@@ -983,7 +986,7 @@ or as `<stdin>` in stdin mode.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/agent/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/agent_output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Every line of the `agent` output format MUST carry
@@ -996,7 +999,7 @@ without an out-of-band contract.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/agent/tests.rs]
+- tests: [tests/crates/vlied-tests/tests/it/agent_output.rs]
 
 The `agent` format's `partial_ast` MUST stop recursing at 8 levels and
 mark a node at the cap with `"truncated": true` and no children.
@@ -1098,7 +1101,7 @@ exit codes of file-based mode.
   crates/app/vlied-engine/src/check/tests.rs,
   crates/app/vlied/src/daemon/call/streams.rs,
   crates/app/vlied-engine/src/load/tests.rs,
-  crates/app/vlied/src/main.rs, crates/app/vlied-output/src/streams.rs,
+  crates/app/vlied/src/main.rs, tests/crates/vlied-tests/tests/it/output_streams.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
@@ -1119,7 +1122,7 @@ workspace.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule
@@ -1133,8 +1136,9 @@ severity `error` to level `error`, `warning` to `warning`, and both
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   crates/app/vlied-output/src/agent/tests.rs,
+  tests/crates/vlied-tests/tests/it/agent_output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --format agent` MUST write the `agent` output format, one
@@ -1341,6 +1345,9 @@ SHOULD process only the files changed since the git ref.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/app/vlied-output/src/output/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
+  tests/crates/vlied-tests/tests/it/output_formats/ci_formats.rs,
+  tests/crates/vlied-tests/tests/it/gitlab_output.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check` SHOULD offer the GitHub Actions annotation format
@@ -1375,7 +1382,7 @@ downstream consumers do not break.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/init.rs,
+- tests: [tests/crates/vlied-tests/tests/it/init_output.rs,
   tests/crates/vlie-tests/tests/it/init_cli.rs]
 
 `vlie init` MUST write a commented default `.vlie.toml` in the current
@@ -1398,7 +1405,7 @@ directory.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The default text output MUST use colors on a terminal and plain text
@@ -1410,7 +1417,7 @@ when piped, with 1-indexed positions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied-output/src/output/tests.rs,
+- tests: [tests/crates/vlied-tests/tests/it/output_formats.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --format text|json|sarif` MUST select the output format,
@@ -1537,7 +1544,8 @@ disabled spans costing nothing on the hot path.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/app/vlied-output/src/agent/tests.rs,
-  crates/app/vlied-output/src/output/tests.rs]
+  tests/crates/vlied-tests/tests/it/agent_output.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 When the agent output format is not requested, collecting its diagnostic
 context MUST NOT change the output or performance of the other formats.
@@ -1617,7 +1625,7 @@ before analysis.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem/publish.rs,
-  crates/app/vlied-output/src/output/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   crates/app/vlied-engine/src/watch/session.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/check_limit.rs]
@@ -1673,7 +1681,7 @@ from the other makes the plugin's parser depend on which command it ran.
 - elaborates: [REQ-7200]
 - tests: [crates/app/vlied-engine/src/check/toolchain_tests.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
-  crates/app/vlied-output/src/output/tests.rs]
+  tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 When a build module's compilation has a diagnostic javac reports with no
 source position, `vlie check` MUST print it once for the module, with
@@ -1707,7 +1715,8 @@ builds or filesystem writes.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-release-check/src/release.rs, src/cli.rs,
+- tests: [crates/base/vlie-release-check/src/release.rs,
+  tests/crates/vlie-release-check-tests/tests/it/release.rs, src/cli.rs,
   tests/crates/vlie-tests/tests/it/release_notice.rs,
   crates/app/vlied/src/daemon/host.rs,
   crates/workspace/vlie-project-model/src/config.rs,

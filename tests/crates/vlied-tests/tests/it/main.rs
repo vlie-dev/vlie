@@ -7,7 +7,16 @@
 
 use vlie_test_support as _;
 
+mod agent_output;
+mod baseline_output;
 mod body_edit;
+mod gitlab_output;
+mod init_output;
+mod output_formats;
+mod output_limit;
+mod output_streams;
+mod path_translation;
+mod project_output;
 mod script;
 mod store_costs;
 mod worktrees;

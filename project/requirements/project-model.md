@@ -369,7 +369,7 @@ executable bit, warn, and retry.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/base/vlie-config/src/sync.rs,
+- tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
   crates/workspace/vlie-sync-core/src/tool.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-maven/src/failure_tests.rs,
@@ -1089,7 +1089,7 @@ code, and compiler flags that the build itself compiles with.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/base/vlie-config/src/sync.rs,
+- tests: [tests/crates/vlie-config-tests/tests/it/sync.rs,
   crates/workspace/vlie-project-model/src/config/sync.rs,
   crates/workspace/vlie-sync-bazel/src/tests.rs,
   tests/crates/vlie-project-tests/tests/it/bazel_sync.rs, src/cli.rs]
@@ -1150,7 +1150,7 @@ once the sibling's `compile` phase ran.
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/options/tests.rs,
-  crates/app/vlied-output/src/init.rs,
+  tests/crates/vlied-tests/tests/it/init_output.rs,
   crates/workspace/vlie-sync-core/src/tool.rs]
 
 Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user

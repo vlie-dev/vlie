@@ -45,6 +45,7 @@ vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
 vlie-inference-bodies = { path = "../../../crates/infer/vlie-inference-bodies" }
 vlie-ipc = { path = "../../../crates/base/vlie-ipc" }
 vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
 vlie-mcp = { path = "../../../crates/app/vlie-mcp" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }

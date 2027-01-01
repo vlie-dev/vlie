@@ -1847,7 +1847,7 @@ minimum and run-to-run spread for each probe.
   crates/frontend/vlie-declaration-index/src/decl_queries/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/discovery/tests.rs,
   crates/analysis/vlie-analysis/src/lib.rs,
-  crates/app/vlied-output/src/output/tests.rs]
+  tests/crates/vlied-tests/tests/it/output_formats.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.

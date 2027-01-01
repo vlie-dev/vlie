@@ -65,7 +65,7 @@ requests, cancellation, and internal failures.
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   crates/app/vlied-engine/src/waves/tests.rs,
   crates/app/vlied-engine/src/fmt/organize.rs,
-  crates/app/vlied-output/src/output/tests.rs,
+  tests/crates/vlied-tests/tests/it/output_formats.rs,
   crates/app/vlied-engine/src/watch/session.rs,
   crates/app/vlie-lsp/src/pull_diagnostics.rs]
 
