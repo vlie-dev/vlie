@@ -260,31 +260,7 @@ pub fn nested_type_in<'db>(
     }
 }
 
-/// The declaration of one Kotlin typealias.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
-pub enum TypeAliasLoc<'db> {
-    /// A source file's top-level item.
-    Source {
-        /// The declaring file.
-        file: FileId,
-        /// The alias's index among the file's top-level items.
-        item_index: u32,
-    },
-    /// A member of a source class.
-    Member {
-        /// The declaring class.
-        owner: TypeId<'db>,
-        /// The alias's index among the class's members.
-        index: u32,
-    },
-    /// An alias in the metadata of a library's file facade or class.
-    Library {
-        /// The facade or the class.
-        facade: TypeId<'db>,
-        /// The alias's index in the metadata.
-        index: u32,
-    },
-}
+pub use vlie_declaration_types::TypeAliasLoc;
 
 /// The Kotlin declaration a JVM-projected member comes from: the member at
 /// `member_index` of the class at `loc`, or the top-level item at

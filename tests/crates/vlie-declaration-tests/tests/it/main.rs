@@ -20,3 +20,5 @@ mod kotlin_expanded_type;
 mod kotlin_type_aliases;
 
 mod declaration_visibility;
+
+mod workspace_type_index;

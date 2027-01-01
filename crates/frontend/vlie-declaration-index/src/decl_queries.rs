@@ -3,8 +3,8 @@
 
 //! Salsa tracked queries for the declaration layer.
 //!
-//! Implements `workspace_type_index` and `type_decl`, which together provide the
-//! package → TypeId lookup backbone consumed by `vlie-name-resolution`'s `FileImportMap`.
+//! Implements `type_decl` and reader-scoped lookup over the workspace type index,
+//! consumed by `vlie-name-resolution`'s `FileImportMap`.
 mod facades;
 mod method_owners;
 mod nested_types;
@@ -29,10 +29,7 @@ pub use vlie_declaration_visibility::{
     class_copy_named, class_view,
 };
 pub use self::facades::classpath_facades;
-pub use self::facades::{
-    classpath_package_member, classpath_package_members, source_facade, source_facade_name,
-    source_facade_parts,
-};
+pub use self::facades::{classpath_package_member, classpath_package_members, source_facade_parts};
 pub use self::method_owners::{
     inner_method_type_param_owner, method_type_param_owner, method_type_param_owner_in_view,
     source_method_type_param_owner,
@@ -44,14 +41,15 @@ pub use self::nested_types::{
     enclosing_instance_class_in, locate_class_path,
 };
 pub use self::source_index::{
-    ScopedTypeIndex, TypeIndex, classpath_type_id, classpath_type_id_from, is_importable_from,
+    ScopedTypeIndex, classpath_type_id, classpath_type_id_from, is_importable_from,
     is_importable_from_in, package_declares_types, package_exists, resolve_type_id,
-    resolve_type_id_from, resolve_type_id_in_view, workspace_type_index,
+    resolve_type_id_from, resolve_type_id_in_view,
 };
 pub(crate) use vlie_declaration_visibility::compilation_distance;
 pub use self::visibility::visible_types;
+pub use vlie_workspace_type_index::{TypeIndex, source_facade, source_facade_name, workspace_type_index};
 pub use vlie_declaration_visibility::compilation_sees;
-pub(crate) use vlie_item_tree::file_types::{FileTypes, indexed_file_types};
+pub(crate) use vlie_item_tree::file_types::indexed_file_types;
 
 /// Why javac can't read the class file of `tid` in the compilation of the
 /// file `from`, so a use reports `cant.access`, at the file's source level

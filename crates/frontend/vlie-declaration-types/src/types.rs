@@ -12,6 +12,32 @@ use vlie_salsa::{FqName, TypeId};
 use vlie_item_tree::item_tree::{ClassKind, Modifiers, Name, TypeRef, Visibility};
 
 
+/// The declaration of one Kotlin typealias.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub enum TypeAliasLoc<'db> {
+    /// A source file's top-level item.
+    Source {
+        /// The declaring file.
+        file: FileId,
+        /// The alias's index among the file's top-level items.
+        item_index: u32,
+    },
+    /// A member of a source class.
+    Member {
+        /// The declaring class.
+        owner: TypeId<'db>,
+        /// The alias's index among the class's members.
+        index: u32,
+    },
+    /// An alias in the metadata of a library's file facade or class.
+    Library {
+        /// The facade or the class.
+        facade: TypeId<'db>,
+        /// The alias's index in the metadata.
+        index: u32,
+    },
+}
+
 /// Synthetic `member_index` for Kotlin's `val entries: kotlin.enums.EnumEntries<E>`
 /// property exposed on Java source and bytecode enums in Kotlin lookup views.
 pub const SYNTHETIC_ENUM_ENTRIES_INDEX: u32 = u32::MAX - 1;

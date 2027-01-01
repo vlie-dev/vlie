@@ -47,7 +47,7 @@ fn platform_shadowable_files(db: &dyn Db) -> FxHashSet<FileId> {
     let classes = vlie_library_index::classpath_class_index(db, classpath);
     let index = workspace_type_index(db);
     let mut files: FxHashSet<FileId> = index
-        .by_ordinal
+        .types_in_ordinal_order()
         .iter()
         .filter_map(|tid| {
             let DeclOrigin::Source(file) = tid.origin(db) else {

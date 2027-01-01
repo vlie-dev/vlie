@@ -7,7 +7,7 @@
 use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
-use crate::decl_queries::FileTypes;
+use vlie_item_tree::file_types::FileTypes;
 use vlie_item_tree::item_tree::{ArchivedItem, ArchivedItemTree, Item, ItemTree, Visibility};
 use vlie_item_tree::persist::{ItemTreeIndex, with_archived};
 use vlie_item_tree::queries::unversioned_item_tree;
