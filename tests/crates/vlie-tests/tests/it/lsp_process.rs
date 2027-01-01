@@ -823,7 +823,6 @@ fn editor_and_two_checks_use_one_workspace_slot() {
     });
     let mut second = LspClient::start(home.vlie());
     second.initialize(&root, &Value::Null);
-    let baseline_started = Instant::now();
     second.send(&json!({"jsonrpc":"2.0","id":6,"method":"vlie/metrics"}));
     let baseline = second.receive_until(|message| {
         assert!(
@@ -837,10 +836,6 @@ fn editor_and_two_checks_use_one_workspace_slot() {
     assert_eq!(
         baseline["result"]["availability"], "FullSemantic",
         "{baseline}"
-    );
-    eprintln!(
-        "interactive metrics before finite calls: {:?}",
-        baseline_started.elapsed()
     );
     let answered_before = home.answered();
     let check = || {
@@ -859,7 +854,6 @@ fn editor_and_two_checks_use_one_workspace_slot() {
         crate::daemon::eventually("both finite calls started", || {
             home.answered() >= answered_before + 2
         });
-        let started = Instant::now();
         second.send(&json!({"jsonrpc":"2.0","id":7,"method":"vlie/metrics"}));
         let during = second.receive_until(|message| {
             assert_ne!(message["params"]["message"], "usage collection finished");
@@ -872,10 +866,6 @@ fn editor_and_two_checks_use_one_workspace_slot() {
             message["id"] == 7
         });
         assert_eq!(during["result"]["availability"], "FullSemantic", "{during}");
-        eprintln!(
-            "interactive metrics during finite calls: {:?}",
-            started.elapsed()
-        );
         drop(permit);
         for checked in [first.join().unwrap(), other.join().unwrap()] {
             assert!(checked.status.success(), "{checked:?}");

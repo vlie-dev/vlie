@@ -6,11 +6,9 @@
 use super::*;
 
 /// REQ-1300: a check holds every batch permit while a different session
-/// completes requests. The tolerance includes process transport and debug
-/// build scheduling noise on a loaded CI machine.
+/// completes requests before the held batch lane is released.
 #[test]
 fn daemon_completion_bypasses_a_saturated_check() {
-    const TOLERANCE: Duration = Duration::from_secs(1);
     let home = Home::new();
     let batch = tempfile::tempdir().unwrap();
     std::fs::write(batch.path().join("Batch.java"), "class Batch {}\n").unwrap();
@@ -55,7 +53,6 @@ fn daemon_completion_bypasses_a_saturated_check() {
         editors.push((root, server, uri, position));
     }
     let completion = |server: &mut LspClient, uri: &str, position: usize, id: u32| {
-        let started = Instant::now();
         for attempt in 0..5 {
             let id = id * 10 + attempt;
             server.send(&json!({
@@ -74,15 +71,11 @@ fn daemon_completion_bypasses_a_saturated_check() {
             );
             break;
         }
-        started.elapsed()
     };
-    let baseline: Vec<_> = editors
-        .iter_mut()
-        .map(|(_, server, uri, position)| {
-            completion(server, uri, *position, 2);
-            completion(server, uri, *position, 3)
-        })
-        .collect();
+    for (_, server, uri, position) in &mut editors {
+        completion(server, uri, *position, 2);
+        completion(server, uri, *position, 3);
+    }
     #[cfg(target_os = "linux")]
     let threads_before = analysis_threads(home.only_daemon());
     let mut check = home
@@ -113,13 +106,9 @@ fn daemon_completion_bypasses_a_saturated_check() {
     });
     wait.recv_timeout(SESSION_BOUND)
         .expect("the batch saturated its lane");
-    for ((_, server, uri, position), baseline) in editors.iter_mut().zip(baseline) {
-        let loaded = completion(server, uri, *position, 4);
-        eprintln!("{uri}: idle {baseline:?}, saturated {loaded:?}, tolerance {TOLERANCE:?}");
-        assert!(
-            loaded <= baseline + TOLERANCE,
-            "idle {baseline:?}, saturated {loaded:?}, tolerance {TOLERANCE:?}"
-        );
+    for (_, server, uri, position) in &mut editors {
+        completion(server, uri, *position, 4);
+        assert!(check.try_wait().unwrap().is_none(), "the check still holds its lane");
     }
     let mut sweep = home
         .vlie()
