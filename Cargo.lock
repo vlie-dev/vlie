@@ -5256,6 +5256,7 @@ dependencies = [
  "tempfile",
  "toml",
  "vlie-bench-harness",
+ "vlie-bench-servers",
  "vlie-core",
  "vlie-fixtures",
  "vlie-sync-dispatch",
