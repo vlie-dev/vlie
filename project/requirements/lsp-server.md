@@ -622,7 +622,7 @@ LSP 3.18 sections:
   crates/base/vlie-ipc/src/jsonrpc/frame.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/lifecycle_tests.rs,
   crates/app/vlie-lsp-protocol/src/router/uinteger.rs,
-  crates/app/vlie-lsp-protocol/src/transport/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/protocol_transport.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/transport.rs,

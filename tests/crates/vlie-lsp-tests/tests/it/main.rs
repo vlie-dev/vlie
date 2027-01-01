@@ -69,3 +69,4 @@ fn attach_daemon_session(state: &mut vlie_lsp::server::ServerState) {
     });
     endpoint.attach(state);
 }
+mod protocol_transport;

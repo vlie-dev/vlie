@@ -363,58 +363,6 @@ async fn a_client_answer_is_reached_past_the_limit_and_in_order() {
     assert!(marks.starts_with(&[json!(1), json!(2)]), "{answer}");
 }
 
-/// REQ-9810: an answer that is no valid response ends the server's request at once, and one to no
-/// open request changes nothing.
-#[tokio::test]
-async fn an_invalid_answer_ends_the_request_of_the_server() {
-    let mut peer = Peer::start();
-    for (answer, refusals) in [
-        (json!({"jsonrpc": "2.0"}), 1),
-        (
-            json!({"jsonrpc": "2.0", "result": 1, "error": {"code": 1, "message": "m"}}),
-            1,
-        ),
-        (json!({"result": null}), 1),
-        (
-            json!({"jsonrpc": "2.0", "error": {"code": 1, "message": "m"}}),
-            0,
-        ),
-    ] {
-        peer.request(1, "test/ask", Value::Null);
-        let asked = peer.receive().await;
-        peer.send(&json!({"jsonrpc": "2.0", "id": 77, "result": null}));
-        let mut answer = answer;
-        answer["id"] = asked["id"].clone();
-        peer.send(&answer);
-        for _ in 0..refusals {
-            let refused = peer.receive().await;
-            assert_eq!(refused["id"], Value::Null, "{refused}");
-            assert_eq!(
-                refused["error"]["code"],
-                ErrorCode::INVALID_REQUEST.0,
-                "{refused}"
-            );
-        }
-        assert_eq!(peer.receive().await["id"], 1);
-    }
-}
-
-/// REQ-9810: a report that a message couldn't be read gets no answer, also one that can't be
-/// decoded as a whole, so two peers never report each other's reports.
-#[tokio::test]
-async fn a_report_of_the_client_is_not_answered() {
-    let mut peer = Peer::start();
-    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
-    for extra in ["1", "1e999", &deep] {
-        let report = format!(
-            r#"{{"jsonrpc":"2.0","id":null,"error":{{"code":1,"message":"m"}},"extra":{extra}}}"#
-        );
-        peer.outgoing.send(encode(report.as_bytes())).unwrap();
-        peer.request(1, "test/text", 1);
-        assert_eq!(peer.receive().await["id"], 1, "{extra:.20}");
-    }
-}
-
 /// Counts what is left of a flood when the session first writes.
 struct FirstWrite {
     left: Arc<AtomicUsize>,

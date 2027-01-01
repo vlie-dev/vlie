@@ -76,9 +76,16 @@ impl Wire {
 
     /// Send `message` as one frame.
     pub async fn send(&mut self, message: Value) {
-        let body = message.to_string();
-        let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
-        let written = self.writer.write_all(frame.as_bytes()).await;
+        self.send_body(message.to_string().as_bytes()).await;
+    }
+
+    /// Frame a raw body, including malformed JSON, and send it unchanged.
+    ///
+    /// # Panics
+    /// If the server closed the pipe.
+    pub async fn send_body(&mut self, body: &[u8]) {
+        let frame = vlie_lsp_protocol::transport::encode(body);
+        let written = self.writer.write_all(&frame).await;
         assert!(written.is_ok(), "the server closed the pipe");
     }
 
