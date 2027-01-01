@@ -207,7 +207,7 @@ engine hosted by `vlied`.
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
-  crates/app/vlie-lsp-session/src/idle.rs,
+  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_mapped_pages.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 

@@ -339,7 +339,7 @@ round trips to every query.
   tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
-  crates/app/vlied-engine/src/workspace_session.rs,
+  tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs]
 
 A script or extension supplied by a workspace, including processor

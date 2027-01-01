@@ -12,7 +12,7 @@ revised: 2026-12-25
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/app/vlied-engine/src/workspace_session.rs]
+- tests: [tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs]
 
 After a `.star` file, an extension manifest, or the extension lock file
 changes in a workspace, the next request the `vlied` daemon answers for
@@ -201,7 +201,6 @@ requests.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
-  crates/app/vlied-engine/src/workspace_session.rs,
   tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,

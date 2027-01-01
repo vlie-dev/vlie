@@ -317,7 +317,7 @@ path identify the same files.
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs,
-  crates/app/vlie-lsp-session/src/idle.rs,
+  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
   tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,

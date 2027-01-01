@@ -393,7 +393,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/guard.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/snapshot_guard.rs,
   tests/crates/vlie-lsp-tests/tests/it/scheduling_snapshot_slots.rs,
   tests/crates/vlie-lsp-scheduling-tests/tests/it/snapshots.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
@@ -401,7 +401,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
-  crates/app/vlie-lsp-session/src/server.rs,
+  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs,
   tests/crates/vlie-salsa-tests/tests/it/vfs_bridge.rs]
@@ -845,7 +845,7 @@ LSP 3.18 sections:
   [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
-  crates/app/vlie-lsp-session/src/guard.rs,
+  tests/crates/vlie-lsp-tests/tests/it/snapshot_guard.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_navigation.rs]
 
 When a document change arrives while a request that the server may not
@@ -1857,7 +1857,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
-  crates/app/vlie-lsp-session/src/server.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs]
 
 When the client is about to rename a `.java` or `.kt` file whose
 top-level type has the file's old name, `workspace/willRenameFiles` MUST
@@ -1889,7 +1889,7 @@ LSP 3.18 sections:
   tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
   tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
-  crates/app/vlie-lsp-session/src/server.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs]
@@ -2089,7 +2089,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp/src/library.rs]
+  tests/crates/vlie-lsp-tests/tests/it/library_changes.rs]
 
 When the content behind a library document the LSP server served
 changes, such as a stub replaced by a newly found source archive, the
@@ -2651,7 +2651,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs,
-  crates/app/vlie-lsp-session/src/guard.rs]
+  tests/crates/vlie-lsp-tests/tests/it/snapshot_guard.rs]
 
 When a document edit arrives while a document request is in flight, the
 server MUST re-evaluate and answer the request against the edited
