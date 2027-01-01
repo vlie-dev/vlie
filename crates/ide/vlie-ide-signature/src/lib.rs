@@ -22,7 +22,6 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
 use vlie_ide_symbol_queries::access::Access;
-use vlie_ide_symbol_queries::navigation::type_decl;
 use vlie_ide_declaration_rendering::render::{TypeArguments, array_element, kotlin_identifier, parameter_text};
 
 use arguments::{Arguments, Lambda, Parameters, active_overload};

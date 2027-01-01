@@ -457,6 +457,7 @@ mod tests {
         );
     }
 
+    /// Metadata-only overloads with equal erasures retain separate slots.
     #[test]
     fn klib_overloads_only_use_archive_slots_when_erasure_collides() {
         let dir = tempfile::tempdir().unwrap();

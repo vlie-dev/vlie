@@ -143,5 +143,3 @@ fn a_java_member_id_survives_an_unrelated_edit() {
     assert_eq!(size_id.key, "p/Box#size");
     assert!(size_id.resolve(db.db()) == Some(size));
 }
-
-/// Metadata-only overloads with equal erasures retain separate slots.

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use vlie_salsa::{
-    ClasspathInput, Compilation, CompilationId, FileCompilations, JarEntry, KotlincOptions,
+    ClasspathInput, Compilation, CompilationId, FileCompilations, KotlincOptions,
     ModuleAssignments, TestDb,
 };
 
