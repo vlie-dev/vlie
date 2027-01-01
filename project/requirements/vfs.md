@@ -352,7 +352,7 @@ custom LSP request for an editor status bar.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/app/vlied/src/main.rs]
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 Metrics collection MUST cost nothing when its feature flag is disabled.
 

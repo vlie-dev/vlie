@@ -85,7 +85,7 @@ edits.
 - tests: [tests/crates/vlie-tests/tests/it/script_cli/transform_mcp.rs,
   tests/crates/vlie-tests/tests/it/script_cli/transform.rs,
   tests/crates/vlied-tests/tests/it/script.rs,
-  crates/app/vlied/src/script_cli.rs]
+  tests/crates/vlied-tests/tests/it/script_cli_contract.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to preview a Starlark script's edits as a per-file

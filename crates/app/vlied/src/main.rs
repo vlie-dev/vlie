@@ -1,22 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-#[cfg(test)]
-use vlie_test_support as _;
 
-mod allocator;
-mod command;
-mod daemon;
-mod fix_cli;
-mod invocation;
-mod query_cli;
-mod rename_cli;
-mod script_cli;
-mod timings;
+use vlied::{allocator, command::run_command, daemon, invocation::{self, Invocation}, process::{exit_on_panic, terminal_state, worker_exit_code}};
 
-use vlied::mcp;
+#[global_allocator]
+static GLOBAL: allocator::CountingAlloc = allocator::CountingAlloc::new();
 use vlied_logging::logging;
-use vlied_output::{doctor, list_groups, project_cli, streams};
+use vlied_output::{project_cli, streams};
 
 use std::ffi::OsString;
 #[cfg(not(all(windows, feature = "pgo-train")))]
@@ -24,17 +15,8 @@ use std::process::exit;
 
 use vlie::BUILD_ID;
 use vlie::cli::Commands;
-use vlie::handoff::Handoff;
-use vlie::terminal::TerminalState;
 
-use crate::command::run_command;
-use crate::invocation::Invocation;
-use crate::streams::{emit, report};
-
-/// Whether a panic on any thread ends the process with exit code 2. Every
-/// command but `vlie lsp` sets it; the language server recovers from the
-/// panics of its request handlers and keeps the protocol's exit codes.
-static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+use streams::{emit, report};
 
 /// Serves as the daemon, and returns the process's exit code.
 fn be_daemon(
@@ -110,7 +92,7 @@ fn main() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         default_hook(info);
-        if EXIT_ON_PANIC.load(std::sync::atomic::Ordering::Relaxed)
+        if exit_on_panic()
             && !vlie_runtime::isolation::is_isolated()
         {
             std::process::exit(2);
@@ -213,55 +195,6 @@ fn exit(code: i32) -> ! {
     unsafe { c_exit(code) }
 }
 
-/// The process exit code once the worker thread has finished. A panic is an
-/// internal failure, which exits 2 like every other failed run (REQ-3227);
-/// the panic hook has already printed the panic message.
-fn worker_exit_code(result: &std::thread::Result<i32>) -> i32 {
-    worker_exit_code_with(result, &mut std::io::stderr())
-}
-
-fn worker_exit_code_with(
-    result: &std::thread::Result<i32>,
-    stderr: &mut dyn std::io::Write,
-) -> i32 {
-    match result {
-        Ok(code) => *code,
-        Err(_) => {
-            let _ = writeln!(stderr, "Error: internal failure; the analysis panicked");
-            2
-        }
-    }
-}
-
-/// The exit code of a `vlie check` that produced no answer: a configuration
-/// error or analysis canceled before every file was checked. Both exit 2
-/// (REQ-3227), so a caller can tell a failed run from a clean one.
-fn check_failure_exit(error: &vlied::CheckError, stderr: &mut dyn std::io::Write) -> i32 {
-    if matches!(error, vlied::CheckError::Baseline(_)) {
-        let _ = writeln!(stderr, "Error: {}", project_cli::format_error_chain(error));
-    } else {
-        let _ = writeln!(stderr, "Error: {error}");
-    }
-    2
-}
-
-fn run_watch_command(
-    project_dir: &std::path::Path,
-    options: &vlied::WatchOptions<'_>,
-    stdout: &mut dyn std::io::Write,
-    stderr: &mut dyn std::io::Write,
-) -> i32 {
-    if let Err(e) = vlied::run_check_watch(project_dir, options, stdout, stderr) {
-        if matches!(e, vlied::WatchError::Baseline(_)) {
-            let _ = writeln!(stderr, "Error: {}", project_cli::format_error_chain(&e));
-        } else {
-            let _ = writeln!(stderr, "Error: {e}");
-        }
-        return 2;
-    }
-    0
-}
-
 /// Restore the default (terminate) disposition for `SIGPIPE`.
 ///
 /// Rust's runtime ignores `SIGPIPE` by default, so a write to a closed pipe
@@ -284,151 +217,3 @@ fn reset_sigpipe() {
 
 #[cfg(not(unix))]
 fn reset_sigpipe() {}
-
-/// The terminal the command's streams end up on: the client's for a daemon's
-/// worker, which itself writes to pipes.
-fn terminal_state(handoff: &Handoff) -> TerminalState {
-    let detected = (handoff.stdout_terminal.is_none() || handoff.stderr_terminal.is_none())
-        .then(TerminalState::detect);
-    let stdout_tty = handoff
-        .stdout_terminal
-        .unwrap_or_else(|| detected.is_some_and(|state| state.stdout_tty));
-    let stderr_tty = handoff
-        .stderr_terminal
-        .unwrap_or_else(|| detected.is_some_and(|state| state.stderr_tty));
-    TerminalState::new(stdout_tty, std::env::var_os("NO_COLOR").as_deref())
-        .with_stderr_tty(stderr_tty)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie::cli::OutputFormat;
-
-    #[test]
-    fn a_canceled_check_exits_2_with_an_error_line() {
-        let mut stderr = Vec::new();
-        let error = vlied::CheckError::Analysis(vlie_analysis::DriverError::Cancelled);
-        assert_eq!(check_failure_exit(&error, &mut stderr), 2);
-        let stderr = String::from_utf8(stderr).unwrap();
-        assert!(stderr.starts_with("Error: "), "{stderr}");
-    }
-
-    #[test]
-    fn strict_check_structural_failure_exits_2() {
-        let mut stderr = Vec::new();
-        let error = vlied::CheckError::Structural("A.java: broken: ExprId out of range".into());
-        assert_eq!(check_failure_exit(&error, &mut stderr), 2);
-        let stderr = String::from_utf8(stderr).unwrap();
-        assert!(
-            stderr.contains("A.java: broken: ExprId out of range"),
-            "{stderr}"
-        );
-    }
-
-    struct FullDevice;
-
-    impl std::io::Write for FullDevice {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::from(std::io::ErrorKind::StorageFull))
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Err(std::io::Error::from(std::io::ErrorKind::StorageFull))
-        }
-    }
-
-    /// REQ-3227, issue #527: a panic in the worker is an internal failure,
-    /// so the process exits 2, never Rust's panic status 101 — even when
-    /// stderr itself fails on write.
-    #[test]
-    fn a_worker_panic_exits_2() {
-        let result: std::thread::Result<i32> =
-            std::thread::spawn(|| panic!("analysis failed")).join();
-
-        assert_eq!(worker_exit_code(&result), 2);
-        assert_eq!(worker_exit_code_with(&result, &mut FullDevice), 2);
-    }
-
-    #[test]
-    fn a_worker_that_returns_exits_with_its_code() {
-        assert_eq!(worker_exit_code(&std::thread::spawn(|| 0).join()), 0);
-        assert_eq!(worker_exit_code(&std::thread::spawn(|| 1).join()), 1);
-        assert_eq!(worker_exit_code(&std::thread::spawn(|| 2).join()), 2);
-    }
-
-    /// REQ-3227: `vlie check --watch` exits 2 without panicking when either
-    /// stdout or stderr fails to write (such as `/dev/full`).
-    #[test]
-    fn watch_exits_2_when_either_output_stream_fails() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
-
-        let options = vlied::WatchOptions {
-            strict: false,
-            baseline: None,
-            daemon_process: None,
-            stale_build_files: &[],
-            config_path: None,
-            format: OutputFormat::Text,
-            color: false,
-            output_path: None,
-            quiet: false,
-            jobs: None,
-            scope: vlied::WatchScope::All,
-            synced: false,
-            min_severity: None,
-            limit: None,
-        };
-
-        let mut stderr = Vec::new();
-        assert_eq!(
-            run_watch_command(tmp.path(), &options, &mut FullDevice, &mut stderr),
-            2
-        );
-        assert!(
-            String::from_utf8(stderr).unwrap().starts_with("Error:"),
-            "expected an Error line on healthy stderr when stdout fails"
-        );
-
-        let mut stdout = Vec::new();
-        assert_eq!(
-            run_watch_command(tmp.path(), &options, &mut stdout, &mut FullDevice),
-            2
-        );
-    }
-
-    #[test]
-    fn check_failure_exit_prints_baseline_error_chain() {
-        let dir = tempfile::tempdir().unwrap();
-        let missing = dir.path().join("missing-baseline.jsonl");
-        let baseline_err = vlie_workspace::read_baseline(&missing, dir.path()).unwrap_err();
-        let error = vlied::CheckError::Baseline(baseline_err);
-        let mut stderr = Vec::new();
-        assert_eq!(check_failure_exit(&error, &mut stderr), 2);
-        let stderr = String::from_utf8(stderr).unwrap();
-        assert!(stderr.starts_with("Error: "), "{stderr}");
-        assert!(stderr.contains("missing-baseline.jsonl"), "{stderr}");
-    }
-
-    #[test]
-    fn terminal_state_applies_handoff_overrides() {
-        let handoff = Handoff {
-            stdout_terminal: Some(true),
-            stderr_terminal: Some(false),
-            ..Handoff::default()
-        };
-        let state = terminal_state(&handoff);
-        assert!(state.stdout_tty);
-        assert!(!state.stderr_tty);
-
-        let flipped = Handoff {
-            stdout_terminal: Some(false),
-            stderr_terminal: Some(true),
-            ..Handoff::default()
-        };
-        let state = terminal_state(&flipped);
-        assert!(!state.stdout_tty);
-        assert!(state.stderr_tty);
-    }
-}

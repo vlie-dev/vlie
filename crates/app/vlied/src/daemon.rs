@@ -28,7 +28,7 @@ use vlie_lsp::logging::DAEMON_TARGET;
 use vlie_sync_dispatch::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
 use self::host::DaemonHost;
-pub(crate) use self::launch::{SERVE_ARG, launch};
+pub use self::launch::{SERVE_ARG, launch};
 use vlied_logging::log::RotatingLog;
 use vlied_logging::record_stop;
 use vlied_logging::trace::RequestTraceGuard;
@@ -53,7 +53,7 @@ const TRANSPORT_THREADS: usize = 2;
 /// time, and returns the process's exit code. [`launch`] starts the process
 /// this runs in. `log_notice` is what its log had to say about the
 /// environment's filter.
-pub(crate) fn serve(
+pub fn serve(
     config: &DaemonConfig,
     log_notice: Option<String>,
     foreground: bool,

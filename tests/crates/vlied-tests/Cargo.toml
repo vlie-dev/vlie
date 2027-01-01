@@ -15,6 +15,9 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
+[features]
+alloc-stats = ["vlied/alloc-stats"]
+
 [dependencies]
 tempfile = "3"
 serde_json = { workspace = true }
@@ -70,7 +73,7 @@ vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes" }
 vlie-workspace-git = { path = "../../../crates/workspace/vlie-workspace-git" }
-vlied = { path = "../../../crates/app/vlied" }
+vlied = { path = "../../../crates/app/vlied", features = ["test-utils"] }
 vlied-engine = { path = "../../../crates/app/vlied-engine", features = ["test-utils"] }
 vlied-format = { path = "../../../crates/app/vlied-format", features = ["test-utils"] }
 vlied-output = { path = "../../../crates/app/vlied-output", features = ["test-utils"] }

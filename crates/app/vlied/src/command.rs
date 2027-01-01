@@ -126,7 +126,7 @@ fn read_stdin_input(
 }
 
 /// Runs the command for a daemon session or a standalone caller.
-pub(crate) fn run_command(
+pub fn run_command(
     args: &[OsString],
     handoff: &Handoff,
     invocation: vlie::cli::Invocation,

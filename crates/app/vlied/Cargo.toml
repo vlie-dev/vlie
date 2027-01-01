@@ -93,6 +93,7 @@ vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
 zip = { workspace = true }
 
 [features]
+test-utils = []
 ## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
 alloc-stats = ["vlie-runtime/alloc-stats"]
 ## The instrumented build of the release pipeline (`cargo xtask pgo train`). No

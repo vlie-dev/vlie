@@ -10,7 +10,7 @@ use crate::project_cli;
 use crate::streams::{emit, report};
 
 /// Arguments unpacked from `Commands::Fix`.
-pub(crate) struct FixCliArgs {
+pub struct FixCliArgs {
     pub target: Option<String>,
     pub fix: Option<String>,
     pub apply: bool,
@@ -27,7 +27,7 @@ pub(crate) struct FixCliArgs {
 ///
 /// Preview and missing-fix paths never trigger build-model sync or any other
 /// filesystem write; only `--apply`, `--restore`, and `--discard` mutate disk.
-pub(crate) fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
+pub fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let project_dir = if cli.project_dir.as_os_str() == "." {
         cwd.clone()
@@ -125,51 +125,5 @@ pub(crate) fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
             report(format_args!("vlie: {err}"));
             err.exit_code()
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn base_args(project_dir: PathBuf) -> FixCliArgs {
-        FixCliArgs {
-            target: Some("A.java".into()),
-            fix: Some("fix.id".into()),
-            apply: false,
-            allow_dirty: false,
-            restore: None,
-            discard: None,
-            project_dir,
-            config: None,
-            quiet: true,
-            inject_stop: false,
-        }
-    }
-
-    #[test]
-    fn run_returns_exit_2_for_usage_and_non_directory_errors() {
-        let dir = tempfile::tempdir().unwrap();
-        let argv = [OsString::from("vlie"), OsString::from("fix")];
-
-        // Missing target.
-        let mut args = base_args(dir.path().to_path_buf());
-        args.target = None;
-        assert_eq!(run(&argv, args), 2);
-
-        // Missing --fix.
-        let mut args = base_args(dir.path().to_path_buf());
-        args.fix = None;
-        assert_eq!(run(&argv, args), 2);
-
-        // Malformed target (1-indexed line cannot be zero).
-        let mut args = base_args(dir.path().to_path_buf());
-        args.target = Some("A.java:0:1".into());
-        assert_eq!(run(&argv, args), 2);
-
-        // Non-directory project_dir.
-        let missing = dir.path().join("no-such-dir");
-        let args = base_args(missing);
-        assert_eq!(run(&argv, args), 2);
     }
 }

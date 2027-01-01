@@ -1068,7 +1068,7 @@ cascade ratio, completeness, and error classification.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/check_cli.rs,
   tests/crates/vlied-tests/tests/it/strict_structure_contract.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-parser-tests/tests/it/structural_validation.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
@@ -2030,7 +2030,7 @@ them.
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/daemon/parity.rs]
 
 Every thread that runs analysis, in `vlie check` and in the LSP server

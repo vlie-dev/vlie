@@ -138,7 +138,7 @@
 //! | An inaccessible worker log is reported. | an error path that no source file can reach | REQ-0764 | `tests/crates/vlied-tests/tests/it/logging_runtime.rs::a_worker_without_the_daemon_log_reports_it` |
 //! | An interrupted queued or active check releases its execution slot. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_running_and_queued_daemon_checks` |
 //! | An interrupted queued or active script releases its execution slot. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_running_and_queued_daemon_scripts` |
-//! | MCP provenance uses a path-indexed lookup for each diagnostic and sorted unique records, with explicit overlays taking precedence. | property over generated input | REQ-0767 | `mcp::tests::diagnostic_provenance_looks_up_each_file_once` |
+//! | MCP provenance uses a path-indexed lookup for each diagnostic and sorted unique records, with explicit overlays taking precedence. | property over generated input | REQ-0767 | `tests/crates/vlied-tests/tests/it/mcp_provenance_contract.rs::diagnostic_provenance_looks_up_each_file_once` |
 //! | A cancelled script leaves its workspace usable and warm. | concurrency or cancellation | REQ-0760 | `../../tests/it/daemon/mcp.rs::a_cancelled_script_leaves_the_session_warm` |
 //! | Server shutdown sends cancellation and completion for each still-live modern MCP subscription. | concurrency or cancellation | REQ-0663 | `../../tests/it/daemon/mcp.rs::daemon_shutdown_completes_live_mcp_subscriptions` |
 //! | Graceful MCP shutdown can write terminal bytes when the output is ready. | concurrency or cancellation | REQ-0663 | `daemon::mcp::stream::tests::graceful_shutdown_writes_available_terminal_bytes` |
@@ -163,10 +163,10 @@
 //! | Anonymous pipes preserve arbitrary bytes in both directions and deliver EOF. | concurrency or cancellation | REQ-0760 | `tests/crates/vlied-tests/tests/it/transport_pipes.rs::pipes_transfer_binary_data_and_end_at_eof` |
 //! | Nested stdout scopes restore the outer redirection on drop. | a pure data structure or algorithm | REQ-0760 | `tests/crates/vlied-tests/tests/it/output_streams.rs::nested_stdout_scopes_restore_the_original_writer` |
 //! | A failed stdout write returns exit code 2. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/output_streams.rs::a_closed_stdout_pipe_returns_the_failed_run_code` |
-//! | Growing and shrinking allocations keep alignment and retained bytes, and zeroed allocation is zeroed. | a pure data structure or algorithm | — | `allocator::tests::allocation_resize_preserves_alignment_and_contents` |
-//! | Failed allocation and resize attempts count as requests but leave live bytes and attributed successful allocations intact. | an error path that no source file can reach | REQ-9885 | `allocator::tests::failed_allocations_do_not_change_live_bytes` |
-//! | Worker heap purging leaves live allocations intact. | concurrency or cancellation | — | `allocator::tests::purge_on_each_worker_preserves_live_allocations` |
-//! | Per-file timing JSON round trips control characters and Unicode paths. | property over generated input | — | `timings::tests::timing_json_lines_round_trip_file_names` |
+//! | Growing and shrinking allocations keep alignment and retained bytes, and zeroed allocation is zeroed. | a pure data structure or algorithm | — | `tests/crates/vlied-tests/tests/allocator_contract.rs::allocation_resize_preserves_alignment_and_contents` |
+//! | Failed allocation and resize attempts count as requests but leave live bytes and attributed successful allocations intact. | an error path that no source file can reach | REQ-9885 | `tests/crates/vlied-tests/tests/allocator_contract.rs::failed_allocations_do_not_change_live_bytes` |
+//! | Worker heap purging leaves live allocations intact. | concurrency or cancellation | — | `tests/crates/vlied-tests/tests/allocator_contract.rs::purge_on_each_worker_preserves_live_allocations` |
+//! | Per-file timing JSON round trips control characters and Unicode paths. | property over generated input | — | `tests/crates/vlied-tests/tests/it/timing_output_contract.rs::timing_json_lines_round_trip_file_names` |
 //! | An unreadable call output stream fails the command. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/transport_streams.rs::unreadable_output_is_a_stream_failure` |
 //! | A client that is behind with its output still gets its input to the call. | concurrency or cancellation | REQ-9812 | `tests/crates/vlied-tests/tests/it/transport_streams.rs::input_passes_a_client_that_is_behind_with_its_output` |
 //! | The answer to an invalid message goes between two messages of the server. | concurrency or cancellation | REQ-9810 | `tests/crates/vlied-tests/tests/it/transport_streams.rs::an_answer_goes_between_two_messages_of_the_server` |
@@ -180,10 +180,10 @@
 //! | A mismatched client build starts no daemon. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::a_client_of_another_build_starts_no_daemon` |
 //! | Malformed daemon startup options are refused. | configuration, project-model or command-line parsing | REQ-0761 | `tests/it/main.rs::a_malformed_daemon_start_is_refused` |
 //! | Engine usage errors name the client program. | configuration, project-model or command-line parsing | REQ-0731 | `tests/it/main.rs::oneshot_reports_usage_errors_as_vlie` |
-//! | A cancelled check exits 2 and reports a failure. | concurrency or cancellation | REQ-3227 | `main::tests::a_canceled_check_exits_2_with_an_error_line` |
-//! | A worker panic exits 2 even if stderr writes fail. | an error path that no source file can reach | REQ-3227 | `main::tests::a_worker_panic_exits_2` |
-//! | A worker that returns preserves the command exit code. | a pure data structure or algorithm | REQ-3227 | `main::tests::a_worker_that_returns_exits_with_its_code` |
-//! | Watch exits 2 when either result stream fails. | an error path that no source file can reach | REQ-3227 | `main::tests::watch_exits_2_when_either_output_stream_fails` |
+//! | A cancelled check exits 2 and reports a failure. | concurrency or cancellation | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::a_canceled_check_exits_2_with_an_error_line` |
+//! | A worker panic exits 2 even if stderr writes fail. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::a_worker_panic_exits_2` |
+//! | A worker that returns preserves the command exit code. | a pure data structure or algorithm | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::a_worker_that_returns_exits_with_its_code` |
+//! | Watch exits 2 when either result stream fails. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::watch_exits_2_when_either_output_stream_fails` |
 //! | All command usage errors exit 2. | configuration, project-model or command-line parsing | REQ-3227 | `../../tests/it/exit_codes.rs::a_usage_error_exits_2_in_every_command` |
 //! | Text output uses one-indexed positions. | a pure data structure or algorithm | REQ-8867 | `tests/crates/vlied-tests/tests/it/output_formats.rs::text_format_reports_one_indexed_line_and_col` |
 //! | Compact output has eight plain fields with one-indexed positions. | a pure data structure or algorithm | REQ-3214 | `tests/crates/vlied-tests/tests/it/output_formats.rs::compact_format_emits_one_indexed_eight_field_lines_with_no_ansi` |
@@ -212,15 +212,15 @@
 //! | Benchmark cache resetting preserves unrelated project data. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/workspace_bench.rs::resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data` |
 //! | CST dump rejects undecodable binary input. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/cst_dump_engine.rs::binary_input_is_undecodable` |
 //! | CST dump failures exit 2 without a partial output. | an error path that no source file can reach | REQ-3227 | `../../tests/it/check_cli.rs::dump_cst_failures_exit_two_with_an_error_and_no_output` |
-//! | Script writer refusals identify the override and preserve sources. | an error path that no source file can reach | REQ-6221 | `script_cli::tests::writer_refusals_name_the_cli_override_and_preserve_sources` |
+//! | Script writer refusals identify the override and preserve sources. | an error path that no source file can reach | REQ-6221 | `tests/crates/vlied-tests/tests/it/script_cli_contract.rs::writer_refusals_name_the_cli_override_and_preserve_sources` |
 //! | Build model sync timing identifies every outcome. | a pure data structure or algorithm | — | `tests/crates/vlied-tests/tests/it/project_output.rs::sync_timing_note_reflects_each_model_sync_outcome` |
 //! | Trust errors include the underlying error chain. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/project_output.rs::format_error_chain_includes_underlying_trust_error_sources` |
 //! | Navigation limits and answers agree in daemon and standalone runs. | incremental recomputation | REQ-0720, REQ-0722 | `../../tests/it/navigation_cli.rs::navigation_cli_limits_and_daemon_parity` |
 //! | Missing fixes exit 3 without applying an edit. | an error path that no source file can reach | — | `../../tests/it/fix_cli.rs::fix_missing_identifier_or_non_diagnostic_position_exits_3` |
 //! | A rejected rename of synthetic members does not modify source. | an error path that no source file can reach | REQ-6221 | `../../tests/it/rename_cli.rs::rename_refuses_synthetic_members_without_editing_their_source` |
 //! | Standalone runs have no daemon editor buffers or provenance. | a pure data structure or algorithm | REQ-0767 | `tests/crates/vlied-tests/tests/it/worker_client_engine.rs::standalone_workers_have_no_daemon_buffers` |
-//! | Foreground settings parse in either order and reject duplicate and incomplete options. | configuration, project-model or command-line parsing | REQ-0761 | `invocation::tests::foreground_options_are_order_independent_and_reject_duplicates` |
-//! | Timing output propagates write and flush failures to the reporting boundary. | an error path that no source file can reach | — | `timings::tests::timing_writer_reports_write_and_flush_failures` |
+//! | Foreground settings parse in either order and reject duplicate and incomplete options. | configuration, project-model or command-line parsing | REQ-0761 | `tests/crates/vlied-tests/tests/it/daemon_invocation_contract.rs::foreground_options_are_order_independent_and_reject_duplicates` |
+//! | Timing output propagates write and flush failures to the reporting boundary. | an error path that no source file can reach | — | `tests/crates/vlied-tests/tests/it/timing_output_contract.rs::timing_writer_reports_write_and_flush_failures` |
 //! | A full trace queue cannot discard the final loss-count marker. | concurrency or cancellation | REQ-0775 | `tests/crates/vlied-tests/tests/it/trace_recording.rs::trace_finish_delivers_the_loss_marker_after_a_full_queue` |
 //! | LSP headers at the size limit accept every delimiter split and oversized headers fail. | property over generated input | REQ-6222 | `tests/crates/vlied-tests/tests/it/transport_path_stream.rs::maximum_lsp_header_accepts_every_delimiter_split` |
 //! | Text rendering of JSON findings converts the full unsigned position range without overflow. | a pure data structure or algorithm | REQ-8867 | `tests/crates/vlied-tests/tests/it/output_formats.rs::text_of_json_handles_the_full_unsigned_position_range` |
@@ -250,9 +250,9 @@
 //! | Listener grant roots are canonicalized and deduplicated and must be directories. | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlied-tests/tests/it/transport_listening.rs::root_policy_canonicalizes_deduplicates_and_requires_directories` |
 //! | Malformed and non-UTF-8 listener addresses and token roots without TCP are refused. | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlied-tests/tests/it/transport_listen.rs::listener_rejects_malformed_addresses_and_invalid_token_roots` |
 //! | Worker buffer requests preserve typed replies and distinguish missing, unexpected and refused responses. | an error path that no source file can reach | REQ-0767 | `tests/crates/vlied-tests/tests/it/worker_request_contract.rs::worker_buffer_requests_distinguish_success_refusal_and_unexpected_replies` |
-//! | Timing summaries rank file costs and report concentration, and zero-time summaries skip ranking entirely. | a pure data structure or algorithm | — | `timings::tests::timing_summary_orders_files_and_handles_zero_wall_time` |
+//! | Timing summaries rank file costs and report concentration, and zero-time summaries skip ranking entirely. | a pure data structure or algorithm | — | `tests/crates/vlied-tests/tests/it/timing_output_contract.rs::timing_summary_orders_files_and_handles_zero_wall_time` |
 //! | Phase timing reports include the forcing pass when enabled. | a pure data structure or algorithm | REQ-3912 | `../../tests/it/smoke.rs::check_reports_the_forcing_pass_under_vlie_phases` |
-//! | Allocation reporting is opt-in and its empty or populated counts are finite. | configuration, project-model or command-line parsing | — | `allocator::tests::allocation_statistics_are_opt_in_and_finite` |
+//! | Allocation reporting is opt-in and its empty or populated counts are finite. | configuration, project-model or command-line parsing | — | `tests/crates/vlied-tests/tests/allocator_contract.rs::allocation_statistics_are_opt_in_and_finite` |
 //! | Trace startup refuses a relative path, unwritable target and overlapping recording. | an error path that no source file can reach | REQ-0775 | `tests/crates/vlied-tests/tests/it/trace_recording.rs::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
 //! | Live trace requests correlate across clients, workers and concurrent cancellation. | concurrency or cancellation | REQ-0775 | `../../tests/it/daemon/trace.rs::concurrent_requests_correlate_across_client_daemon_and_trace` |
 //! | Trace recording accepts existing LSP sessions and correlates their analysis stages. | concurrency or cancellation | REQ-0775 | `../../tests/it/daemon/trace.rs::in_process_lsp_session_traces_workspace_and_stage_spans` |
@@ -294,9 +294,9 @@
 //! | An empty path map leaves output text unchanged. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlied-tests/tests/it/path_translation.rs::empty_path_map_returns_input_unchanged` |
 //! | Non-JSON bracketed lines translate without corrupting following lines. | a pure data structure or algorithm | REQ-6222 | `tests/crates/vlied-tests/tests/it/path_translation.rs::non_json_bracketed_lines_translate_without_breaking_subsequent_lines` |
 //! | Path translation is total and idempotent over generated text and JSON inputs. | property over generated input | REQ-6222 | `tests/crates/vlied-tests/tests/it/path_translation.rs::translate_property_idempotent_and_total_on_arbitrary_inputs` |
-//! | Check baseline failure formatting includes the full error chain. | an error path that no source file can reach | REQ-3227 | `main::tests::check_failure_exit_prints_baseline_error_chain` |
-//! | Worker terminal state applies client handoff TTY overrides. | configuration, project-model or command-line parsing | REQ-0768 | `main::tests::terminal_state_applies_handoff_overrides` |
-//! | Daemon invocation options reject duplicate listen or token-file flags and accept root policies. | configuration, project-model or command-line parsing | REQ-0761 | `invocation::tests::options_rejects_duplicate_listen_and_token_file_and_handles_root_flags` |
+//! | Check baseline failure formatting includes the full error chain. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::check_failure_exit_prints_baseline_error_chain` |
+//! | Worker terminal state applies client handoff TTY overrides. | configuration, project-model or command-line parsing | REQ-0768 | `tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs::terminal_state_applies_handoff_overrides` |
+//! | Daemon invocation options reject duplicate listen or token-file flags and accept root policies. | configuration, project-model or command-line parsing | REQ-0761 | `tests/crates/vlied-tests/tests/it/daemon_invocation_contract.rs::options_rejects_duplicate_listen_and_token_file_and_handles_root_flags` |
 //! | CST dump rejects missing files with a read error. | an error path that no source file can reach | REQ-3220 | `tests/crates/vlied-tests/tests/it/cst_dump_engine.rs::missing_file_returns_read_error` |
 //! | CST dump rejects unsupported extensions without reading the file. | an error path that no source file can reach | REQ-3220 | `tests/crates/vlied-tests/tests/it/cst_dump_engine.rs::unsupported_extension_returns_unsupported_language_without_reading` |
 //! | CST dump rejects invalid UTF-8 input as undecodable. | an error path that no source file can reach | REQ-3220 | `tests/crates/vlied-tests/tests/it/cst_dump_engine.rs::invalid_utf8_is_undecodable` |
@@ -325,18 +325,18 @@
 //! | A check through a link that path globs tell apart from the editor's shares no editor workspace. | incremental recomputation | REQ-6222 | `tests/crates/vlied-tests/tests/it/editor_script/sharing.rs::a_check_through_a_link_with_settings_of_its_own_shares_no_editor` |
 //! | A navigation query reads the configuration above a linked folder, on the editor's workspace and on one of its own. | configuration, project-model or command-line parsing | REQ-6222, REQ-8853 | `tests/crates/vlied-tests/tests/it/editor_script/sharing.rs::navigation_reads_the_configuration_above_a_linked_folder` |
 //! | A command session stays warm when a call names its root by another path. | incremental recomputation | REQ-6222 | `tests/crates/vlied-tests/tests/it/workspace_session_engine.rs::a_session_stays_warm_when_a_call_names_its_root_by_another_path` |
-//! | A rename reads the configuration above a linked root. | configuration, project-model or command-line parsing | REQ-8853 | `rename_cli::tests::run_reads_the_configuration_above_a_linked_root` |
+//! | A rename reads the configuration above a linked root. | configuration, project-model or command-line parsing | REQ-8853 | `tests/crates/vlied-tests/tests/it/rename_cli_contract.rs::run_reads_the_configuration_above_a_linked_root` |
 //! | Attached editor checks compute quickfix code actions for text, JSON, and agent formats. | incremental recomputation | REQ-0733, REQ-9801 | `tests/crates/vlied-tests/tests/it/editor_script.rs::attached_editor_check_computes_diagnostic_code_actions_for_text_json_and_agent` |
-//! | Script CLI configuration rejects invalid flag and trust combinations. | configuration, project-model or command-line parsing | REQ-0731 | `script_cli::tests::configure_refuses_invalid_flag_and_trust_combinations` |
-//! | Script CLI reports unresolvable workspace directories without blaming the script file. | an error path that no source file can reach | REQ-3227 | `script_cli::tests::script_file_reports_unresolvable_workspace_root` |
-//! | Script CLI output maps target misses to exit 3 and enforces output byte caps. | configuration, project-model or command-line parsing | REQ-0746 | `script_cli::tests::report_output_maps_target_miss_to_exit_3_and_enforces_output_cap` |
+//! | Script CLI configuration rejects invalid flag and trust combinations. | configuration, project-model or command-line parsing | REQ-0731 | `tests/crates/vlied-tests/tests/it/script_cli_contract.rs::configure_refuses_invalid_flag_and_trust_combinations` |
+//! | Script CLI reports unresolvable workspace directories without blaming the script file. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/script_cli_contract.rs::script_file_reports_unresolvable_workspace_root` |
+//! | Script CLI output maps target misses to exit 3 and enforces output byte caps. | configuration, project-model or command-line parsing | REQ-0746 | `tests/crates/vlied-tests/tests/it/script_cli_contract.rs::report_output_maps_target_miss_to_exit_3_and_enforces_output_cap` |
 //! | Sync reporting selects silent, progress, or agent modes across format, quiet, and TTY settings. | configuration, project-model or command-line parsing | — | `tests/crates/vlied-tests/tests/it/project_output.rs::sync_reporting_for_cli_covers_format_quiet_and_tty_matrix` |
 //! | Error chain formatting deduplicates trailing source messages. | a pure data structure or algorithm | — | `tests/crates/vlied-tests/tests/it/project_output.rs::format_error_chain_deduplicates_trailing_source_message` |
-//! | Query CLI formats indented and untargeted declaration rows. | a pure data structure or algorithm | REQ-0720 | `query_cli::tests::text_formats_rows_including_indented_and_untargeted_declarations` |
-//! | Query CLI omitted-result notices use singular and plural nouns. | a pure data structure or algorithm | REQ-0720 | `query_cli::tests::omitted_notice_uses_singular_and_plural_nouns` |
-//! | Query CLI rejects non-directory workspace roots with exit 2. | an error path that no source file can reach | REQ-3227 | `query_cli::tests::run_rejects_non_directory_root_with_exit_2` |
-//! | Fix CLI returns exit 2 on missing arguments, malformed targets, and non-directory roots. | configuration, project-model or command-line parsing | REQ-3227 | `fix_cli::tests::run_returns_exit_2_for_usage_and_non_directory_errors` |
-//! | Rename CLI returns exit 2 for non-directory roots. | an error path that no source file can reach | REQ-3227 | `rename_cli::tests::run_returns_exit_2_for_non_directory_root` |
+//! | Query CLI formats indented and untargeted declaration rows. | a pure data structure or algorithm | REQ-0720 | `tests/crates/vlied-tests/tests/it/query_cli_contract.rs::text_formats_rows_including_indented_and_untargeted_declarations` |
+//! | Query CLI omitted-result notices use singular and plural nouns. | a pure data structure or algorithm | REQ-0720 | `tests/crates/vlied-tests/tests/it/query_cli_contract.rs::omitted_notice_uses_singular_and_plural_nouns` |
+//! | Query CLI rejects non-directory workspace roots with exit 2. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/query_cli_contract.rs::run_rejects_non_directory_root_with_exit_2` |
+//! | Fix CLI returns exit 2 on missing arguments, malformed targets, and non-directory roots. | configuration, project-model or command-line parsing | REQ-3227 | `tests/crates/vlied-tests/tests/it/fix_cli_contract.rs::run_returns_exit_2_for_usage_and_non_directory_errors` |
+//! | Rename CLI returns exit 2 for non-directory roots. | an error path that no source file can reach | REQ-3227 | `tests/crates/vlied-tests/tests/it/rename_cli_contract.rs::run_returns_exit_2_for_non_directory_root` |
 //!
 //! ## Review exclusions
 //!
@@ -383,8 +383,23 @@
 //!   thread-spawn exhaustion and has no deterministic unit fixture; the
 //!   synchronous persist path itself is exercised by every non-delta check.
 
-#[cfg(test)]
-use vlie_test_support as _;
+extern crate self as vlied;
+
+pub mod allocator;
+pub mod command;
+pub mod daemon;
+pub mod fix_cli;
+pub mod invocation;
+pub mod process;
+pub mod query_cli;
+pub mod rename_cli;
+pub mod script_cli;
+pub mod timings;
+
+use vlie::BUILD_ID;
+use vlied_output::{doctor, list_groups, project_cli, streams};
+use command::run_command;
+use process::{EXIT_ON_PANIC, check_failure_exit, run_watch_command, terminal_state};
 
 pub mod mcp;
 pub mod bench;

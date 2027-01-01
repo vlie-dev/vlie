@@ -106,7 +106,7 @@ against the phase's wall time, never against `analysis - decode`.
 - verification: behavioural
 - tests: [tests/crates/vlie-runtime-tests/tests/it/counters.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 On request, `vlie check` MUST report the time and the counted work of

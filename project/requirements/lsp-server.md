@@ -2271,7 +2271,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-bench-tests/tests/bench_api.rs,
   tests/crates/vlied-tests/tests/it/workspace_bench.rs,
-  crates/app/vlied/src/allocator.rs]
+  tests/crates/vlied-tests/tests/allocator_contract.rs]
 
 `vlie bench` MUST report the memory that each never-evicted query
 retains per workspace file, `diet_cst` and `item_tree` included.

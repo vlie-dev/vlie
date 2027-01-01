@@ -28,25 +28,25 @@ use crate::streams::{emit, report};
 
 /// The exit status for a target that matches no declaration or several
 /// (REQ-0729).
-pub(crate) const TARGET_MISS: i32 = 3;
+pub const TARGET_MISS: i32 = 3;
 
 /// The extension of a script file, which tells a path from a name.
 const SCRIPT_EXTENSION: &str = "star";
 
 /// The global options the two commands follow.
 #[derive(Copy, Clone)]
-pub(crate) struct Options<'a> {
-    pub(crate) config: Option<&'a Path>,
-    pub(crate) quiet: bool,
-    pub(crate) format: OutputFormat,
-    pub(crate) stderr_terminal: bool,
-    pub(crate) evaluation: EvaluationOptions,
-    pub(crate) transform: Option<&'a TransformOptions>,
-    pub(crate) editor: Option<&'a Arc<vlie_lsp::session::SessionEndpoint>>,
+pub struct Options<'a> {
+    pub config: Option<&'a Path>,
+    pub quiet: bool,
+    pub format: OutputFormat,
+    pub stderr_terminal: bool,
+    pub evaluation: EvaluationOptions,
+    pub transform: Option<&'a TransformOptions>,
+    pub editor: Option<&'a Arc<vlie_lsp::session::SessionEndpoint>>,
 }
 
 /// Runs the script `name` names, a packaged one or a file.
-pub(crate) fn run(
+pub fn run(
     name: &str,
     args: &[(String, String)],
     target: &Target,
@@ -69,7 +69,7 @@ pub(crate) fn run(
 }
 
 /// Evaluates `code`.
-pub(crate) fn eval(code: &str, target: &Target, options: Options<'_>) -> i32 {
+pub fn eval(code: &str, target: &Target, options: Options<'_>) -> i32 {
     let root = resolve_dir(target.root.clone());
     match prepare_eval(code, &root).and_then(|script| configure(script, &root, target, options)) {
         Ok(script) => evaluate(
@@ -85,7 +85,7 @@ pub(crate) fn eval(code: &str, target: &Target, options: Options<'_>) -> i32 {
 }
 
 /// Prepare the script file or packaged script relative to its caller's directory.
-pub(crate) fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<Script, i32> {
+pub fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<Script, i32> {
     check_root(root)?;
     let path = Path::new(name);
     if path.extension().is_some_and(|e| e == SCRIPT_EXTENSION) {
@@ -96,13 +96,13 @@ pub(crate) fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<S
 }
 
 /// Prepare an inline script after validating its workspace.
-pub(crate) fn prepare_eval(code: &str, root: &Path) -> Result<Script, i32> {
+pub fn prepare_eval(code: &str, root: &Path) -> Result<Script, i32> {
     check_root(root)?;
     Ok(Script::text("eval", code))
 }
 
 /// Check write authorization before running a script and select its mode.
-pub(crate) fn configure(
+pub fn configure(
     script: Script,
     root: &Path,
     target: &Target,
@@ -169,7 +169,7 @@ fn check_root(root: &Path) -> Result<(), i32> {
 }
 
 /// The script file at `path`, or the reported refusal to run it.
-fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32> {
+pub fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32> {
     vlied::script::read_script_file(root, path, directory).map_err(report_failure)
 }
 
@@ -190,7 +190,7 @@ fn evaluate(
 
 /// Run script exploration without a semantic workspace. A script needing a
 /// workspace must be admitted to the batch lane before it is evaluated there.
-pub(crate) fn explore(
+pub fn explore(
     root: &Path,
     script: &Script,
     args: &[(String, String)],
@@ -216,7 +216,7 @@ pub(crate) fn explore(
 }
 
 /// Evaluate a workspace-dependent script after admission to analysis.
-pub(crate) fn evaluate_workspace(
+pub fn evaluate_workspace(
     root: &Path,
     no_sync: bool,
     base: Option<&str>,
@@ -328,7 +328,7 @@ pub(crate) fn evaluate_workspace(
 }
 
 /// Consume the exact physical transaction checked by the semantic gate.
-fn finish_transform(
+pub fn finish_transform(
     root: &Path,
     db: &dyn Db,
     vfs: &Vfs,
@@ -388,7 +388,7 @@ fn finish_transform(
 }
 
 /// Present the writer's refusal using CLI flag spelling and its complete cause chain.
-fn writer_error(error: &WriteError) -> ScriptError {
+pub fn writer_error(error: &WriteError) -> ScriptError {
     let message = crate::project_cli::format_error_chain(error);
     let message = match error {
         WriteError::DirtyFiles { .. }
@@ -416,7 +416,7 @@ fn report_overlay_sources<'a>(root: &Path, paths: impl IntoIterator<Item = &'a P
 }
 
 /// Writes a run's log and result, and returns the exit status.
-fn report_output(output: RunOutput, rendered: Option<String>, options: Options<'_>) -> i32 {
+pub fn report_output(output: RunOutput, rendered: Option<String>, options: Options<'_>) -> i32 {
     for line in output.log.lines() {
         report(format_args!("{line}"));
     }
@@ -485,247 +485,5 @@ fn report_output(output: RunOutput, rendered: Option<String>, options: Options<'
                 _ => code,
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn transform_diff_refuses_a_created_source_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let path = root.join("New.java");
-        let mut tx = RefactoringTransaction::new("Create file");
-        tx.creates.push((
-            vlie_core::logical_path(&path).to_string(),
-            "class New {}".to_owned(),
-        ));
-        let options = TransformOptions {
-            apply: false,
-            diff: Some(path.clone()),
-        };
-        let error = finish_transform(
-            &root,
-            &vlie_salsa::VlieDatabase::new(),
-            &Vfs::new(),
-            &tx,
-            &options,
-            false,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("is a source file"), "{error}");
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn writer_refusals_name_the_cli_override_and_preserve_sources() {
-        for error in [
-            WriteError::DirtyFiles {
-                paths: vec!["pass allow_dirty/A.java".into()],
-            },
-            WriteError::NotVersionControlled {
-                workspace_root: ".".into(),
-            },
-            WriteError::UntrustedWorkspace {
-                workspace_root: ".".into(),
-            },
-        ] {
-            let message = writer_error(&error).to_string();
-            assert!(message.contains("--allow-dirty"), "{message}");
-            if matches!(error, WriteError::DirtyFiles { .. }) {
-                assert!(message.contains("pass allow_dirty/A.java"), "{message}");
-            }
-        }
-        let error = WriteError::UnsavedQuery {
-            source: std::io::Error::other("the daemon did not answer in time"),
-        };
-        let message = writer_error(&error).to_string();
-        assert!(
-            message.contains("cannot check for unsaved editor changes"),
-            "{message}"
-        );
-        assert!(
-            message.contains("the daemon did not answer in time"),
-            "{message}"
-        );
-    }
-
-    fn test_eval_options(mode: TransactionMode, allow_dirty: bool) -> EvaluationOptions {
-        EvaluationOptions {
-            mode,
-            verify: TransactionVerify::ParseOk,
-            allow_dirty,
-            max_output_bytes: 262_144,
-        }
-    }
-
-    #[test]
-    fn configure_refuses_invalid_flag_and_trust_combinations() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let base_target = Target {
-            root: root.to_path_buf(),
-            no_sync: true,
-            base: None,
-        };
-        let apply_transform = TransformOptions {
-            apply: true,
-            diff: None,
-        };
-        let diff_transform = TransformOptions {
-            apply: false,
-            diff: Some(root.join("out.diff")),
-        };
-
-        // 1. --apply / --diff cannot be combined with a staging --mode.
-        for transform in [&apply_transform, &diff_transform] {
-            let options = Options {
-                config: None,
-                quiet: true,
-                format: OutputFormat::Text,
-                stderr_terminal: false,
-                evaluation: test_eval_options(TransactionMode::DryRun, false),
-                transform: Some(transform),
-                editor: None,
-            };
-            assert_eq!(
-                configure(Script::text("t", "1"), root, &base_target, options).unwrap_err(),
-                2
-            );
-        }
-
-        // 2. --allow-dirty requires --apply or --mode commit.
-        let options = Options {
-            config: None,
-            quiet: true,
-            format: OutputFormat::Text,
-            stderr_terminal: false,
-            evaluation: test_eval_options(TransactionMode::ReadOnly, true),
-            transform: None,
-            editor: None,
-        };
-        assert_eq!(
-            configure(Script::text("t", "1"), root, &base_target, options).unwrap_err(),
-            2
-        );
-
-        // 3. --base cannot be combined with a non-read-only --mode.
-        let with_base = Target {
-            root: root.to_path_buf(),
-            no_sync: true,
-            base: Some("HEAD".into()),
-        };
-        let options = Options {
-            config: None,
-            quiet: true,
-            format: OutputFormat::Text,
-            stderr_terminal: false,
-            evaluation: test_eval_options(TransactionMode::DryRun, false),
-            transform: None,
-            editor: None,
-        };
-        assert_eq!(
-            configure(Script::text("t", "1"), root, &with_base, options).unwrap_err(),
-            2
-        );
-
-        // 4. --mode commit refuses an untrusted workspace.
-        let options = Options {
-            config: None,
-            quiet: true,
-            format: OutputFormat::Text,
-            stderr_terminal: false,
-            evaluation: test_eval_options(TransactionMode::Commit, false),
-            transform: None,
-            editor: None,
-        };
-        assert_eq!(
-            configure(Script::text("t", "1"), root, &base_target, options).unwrap_err(),
-            2
-        );
-
-        // Valid read-only configuration succeeds.
-        let options = Options {
-            config: None,
-            quiet: true,
-            format: OutputFormat::Text,
-            stderr_terminal: false,
-            evaluation: test_eval_options(TransactionMode::ReadOnly, false),
-            transform: None,
-            editor: None,
-        };
-        assert!(configure(Script::text("t", "1"), root, &base_target, options).is_ok());
-    }
-
-    #[test]
-    fn report_output_maps_target_miss_to_exit_3_and_enforces_output_cap() {
-        let base_options = Options {
-            config: None,
-            quiet: true,
-            format: OutputFormat::Text,
-            stderr_terminal: false,
-            evaluation: EvaluationOptions {
-                mode: TransactionMode::ReadOnly,
-                verify: TransactionVerify::ParseOk,
-                allow_dirty: false,
-                max_output_bytes: 256,
-            },
-            transform: None,
-            editor: None,
-        };
-
-        let target_miss = || RunOutput {
-            log: String::new(),
-            result: Err(ScriptError::Target {
-                name: "target".into(),
-                reason: "not found".into(),
-            }),
-        };
-        assert_eq!(
-            report_output(target_miss(), None, base_options),
-            TARGET_MISS
-        );
-        let json_options = Options {
-            format: OutputFormat::Json,
-            ..base_options
-        };
-        assert_eq!(
-            report_output(target_miss(), None, json_options),
-            TARGET_MISS
-        );
-
-        let oversized = RunOutput {
-            log: String::new(),
-            result: Ok(vlie_script::RunResult {
-                text: "x".repeat(256),
-                ..vlie_script::RunResult::default()
-            }),
-        };
-        assert_eq!(report_output(oversized, None, base_options), 2);
-    }
-
-    #[test]
-    fn script_file_reports_unresolvable_workspace_root() {
-        use std::io::Read as _;
-
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("check.star");
-        std::fs::write(&script, "1\n").unwrap();
-        let missing_root = dir.path().join("missing-workspace");
-
-        let (mut reader, writer) = std::io::pipe().unwrap();
-        let result = {
-            let _entered = vlie_lsp::logging::Scope::new(writer).context().enter();
-            script_file(&missing_root, Path::new("check.star"), dir.path())
-        };
-        assert_eq!(result.unwrap_err(), 2);
-        let mut stderr = String::new();
-        reader.read_to_string(&mut stderr).unwrap();
-        assert!(
-            stderr.contains("cannot resolve workspace directory"),
-            "{stderr}"
-        );
     }
 }

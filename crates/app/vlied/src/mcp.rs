@@ -103,14 +103,14 @@ pub fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<(), Fai
         })
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static SOURCE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static SOURCE_LOOKUPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Index provenance by relative path, retaining explicit overlay records
 /// ahead of the default text source for divergent editor files.
-fn merge_text_sources<'a>(
+pub fn merge_text_sources<'a>(
     overlays: &'a [(String, String)],
     divergent: &'a [String],
     source: TextSource,
@@ -133,12 +133,12 @@ fn merge_text_sources<'a>(
 /// Names the text each file in `sources` was read from in each of its
 /// diagnostics, and returns a record for each, which also names a file
 /// without any (REQ-0767).
-fn name_text_sources(items: &mut [EvalItem], sources: &BTreeMap<&str, &str>) -> String {
+pub fn name_text_sources(items: &mut [EvalItem], sources: &BTreeMap<&str, &str>) -> String {
     for item in items {
         if let EvalItem::Diagnostic { object, .. } = item
             && let Some(file) = object["file"].as_str()
         {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             SOURCE_LOOKUPS.with(|count| count.set(count.get() + 1));
             if let Some(source) = sources.get(file) {
                 object["text_source"] = serde_json::json!(source);
@@ -453,66 +453,4 @@ pub fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
         )
     };
     exit_code(serve(), root)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn diagnostic_provenance_looks_up_each_file_once() {
-        let sources: Vec<_> = (0..128)
-            .map(|index| (format!("File{index:03}.java"), "overlay".to_owned()))
-            .collect();
-        let mut items: Vec<_> = sources
-            .iter()
-            .rev()
-            .map(|(file, _)| EvalItem::Diagnostic {
-                object: json!({"file": file}),
-                text: file.clone(),
-            })
-            .collect();
-        items.push(EvalItem::Diagnostic {
-            object: json!({"file":"other.java"}),
-            text: "other".into(),
-        });
-        SOURCE_LOOKUPS.with(|count| count.set(0));
-        let divergent = vec![
-            "File001.java".to_owned(),
-            "disk.java".to_owned(),
-            "disk.java".to_owned(),
-        ];
-        let merged = merge_text_sources(&sources, &divergent, TextSource::Overlay);
-        assert_eq!(merged.get("File001.java"), Some(&"overlay"));
-        assert_eq!(merged.get("disk.java"), Some(&"disk"));
-        assert_eq!(merged.len(), sources.len() + 1);
-        assert_eq!(
-            merge_text_sources(&[], &divergent, TextSource::Overlay).get("disk.java"),
-            Some(&"overlay")
-        );
-        let records = name_text_sources(&mut items, &merged);
-        assert_eq!(records.lines().count(), sources.len() + 1);
-        let paths: Vec<_> = records
-            .lines()
-            .map(|line| {
-                serde_json::from_str::<serde_json::Value>(line).unwrap()["file"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned()
-            })
-            .collect();
-        assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
-        SOURCE_LOOKUPS.with(|count| assert_eq!(count.get(), items.len()));
-        for item in &items[..sources.len()] {
-            let EvalItem::Diagnostic { object, .. } = item else {
-                panic!("diagnostic");
-            };
-            assert_eq!(object["text_source"], "overlay");
-        }
-        let EvalItem::Diagnostic { object, .. } = items.last().unwrap() else {
-            panic!("diagnostic");
-        };
-        assert!(object.get("text_source").is_none());
-    }
 }

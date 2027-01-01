@@ -26,13 +26,13 @@ const USAGE: &str = concat!(
 );
 
 /// Reports [`USAGE`] and returns the exit code of a usage error.
-pub(crate) fn refuse() -> i32 {
+pub fn refuse() -> i32 {
     report(format_args!("{USAGE}"));
     2
 }
 
 /// Report the editor wire contract and build identity before starting the engine.
-pub(crate) fn report_editor_protocol() -> i32 {
+pub fn report_editor_protocol() -> i32 {
     let identity = serde_json::json!({
         "build_id": BUILD_ID,
         "editor_protocol": vlie_lsp::protocol::EDITOR_PROTOCOL,
@@ -45,7 +45,7 @@ pub(crate) fn report_editor_protocol() -> i32 {
 }
 
 /// What the engine was started to do.
-pub(crate) enum Invocation {
+pub enum Invocation {
     /// Print the build identity.
     BuildId,
     /// Print the editor-facing protocol version.
@@ -72,7 +72,7 @@ pub(crate) enum Invocation {
 impl Invocation {
     /// Reads this process's arguments, or reports what is wrong with them and
     /// returns the exit code.
-    pub(crate) fn of_this_process() -> Result<Self, i32> {
+    pub fn of_this_process() -> Result<Self, i32> {
         let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
         let form = if args.is_empty() {
             return Err(refuse());
@@ -124,7 +124,7 @@ impl Invocation {
 
 /// Parse the daemon listener address, bearer-token file, root grants, and
 /// foreground log settings.
-fn options(
+pub fn options(
     args: &mut Vec<OsString>,
     foreground: bool,
 ) -> Result<(Option<Listen>, bool, vlie::cli::LogFormat), i32> {
@@ -197,97 +197,4 @@ fn refuse_other_build(handoff: &Handoff) -> Result<(), i32> {
         vlie::handoff::mismatch(&engine, BUILD_ID, client)
     ));
     Err(2)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie::cli::LogFormat;
-
-    #[test]
-    fn foreground_options_are_order_independent_and_reject_duplicates() {
-        for args in [
-            &["--verbose", "--log-format", "json"][..],
-            &["--log-format", "json", "--verbose"],
-        ] {
-            let mut args = args.iter().copied().map(OsString::from).collect();
-            let (listen, verbose, format) = options(&mut args, true).unwrap();
-            assert!(listen.is_none());
-            assert!(verbose);
-            assert_eq!(format, LogFormat::Json);
-        }
-        for args in [
-            &["--verbose", "--verbose"][..],
-            &["--log-format", "json", "--log-format", "json"],
-            &["--log-format"],
-            &["--log-format", "text"],
-            &["--listen"],
-            &["--allow-root"],
-            &["--token-file", "token"],
-        ] {
-            let mut args = args.iter().copied().map(OsString::from).collect();
-            assert!(matches!(options(&mut args, true), Err(2)));
-        }
-        let mut args = vec![OsString::from("--verbose")];
-        assert!(matches!(options(&mut args, false), Err(2)));
-    }
-
-    #[test]
-    fn options_rejects_duplicate_listen_and_token_file_and_handles_root_flags() {
-        for args in [
-            &[
-                "--listen",
-                "tcp://127.0.0.1:0",
-                "--listen",
-                "tcp://127.0.0.1:1",
-            ][..],
-            &[
-                "--listen",
-                "tcp://127.0.0.1:0",
-                "--token-file",
-                "a",
-                "--token-file",
-                "b",
-            ][..],
-            &["--token-root"][..],
-            &["--allow-library-root"][..],
-        ] {
-            let mut args = args.iter().copied().map(OsString::from).collect();
-            assert!(matches!(options(&mut args, false), Err(2)), "args rejected");
-        }
-
-        let dir = tempfile::tempdir().unwrap();
-        let root_str = dir.path().to_str().unwrap();
-        let token_path = dir.path().join("token");
-        std::fs::write(&token_path, "secret-token\n").unwrap();
-        let token_str = token_path.to_str().unwrap();
-
-        // --allow-library-root alone is valid without a listener.
-        let mut args = vec![
-            OsString::from("--allow-library-root"),
-            OsString::from(root_str),
-        ];
-        let (listen, verbose, format) = options(&mut args, false).unwrap();
-        assert!(listen.is_some());
-        assert!(!verbose);
-        assert_eq!(format, LogFormat::Human);
-
-        // --token-root without a TCP listener fails Listen::new with exit 1.
-        let mut args = vec![OsString::from("--token-root"), OsString::from(root_str)];
-        assert!(matches!(options(&mut args, false), Err(1)));
-
-        // --token-root + --allow-library-root with a TCP listener and --token-file succeeds.
-        let mut args = vec![
-            OsString::from("--listen"),
-            OsString::from("tcp://127.0.0.1:0"),
-            OsString::from("--token-file"),
-            OsString::from(token_str),
-            OsString::from("--token-root"),
-            OsString::from(root_str),
-            OsString::from("--allow-library-root"),
-            OsString::from(root_str),
-        ];
-        let (listen, _, _) = options(&mut args, false).unwrap();
-        assert!(listen.is_some());
-    }
 }

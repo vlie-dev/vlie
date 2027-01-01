@@ -365,7 +365,7 @@ deterministic file-position order preserves reproducible output.
   tests/crates/vlie-tests/tests/it/sync_cli.rs,
   tests/crates/vlie-tests/tests/it/exit_codes.rs,
   tests/crates/vlie-tests/tests/it/usage_public.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlied-tests/tests/it/refactor_transaction_contract.rs,
   tests/crates/vlie-tests/tests/it/cli_public.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
@@ -805,7 +805,7 @@ without behavioral drift.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Configuration loading, file discovery, and output formatting MUST run
@@ -830,7 +830,7 @@ on an error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie sync` fails to extract the project model, it MUST exit with a
@@ -843,7 +843,7 @@ non-zero code; on success it writes `.vlie/project.json`.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_jobs_resolution.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check` MUST take its analysis worker count from the first of
@@ -856,7 +856,7 @@ set.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 A job count of `0` on any surface MUST mean auto-detect, so a
@@ -869,7 +869,7 @@ with "detect it".
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 A job count of `1` MUST run analysis on a serial path, not on a pool of
@@ -881,7 +881,7 @@ one worker.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Job-count auto-detection MUST honor cgroup CPU quotas and thread
@@ -894,7 +894,7 @@ workers.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check` MUST report the job count it chose and the surface that set
@@ -906,7 +906,7 @@ it, for example `analysis: 8 jobs (--jobs)`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie check` receives `--file <PATH>`, it MUST index the whole
@@ -918,7 +918,7 @@ workspace and run analysis only for the file `<PATH>` names.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop
@@ -1068,7 +1068,7 @@ and `HEAD`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 When no paths are given, file discovery MUST skip files that a
@@ -1120,7 +1120,7 @@ exit codes of file-based mode.
   tests/crates/vlied-tests/tests/it/transport_streams.rs,
   tests/crates/vlied-tests/tests/it/load_error_contract.rs,
   tests/crates/vlied-tests/tests/it/load_engine.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlied-tests/tests/it/output_streams.rs,
   tests/crates/vlied-tests/tests/it/watch_start_contract.rs,
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
@@ -1306,7 +1306,7 @@ binary can report.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-tests/tests/it/check_cli.rs]
@@ -1324,7 +1324,7 @@ for a file on disk and taking the language from its extension unless
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -1344,7 +1344,7 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
   tests/crates/vlied-tests/tests/it/staged_overlay_contract.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
-  crates/app/vlied/src/rename_cli.rs,
+  tests/crates/vlied-tests/tests/it/rename_cli_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs]
 
@@ -1422,7 +1422,7 @@ directory.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlied/src/main.rs,
+- tests: [tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie lsp` MUST start the language server accepting JSON-RPC on stdio.
@@ -1597,7 +1597,7 @@ context MUST NOT change the output or performance of the other formats.
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --fix` SHOULD apply every available fix for enabled,
@@ -1616,7 +1616,7 @@ diagnostics whose codes have no fix.
   tests/crates/vlie-ide-tests/tests/it/code_action_batch.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 `vlie check --fix` MUST NOT apply overlapping or conflicting edits in
@@ -1631,7 +1631,7 @@ output changes nothing.
 - verification: behavioural
 - tests: [tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
-  crates/app/vlied/src/main.rs,
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 The exit code and summary of `vlie check --fix` SHOULD distinguish the
@@ -1687,7 +1687,7 @@ terminated by a newline.
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
-  crates/app/vlied/src/main.rs]
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 `vlie lsp --settings-schema` MUST print the LSP server's editor settings
 schema—listing the exact `vlie.*` settings the server reads with each
@@ -1705,7 +1705,7 @@ schema without launching an editor or an LSP session.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/app/vlied/src/main.rs]
+  tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 `vlie version` and `vlie --version` MUST print exactly one line to
 stdout, `vlie <version>`, where `<version>` is the workspace's SemVer

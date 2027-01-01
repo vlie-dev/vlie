@@ -15,7 +15,7 @@ use crate::streams::report;
 use vlied_transport::listen::Listen;
 
 /// The argument that makes an engine process the daemon.
-pub(crate) const SERVE_ARG: &str = "--serve";
+pub const SERVE_ARG: &str = "--serve";
 
 /// How long the daemon may take to listen. It does so before it loads
 /// anything, so only an overloaded machine takes longer than a moment.
@@ -30,7 +30,7 @@ const START_POLL: Duration = Duration::from_millis(5);
 /// A client holds the startup lock while it runs this, and says so by its
 /// `handoff`. Without one, as when a user or a service manager runs it, this
 /// takes the lock itself.
-pub(crate) fn launch(handoff: &Handoff, listen: Option<&Listen>) -> i32 {
+pub fn launch(handoff: &Handoff, listen: Option<&Listen>) -> i32 {
     let started = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
