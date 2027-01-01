@@ -45,3 +45,4 @@ fn test_stub() -> std::ffi::OsString {
 }
 
 mod verification_jobs;
+mod verification_graph;
