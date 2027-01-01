@@ -320,7 +320,7 @@ path identify the same files.
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
-  crates/app/vlied-engine/src/waves/tests.rs]
+  tests/crates/vlied-tests/tests/it/waves_engine.rs]
 
 The memory the server holds for files that aren't open MUST stay within
 a configured limit whatever the workspace size, with persisted data read

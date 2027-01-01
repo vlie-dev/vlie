@@ -1114,7 +1114,7 @@ exit codes of file-based mode.
   tests/crates/vlied-tests/tests/it/output_streams.rs,
   crates/app/vlied-engine/src/watch/tests.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
-  crates/app/vlied-engine/src/waves/tests.rs,
+  tests/crates/vlied-tests/tests/it/waves_engine.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/exit_codes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]

@@ -66,7 +66,7 @@ requests, cancellation, and internal failures.
   crates/ide/vlie-ide-diagnostic-reports/src/cache.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
-  crates/app/vlied-engine/src/waves/tests.rs,
+  tests/crates/vlied-tests/tests/it/waves_engine.rs,
   crates/app/vlied-format/src/organize.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
@@ -119,7 +119,7 @@ such as unknown types and missing methods on that type.
 - tests: [crates/analysis/vlie-analysis/src/composition.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
   crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlied-engine/src/waves/tests.rs,
+  tests/crates/vlied-tests/tests/it/waves_engine.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 

@@ -678,7 +678,7 @@ missing `@Override`, MUST carry that edit as a fix.
   tests/crates/vlie-tests/tests/it/smoke.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
   tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
-  crates/app/vlied-engine/src/waves/tests.rs]
+  tests/crates/vlied-tests/tests/it/waves_engine.rs]
 
 `vlie check --format json` MUST list, for each diagnostic, every fix the
 diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.

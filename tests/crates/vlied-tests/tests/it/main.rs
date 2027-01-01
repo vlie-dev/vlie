@@ -307,3 +307,4 @@ fn oneshot_reports_usage_errors_as_vlie() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("usage: vlie check"), "{stderr}");
 }
+mod waves_engine;
