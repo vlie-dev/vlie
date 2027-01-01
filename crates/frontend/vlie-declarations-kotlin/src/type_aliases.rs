@@ -226,7 +226,7 @@ fn source_class_members<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<&'db
     };
     let tree = vlie_declaration_index::source_declarations(db, db.lookup_file(file)?);
     let loc = vlie_declaration_index::locate_class_path(tree, &owner.fqn(db).class_path)?;
-    Some(&vlie_declaration_index::decl_provider::navigate_class_item(tree, &loc)?.members)
+    Some(&vlie_declaration_types::item_nav::navigate_class_item(tree, &loc)?.members)
 }
 
 /// The typealias `name` that the class `owner` itself declares, as the

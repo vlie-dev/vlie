@@ -5,7 +5,6 @@
 //!
 //! Implements `workspace_type_index` and `type_decl`, which together provide the
 //! package → TypeId lookup backbone consumed by `vlie-name-resolution`'s `FileImportMap`.
-mod archive_views;
 mod facades;
 mod method_owners;
 mod nested_types;
@@ -24,8 +23,8 @@ use vlie_declaration_types::ItemLoc;
 use crate::decl_provider::TypeDecl;
 use vlie_item_tree::item_tree::Item;
 
-pub(crate) use self::archive_views::class_views;
-pub use self::archive_views::{
+pub(crate) use vlie_declaration_visibility::class_views;
+pub use vlie_declaration_visibility::{
     ArchiveSet, ClassView, ClassViewKey, CompilationView, SourceView, ViewDependence, archives_in,
     class_copy_named, class_view,
 };
@@ -49,17 +48,10 @@ pub use self::source_index::{
     is_importable_from_in, package_declares_types, package_exists, resolve_type_id,
     resolve_type_id_from, resolve_type_id_in_view, workspace_type_index,
 };
-pub(crate) use self::visibility::{compilation_distance, own_module_closure, sees_other_module};
-pub use self::visibility::{compilation_sees, visible_types};
+pub(crate) use vlie_declaration_visibility::compilation_distance;
+pub use self::visibility::visible_types;
+pub use vlie_declaration_visibility::compilation_sees;
 pub(crate) use vlie_item_tree::file_types::{FileTypes, indexed_file_types};
-
-/// A compilation, interned so per-compilation queries (class views and
-/// same-module visibility closures) share one Salsa key.
-#[salsa::interned(debug)]
-pub(super) struct CompilationKey {
-    #[returns(ref)]
-    pub(super) id: vlie_salsa::CompilationId,
-}
 
 /// Why javac can't read the class file of `tid` in the compilation of the
 /// file `from`, so a use reports `cant.access`, at the file's source level
@@ -117,7 +109,7 @@ pub fn is_internal_proprietary(db: &dyn Db, tid: TypeId<'_>, from: FileId) -> bo
 
 /// One copy of a library class: the classpath position of the archive that
 /// holds it and the class file's path there (ADR-0571).
-pub type ClassCopy = vlie_library_index::ClassLocation;
+pub use vlie_declaration_visibility::ClassCopy;
 
 /// The item tree holding `file`'s declarations in the view `key` reads
 /// (ADR-0417, ADR-0679): the file's own tree in the declared view, and a

@@ -18,3 +18,5 @@ mod kotlin_contracts;
 mod item_tree_api;
 mod kotlin_expanded_type;
 mod kotlin_type_aliases;
+
+mod declaration_visibility;

@@ -9,7 +9,7 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
 use super::indexed_file_types;
-use super::visibility::compilation_id_distance;
+use vlie_declaration_visibility::compilation_id_distance;
 use super::{
     ClassCopy, ClassViewKey, class_copy_in, classpath_type_id, is_friend_archive, type_decl,
     type_decl_in,

@@ -66,7 +66,7 @@ pub fn parameterized_supertypes<'db>(
         }
         _ => return Arc::from([]),
     };
-    let view = view.for_walk(db, dependence);
+    let view = vlie_declaration_index::class_view_for_walk(db, view, dependence);
     closure_in_view(db, ty, view)
 }
 

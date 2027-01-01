@@ -13,7 +13,7 @@ use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 
 use super::facades::source_facade_classes;
 use super::indexed_file_types;
-use super::visibility::{compilation_id_distance, filter_module_visible};
+use vlie_declaration_visibility::{compilation_id_distance, filter_module_visible};
 use super::{
     ClassViewKey, class_copy_from, class_copy_in, is_friend_archive, source_facade, type_decl_in,
     visible_types,

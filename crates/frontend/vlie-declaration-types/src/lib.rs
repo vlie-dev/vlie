@@ -5,6 +5,7 @@
 
 pub mod bytecode_mapping;
 pub mod contracts;
+pub mod item_nav;
 pub mod kotlin_types;
 pub mod mapped_types;
 pub mod types;

@@ -437,9 +437,9 @@ fn shared_walk_keeps_nested_bytecode_supertypes_across_releases() {
     assert!(direct_supertypes(db, view(":d"), base).is_empty());
 
     let dependence = view_matters(db, base);
-    let shared = view(":b").for_walk(db, dependence);
-    assert_eq!(shared, view(":a").for_walk(db, dependence));
-    assert_ne!(shared, view(":c").for_walk(db, dependence));
+    let shared = vlie_declaration_index::class_view_for_walk(db, view(":b"), dependence);
+    assert_eq!(shared, vlie_declaration_index::class_view_for_walk(db, view(":a"), dependence));
+    assert_ne!(shared, vlie_declaration_index::class_view_for_walk(db, view(":c"), dependence));
     assert!(shared.compilation(db).is_none());
     // The Java 21 platform wins, Java 17 is hidden and the two
     // unrelated archives retain pool order on either side of slot 2.
@@ -563,7 +563,7 @@ fn compilations_reading_the_same_copies_share_one_walk() {
             matches!(dependence, vlie_declaration_index::ViewDependence::Copies(_)),
             "Base's copies name different superclasses: {dependence:?}"
         );
-        let key = |file| ClassViewKey::of_file(db, file).for_walk(db, dependence);
+        let key = |file| vlie_declaration_index::class_view_for_walk(db, ClassViewKey::of_file(db, file), dependence);
         assert_eq!(
             key(two),
             key(three),
@@ -600,7 +600,7 @@ fn compilations_reading_the_same_copies_share_one_walk() {
     );
     let base = vlie_declaration_index::classpath_type_id(db, "lib", "Base").unwrap();
     let dependence = view_matters(db, base);
-    let key = |file| ClassViewKey::of_file(db, file).for_walk(db, dependence);
+    let key = |file| vlie_declaration_index::class_view_for_walk(db, ClassViewKey::of_file(db, file), dependence);
     assert_ne!(
         key(two),
         key(three),

@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 vlie-declaration-types = { path = "../vlie-declaration-types" }
+vlie-declaration-visibility = { path = "../vlie-declaration-visibility" }
 vlie-item-tree = { path = "../vlie-item-tree" }
 vlie-core = { path = "../../base/vlie-core", features = ["serde"] }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }

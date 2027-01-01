@@ -14,7 +14,7 @@ use vlie_item_tree::item_tree::{ClassItem, FunctionItem, Item, ItemTree, MemberI
 use super::ItemLoc;
 
 /// [`navigate_class_item`], as the shared item the tree holds.
-pub(super) fn navigate_class_item_arc<'a>(
+pub fn navigate_class_item_arc<'a>(
     tree: &'a ItemTree,
     loc: &ItemLoc,
 ) -> Option<&'a Arc<ClassItem>> {

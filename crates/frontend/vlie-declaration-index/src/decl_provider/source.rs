@@ -15,7 +15,7 @@ use vlie_item_tree::item_tree::{
     TypeRef, Visibility,
 };
 
-use super::item_nav::{compute_fqn, navigate_class_item, navigate_class_item_arc};
+use vlie_declaration_types::item_nav::{compute_fqn, navigate_class_item, navigate_class_item_arc};
 use super::kotlin_api::{
     self, KotlinApiAvailability, source_api_availability, source_property_api_availability,
 };

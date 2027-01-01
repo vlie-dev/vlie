@@ -1,0 +1,27 @@
+[package]
+name = "vlie-declaration-visibility"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Compilation scope, source paths, archive views, and Java module descriptor visibility"
+
+[lints]
+workspace = true
+
+[dependencies]
+vlie-item-tree = { path = "../vlie-item-tree" }
+vlie-core = { path = "../../base/vlie-core" }
+vlie-salsa = { path = "../../base/vlie-salsa" }
+vlie-binary-archives = { path = "../vlie-binary-archives" }
+vlie-library-index = { path = "../vlie-library-index" }
+smol_str = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = "1"
+salsa = "0.28"
+
+[dev-dependencies]
+vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
+vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

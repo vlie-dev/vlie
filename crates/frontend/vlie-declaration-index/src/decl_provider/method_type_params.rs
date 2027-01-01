@@ -16,7 +16,7 @@ use vlie_item_tree::item_tree::{Annotation, FileHeader, Item, ItemTree, Modifier
 
 use super::bytecode::BytecodeTypeDecl;
 use vlie_declaration_types::bytecode_mapping::stub_type_ref_to_def_type_ref;
-use super::item_nav::class_member;
+use vlie_declaration_types::item_nav::class_member;
 use super::source::SourceTypeDecl;
 use super::source_supertypes::push_bound_ids;
 use super::{

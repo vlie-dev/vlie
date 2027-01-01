@@ -9,7 +9,6 @@
 mod bytecode;
 mod bytecode_members;
 mod bytecode_supertypes;
-mod item_nav;
 pub mod kotlin_api;
 mod kotlin_builtins;
 mod kotlin_builtins_members;
@@ -27,7 +26,7 @@ mod error;
 
 
 pub(crate) use vlie_declaration_types::bytecode_mapping::{binary_class_segments, split_stub_fqn};
-pub use item_nav::{
+pub use vlie_declaration_types::item_nav::{
     ClassWalk, ClassWalkEvent, class_member, compute_fqn, function_item, navigate_class_item,
     walk_class,
 };

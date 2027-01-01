@@ -13,7 +13,7 @@
 use smol_str::SmolStr;
 use vlie_salsa::{CompilationId, Db, FileCompilations, FileId};
 
-use crate::decl_queries::{own_module_closure, sees_other_module};
+use crate::compilation_scope::{compilation_distance, compilation_of_file, own_module_closure, sees_other_module};
 
 /// The distance of a file on the first entry of the reader's own source path.
 /// Each later entry adds one, so the entries rank in the order given, after
@@ -120,10 +120,10 @@ pub fn reads_from_source(db: &dyn Db, from: FileId, declaring: FileId) -> bool {
     if vlie_item_tree::same_compilation(db, from, declaring) {
         return true;
     }
-    let Some(reader) = crate::canonical::compilation_of_file(db, from) else {
+    let Some(reader) = compilation_of_file(db, from) else {
         return false;
     };
-    crate::decl_queries::compilation_distance(db, &reader, declaring)
+    compilation_distance(db, &reader, declaring)
         .is_some_and(|distance| (OWN_ENTRY..THROUGH_OUTPUT).contains(&distance))
 }
 

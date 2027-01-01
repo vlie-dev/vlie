@@ -5,36 +5,25 @@
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_salsa::{CompilationId, Db, DeclOrigin, FileId, FqName, ModulePlacement, TypeId};
+use vlie_declaration_visibility::compilation_of_file;
+#[cfg(test)]
+use vlie_salsa::CompilationId;
+use vlie_salsa::{Db, DeclOrigin, FileId, FqName, ModulePlacement, TypeId};
 
 use crate::decl_queries::{TypeIndex, binary_name};
-use crate::{ClassViewKey, actuals, class_copy_named, workspace_type_index};
+use crate::{ClassViewKey, ViewDependence, actuals, class_copy_named, workspace_type_index};
 
-/// The compilation `file`'s reads go through: its own, else its module's
-/// `main`. A workspace that records no compilations compiles each module's
-/// files together, as `main`. A file a recorded workspace leaves out of every
-/// compilation reads as its module's `main` when the module has one and else
-/// as the pool, because a compilation the table doesn't hold sees nothing of
-/// its module. A source path file reads as a compilation whose source path
-/// holds it.
-pub(crate) fn compilation_of_file(db: &dyn Db, file: FileId) -> Option<CompilationId> {
-    let compilations = db.file_compilations();
-    if let Some(own) = compilations.and_then(|files| files.compilation_of(db, file)) {
-        return Some(own);
+/// Keep only the archive choices a hierarchy walk observes, unless reader-dependent
+/// source declarations need the compilation view to resolve their supertypes.
+pub fn class_view_for_walk<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    dependence: ViewDependence<'db>,
+) -> ClassViewKey<'db> {
+    if view.compilation(db).is_some() && has_reader_dependent_sources(db) {
+        return view;
     }
-    let main = CompilationId {
-        module: db.module_assignments()?.module_of(db, file)?,
-        name: SmolStr::new_static("main"),
-    };
-    if let Some(reading) = compilations
-        .and_then(|files| crate::source_path::reading_compilation(db, files, &main, file))
-    {
-        return Some(reading);
-    }
-    match compilations {
-        Some(files) if !files.compilations(db).contains_key(&main) => None,
-        _ => Some(main),
-    }
+    view.projected_for_walk(db, dependence)
 }
 
 /// Files declaring a class, top-level or nested, whose binary name a JDK

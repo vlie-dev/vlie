@@ -97,14 +97,14 @@ pub fn class_copy_named(
 /// Every compilation's [`ClassView`], memoized per revision of the two inputs
 /// it reads.
 #[derive(Default, PartialEq, Eq, salsa::SalsaValue)]
-pub(crate) struct ClassViews {
+pub struct ClassViews {
     by_compilation: FxHashMap<vlie_salsa::CompilationId, Arc<ClassView>>,
     kotlin_by_compilation: FxHashMap<vlie_salsa::CompilationId, Arc<ClassView>>,
 }
 
 impl ClassViews {
     /// Every compilation's class view in this workspace.
-    pub(crate) fn views(&self) -> impl Iterator<Item = &Arc<ClassView>> {
+    pub fn views(&self) -> impl Iterator<Item = &Arc<ClassView>> {
         self.by_compilation
             .values()
             .chain(self.kotlin_by_compilation.values())
@@ -113,7 +113,7 @@ impl ClassViews {
 
 /// Every compilation's class view (ADR-0571).
 #[salsa::tracked(returns(clone))]
-pub(crate) fn class_views(
+pub fn class_views(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
     classpath: vlie_salsa::ClasspathInput,
@@ -410,7 +410,7 @@ impl<'db> ClassViewKey<'db> {
     /// view of Kotlin source when `from` is a Java file.
     pub fn of_file(db: &'db dyn Db, from: FileId) -> Self {
         let compilation =
-            crate::canonical::compilation_of_file(db, from).map(|id| CompilationKey::new(db, id));
+            crate::compilation_of_file(db, from).map(|id| CompilationKey::new(db, id));
         let language = db.lookup_file(from).map(|file| file.language(db));
         let source = match language {
             Some(vlie_salsa::Language::Java) => SourceView::Jvm,
@@ -482,7 +482,7 @@ impl<'db> ClassViewKey<'db> {
     }
 
     /// Whether this declaration view reads only supplied Kotlin member classes.
-    pub(super) fn is_kotlin_reader(self) -> bool {
+    pub fn is_kotlin_reader(self) -> bool {
         self.kotlin
     }
 
@@ -495,13 +495,9 @@ impl<'db> ClassViewKey<'db> {
     }
 
     /// Keep only the library choices the walk observes, preserving the
-    /// caller's Kotlin source view.
-    pub fn for_walk(self, db: &'db dyn Db, dependence: ViewDependence<'db>) -> Self {
-        // A projected archive key has no compilation for resolving source
-        // supertypes through a platform that shadows their declarations.
-        if self.compilation(db).is_some() && crate::has_reader_dependent_sources(db) {
-            return self;
-        }
+    /// caller's Kotlin source view. The caller must retain the compilation
+    /// view when source declarations depend on it.
+    pub fn projected_for_walk(self, db: &'db dyn Db, dependence: ViewDependence<'db>) -> Self {
         match (dependence, self.library) {
             (ViewDependence::None, _) => self.pooled(),
             (ViewDependence::Copies(scope), LibraryView::Compilation(key)) => Self {
@@ -527,8 +523,7 @@ impl<'db> ClassViewKey<'db> {
     }
 
     /// This key with each source file as its language declares it, and the
-    /// same library copies: the view a member [`crate::declared_member`] maps is
-    /// read in.
+    /// same library copies as the view in which a declared member is read.
     pub fn declared(self) -> Self {
         Self {
             source: SourceView::Declared,
@@ -663,92 +658,7 @@ fn selection_class_view<'db>(db: &'db dyn Db, selection: ArchiveSelection<'db>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{resolve_type_id, resolve_type_id_in_view};
     use vlie_salsa::TestDb;
-
-    /// A projected view reads only selected copies within its scope, even
-    /// when a caller supplies positions out of order or outside the pool.
-    #[test]
-    fn projected_view_handles_invalid_archive_positions() {
-        use std::collections::BTreeMap;
-        use vlie_salsa::{Compilation, CompilationId, FileCompilations, JarEntry};
-
-        let mut fixture = TestDb::new();
-        let id = CompilationId {
-            module: "m".into(),
-            name: "main".into(),
-        };
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures/java-fixtures.jar");
-        let jars = [
-            JarEntry::new(path, [0; 16]),
-            JarEntry::new("other.jar".into(), [0; 16]),
-        ];
-        let pool = vlie_salsa::ClasspathInput::new(fixture.db(), Arc::from(jars));
-        fixture.db_mut().set_classpath(pool);
-        let compilations = FileCompilations::new(
-            fixture.db(),
-            BTreeMap::new(),
-            BTreeMap::from([(
-                id.clone(),
-                Compilation {
-                    archives: Some(Arc::from([])),
-                    ..Compilation::default()
-                },
-            )]),
-        );
-        fixture.db_mut().set_file_compilations(compilations);
-        let db = fixture.db();
-        let scope = ArchiveSet::new(db, &[1, u32::MAX, 0, 1][..]);
-        let view = ClassViewKey::of_compilation(db, id).for_walk(db, ViewDependence::Copies(scope));
-        assert!(archives_in(db, view).is_empty());
-        assert!(resolve_type_id(db, "com.example", "Box").is_some());
-        assert!(resolve_type_id_in_view(db, view, "com.example", "Box").is_none());
-    }
-
-    /// The schema's two property slots per column share the same type parameter
-    /// and retain the body-relative declaration identity.
-    #[test]
-    fn dataframe_schema_decl_preserves_column_slots_and_identity() {
-        use crate::type_decl;
-        use vlie_salsa::{DeclOrigin, FqName, TypeId};
-
-        let mut fixture = TestDb::new();
-        let (_, file) = fixture.add_kotlin("val rows = columns() ");
-        let origin = DeclOrigin::Schema {
-            location: vlie_salsa::SchemaLocation {
-                file,
-                top_level: Some(0),
-                nesting: Box::default(),
-                owner: vlie_salsa::BodyOwner::Member(0),
-                inner: Box::default(),
-                call: 0,
-            },
-            columns: Arc::from(["price".into(), "count".into()]),
-        };
-        let fqn = FqName::from_segments("", &["<schema>"]);
-        let tid = TypeId::new(fixture.db(), origin.clone(), fqn);
-        let decl = type_decl(fixture.db(), tid);
-        assert_eq!(decl.origin(), origin);
-        assert_eq!(decl.kind(fixture.db()), vlie_declaration_types::DeclKind::Interface);
-        assert_eq!(decl.type_params(fixture.db()).len(), 2);
-        let members = decl.members(fixture.db());
-        assert_eq!(members.len(), 4);
-        for (index, name) in ["price", "price", "count", "count"].into_iter().enumerate() {
-            assert_eq!(members[index].member_index, index as u32);
-            assert_eq!(members[index].name.as_str(), name);
-        }
-        let scalar = decl.member_type_ref(fixture.db(), 0).unwrap();
-        assert!(
-            matches!(scalar, vlie_item_tree::TypeRef::TypeVariable { ref name, .. } if name.as_str() == "T0")
-        );
-        assert!(matches!(
-            decl.member_type_ref(fixture.db(), 1),
-            Some(vlie_item_tree::TypeRef::Named { name, type_args, .. })
-                if name.as_str() == "DataColumn" && type_args.as_ref() == [scalar]
-        ));
-        assert!(decl.member(fixture.db(), 4).is_none());
-    }
 
     #[test]
     fn class_views_select_the_multi_release_entry_per_compilation() {
