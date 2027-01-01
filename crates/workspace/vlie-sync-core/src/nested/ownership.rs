@@ -338,7 +338,3 @@ impl<'a> NestedCompilation<'a> {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "ownership_tests.rs"]
-mod tests;

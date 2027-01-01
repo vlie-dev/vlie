@@ -18,8 +18,6 @@ pub mod first;
 pub mod flight;
 pub mod inspection;
 pub mod jdk;
-#[cfg(all(test, unix))]
-mod jdk_tests;
 pub mod model_file;
 pub mod nested;
 pub mod network;

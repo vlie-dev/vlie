@@ -3,13 +3,13 @@
 
 use std::path::Path;
 
-use crate::config::{
+use vlie_sync_core::config::{
     ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, DependencyConfig,
     DependencyRef, ModuleConfig, ModuleDepConfig, ProjectConfig, SourceFilter, SourceRootConfig,
 };
 
-use super::super::merge::merge_build;
-use super::super::paths::confine_to_root;
+use vlie_sync_core::nested::merge_build;
+use vlie_sync_core::nested::confine_to_root;
 
 /// The Kotlin compiler settings of `version`, with nothing else set.
 fn kotlin(version: &str) -> CompilerConfig {
@@ -333,7 +333,7 @@ fn a_friend_of_an_emptied_compilation_of_its_module_is_redirected() {
         compilation: "main".into(),
     };
     assert_eq!(test.friend_module_compilations, [owner]);
-    crate::refinement::validate(&outer).unwrap();
+    vlie_sync_core::refinement::validate(&outer).unwrap();
 }
 
 #[test]
@@ -504,7 +504,7 @@ fn a_nested_source_set_that_another_refines_is_kept() {
     assert_eq!(app.compilations[0].source_roots, ["common/src"]);
     assert_eq!(app.compilations[2].kmp_depends_on, ["commonMain", "shared"]);
     assert_eq!(app.source_roots.len(), 1);
-    crate::refinement::validate(&outer).unwrap();
+    vlie_sync_core::refinement::validate(&outer).unwrap();
 }
 
 /// REQ-9906: a directory with a Java and a Kotlin root goes to the outer
@@ -579,7 +579,7 @@ fn a_friend_of_an_emptied_compilation_in_another_module_is_redirected() {
         user.compilations[0].friend_module_compilations,
         [friend(":core")]
     );
-    crate::refinement::validate(&outer).unwrap();
+    vlie_sync_core::refinement::validate(&outer).unwrap();
 }
 
 /// REQ-9759: a derived test compilation whose main the outer build compiles
@@ -752,7 +752,7 @@ fn a_reference_that_no_build_supplies_is_dropped() {
     assert_eq!(main.classpath, [output(":plugin", "main")]);
     assert!(main.classpath_incomplete);
     assert_eq!(main.friend_module_compilations, [friend("main")]);
-    crate::refinement::validate(&outer).unwrap();
+    vlie_sync_core::refinement::validate(&outer).unwrap();
 }
 
 /// A sibling with resources alone lists no compilation, though its output is
@@ -777,6 +777,6 @@ fn a_classpath_keeps_the_output_of_a_module_without_sources() {
         let main = &model.modules[0].compilations[0];
         assert_eq!(main.classpath.is_empty(), !complete);
         assert_eq!(main.classpath_incomplete, !complete);
-        crate::refinement::validate(&model).unwrap();
+        vlie_sync_core::refinement::validate(&model).unwrap();
     }
 }

@@ -35,6 +35,7 @@ vlie-project-model = { path = "../../../crates/workspace/vlie-project-model" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-sync-bazel = { path = "../../../crates/workspace/vlie-sync-bazel" }
 vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
+vlie-sync-inputs = { path = "../../../crates/workspace/vlie-sync-inputs" }
 vlie-sync-gradle = { path = "../../../crates/workspace/vlie-sync-gradle" }
 vlie-sync-maven = { path = "../../../crates/workspace/vlie-sync-maven" }
 vlie-test-support = { path = "../vlie-test-support" }

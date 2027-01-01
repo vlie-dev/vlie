@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::download::{DownloadFailure, DownloadFailureKind};
-use super::*;
+use vlie_sync_core::download::{DownloadFailure, DownloadFailureKind};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use vlie_sync_core::options::*;
 
 #[test]
 fn sync_options_builder() {
@@ -86,7 +89,7 @@ fn configured_sync_options_merge_lists_and_properties_without_changing_trust_roo
     options.settings.gradle.init_scripts = vec!["override.gradle".into()];
     let configured = options.configured(&nested).unwrap();
     assert_eq!(configured.project_dir, dir.path());
-    assert!(super::super::ensure_workspace_trusted(&nested, &configured, "Gradle").is_ok());
+    assert!(vlie_sync_core::ensure_workspace_trusted(&nested, &configured, "Gradle").is_ok());
     assert!(configured.offline);
     assert_eq!(configured.settings.offline, Some(true));
     assert_eq!(configured.settings.maven.daemon, Some(false));

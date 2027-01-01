@@ -632,6 +632,3 @@ impl SyncOptions {
         self
     }
 }
-
-#[cfg(test)]
-mod tests;

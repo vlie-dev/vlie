@@ -58,3 +58,7 @@ fn a_directory_with_only_an_ant_build_gets_no_model() {
     assert!(!root.join(".vlie/project.json").exists());
 }
 mod model_api;
+mod sync_core_api;
+mod gradle_public;
+mod maven_public;
+mod bazel_public;

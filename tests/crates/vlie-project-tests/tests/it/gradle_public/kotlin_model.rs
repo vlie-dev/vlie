@@ -3,7 +3,9 @@
 
 //! Gradle kotlin model tests.
 
-use super::*;
+use super::sync_gradle;
+use vlie_sync_core::SyncOptions;
+use std::path::Path;
 use vlie_fixtures::testing::lacks;
 use vlie_sync_core::config::ClasspathItem;
 

@@ -6,7 +6,8 @@
 
 use vlie_fixtures::testing::lacks;
 
-use super::*;
+use super::sync_gradle;
+use vlie_sync_core::SyncOptions;
 
 fn effective_kotlin_args<'a>(
     module: &'a vlie_sync_core::ModuleConfig,

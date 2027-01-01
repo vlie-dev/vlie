@@ -225,15 +225,6 @@ mod jvm_discovery_tests;
 mod jvm_retry_tests;
 
 #[cfg(test)]
-mod kmp_export_tests;
-
-#[cfg(test)]
-mod kotlin_model_tests;
-
-#[cfg(test)]
-mod kotlin_settings_tests;
-
-#[cfg(test)]
 mod model_tests;
 
 #[cfg(test)]

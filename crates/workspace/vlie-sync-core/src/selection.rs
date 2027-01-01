@@ -90,20 +90,3 @@ pub fn detect_build_system(root: &Path) -> BuildSystem {
         BuildSystem::Unknown
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn directory_named_pom_or_build_gradle_is_not_selected_as_build_system() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("pom.xml")).unwrap();
-        std::fs::create_dir(dir.path().join("build.gradle")).unwrap();
-        assert_eq!(detect_build_system(dir.path()), BuildSystem::Unknown);
-        assert_eq!(
-            selected_build_system(dir.path(), None, None),
-            BuildSystem::Unknown
-        );
-    }
-}

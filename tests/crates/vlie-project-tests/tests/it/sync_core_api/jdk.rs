@@ -6,8 +6,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::jdk::JdkNotFound;
-use super::options::{BuildTool, SyncError, SyncOptions};
+use vlie_sync_core::jdk::JdkNotFound;
+use vlie_sync_core::options::{BuildTool, SyncError, SyncOptions};
 use std::os::unix::fs::symlink;
 
 fn find_in(
@@ -16,7 +16,7 @@ fn find_in(
     path: Option<&std::ffi::OsStr>,
 ) -> Result<PathBuf, JdkNotFound> {
     let options = SyncOptions::new(root.to_path_buf());
-    super::jdk::find_in(root, java_home, path, BuildTool::Maven, &options).expect("discovery")
+    vlie_sync_core::jdk::find_in(root, java_home, path, BuildTool::Maven, &options).expect("discovery")
 }
 
 fn script(path: &Path, text: &str) {
@@ -229,7 +229,7 @@ fn a_hanging_java_ends_with_the_timeout_or_the_cancellation() {
     script(&bin.join("java"), "#!/bin/sh\nexec sleep 600\n");
     let path = joined(&[&bin, Path::new("/usr/bin"), Path::new("/bin")]);
     let discover = |options: &SyncOptions| {
-        super::jdk::find_in(&root, None, Some(&path), BuildTool::Maven, options)
+        vlie_sync_core::jdk::find_in(&root, None, Some(&path), BuildTool::Maven, options)
     };
 
     let mut options = SyncOptions::new(root.clone());
@@ -262,7 +262,7 @@ fn the_selected_jdk_follows_java_home_then_the_path() {
     jdk(&other);
     let path = OsString::from(other.join("bin"));
     let selected = |java_home: Option<&OsString>, path: Option<&OsString>| {
-        super::jdk::selected_jdk_in(
+        vlie_sync_core::jdk::selected_jdk_in(
             dir.path(),
             java_home.map(OsString::as_os_str),
             path.map(OsString::as_os_str),
