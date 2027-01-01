@@ -5086,6 +5086,7 @@ dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
  "vlie-core",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -5098,6 +5099,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
  "smol_str",
+ "vlie-lexing",
  "vlie-parser-kotlin",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -5121,7 +5123,6 @@ dependencies = [
  "vlie-bench-servers",
  "vlie-cfg-queries",
  "vlie-core",
- "vlie-corpus",
  "vlie-diagnostics",
  "vlie-fixtures",
  "vlie-formatter",
@@ -5132,6 +5133,7 @@ dependencies = [
  "vlie-lsp",
  "vlie-name-resolution",
  "vlie-parse-queries",
+ "vlie-project-corpus",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-service",
@@ -5495,13 +5497,12 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-item-tree",
  "vlie-parse-queries",
+ "vlie-project-corpus",
  "vlie-runtime",
  "vlie-salsa",
- "vlie-sync-dispatch",
  "vlie-syntax-kind",
  "vlie-test-support",
  "walkdir",
- "xxhash-rust",
 ]
 
 [[package]]
@@ -5548,6 +5549,7 @@ dependencies = [
  "vlie-class-file",
  "vlie-core",
  "vlie-declaration-types",
+ "vlie-declaration-visibility",
  "vlie-fixtures",
  "vlie-item-tree",
  "vlie-library-index",
@@ -5558,6 +5560,7 @@ dependencies = [
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-type-model",
+ "vlie-workspace-type-index",
  "zip",
 ]
 
@@ -5576,6 +5579,7 @@ dependencies = [
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
+ "vlie-declaration-visibility",
  "vlie-declarations-kotlin",
  "vlie-extension-declarations",
  "vlie-fixtures",
@@ -5588,6 +5592,7 @@ dependencies = [
  "vlie-syntax-kind",
  "vlie-test-support",
  "vlie-type-model",
+ "vlie-workspace-type-index",
  "zip",
 ]
 
@@ -5595,6 +5600,7 @@ dependencies = [
 name = "vlie-declaration-types"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "salsa",
  "smallvec",
  "smol_str",
  "vlie-binary-declarations",
@@ -5603,6 +5609,22 @@ dependencies = [
  "vlie-item-tree",
  "vlie-salsa",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-declaration-visibility"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smallvec",
+ "smol_str",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-salsa",
+ "vlie-test-support",
 ]
 
 [[package]]
@@ -5667,6 +5689,7 @@ dependencies = [
  "unicode-ident",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -5808,6 +5831,7 @@ dependencies = [
  "text-size",
  "thiserror",
  "vlie-core",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-parser-kotlin",
  "vlie-runtime",
@@ -6034,7 +6058,7 @@ dependencies = [
  "vlie-ide-edit",
  "vlie-ide-parameter-edits",
  "vlie-ide-rename",
- "vlie-ide-view",
+ "vlie-ide-signature",
  "vlie-inference-bodies",
  "vlie-item-tree",
  "vlie-library-index",
@@ -6071,6 +6095,7 @@ dependencies = [
  "vlie-hir-queries",
  "vlie-ide-core",
  "vlie-ide-edit",
+ "vlie-ide-signature",
  "vlie-ide-symbol-search",
  "vlie-ide-view",
  "vlie-inference-bodies",
@@ -6224,6 +6249,7 @@ dependencies = [
  "vlie-ide-core",
  "vlie-ide-edit",
  "vlie-ide-rename",
+ "vlie-ide-signature",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -6309,6 +6335,31 @@ dependencies = [
  "vlie-source-index",
  "vlie-syntax-kind",
  "vlie-test-support",
+ "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-ide-signature"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "rustc-hash 2.1.4",
+ "smol_str",
+ "vlie-binary-declarations",
+ "vlie-core",
+ "vlie-declaration-index",
+ "vlie-declaration-types",
+ "vlie-declarations-kotlin",
+ "vlie-hir-queries",
+ "vlie-ide-core",
+ "vlie-ide-symbol-search",
+ "vlie-ide-view",
+ "vlie-inference-bodies",
+ "vlie-item-tree",
+ "vlie-name-resolution",
+ "vlie-parse-queries",
+ "vlie-salsa",
+ "vlie-syntax-kind",
  "vlie-type-model",
 ]
 
@@ -7248,6 +7299,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-lexing"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "proptest",
+ "rowan",
+ "unicode-general-category",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-runtime",
+ "vlie-syntax-kind",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-library-index"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -7728,6 +7793,7 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-documentation-comment",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-parser-kotlin",
  "vlie-runtime",
@@ -7747,6 +7813,7 @@ dependencies = [
  "smol_str",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -7759,6 +7826,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -7782,6 +7850,7 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-documentation-comment",
+ "vlie-lexing",
  "vlie-parse-queries",
  "vlie-parser-java",
  "vlie-parser-kotlin",
@@ -7792,6 +7861,25 @@ dependencies = [
  "vlie-syntax-check-kotlin",
  "vlie-syntax-kind",
  "vlie-test-support",
+]
+
+[[package]]
+name = "vlie-project-corpus"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "anyhow",
+ "clap",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vlie-diagnostics",
+ "vlie-fixtures",
+ "vlie-runtime",
+ "vlie-sync-dispatch",
+ "vlie-test-support",
+ "walkdir",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -7834,6 +7922,7 @@ dependencies = [
  "vlie-sync-core",
  "vlie-sync-dispatch",
  "vlie-sync-gradle",
+ "vlie-sync-inputs",
  "vlie-sync-maven",
  "vlie-test-support",
  "which",
@@ -8072,6 +8161,7 @@ dependencies = [
  "vlie-ide-parameter-edits",
  "vlie-ide-quick-fixes",
  "vlie-ide-rename",
+ "vlie-ide-signature",
  "vlie-ide-symbol-search",
  "vlie-ide-text-search",
  "vlie-ide-view",
@@ -8128,6 +8218,7 @@ dependencies = [
  "vlie-ide-parameter-edits",
  "vlie-ide-quick-fixes",
  "vlie-ide-rename",
+ "vlie-ide-signature",
  "vlie-ide-view",
  "vlie-inference-bodies",
  "vlie-item-tree",
@@ -8381,13 +8472,12 @@ dependencies = [
 name = "vlie-syntax"
 version = "0.0.5-pre-alpha"
 dependencies = [
- "proptest",
  "rowan",
  "rustc-hash 2.1.4",
  "smol_str",
- "unicode-general-category",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax-kind",
  "vlie-test-support",
@@ -8404,6 +8494,7 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-documentation-comment",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -8420,6 +8511,7 @@ dependencies = [
  "vlie-ast-kotlin",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -8952,6 +9044,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-workspace-type-index"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smallvec",
+ "smol_str",
+ "vlie-core",
+ "vlie-declaration-types",
+ "vlie-declaration-visibility",
+ "vlie-item-tree",
+ "vlie-salsa",
+]
+
+[[package]]
 name = "vlie-workspace-writes"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -9147,7 +9254,6 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
- "tracing-subscriber",
  "vlie",
  "vlie-analysis",
  "vlie-config",
@@ -9178,7 +9284,10 @@ dependencies = [
  "vlie-workspace-git",
  "vlie-workspace-writes",
  "vlied-engine",
+ "vlied-format",
+ "vlied-logging",
  "vlied-output",
+ "vlied-transport",
  "windows-sys 0.61.2",
  "xxhash-rust",
  "zip",
@@ -9197,7 +9306,6 @@ dependencies = [
  "salsa",
  "serde",
  "serde_json",
- "similar",
  "tempfile",
  "thiserror",
  "tokio",
@@ -9231,11 +9339,60 @@ dependencies = [
  "vlie-workspace-extensions",
  "vlie-workspace-git",
  "vlie-workspace-writes",
+ "vlied-format",
  "vlied-output",
  "vlied-tests",
  "windows-sys 0.61.2",
  "xxhash-rust",
  "zip",
+]
+
+[[package]]
+name = "vlied-format"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "globset",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "similar",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "vlie-analysis",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-formatter",
+ "vlie-parse-queries",
+ "vlie-runtime",
+ "vlie-salsa",
+ "vlie-service",
+ "vlie-sync-dispatch",
+ "vlie-test-support",
+ "vlie-vfs",
+ "vlie-workspace",
+ "vlie-workspace-git",
+]
+
+[[package]]
+name = "vlied-logging"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustc-hash 2.1.4",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "vlie",
+ "vlie-analysis",
+ "vlie-lsp-protocol",
+ "vlie-runtime",
+ "vlie-sync-dispatch",
+ "vlie-test-support",
+ "vlied-output",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9329,10 +9486,32 @@ dependencies = [
  "vlie-workspace-writes",
  "vlied",
  "vlied-engine",
+ "vlied-format",
+ "vlied-logging",
  "vlied-output",
+ "vlied-transport",
  "windows-sys 0.61.2",
  "xxhash-rust",
  "zip",
+]
+
+[[package]]
+name = "vlied-transport"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "clap",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "vlie",
+ "vlie-core",
+ "vlie-ide-view",
+ "vlie-ipc",
+ "vlie-lsp-protocol",
+ "vlie-sync-dispatch",
+ "vlie-test-support",
+ "vlied-output",
 ]
 
 [[package]]

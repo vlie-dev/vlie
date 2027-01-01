@@ -3087,6 +3087,7 @@ dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
  "vlie-core",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -3098,6 +3099,7 @@ version = "0.0.5-pre-alpha"
 dependencies = [
  "rowan",
  "smol_str",
+ "vlie-lexing",
  "vlie-parser-kotlin",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -3252,18 +3254,21 @@ dependencies = [
  "vlie-binary-declarations",
  "vlie-core",
  "vlie-declaration-types",
+ "vlie-declaration-visibility",
  "vlie-item-tree",
  "vlie-library-index",
  "vlie-metadata-kotlin",
  "vlie-parse-queries",
  "vlie-salsa",
  "vlie-type-model",
+ "vlie-workspace-type-index",
 ]
 
 [[package]]
 name = "vlie-declaration-types"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "salsa",
  "smallvec",
  "smol_str",
  "vlie-binary-declarations",
@@ -3272,6 +3277,21 @@ dependencies = [
  "vlie-item-tree",
  "vlie-salsa",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-declaration-visibility"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smallvec",
+ "smol_str",
+ "vlie-binary-archives",
+ "vlie-core",
+ "vlie-item-tree",
+ "vlie-library-index",
+ "vlie-salsa",
 ]
 
 [[package]]
@@ -3321,6 +3341,7 @@ dependencies = [
  "unicode-ident",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -4188,6 +4209,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-lexing"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rowan",
+ "unicode-general-category",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-runtime",
+ "vlie-syntax-kind",
+]
+
+[[package]]
 name = "vlie-library-index"
 version = "0.0.5-pre-alpha"
 dependencies = [
@@ -4284,6 +4317,7 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-documentation-comment",
+ "vlie-lexing",
  "vlie-parser-java",
  "vlie-parser-kotlin",
  "vlie-runtime",
@@ -4302,6 +4336,7 @@ dependencies = [
  "smol_str",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -4312,6 +4347,7 @@ name = "vlie-parser-kotlin"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -4446,6 +4482,7 @@ dependencies = [
  "vlie-project-model",
  "vlie-runtime",
  "vlie-sync-core",
+ "vlie-sync-inputs",
  "which",
  "zip",
 ]
@@ -4473,6 +4510,7 @@ dependencies = [
  "vlie-diagnostics",
  "vlie-project-model",
  "vlie-runtime",
+ "vlie-sync-inputs",
  "walkdir",
  "which",
  "xxhash-rust",
@@ -4486,6 +4524,7 @@ dependencies = [
  "vlie-sync-bazel",
  "vlie-sync-core",
  "vlie-sync-gradle",
+ "vlie-sync-inputs",
  "vlie-sync-maven",
 ]
 
@@ -4502,7 +4541,22 @@ dependencies = [
  "vlie-project-model",
  "vlie-runtime",
  "vlie-sync-core",
+ "vlie-sync-inputs",
  "which",
+]
+
+[[package]]
+name = "vlie-sync-inputs"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "regex-lite",
+ "roxmltree",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "vlie-project-model",
+ "vlie-runtime",
+ "walkdir",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -4520,6 +4574,7 @@ dependencies = [
  "vlie-project-model",
  "vlie-runtime",
  "vlie-sync-core",
+ "vlie-sync-inputs",
  "walkdir",
  "which",
  "xxhash-rust",
@@ -4533,9 +4588,9 @@ dependencies = [
  "rowan",
  "rustc-hash 2.1.4",
  "smol_str",
- "unicode-general-category",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax-kind",
 ]
@@ -4551,6 +4606,7 @@ dependencies = [
  "vlie-core",
  "vlie-diagnostics",
  "vlie-documentation-comment",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -4566,6 +4622,7 @@ dependencies = [
  "vlie-ast-kotlin",
  "vlie-core",
  "vlie-diagnostics",
+ "vlie-lexing",
  "vlie-runtime",
  "vlie-syntax",
  "vlie-syntax-kind",
@@ -4708,6 +4765,21 @@ dependencies = [
  "vlie-name-resolution",
  "vlie-salsa",
  "vlie-type-model",
+]
+
+[[package]]
+name = "vlie-workspace-type-index"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "rustc-hash 2.1.4",
+ "salsa",
+ "smallvec",
+ "smol_str",
+ "vlie-core",
+ "vlie-declaration-types",
+ "vlie-declaration-visibility",
+ "vlie-item-tree",
+ "vlie-salsa",
 ]
 
 [[package]]
