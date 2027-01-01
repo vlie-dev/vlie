@@ -5525,6 +5525,7 @@ dependencies = [
  "vlie-fixtures",
  "vlie-hir-queries",
  "vlie-parse-queries",
+ "vlie-project-corpus",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-sync-dispatch",
@@ -5576,6 +5577,7 @@ dependencies = [
  "text-size",
  "vlie-binary-archives",
  "vlie-binary-declarations",
+ "vlie-class-file",
  "vlie-core",
  "vlie-declaration-index",
  "vlie-declaration-types",
@@ -5584,6 +5586,7 @@ dependencies = [
  "vlie-extension-declarations",
  "vlie-fixtures",
  "vlie-item-tree",
+ "vlie-library-index",
  "vlie-metadata-kotlin",
  "vlie-parse-queries",
  "vlie-runtime",
@@ -5797,6 +5800,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+ "tracing-subscriber",
  "vlie-extension-abi",
  "vlie-extension-wasm",
  "vlie-test-support",
@@ -5812,12 +5816,10 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str",
- "tempfile",
  "thiserror",
  "toml",
  "tracing",
  "vlie-core",
- "vlie-test-support",
 ]
 
 [[package]]
@@ -7621,12 +7623,8 @@ dependencies = [
  "serde",
  "smol_str",
  "thiserror",
- "vlie-binary-archives",
  "vlie-binary-declarations",
- "vlie-class-file",
- "vlie-fixtures",
  "vlie-test-support",
- "zip",
 ]
 
 [[package]]
@@ -8994,6 +8992,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "vlie-core",
+ "vlie-item-tree",
  "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
@@ -9469,6 +9468,7 @@ dependencies = [
  "vlie-library-index",
  "vlie-lsp",
  "vlie-lsp-protocol",
+ "vlie-lsp-session",
  "vlie-mcp",
  "vlie-parse-queries",
  "vlie-release-check",

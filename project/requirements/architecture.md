@@ -440,12 +440,15 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_failure_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_generation_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_generation_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-workspace/src/bootstrap/classpath/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
@@ -469,7 +472,8 @@ report it where its user reads warnings rather than silently drop it.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/frontend/vlie-class-file/src/class_parser.rs]
+- tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs]
 
 The class file parser MUST tolerate unknown attributes without failing.
 Before decoding, the reader MUST bound expanded pool references and
@@ -483,6 +487,7 @@ slot.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
   crates/frontend/vlie-class-file/src/signature.rs]
 
 The class file parser MUST extract generic type information from the JVM

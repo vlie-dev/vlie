@@ -13,6 +13,7 @@ revised: 2026-12-31
 - revised: 2026-12-31
 - verification: static
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
   tests/crates/vlie-binary-library-tests/tests/it/class_reader_properties.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jimage.rs]
 
@@ -30,6 +31,7 @@ unsupported or incomplete initializers without inferred facts.
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-package-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-source-module-null-marked.kt,
   tests/diagnostics/kotlin/12-nullability/NullForNonNullType_java-bytecode-package-null-marked.kt,
@@ -566,7 +568,8 @@ exceed the configured `jobs` value.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/frontend/vlie-class-file/src/class_parser.rs]
+- tests: [crates/frontend/vlie-class-file/src/class_parser.rs,
+  tests/crates/vlie-binary-library-tests/tests/it/class_file_reads.rs]
 
 A method's stub MUST name its parameters from the class file's
 `MethodParameters` attribute and, where a method has none, from the

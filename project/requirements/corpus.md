@@ -139,7 +139,7 @@ be recorded in the one file `tests/corpus-allowlist.json`.
 - verification: behavioural
 - tests: [crates/tools/vlie-project-corpus/src/check_corpus/check/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_completeness.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_input_tests.rs]
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_input_tests.rs]
 
 When `vlie sync` fails for a corpus project, `check-corpus` MUST report
 the failure and still check the project with the classpath available.
@@ -430,6 +430,7 @@ whichever worker ran the project.
 - verification: behavioural
 - tests: [crates/frontend/vlie-declaration-index/src/decl_queries.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
   crates/workspace/vlie-sync-maven/src/generated.rs,
   crates/workspace/vlie-sync-maven/src/processor_availability_tests.rs,

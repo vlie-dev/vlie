@@ -806,8 +806,8 @@ rules of its own release, as javac 27 applies them for that release.
   tests/crates/vlie-inference-tests/tests/it/refinements.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_settings.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_generation_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_generation_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   tests/crates/vlie-project-tests/tests/it/kotlin_sync.rs,
   tests/diagnostics/kotlin/12-nullability/NullabilityMismatch_nullable-type-variable-occurrence-stays-nullable.kt,
   tests/diagnostics/kotlin/12-nullability/TypedReceiverConformanceInvalidComponents.kt,
@@ -1682,12 +1682,14 @@ non-sealed, and a local class that extends a sealed class.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/model_tests.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/recovery.rs,
   crates/workspace/vlie-sync-maven/src/effective.rs,
   crates/workspace/vlie-sync-maven/src/effective_tests.rs,
@@ -1744,6 +1746,7 @@ the project; the file stays in the workspace for navigation.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
   crates/workspace/vlie-sync-gradle/src/generation_integration_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/generation_integration_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
 
@@ -1795,6 +1798,7 @@ own can leave its sources without their compile classpath.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-maven/src/compiler.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
 
 In a module that compiles Java and Kotlin together, a Java reference to
@@ -2323,6 +2327,7 @@ third-party artifacts.
 - verification: behavioural
 - tests: [crates/workspace/vlie-sync-maven/src/pom_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
 
 When a Maven module's effective Project Object Model (POM) configures
@@ -2499,7 +2504,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
   crates/workspace/vlie-workspace/src/bootstrap/classpath/platform_tests.rs,
   crates/workspace/vlie-sync-maven/src/toolchain.rs,
   crates/workspace/vlie-sync-gradle/src/jvm_retry_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
   crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
@@ -2534,7 +2539,9 @@ inner, reports setup lines.
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation the class
@@ -2566,7 +2573,9 @@ reported 1,345 setup lines across the three projects.
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/sync_core_api/resolve.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
   crates/workspace/vlie-project-model/src/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs]
@@ -2591,13 +2600,16 @@ although the build compiles it.
   tests/crates/vlie-project-tests/tests/it/model_api/model.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/working_set.rs,
   crates/workspace/vlie-sync-gradle/src/failure_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/java_classpath_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/java_classpath_tests.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kmp_exports.rs,
   tests/crates/vlie-project-tests/tests/it/gradle_public/kotlin_model.rs,
   crates/workspace/vlie-sync-gradle/src/output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/output_tests.rs,
   crates/workspace/vlie-sync-gradle/src/resolution_output_tests.rs,
-  crates/workspace/vlie-sync-gradle/src/resolution_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_output_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/gradle_public/resolution_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/nested/wire/tests.rs,
   crates/workspace/vlie-sync-maven/src/recovery_tests.rs]
 

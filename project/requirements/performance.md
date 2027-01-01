@@ -1169,7 +1169,8 @@ project uses.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/tools/vlie-bench-servers/src/servers/mod.rs,
-  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs]
+  crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs]
 
 A server comparison MUST report the part of a model server's preparation
 spent in a build phase apart from the rest of that preparation.

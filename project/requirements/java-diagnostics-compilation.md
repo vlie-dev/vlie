@@ -1039,6 +1039,7 @@ a build whose javac reported nothing.
   crates/workspace/vlie-sync-gradle/src/compiler_tests.rs,
   crates/workspace/vlie-sync-maven/src/compilation_tests.rs,
   crates/workspace/vlie-sync-maven/src/lifecycle_tests.rs,
+  tests/crates/vlie-project-tests/tests/it/maven_public/lifecycle_tests.rs,
   crates/workspace/vlie-sync-core/src/capture.rs,
   crates/workspace/vlie-sync-core/src/capture/kit.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
