@@ -13,7 +13,7 @@ use crate::server::ServerState;
 
 /// Bring source files in line with disk using the same admission and decoding
 /// rules as the native watcher (REQ-1085, REQ-1089, REQ-1090).
-fn sync_sources(state: &mut ServerState, events: &[RawFileEvent]) {
+pub fn sync_sources(state: &mut ServerState, events: &[RawFileEvent]) {
     let mut validated = state
         .workspace
         .vfs
@@ -113,17 +113,6 @@ fn sync_sources(state: &mut ServerState, events: &[RawFileEvent]) {
     }
     state.refresh_published_sibling_bases();
     crate::delivery::files_changed(state);
-}
-
-#[cfg(test)]
-pub fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind) {
-    sync_sources(
-        state,
-        &[RawFileEvent {
-            path: path.to_path_buf(),
-            kind,
-        }],
-    );
 }
 
 /// Read every source a close or a disk change brought up to date while

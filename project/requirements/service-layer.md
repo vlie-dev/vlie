@@ -60,8 +60,8 @@ requests, cancellation, and internal failures.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
-  crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlie-lsp-session/src/delivery/push.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_source_path.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs,
@@ -119,7 +119,7 @@ such as unknown types and missing methods on that type.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
-  crates/app/vlie-lsp-session/src/delivery.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlied-tests/tests/it/wave_order_contract.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]

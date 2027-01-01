@@ -15,7 +15,7 @@
 
 mod flush;
 mod mapped_pages;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub mod test_utils;
 
 use std::ops::ControlFlow;

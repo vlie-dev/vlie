@@ -13,7 +13,7 @@ workspace = true
 
 [features]
 ## Export the in-memory wire harness and probes for downstream LSP tests.
-test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils"]
+test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils", "vlie-salsa/test-utils"]
 
 [dependencies]
 vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
@@ -64,15 +64,3 @@ vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }
 vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
 xxhash-rust = { workspace = true }
-
-[dev-dependencies]
-vlie-ide-decorations = { path = "../../ide/vlie-ide-decorations" }
-vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
-vlie-source-index = { path = "../../frontend/vlie-source-index" }
-vlie-lsp-tests = { path = "../../../tests/crates/vlie-lsp-tests" }
-vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling", features = ["test-utils"] }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
-vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
-vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-zip = { workspace = true }

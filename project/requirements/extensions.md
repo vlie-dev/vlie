@@ -1542,8 +1542,8 @@ which one and why, instead of failing inside the plugin.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
@@ -1584,8 +1584,8 @@ edited after the lock was written can't change what runs.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,

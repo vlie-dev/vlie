@@ -14,8 +14,8 @@ revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-session/src/server/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/window.rs,
   tests/crates/vlied-tests/tests/it/main.rs,
   tests/crates/vlie-tests/tests/it/engine.rs,

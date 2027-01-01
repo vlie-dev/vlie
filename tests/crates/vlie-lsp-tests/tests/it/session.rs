@@ -2207,20 +2207,18 @@ async fn syntax_requests_answer_while_a_peer_holds_the_library_writer() {
     let store = vlie_store::Store::shared(&vlie_library_index::default_cache_dir(None)).unwrap();
     let (held, holding) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel::<()>();
-    let hold = std::time::Duration::from_secs(30);
     let holder = std::thread::spawn(move || {
         store.write(|_| {
             held.send(()).unwrap();
-            let _ = released.recv_timeout(hold);
+            let _ = released.recv();
             Ok(())
         })
     });
     holding.recv().unwrap();
-    let started = Instant::now();
     let (mut client, server) = start();
     let params = json!({
         "processId": null, "rootUri": vlie_lsp::uri::from_path(workspace.path()).0,
-        "capabilities": {}, "trace": "off"
+        "capabilities": {"window": {"workDoneProgress": true}}, "trace": "off"
     });
     client.request(1, "initialize", params).await;
     client.notify("initialized", json!({})).await;
@@ -2229,32 +2227,30 @@ async fn syntax_requests_answer_while_a_peer_holds_the_library_writer() {
     client
         .notify("textDocument/didOpen", json!({"textDocument": document}))
         .await;
-    // Ask past the moment the scan's results reach the main loop, so a
-    // main loop that took the writer there would hold up an answer.
-    let mut folds = Value::Null;
-    let mut id = 2;
-    while started.elapsed() < std::time::Duration::from_secs(10) {
-        folds = client
-            .request(
-                id,
-                "textDocument/foldingRange",
-                json!({"textDocument": {"uri": uri}}),
-            )
-            .await;
-        id += 1;
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // The source scan's delivery starts classpath loading. Keep the peer's
+    // write lock until a syntax request answers after that delivery.
+    let deadline = deadline();
+    loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        if progress["params"]["value"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("loading the classpath"))
+        {
+            break;
+        }
     }
-    let answered = started.elapsed();
+    let folds = client.request(
+        2,
+        "textDocument/foldingRange",
+        json!({"textDocument": {"uri": uri}}),
+    ).await;
     release.send(()).unwrap();
     holder.join().unwrap().unwrap();
     assert!(
         folds["result"].as_array().is_some_and(|f| !f.is_empty()),
         "{folds}"
     );
-    assert!(
-        answered < hold,
-        "the main loop waited {answered:?} for the writer"
-    );
+    let id = 3;
     let response = client.request(id, "shutdown", Value::Null).await;
     assert!(response.get("error").is_none(), "{response}");
     client.notify("exit", Value::Null).await;

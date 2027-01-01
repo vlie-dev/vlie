@@ -71,7 +71,7 @@ impl HostLink {
     }
 
     /// The session flushed for the request that waited, if one still does.
-    fn relieved(&self) {
+    pub fn relieved(&self) {
         let mut relief = self.relief.lock();
         if *relief == Relief::Pending {
             *relief = Relief::Given;
@@ -92,7 +92,7 @@ impl HostLink {
     }
 
     /// Set how the host's request reaches the session.
-    fn on_relieve(&self, wake: impl Fn() + Send + Sync + 'static) {
+    pub fn on_relieve(&self, wake: impl Fn() + Send + Sync + 'static) {
         *self.wake.lock() = Some(Box::new(wake));
     }
 }
@@ -117,7 +117,7 @@ impl ServerState {
 }
 
 /// Flush the memos a host asked for, unless work would be cancelled by it.
-fn relieve(state: &mut ServerState) {
+pub fn relieve(state: &mut ServerState) {
     let Some(link) = state.workspace.host.clone() else {
         return;
     };
@@ -154,75 +154,4 @@ pub fn register(router: &mut Router<ServerState>) {
         relieve(state);
         ControlFlow::Continue(())
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use super::*;
-
-    #[test]
-    fn a_request_waits_until_the_session_joins_and_flushes() {
-        let link = HostLink::default();
-        link.request_relief();
-        assert!(link.relief_pending(), "kept before the session joins");
-
-        let woken = Arc::new(AtomicUsize::new(0));
-        let count = Arc::clone(&woken);
-        link.on_relieve(move || {
-            count.fetch_add(1, Ordering::Relaxed);
-        });
-        link.request_relief();
-        assert_eq!(woken.load(Ordering::Relaxed), 1);
-        link.relieved();
-        link.request_relief();
-        assert!(
-            !link.relief_pending(),
-            "one flush while the budget is passed"
-        );
-        assert_eq!(woken.load(Ordering::Relaxed), 1);
-        link.budget_held();
-        link.request_relief();
-        assert_eq!(woken.load(Ordering::Relaxed), 2);
-    }
-
-    #[tokio::test]
-    async fn host_relief_waits_for_background_admission() {
-        use vlie_runtime::scheduler::{Lane, Scheduler};
-
-        let scheduler = Scheduler::new(2, 1).unwrap();
-        let _entered = scheduler.enter(Lane::Interactive);
-        let permit = scheduler.background().0.try_acquire_owned().unwrap();
-        let mut state = ServerState::for_test();
-        let link = Arc::<HostLink>::default();
-        state.join_host(Arc::clone(&link));
-        link.request_relief();
-
-        relieve(&mut state);
-        assert!(link.relief_pending());
-        assert!(link.memo_bytes().is_none());
-
-        drop(permit);
-        relieve(&mut state);
-        assert!(!link.relief_pending());
-        assert!(link.memo_bytes().is_some());
-    }
-
-    #[tokio::test]
-    async fn a_busy_session_flushes_once_its_work_ends() {
-        let mut state = ServerState::for_test();
-        let link = Arc::<HostLink>::default();
-        state.join_host(Arc::clone(&link));
-        link.request_relief();
-
-        let snapshot = state.snapshot();
-        relieve(&mut state);
-        assert!(link.relief_pending(), "a snapshot is outstanding");
-        drop(snapshot);
-        link.request_relief();
-        relieve(&mut state);
-        assert!(!link.relief_pending());
-        assert!(link.memo_bytes().is_some());
-    }
 }

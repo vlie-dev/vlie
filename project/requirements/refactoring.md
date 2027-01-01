@@ -185,7 +185,7 @@ silently overwritten.
 - tests: [tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
-  crates/app/vlie-lsp-session/src/session/actor.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
   tests/crates/vlie-workspace-tests/tests/it/write.rs,
   tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_buffer_query_contract.rs]

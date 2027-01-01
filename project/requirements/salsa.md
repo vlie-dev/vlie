@@ -470,7 +470,7 @@ backdating.
 - tests:
   [tests/crates/vlie-lsp-tests/tests/it/wire/cancellation_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
-  crates/app/vlie-lsp-session/src/executor/requests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_request_contracts.rs]
 
 While a document is unchanged, a diagnostics pull for it MUST return an
 answer other than a cancellation within one retry, even after a cycle in

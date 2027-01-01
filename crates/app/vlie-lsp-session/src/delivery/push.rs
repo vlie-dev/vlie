@@ -51,11 +51,12 @@ struct Closed {
     reports: Vec<ComputedReport>,
 }
 
-struct ComputedReport {
-    file: FileId,
-    uri: Uri,
-    version: Option<i32>,
-    report: FileReport,
+/// A report produced on a snapshot, tagged with the originating document.
+pub struct ComputedReport {
+    pub file: FileId,
+    pub uri: Uri,
+    pub version: Option<i32>,
+    pub report: FileReport,
 }
 
 pub(super) fn publish(state: &mut ServerState, scope: Publish) {
@@ -182,7 +183,8 @@ pub(super) fn register(router: &mut Router<ServerState>) {
 /// Stop rechecking the closed files outside the working set, which another
 /// editor's reload can change, and clear what the client holds for them
 /// (REQ-9907).
-fn prune_excluded(state: &mut ServerState) {
+/// Remove retained reports for closed files outside the working set.
+pub fn prune_excluded(state: &mut ServerState) {
     let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
     let excluded: Vec<FileId> = state
         .delivery
@@ -202,7 +204,8 @@ fn prune_excluded(state: &mut ServerState) {
     }
 }
 
-fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_ {
+/// Take the next bounded closed-file delivery batch.
+pub fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_ {
     queue.drain(..queue.len().min(CLOSED_BATCH))
 }
 
@@ -249,7 +252,8 @@ pub fn tick(state: &mut ServerState) {
     );
 }
 
-fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
+/// Deliver reports still current for the live editor state.
+pub fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
     let mut versions = FxHashMap::default();
     for doc in state.open.values() {
         versions.entry(doc.file).or_insert(doc.version);
@@ -350,191 +354,5 @@ fn publish_descriptors(
                 .published_descriptors
                 .insert(path, report.result_id);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn partial_diagnostic_delivery_marks_published_items() {
-        use std::time::Duration;
-        use vlie_analysis::UnitReport;
-        use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-        use vlie_salsa::TestDb;
-
-        let (db, unit) = TestDb::single_java("class A {}");
-        let uri = Uri::from("file:///A.java");
-        let report = crate::diagnostics::file_diagnostics_from_reports(
-            db.db(),
-            &[UnitReport {
-                unit,
-                diagnostics: [Diagnostic::new(
-                    DiagnosticKind::JInternalError,
-                    rowan::TextRange::up_to(5.into()),
-                )]
-                .into(),
-                partial: true,
-                capped: false,
-                elapsed: Duration::ZERO,
-            }],
-            crate::diagnostics::Rendering::default(),
-            &crate::server::UriMapper::default(),
-        );
-        for supports_data in [false, true] {
-            let (client, mut wire) = crate::guard::test_wire::Wire::capture();
-            client.filter().set_client(serde_json::json!({
-                "textDocument": {"publishDiagnostics": {"dataSupport": supports_data}}
-            }));
-            let mut state = ServerState::new(client);
-            let file = state.workspace.vfs.intern_file(
-                std::path::Path::new("/w/A.java"),
-                vlie_vfs::FileLanguage::Java,
-            );
-            publish_computed(
-                &mut state,
-                vec![ComputedReport {
-                    file,
-                    uri: uri.clone(),
-                    version: None,
-                    report: report.clone(),
-                }],
-            );
-            let published = tokio::time::timeout(
-                Duration::from_secs(5),
-                wire.until(|message| message["method"] == "textDocument/publishDiagnostics"),
-            )
-            .await
-            .expect("partial diagnostics are published");
-            let item = &published["params"]["diagnostics"][0];
-            assert!(
-                item["message"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("[partial analysis]")
-            );
-            if supports_data {
-                assert_eq!(item["data"]["partial"], true);
-            } else {
-                assert!(item.get("data").is_none());
-            }
-        }
-    }
-
-    #[test]
-    fn stale_open_and_reopened_closed_reports_cannot_clear_current_diagnostics() {
-        let mut state = ServerState::for_test();
-        let file = FileId::new(1);
-        let uri = Uri::from("file:///User.java");
-        state.open.insert(
-            "/User.java".into(),
-            crate::server::OpenDocument { file, version: 3 },
-        );
-        state.delivery.prior_diagnostics.insert(file, uri.clone());
-        for version in [Some(2), None, Some(3)] {
-            publish_computed(
-                &mut state,
-                vec![ComputedReport {
-                    file,
-                    uri: uri.clone(),
-                    version,
-                    report: FileReport::empty(),
-                }],
-            );
-            assert_eq!(
-                state.delivery.prior_diagnostics.contains_key(&file),
-                version != Some(3)
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_cleared_closed_report_is_forgotten() {
-        let (client, mut wire) = crate::guard::test_wire::Wire::capture();
-        let mut state = ServerState::new(client);
-        let path = std::path::Path::new("/w/User.java");
-        let file = state
-            .workspace
-            .vfs
-            .intern_file(path, vlie_vfs::FileLanguage::Java);
-        let uri = uri::from_path(path);
-        state.delivery.prior_diagnostics.insert(file, uri.clone());
-        state.delivery.published.insert(file, "held".into());
-        publish_computed(
-            &mut state,
-            vec![ComputedReport {
-                file,
-                uri,
-                version: None,
-                report: FileReport::empty(),
-            }],
-        );
-        let cleared = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            wire.until(|message| message["method"] == "textDocument/publishDiagnostics"),
-        )
-        .await
-        .expect("closed file's prior diagnostics are cleared");
-        assert_eq!(cleared["params"]["diagnostics"], serde_json::json!([]));
-        assert!(state.delivery.prior_diagnostics.is_empty());
-        assert!(state.delivery.published.is_empty());
-    }
-
-    /// REQ-9907: a working set that changes under a connection, as another
-    /// editor's reload changes it, drops the closed files it leaves out,
-    /// with a report computed for one before the change.
-    #[test]
-    fn a_closed_file_outside_the_working_set_is_pruned() {
-        let config: vlie_sync_dispatch::ProjectConfig = serde_json::from_value(serde_json::json!({
-            "version": 4,
-            "build_system": "gradle",
-            "working_set": [":core"],
-            "modules": [{"id": ":core", "source_roots": []}],
-        }))
-        .unwrap();
-        let mut state = ServerState::for_test();
-        let file = state.workspace.vfs.intern_file(
-            std::path::Path::new("/w/User.java"),
-            vlie_vfs::FileLanguage::Java,
-        );
-        state.workspace.working_sets.push(
-            "/w".into(),
-            vlie_workspace::WorkingSet::from_config(&config),
-            vlie_workspace::RootModules::default(),
-            vlie_workspace::SourceLayout::default(),
-        );
-        let uri = Uri::from("file:///w/User.java");
-        state.delivery.prior_diagnostics.insert(file, uri.clone());
-        state.delivery.published.insert(file, "held".to_owned());
-
-        let mut report = FileReport::empty();
-        report.items.push(gen_lsp_types::Diagnostic::default());
-        report.result_id = "stale".to_owned();
-        publish_computed(
-            &mut state,
-            vec![ComputedReport {
-                file,
-                uri,
-                version: None,
-                report,
-            }],
-        );
-        assert_eq!(state.delivery.published[&file], "held");
-        prune_excluded(&mut state);
-        assert!(state.delivery.prior_diagnostics.is_empty());
-        assert!(state.delivery.published.is_empty());
-    }
-
-    #[test]
-    fn closed_ticks_drain_a_bounded_prefix_without_repeating_files() {
-        let mut queue: VecDeque<_> = (0..35).map(FileId::new).collect();
-        let mut seen = Vec::new();
-        for size in [16, 16, 3, 0] {
-            let batch: Vec<_> = take_batch(&mut queue).collect();
-            assert_eq!(batch.len(), size);
-            seen.extend(batch);
-        }
-        assert!(seen.into_iter().eq((0..35).map(FileId::new)));
     }
 }

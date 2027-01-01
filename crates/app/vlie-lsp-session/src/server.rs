@@ -45,8 +45,8 @@ pub use vlie_lsp_protocol::scan_hold::ScanHold;
 pub use vlie_lsp_protocol::uri_mapper::{OpenDocument, UriMapper};
 pub use vlie_lsp_protocol::working_set::{ModuleWorkingSets, WorkingSets};
 
-mod indexing;
-mod membership;
+pub mod indexing;
+pub mod membership;
 pub mod project_config;
 mod release_notice;
 mod reload;
@@ -129,10 +129,10 @@ pub struct WorkspaceData {
     /// again once the scan lands (REQ-8799, REQ-8800).
     pub synced_while_indexing: FxHashSet<PathBuf>,
     pub staleness: vlie_lsp_build_state::staleness::Staleness,
-    #[cfg(test)]
-    pub(crate) staleness_running: Option<Arc<dyn Fn() + Send + Sync>>,
-    #[cfg(test)]
-    pub(crate) build_prompt_effects: u64,
+    #[cfg(feature = "test-utils")]
+    pub staleness_running: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(feature = "test-utils")]
+    pub build_prompt_effects: u64,
     pub build_prompts: vlie_lsp_build_state::prompts::BuildPrompts,
     /// The `.vlie.toml` configuration of each workspace folder in root order.
     /// The first also supplies language versions, extensions and analysis settings.
@@ -155,6 +155,14 @@ pub struct WorkspaceData {
     roots: Vec<PathBuf>,
     /// Changes to the union of attached folders across connections.
     pub root_generation: u64,
+}
+
+#[cfg(feature = "test-utils")]
+impl WorkspaceData {
+    /// Restore the previous folder union of an orphaned workspace fixture.
+    pub fn restore_roots_for_test(&mut self, roots: Vec<PathBuf>) {
+        self.roots = roots;
+    }
 }
 
 impl Default for WorkspaceData {
@@ -187,9 +195,9 @@ impl Default for WorkspaceData {
             scan_hold: None,
             synced_while_indexing: FxHashSet::default(),
             staleness: vlie_lsp_build_state::staleness::Staleness::default(),
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             staleness_running: None,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             build_prompt_effects: 0,
             build_prompts: Default::default(),
             project_configs: Vec::new(),
@@ -313,7 +321,7 @@ pub struct ServerState {
     /// The documents whose text an unfinished change left unknown.
     pub poisoned: vlie_lsp_editor_state::poison::Poisoned,
     /// Unwinds a test's document change after it was applied.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
     /// The refreshes waiting to go out (ADR-0461).
     pub refresh: crate::refresh::Refresh,
@@ -389,7 +397,7 @@ impl ServerState {
             configuration_registration_pending: false,
             syncs: vlie_lsp_build_state::sync::Syncs::default(),
             poisoned: vlie_lsp_editor_state::poison::Poisoned::default(),
-            #[cfg(any(test, feature = "test-utils"))]
+            #[cfg(feature = "test-utils")]
             change_fault: None,
             refresh: crate::refresh::Refresh::default(),
             format_configs,
@@ -401,7 +409,7 @@ impl ServerState {
 
     /// Override the directory holding `trust.toml` when consulting the per-user
     /// trust list (`None` uses [`vlie_core::user_config_dir`]).
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn with_trust_config_dir(mut self, trust_config_dir: Option<PathBuf>) -> Self {
         self.trust_config_dir = trust_config_dir;
         self
@@ -841,14 +849,3 @@ pub fn register_core(router: &mut Router<ServerState>) {
     window::register(router);
     crate::workspace::register(router);
 }
-
-#[cfg(test)]
-impl ServerState {
-    /// A server whose client is gone, for tests that drive the state alone.
-    pub(crate) fn for_test() -> ServerState {
-        ServerState::new(vlie_lsp_tests::state::closed_client())
-    }
-}
-
-#[cfg(test)]
-mod tests;

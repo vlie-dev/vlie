@@ -104,3 +104,67 @@ mod handler_diagnostic_reports;
 mod handler_diagnostic_wire;
 mod handler_workspace_pull;
 mod handler_refactor_options;
+
+mod session_mapped_pages;
+
+mod session_host_relief;
+
+mod session_workspace_changes;
+
+mod session_workspace_settings;
+
+mod session_command_readiness;
+
+mod session_command_refresh;
+
+mod session_superseding;
+
+mod session_disk_changes;
+
+mod session_disk_membership;
+
+mod session_disk_rescans;
+
+mod session_refresh_contracts;
+
+mod session_delivery_contracts;
+
+mod session_delivery_push;
+
+mod session_delivery_save;
+
+mod session_delivery_configuration;
+
+mod session_document_race;
+
+mod session_progress;
+
+mod session_sync_contracts;
+
+mod session_staleness_race;
+
+mod session_build_prompts;
+
+mod session_disk_jobs;
+
+mod session_request_contracts;
+
+mod session_resuming_contracts;
+
+mod session_shutdown_discovery;
+
+mod session_actor_contracts;
+
+mod session_indexing_wire;
+
+mod session_indexing_percentage;
+
+mod session_server_indexing;
+
+mod session_server_membership;
+
+mod session_project_config;
+
+mod session_usage_contracts;
+
+mod session_usage_writeback;

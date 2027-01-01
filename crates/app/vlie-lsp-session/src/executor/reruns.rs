@@ -212,7 +212,7 @@ impl Rebuilds {
         matches!(self.index, IndexState::Ready)
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn is_building(&self) -> bool {
         matches!(self.index, IndexState::Building)
     }
@@ -534,6 +534,3 @@ pub fn register(router: &mut Router<ServerState>) {
         ControlFlow::Continue(())
     });
 }
-
-#[cfg(test)]
-mod tests;

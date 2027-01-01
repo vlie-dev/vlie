@@ -234,7 +234,7 @@ names, `"all"`, or other foreign-tool names.
 - verification: behavioural
 - tests: [tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
-  crates/app/vlie-lsp-session/src/server/project_config.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs]
 
@@ -843,7 +843,7 @@ flicker.
 - verifier: person
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs,
-  crates/app/vlie-lsp-session/src/delivery/configuration.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,

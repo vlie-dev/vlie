@@ -39,7 +39,7 @@ impl Drop for ServerState {
 }
 
 impl ServerState {
-    pub(super) fn flush_workspace_stores(
+    pub fn flush_workspace_stores(
         &mut self,
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
         self.shutting_down = true;

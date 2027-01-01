@@ -240,7 +240,7 @@ impl Watch {
     }
 
     /// Whether the background scanner runs.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn scanner_running(&self) -> bool {
         self.scanner.is_some()
     }

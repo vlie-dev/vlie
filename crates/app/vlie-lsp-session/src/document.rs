@@ -131,7 +131,7 @@ impl ServerState {
     /// [`Self::set_text`] for a `didChange` edit: uses [`Update::DocumentEdit`]
     /// so retained diagnostic reports for untouched files survive a body-only
     /// edit, and reports whether any view actually changed.
-    fn set_edited_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) -> bool {
+    pub fn set_edited_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) -> bool {
         let changes: Vec<VfsChange> = self
             .workspace
             .vfs
@@ -152,7 +152,7 @@ impl ServerState {
     /// Capture the pre-edit [`vlie_ide_diagnostic_reports::CrossFileSurface`] of
     /// each view in `views` when the diagnostic cache holds entries, without
     /// ever holding the cache mutex across a Salsa query.
-    fn capture_surfaces_for_edit(
+    pub fn capture_surfaces_for_edit(
         &self,
         views: &[FileId],
     ) -> Option<Vec<(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)>> {
@@ -187,7 +187,7 @@ impl ServerState {
     /// Compare each view's post-edit cross-file surface against `before` and
     /// invalidate either the edited views (plus related/`J06010` dependents)
     /// or the entire diagnostic cache.
-    fn finish_diagnostic_cache_edit(
+    pub fn finish_diagnostic_cache_edit(
         &self,
         views: &[FileId],
         before: Option<&[(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)]>,
@@ -634,6 +634,3 @@ pub fn file_language(language: Language) -> FileLanguage {
         _ => FileLanguage::Unknown,
     }
 }
-
-#[cfg(test)]
-mod tests;

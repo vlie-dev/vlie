@@ -37,7 +37,7 @@ pub(super) struct Turns {
     turn: Mutex<()>,
     /// The writes that hold their turn, for a test to meet one that waits on
     /// the store.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     writing: std::sync::atomic::AtomicUsize,
 }
 
@@ -45,11 +45,11 @@ impl Turns {
     /// What `write` gives, which writes to a store in the turn the caller
     /// holds.
     fn write<R>(&self, write: impl FnOnce() -> R) -> R {
-        #[cfg(any(test, feature = "test-utils"))]
+        #[cfg(feature = "test-utils")]
         self.writing
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let written = write();
-        #[cfg(any(test, feature = "test-utils"))]
+        #[cfg(feature = "test-utils")]
         self.writing
             .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         written
@@ -57,7 +57,7 @@ impl Turns {
 
     /// Whether a write holds its turn: it has checked its revision and waits
     /// on the store or writes.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub(super) fn is_writing(&self) -> bool {
         self.writing.load(std::sync::atomic::Ordering::SeqCst) > 0
     }

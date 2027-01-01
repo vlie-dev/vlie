@@ -39,7 +39,7 @@ struct Member {
 }
 
 /// What a write needs of the database before it goes to the disk.
-struct Prepared {
+pub struct Prepared {
     /// The views of each open document, by its place in the overlays.
     buffers: Vec<Vec<Buffer>>,
     /// The files of each folder, by its place in the stores.
@@ -48,7 +48,7 @@ struct Prepared {
 
 /// The open documents whose text isn't the saved one.
 #[derive(Default)]
-struct Unsaved {
+pub struct Unsaved {
     /// The saved content of each view, or `None` where the disk holds none.
     ids: FxHashMap<FileId, Option<ContentHash>>,
     /// What each one's saved text declares, or `None` for one with no
@@ -57,6 +57,16 @@ struct Unsaved {
 }
 
 impl Unsaved {
+    /// Number of unsaved views.
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    /// Whether all views match saved text.
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
     /// What each of `members` holds on disk.
     fn saved(&self, members: &[Member]) -> Vec<StoreEntry> {
         members
@@ -74,7 +84,7 @@ impl Unsaved {
     /// Whether every unsaved buffer declares what its saved text does, so
     /// the workspace declaration fingerprint is the one the saved files
     /// alone give, which the next start computes.
-    fn declares_as_saved(&self, db: &VlieDatabase) -> bool {
+    pub fn declares_as_saved(&self, db: &VlieDatabase) -> bool {
         self.declarations.iter().all(|&(id, saved)| {
             db.lookup_file(id).is_some_and(|file| {
                 saved
@@ -173,7 +183,7 @@ impl IndexWrite {
     }
 
     /// The usage counts of `db`, with the lists of the open files resolved.
-    pub(super) fn count(&self, db: &VlieDatabase) -> UsageCounts {
+    pub fn count(&self, db: &VlieDatabase) -> UsageCounts {
         // Subtype warmup walks every item tree. Keep fully persisted
         // workspaces lazy until a hierarchy request actually needs them.
         if self.stores.is_empty()
@@ -201,7 +211,7 @@ impl IndexWrite {
 
     /// What `db` tells the write: the open documents' views and the folders'
     /// files.
-    fn prepare(&self, db: &VlieDatabase) -> Prepared {
+    pub fn prepare(&self, db: &VlieDatabase) -> Prepared {
         let content = vlie_ide_workspace_indexes::content_indexes();
         let open = self.open_views();
         let attached = |id: FileId, file: SourceFile, entry: &StoreEntry| {
@@ -247,7 +257,9 @@ impl IndexWrite {
     }
 
     /// Compare each open document in `buffers` with its text on disk.
-    fn unsaved(&self, buffers: &[Vec<Buffer>]) -> Unsaved {
+    /// Determine the unsaved views of the prepared write against disk.
+    pub fn unsaved(&self, prepared: &Prepared) -> Unsaved {
+        let buffers = &prepared.buffers;
         let mut unsaved = Unsaved::default();
         for ((path, _), views) in self.overlays.iter().zip(buffers) {
             let saved = match self.reader.read(path) {
@@ -281,7 +293,7 @@ impl IndexWrite {
     /// lack of them, and run the stores' daily maintenance. Returns the files
     /// whose values it wrote, or `None` when a change ended the run.
     fn write(&self, access: &mut Access<'_>, prepared: &Prepared) -> Option<FxHashSet<FileId>> {
-        let unsaved = self.unsaved(&prepared.buffers);
+        let unsaved = self.unsaved(prepared);
         let open: Vec<&Buffer> = prepared
             .buffers
             .iter()
@@ -422,44 +434,5 @@ impl FolderWrite<'_, '_> {
                 .extend(fresh.iter().map(|value| value.file()));
         }
         Some(written)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::{Durability, VfsChange, Workspace, apply_vfs_changes};
-    use vlie_vfs::FileLanguage;
-
-    #[test]
-    fn unsaved_declarations_resolve_the_view_in_the_current_storage() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("A.java");
-        std::fs::write(&path, "class A { int value() { return 1; } }").unwrap();
-        let overlay = "class A { int value() { return 2; } }";
-        let mut state = ServerState::for_test();
-        let id = state.workspace.vfs.intern_file(&path, FileLanguage::Java);
-        state.workspace.vfs.set_overlay(id, overlay);
-        let db = &mut state.workspace.db;
-        let workspace = Workspace::new(db, Arc::from([id]));
-        db.set_workspace_handle(workspace);
-        apply_vfs_changes(
-            db,
-            &[VfsChange::create(
-                id,
-                overlay.into(),
-                Language::Java,
-                vlie_core::logical_path(&path),
-                Durability::LOW,
-            )],
-        );
-        let write = IndexWrite::new(&state);
-        let prepared = write.prepare(&state.workspace.db);
-        let unsaved = write.unsaved(&prepared.buffers);
-        assert_eq!(unsaved.ids.len(), 1);
-        assert!(unsaved.declares_as_saved(&state.workspace.db));
-
-        crate::idle::rebuild(&mut state);
-        assert!(unsaved.declares_as_saved(&state.workspace.db));
     }
 }

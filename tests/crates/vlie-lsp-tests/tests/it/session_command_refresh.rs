@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+#![cfg(unix)]
+
 //! Finite command discovery and recovery.
 
-use crate::server::ServerState;
+use vlie_lsp_session::server::ServerState;
 
-use super::super::SessionError;
+use vlie_lsp_session::session::SessionError;
+use crate::session_disk_membership::reconcile_now;
 
 #[tokio::test]
 async fn command_refresh_recovers_from_unreadable_sources_in_all_folders() {
@@ -13,7 +16,7 @@ async fn command_refresh_recovers_from_unreadable_sources_in_all_folders() {
 
     for folder_count in [1, 2] {
         let tmp = tempfile::tempdir().unwrap();
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         let base = tmp.path().canonicalize().unwrap();
         for index in 0..folder_count {
             let root = base.join(format!("folder{index}"));
@@ -32,7 +35,7 @@ async fn command_refresh_recovers_from_unreadable_sources_in_all_folders() {
             state.roots.push(root);
             state.workspace.layout.extend(report.layout);
         }
-        assert!(state.prepare_command_refresh().read().discovery.is_none());
+        assert!(!state.prepare_command_refresh().read().has_discovery());
         let last_dir = base
             .join(format!("folder{}", folder_count - 1))
             .join("sources");
@@ -74,14 +77,14 @@ async fn command_refresh_recovers_from_unreadable_sources_in_all_folders() {
             );
             assert!(state.workspace.layout.unread_paths().next().is_some());
             if background_recovery {
-                crate::disk_sync::reconcile_now(&mut state);
+                reconcile_now(&mut state);
             } else {
                 let recovered = state.prepare_command_refresh().read();
-                assert!(recovered.discovery.is_some());
+                assert!(recovered.has_discovery());
                 state.apply_command_refresh(recovered).unwrap();
             }
             assert!(state.workspace.layout.unread_paths().next().is_none());
-            assert!(state.prepare_command_refresh().read().discovery.is_none());
+            assert!(!state.prepare_command_refresh().read().has_discovery());
             assert_eq!(state.workspace.vfs.file_count(), folder_count);
             if changed_stamp {
                 let file = state.workspace.vfs.lookup(&locked).unwrap();

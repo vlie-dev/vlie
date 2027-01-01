@@ -38,7 +38,7 @@ use vlie_lsp_scheduling::revisions::SnapshotVersion;
 
 use vlie_lsp_protocol::permits;
 mod turns;
-mod write_back;
+pub mod write_back;
 
 /// The workspace stores the collection writes the usage lists back to, and
 /// where the latest collection stands.
@@ -63,13 +63,30 @@ struct WorkspaceStore {
 /// makes repeated arrivals cheap, and the ordered map removes a retired ID
 /// without shifting all the still-live IDs.
 #[derive(Default)]
-struct StoreFiles {
+pub struct StoreFiles {
     positions: FxHashMap<FileId, u64>,
     ordered: BTreeMap<u64, FileId>,
 }
 
 impl StoreFiles {
-    fn insert(&mut self, file: FileId) {
+    /// Number of tracked file IDs.
+    pub fn len(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Whether no file remains tracked.
+    pub fn is_empty(&self) -> bool {
+        self.positions.is_empty()
+    }
+
+    /// Allocation capacity of the membership index for churn assertions.
+    #[cfg(feature = "test-utils")]
+    pub fn position_capacity(&self) -> usize {
+        self.positions.capacity()
+    }
+
+    /// Track a file without disturbing its insertion order.
+    pub fn insert(&mut self, file: FileId) {
         if let std::collections::hash_map::Entry::Vacant(entry) = self.positions.entry(file) {
             let position = self
                 .ordered
@@ -80,7 +97,8 @@ impl StoreFiles {
         }
     }
 
-    fn remove(&mut self, file: FileId) {
+    /// Retire a file and reclaim excess membership capacity.
+    pub fn remove(&mut self, file: FileId) {
         if let Some(position) = self.positions.remove(&file) {
             self.ordered.remove(&position);
             // Return high-water capacity after a deletion burst. Geometric
@@ -93,7 +111,8 @@ impl StoreFiles {
         }
     }
 
-    fn iter(&self) -> impl Iterator<Item = &FileId> {
+    /// The files in original insertion order.
+    pub fn iter(&self) -> impl Iterator<Item = &FileId> {
         self.ordered.values()
     }
 }
@@ -109,7 +128,7 @@ impl FromIterator<FileId> for StoreFiles {
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-enum Collection {
+pub enum Collection {
     /// None runs: none started, or the latest delivered its counts.
     #[default]
     Idle,
@@ -121,15 +140,30 @@ enum Collection {
 }
 
 impl Collector {
+    /// Ordered live file IDs of each attached workspace store.
+    pub fn store_memberships(&self) -> impl Iterator<Item = &StoreFiles> {
+        self.stores.iter().map(|folder| &folder.files)
+    }
+
+    /// The current collection state.
+    pub fn collection(&self) -> Collection {
+        self.collection
+    }
+
+    /// Mark a newly admitted collection as running.
+    pub fn begin(&mut self) {
+        self.collection = Collection::Running;
+    }
+
     /// The first store and its file membership for contention tests.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn first_store_for_test(&self) -> (Arc<CheckoutStore>, Vec<FileId>) {
         let folder = &self.stores[0];
         (folder.store.clone(), folder.files.iter().copied().collect())
     }
 
     /// A live probe of a write waiting on or working in the store.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn writing_probe(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let turns = self.turns.clone();
         move || turns.is_writing()
@@ -230,17 +264,18 @@ impl ServerState {
 }
 
 /// What a finished collection found.
-struct UsageCollected {
-    counts: Arc<UsageCounts>,
+pub struct UsageCollected {
+    /// Summed usage counts of the completed collection.
+    pub counts: Arc<UsageCounts>,
     /// What each folder's store holds now for the files whose handles don't
     /// tell it.
-    refreshed: Vec<Refreshed>,
+    pub refreshed: Vec<Refreshed>,
     /// The revision both are of.
-    revision: SnapshotVersion,
+    pub revision: SnapshotVersion,
 }
 
 /// The probe of one folder's store after a collection wrote to it.
-struct Refreshed {
+pub struct Refreshed {
     store: Arc<CheckoutStore>,
     /// The files probed, and whether the collection wrote a value of each.
     /// What was read through the handle of such a file is outdated even when
@@ -256,7 +291,7 @@ pub fn collect(state: &mut ServerState) {
     if state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return;
     }
-    state.workspace.usages.collection = Collection::Running;
+    state.workspace.usages.begin();
     let reruns = vlie_lsp_scheduling::revisions::Reruns::AFTER_INTERNAL;
     crate::executor::spawn_prepared(state, "usage collection", reruns, |state| {
         let write = IndexWrite::new(state);
@@ -275,7 +310,7 @@ pub fn edits_paused(state: &mut ServerState) {
 /// edit left the next collection to the debounce. No other change starts
 /// one, so after such a change the collection runs again here, as its rerun
 /// rules run it when the change cancels a snapshot.
-fn deliver(state: &mut ServerState, collected: UsageCollected) -> bool {
+pub fn deliver(state: &mut ServerState, collected: UsageCollected) -> bool {
     if state.workspace.usages.collection != Collection::Running {
         return false;
     }
@@ -362,6 +397,3 @@ pub fn register(router: &mut Router<ServerState>) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests;

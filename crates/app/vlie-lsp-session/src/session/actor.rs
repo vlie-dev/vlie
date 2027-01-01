@@ -34,7 +34,7 @@ struct BufferSnapshot {
     texts: Vec<(u64, PathBuf, Arc<str>, vlie_core::ContentHash)>,
     sessions: FxHashMap<u64, String>,
     open: Vec<vlie_lsp_editor_state::versioned_edits::OpenBuffer>,
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     disk_reads: std::sync::atomic::AtomicUsize,
 }
 
@@ -47,14 +47,14 @@ impl BufferSnapshot {
             texts: workspace.overlays.snapshot(),
             sessions,
             open,
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             disk_reads: Default::default(),
         }
     }
 
     /// Hash of the saved text, or `None` when it cannot be compared.
     fn saved_hash(&self, path: &Path) -> Option<vlie_core::ContentHash> {
-        #[cfg(test)]
+        #[cfg(feature = "test-utils")]
         self.disk_reads.fetch_add(1, Ordering::Relaxed);
         match self.reader.read(path) {
             Ok(vlie_vfs::DiskRead::Loaded {
@@ -88,6 +88,28 @@ pub struct WorkspaceActor {
     sharing: Option<WorkspaceSharing>,
     buffers: Arc<Mutex<Option<Arc<BufferSnapshot>>>>,
     commits: Mutex<()>,
+}
+
+#[cfg(feature = "test-utils")]
+impl WorkspaceActor {
+    /// Replace the writer channel with a closed one to exercise transport failure.
+    pub fn close_writer_for_test(&mut self) {
+        let (turns, receiver) = mpsc::channel();
+        drop(receiver);
+        self.turns = turns;
+    }
+
+    /// Disk reads made by inspectors of the latest published buffer snapshot.
+    pub fn buffer_disk_reads(&self) -> usize {
+        self.buffers.lock().as_ref().map_or(0, |snapshot| {
+            snapshot.disk_reads.load(Ordering::Relaxed)
+        })
+    }
+
+    /// Whether a commit permit prevents another owner from entering.
+    pub fn commit_is_held(&self) -> bool {
+        self.commits.try_lock().is_none()
+    }
 }
 
 impl WorkspaceActor {
@@ -217,7 +239,8 @@ impl WorkspaceActor {
         None
     }
 
-    fn turn<R: Send + 'static>(
+    /// Submit a serialized writer turn against a connection router.
+    pub fn turn<R: Send + 'static>(
         &self,
         router: Arc<Mutex<Router<ServerState>>>,
         work: impl FnOnce(&mut Router<ServerState>) -> R + Send + 'static,
@@ -332,17 +355,18 @@ impl SessionRouter {
     }
 }
 
-type ResponseFuture = <Router<ServerState> as Service<AnyRequest>>::Future;
+pub type ResponseFuture = <Router<ServerState> as Service<AnyRequest>>::Future;
 
 /// The writer admits the whole handler only once the file-operation
 /// notification preceding it has settled. A handler can read file ids and
 /// URIs synchronously, before it asks the executor for a snapshot.
-enum Dispatch {
+pub enum Dispatch {
     Ready(ResponseFuture),
     Waiting(crate::disk_sync::OperationWait, AnyRequest),
 }
 
-fn dispatch(
+/// Admit a whole handler after pending file operations have settled.
+pub fn dispatch(
     router: &mut Router<ServerState>,
     request: AnyRequest,
     background: Option<Arc<tokio::sync::Semaphore>>,
@@ -461,133 +485,5 @@ impl Drop for SessionRouter {
                 router.state_mut().disconnect_connection();
             });
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// One disk read suffices for all owners of a physical file. Its most
-    /// recent unsaved editor wins over an even later saved buffer.
-    #[test]
-    fn inspecting_unsaved_buffers_reads_each_physical_file_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("A.java");
-        std::fs::write(&path, "saved").unwrap();
-        let mut state = ServerState::for_test();
-        for text in ["older", "newer", "saved"] {
-            let mut connection = ServerState::for_test();
-            std::mem::swap(&mut state.workspace, &mut connection.workspace);
-            connection.register_connection();
-            connection.workspace.overlays.set(
-                connection.connection_id,
-                path.clone(),
-                text.into(),
-                vlie_lsp_editor_state::overlays::Document {
-                    uri: crate::uri::from_path(&path),
-                    version: 1,
-                    encoding: connection.encoding,
-                },
-            );
-            std::mem::swap(&mut state.workspace, &mut connection.workspace);
-        }
-        let snapshot = Arc::new(BufferSnapshot::new(&state.workspace));
-        let actor = WorkspaceActor::new().unwrap();
-        *actor.buffers.lock() = Some(snapshot.clone());
-        assert_eq!(
-            actor.unsaved_buffers(),
-            [(path.clone(), Arc::from("newer"))]
-        );
-        assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 1);
-        let overlays = actor.unsaved_overlays();
-        assert_eq!(overlays.len(), 2);
-        assert!(overlays.iter().all(|buffer| buffer.path == path));
-        assert_eq!(snapshot.disk_reads.load(Ordering::Relaxed), 2);
-    }
-
-    #[tokio::test]
-    async fn a_closed_writer_answers_the_request_with_an_error() {
-        let mut actor = WorkspaceActor::new().unwrap();
-        let (turns, receiver) = mpsc::channel();
-        drop(receiver);
-        Arc::get_mut(&mut actor).unwrap().turns = turns;
-
-        let state = ServerState::for_test();
-        let filter = state.client().filter().clone();
-        let mut router = SessionRouter::new(Router::new(state, filter), actor);
-        let request = serde_json::from_value(serde_json::json!({
-            "id": 1, "method": "shutdown", "params": null
-        }))
-        .unwrap();
-        let error = router.call(request).await.unwrap_err();
-        assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
-        assert_eq!(error.message, "the editor workspace closed");
-    }
-
-    #[tokio::test]
-    async fn a_file_operation_barrier_defers_the_whole_handler() {
-        let state = ServerState::for_test();
-        let filter = state.client().filter().clone();
-        let mut router = Router::new(state, filter);
-        let called = Arc::new(AtomicBool::new(false));
-        let ran = called.clone();
-        router.request::<gen_lsp_types::ShutdownRequest, _>(move |_, ()| {
-            ran.store(true, Ordering::Release);
-            std::future::ready(Ok(()))
-        });
-        let request = || {
-            serde_json::from_value(serde_json::json!({
-                "id": 1, "method": "shutdown", "params": null
-            }))
-            .unwrap()
-        };
-
-        router
-            .state_mut()
-            .workspace
-            .membership
-            .begin_file_operations();
-        let Dispatch::Waiting(wait, request) = dispatch(&mut router, request(), None) else {
-            panic!("the handler must wait for the file operation");
-        };
-        assert!(!called.load(Ordering::Acquire));
-        crate::disk_sync::sync_paths(router.state_mut(), std::iter::empty());
-        wait.ready().await.unwrap();
-        let Dispatch::Ready(response) = dispatch(&mut router, request, None) else {
-            panic!("the completed operation must release the request");
-        };
-        response.await.unwrap();
-        assert!(called.load(Ordering::Acquire));
-
-        router
-            .state_mut()
-            .workspace
-            .membership
-            .begin_file_operations();
-        let wait = router
-            .state()
-            .workspace
-            .membership
-            .wait_for_file_operations()
-            .unwrap();
-        router.state_mut().workspace.membership.forget();
-        assert!(
-            wait.ready().await.is_err(),
-            "reload must release waiting requests"
-        );
-    }
-
-    #[test]
-    fn commit_admission_serializes_and_honors_cancellation() {
-        let actor = WorkspaceActor::new().unwrap();
-        let cancelled = AtomicBool::new(false);
-        let admitted = actor.admit_commit(&cancelled).unwrap();
-        assert!(actor.commits.try_lock().is_none());
-        cancelled.store(true, Ordering::Release);
-        assert!(actor.admit_commit(&cancelled).is_none());
-        drop(admitted);
-        cancelled.store(false, Ordering::Release);
-        assert!(actor.admit_commit(&cancelled).is_some());
     }
 }

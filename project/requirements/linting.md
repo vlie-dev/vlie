@@ -191,7 +191,7 @@ every declaration's comment whatever its access.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
-  crates/app/vlie-lsp-session/src/server/project_config.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,

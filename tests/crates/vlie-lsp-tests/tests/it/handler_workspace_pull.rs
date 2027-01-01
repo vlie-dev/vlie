@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use vlie_lsp::delivery::PARTIAL_CHUNK;
 use vlie_lsp::pull_diagnostics::workspace::{Pulled, workspace_item};
 use vlie_lsp::uri;
-use vlie_lsp::delivery::report;
+use vlie_lsp_tests::report;
 use vlie_lsp::router::Router;
 
 #[tokio::test]

@@ -31,6 +31,7 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", features = ["test-utils"] }
 
 [dev-dependencies]
+vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation" }
 vlie-lsp-editor-state = { path = "../../../crates/app/vlie-lsp-editor-state" }
 vlie-lsp-build-state = { path = "../../../crates/app/vlie-lsp-build-state" }
 vlie-lsp-watch = { path = "../../../crates/app/vlie-lsp-watch" }

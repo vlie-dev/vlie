@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use std::sync::Arc;
+use gen_lsp_types::DidOpenTextDocumentParams;
+use salsa::Durability;
+use vlie_lsp_session::{uri, server::ServerState};
 
 /// If the diagnostic cache is empty when a `didChange` starts, a concurrent
 /// workspace pull worker can insert a report of the old text before
@@ -14,7 +17,7 @@ async fn empty_cache_edit_clears_report_raced_before_generation_bump() {
     let path = tmp.path().join("Race.java");
     std::fs::write(&path, "class Race { int f() { return 1; } }\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     vlie_workspace::bootstrap_workspace(
         &mut state.workspace.db,
         &mut state.workspace.vfs,

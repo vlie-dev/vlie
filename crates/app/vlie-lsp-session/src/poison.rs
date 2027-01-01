@@ -116,7 +116,7 @@ impl ServerState {
         if !apply(self) {
             return false;
         }
-        #[cfg(any(test, feature = "test-utils"))]
+        #[cfg(feature = "test-utils")]
         if let Some(fault) = self.change_fault {
             let text = self
                 .open_file(uri)

@@ -593,7 +593,7 @@ semantic token MUST win.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/refresh.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When availability advances, the server MUST send

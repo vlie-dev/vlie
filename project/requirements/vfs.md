@@ -20,7 +20,7 @@ revised: 2026-12-31
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
-  crates/app/vlie-lsp-session/src/disk_sync/rescan.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs,
@@ -152,7 +152,7 @@ the lexer.
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
-  crates/app/vlie-lsp-session/src/disk_sync.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs]
 
 A disk event whose content hash and authoritative undecodable-byte
 record equal the stored content MUST NOT bump a Salsa revision. The
@@ -286,7 +286,7 @@ Each source root MUST carry its own encoding and line-ending setting.
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
-  crates/app/vlie-lsp-session/src/disk_sync/rescan.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs]
 
 The VFS change pipeline MUST NOT block an editor-originated change.
 
@@ -317,7 +317,7 @@ checkout cause no redundant work.
   tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   crates/base/vlie-runtime/src/filesystem/publish.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
-  crates/app/vlie-lsp-session/src/disk_sync.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
@@ -328,7 +328,7 @@ checkout cause no redundant work.
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
-  crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
 
 A change to a file on disk MUST propagate end to end to the
@@ -385,8 +385,8 @@ A warm restart MUST hit the cache instead of reparsing every file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs]
 
 Server startup MUST load the cache, start the watcher, run the
 background scan, apply the initial changes, and signal readiness,
@@ -419,9 +419,9 @@ without the daemon, including while it waits for standard input.
   crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
-  crates/app/vlie-lsp-session/src/disk_sync.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
-  crates/app/vlie-lsp-session/src/disk_sync/membership.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs]
 
 In watch mode, external file changes, additions, and deletions MUST
 update the workspace without a restart, indexing new files and removing

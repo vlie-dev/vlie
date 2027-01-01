@@ -323,8 +323,8 @@ later or a `JAVA_HOME` setting.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/staleness.rs,
-  tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_staleness_race.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-watch-tests/tests/it/main.rs,
   tests/crates/vlie-project-tests/tests/it/freshness.rs,
@@ -724,8 +724,8 @@ reported `J11002` that javac doesn't.
   tests/crates/vlie-project-tests/tests/it/maven_public/failure_more.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
-  crates/app/vlie-lsp-session/src/sync.rs,
   tests/crates/vlie-lsp-tests/tests/it/build_state.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_sync_contracts.rs,
   tests/crates/vlie-corpus-tests/tests/project_contracts_api.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 

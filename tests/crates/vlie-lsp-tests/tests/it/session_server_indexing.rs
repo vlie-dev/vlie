@@ -6,8 +6,17 @@ use gen_lsp_types::{
     TextDocumentIdentifier, TextDocumentItem,
 };
 
-use super::indexing::{Classpath, Scan};
-use super::*;
+use vlie_lsp_session::server::indexing::{Classpath, Scan};
+use std::future::Future;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vlie_lsp_session::{uri, router::Router};
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::server::indexing::{Scanned, ClasspathResult};
+use vlie_lsp_session::window::Progress;
+use vlie_salsa::{AvailabilityLevel, Db as _};
+use vlie_vfs::Vfs;
 
 fn open(state: &mut ServerState, path: &Path, text: &str) {
     state.did_open(DidOpenTextDocumentParams {
@@ -41,7 +50,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
     struct Rename(oneshot::Sender<(bool, Answer)>);
 
     fn rename(state: &mut ServerState) -> impl Future<Output = Answer> + use<> {
-        crate::executor::on_snapshot_to_completion::<
+        vlie_lsp_session::executor::on_snapshot_to_completion::<
             gen_lsp_types::WillRenameFilesRequest,
             Option<gen_lsp_types::WorkspaceEdit>,
             _,
@@ -51,11 +60,11 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
 
     let (client_io, server_io) = tokio::io::duplex(1 << 16);
     let (server_read, server_write) = tokio::io::split(server_io);
-    let (session, client) = crate::transport::Session::new(|client| {
+    let (session, client) = vlie_lsp_session::transport::Session::new(|client| {
         let filter = client.filter().clone();
         let mut router = Router::new(ServerState::new(client), filter);
-        crate::executor::register(&mut router);
-        crate::executor::on_job::<Scanned>(&mut router, ServerState::scanned);
+        vlie_lsp_session::executor::register(&mut router);
+        vlie_lsp_session::executor::on_job::<Scanned>(&mut router, ServerState::scanned);
         router
             .event::<Reindex>(|state, Reindex { panics, answer }| {
                 state.workspace.rebuilds.reloaded();
@@ -66,7 +75,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
                     let _ = answer.send(waiting.await);
                 });
                 let failed = progress.clone();
-                crate::executor::spawn_disk_job(
+                vlie_lsp_session::executor::spawn_disk_job(
                     state,
                     "indexing",
                     move || {
@@ -150,7 +159,7 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
     std::fs::write(&saved, "class Saved { int old; }\n").unwrap();
     std::fs::write(&deleted, "class Deleted {}\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.roots = vec![tmp.path().to_path_buf()];
     open(&mut state, &saved, "class Saved { int edited; }\n");
     open(&mut state, &deleted, "class Deleted {}\n");
@@ -176,7 +185,7 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
         roots: state.roots.clone(),
         scans: vec![(
             tmp.path().to_path_buf(),
-            crate::server::indexing::FolderScan::Plain(Box::new(scan)),
+            vlie_lsp_session::server::indexing::FolderScan::Plain(Box::new(scan)),
         )],
         stores: vec![None],
     }));
@@ -212,7 +221,7 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
     std::fs::write(&edited, "class Edited { int old; }\n").unwrap();
     std::fs::write(&deleted, "class Deleted {}\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.roots = vec![root.clone()];
     let progress = Progress::unreported(state.client.clone());
     state.workspace.indexing = Some(progress.clone());
@@ -226,7 +235,7 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
     std::fs::write(&created, "class Created {}\n").unwrap();
     std::fs::remove_file(&deleted).unwrap();
     let before = state.workspace.internal_changes;
-    crate::workspace::files_changed(
+    vlie_lsp_session::workspace::files_changed(
         &mut state,
         [
             (edited.clone(), ChangeKind::Modified),
@@ -246,7 +255,7 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
         roots: state.roots.clone(),
         scans: vec![(
             root,
-            crate::server::indexing::FolderScan::Plain(Box::new(scan)),
+            vlie_lsp_session::server::indexing::FolderScan::Plain(Box::new(scan)),
         )],
         stores: vec![None],
     }));
@@ -276,16 +285,16 @@ async fn a_superseded_scan_drops_its_buffered_changes() {
     let created = tmp.path().join("Created.java");
     std::fs::write(&created, "class Created {}\n").unwrap();
 
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.roots = vec![tmp.path().to_path_buf()];
     state.workspace.scanning_sources = true;
-    crate::workspace::files_changed(
+    vlie_lsp_session::workspace::files_changed(
         &mut state,
         [(created.clone(), vlie_vfs::ChangeKind::Created)],
     );
     state.reload();
     assert!(!state.workspace.scanning_sources);
-    crate::workspace::replay_buffered(&mut state);
+    vlie_lsp_session::workspace::replay_buffered(&mut state);
     assert!(state.workspace.vfs.lookup(&created).is_none());
 }
 
@@ -299,7 +308,7 @@ async fn a_scan_that_installs_nothing_still_applies_what_the_watchers_reported()
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let created = root.join("Created.java");
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.roots = vec![root];
         state
             .workspace
@@ -308,11 +317,11 @@ async fn a_scan_that_installs_nothing_still_applies_what_the_watchers_reported()
         let progress = Progress::unreported(state.client.clone());
         state.workspace.indexing = Some(progress.clone());
         state.workspace.scanning_sources = true;
-        crate::watch::begin(&mut state);
+        vlie_lsp_session::watch::begin(&mut state);
         assert!(!state.workspace.watch.scanner_running());
 
         std::fs::write(&created, "class Created {}\n").unwrap();
-        crate::workspace::files_changed(
+        vlie_lsp_session::workspace::files_changed(
             &mut state,
             [(created.clone(), vlie_vfs::ChangeKind::Created)],
         );
@@ -385,7 +394,7 @@ impl Warming {
 fn root_with_dependencies(tag: &str) -> (tempfile::TempDir, Vec<PathBuf>) {
     let root = tempfile::tempdir().unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
+        .join("../vlie-binary-library-tests/tests/fixtures");
     let jars: Vec<PathBuf> = ["java-fixtures.jar", "kotlin-fixtures.jar"]
         .into_iter()
         .map(|name| {
@@ -437,7 +446,7 @@ fn installed(state: &ServerState) -> Vec<PathBuf> {
 #[tokio::test]
 async fn installing_a_classpath_warms_its_archives() {
     let (root, jars) = root_with_dependencies("one");
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.requested_jobs = Some(1);
     let warming = Warming::observe(&mut state);
 
@@ -457,7 +466,7 @@ async fn installing_a_classpath_warms_its_archives() {
 #[tokio::test]
 async fn each_install_replaces_the_warming_of_the_one_before() {
     let roots: Vec<_> = ["one", "two", "three"].map(root_with_dependencies).into();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.requested_jobs = Some(1);
     let warming = Warming::observe(&mut state);
 
@@ -483,7 +492,7 @@ async fn each_install_replaces_the_warming_of_the_one_before() {
 #[tokio::test]
 async fn a_superseded_classpath_is_not_warmed() {
     let (root, _) = root_with_dependencies("one");
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let warming = Warming::observe(&mut state);
 
     let stale = classpath_result(&mut state, root.path());
@@ -498,7 +507,7 @@ async fn a_superseded_classpath_is_not_warmed() {
 #[tokio::test]
 async fn a_cancelled_scan_warms_only_the_classpath_it_installs() {
     let (root, _) = root_with_dependencies("one");
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.requested_jobs = Some(1);
     let warming = Warming::observe(&mut state);
     let result = classpath_result(&mut state, root.path());
@@ -535,7 +544,7 @@ async fn a_cancelled_scan_warms_only_the_classpath_it_installs() {
 #[tokio::test]
 async fn the_shutdown_request_cancels_the_warming() {
     let (root, _) = root_with_dependencies("one");
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.requested_jobs = Some(1);
     let warming = Warming::observe(&mut state);
     let result = classpath_result(&mut state, root.path());
@@ -555,7 +564,7 @@ async fn the_shutdown_request_cancels_the_warming() {
 #[tokio::test]
 async fn a_classpath_installed_after_shutdown_is_not_warmed() {
     let (root, _) = root_with_dependencies("one");
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     let warming = Warming::observe(&mut state);
     let result = classpath_result(&mut state, root.path());
 
@@ -595,12 +604,12 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             )
             .unwrap();
         }
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         state.roots = roots.to_vec();
         let progress = Progress::unreported(state.client.clone());
         state.workspace.indexing = Some(progress.clone());
         state.workspace.scanning_sources = true;
-        crate::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
+        vlie_lsp_session::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
         state.scanned(if failed {
             Scanned::Failed {
                 progress,
@@ -642,7 +651,7 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             ),
         )
         .unwrap();
-        crate::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
+        vlie_lsp_session::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
         assert_eq!(
             level(&state, &roots[0].join("A.java")),
             Some(Severity::Warning)
@@ -675,7 +684,7 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             "[project]\njava_version = 18\n[lint.rules]\nJ50001 = \"error\"\n",
         )
         .unwrap();
-        crate::workspace::files_changed(&mut state, [(paths[0].clone(), ChangeKind::Modified)]);
+        vlie_lsp_session::workspace::files_changed(&mut state, [(paths[0].clone(), ChangeKind::Modified)]);
         assert_eq!(
             level(&state, &roots[0].join("A.java")),
             Some(Severity::Error)

@@ -389,7 +389,7 @@ binary's cache and corrupt concurrent writes from a running process.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/usages/tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]

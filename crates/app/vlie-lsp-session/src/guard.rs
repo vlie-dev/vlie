@@ -150,7 +150,3 @@ impl ServerState {
         Some(breach)
     }
 }
-
-#[cfg(test)]
-#[path = "guard/wire_tests.rs"]
-pub(crate) mod test_wire;

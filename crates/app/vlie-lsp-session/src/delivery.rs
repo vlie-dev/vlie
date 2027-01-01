@@ -12,8 +12,8 @@
 //! REQ-9856).
 
 mod batch;
-mod configuration;
-mod documents;
+pub mod configuration;
+pub mod documents;
 pub mod push;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -92,11 +92,31 @@ pub struct Delivery {
     saved_declarations: FxHashMap<FileId, vlie_ide_invalidation::DeclarationHash>,
 }
 
-#[cfg(test)]
+/// Mutable diagnostic-delivery history for tests of deferred delivery.
+#[cfg(feature = "test-utils")]
+pub struct DeliveryProbe<'a> {
+    pub mode: &'a mut Mode,
+    pub generation: u64,
+    pub debounce_reset: &'a Option<tokio::sync::watch::Sender<u64>>,
+    pub prior_diagnostics: &'a mut BTreeMap<FileId, Uri>,
+    pub closed: &'a mut VecDeque<FileId>,
+    pub published: &'a mut FxHashMap<FileId, String>,
+    pub saved_declarations: &'a mut FxHashMap<FileId, vlie_ide_invalidation::DeclarationHash>,
+}
+
+#[cfg(feature = "test-utils")]
 impl Delivery {
-    /// The build files the stale-model diagnostic goes on.
-    pub fn stale(&self) -> &BTreeSet<std::path::PathBuf> {
-        &self.stale
+    /// Seed or inspect the retained state without sending a protocol message.
+    pub fn probe(&mut self) -> DeliveryProbe<'_> {
+        DeliveryProbe {
+            mode: &mut self.mode,
+            generation: self.generation,
+            debounce_reset: &self.debounce_reset,
+            prior_diagnostics: &mut self.prior_diagnostics,
+            closed: &mut self.closed,
+            published: &mut self.published,
+            saved_declarations: &mut self.saved_declarations,
+        }
     }
 }
 
@@ -105,7 +125,7 @@ struct DebounceElapsed(u64);
 
 impl Delivery {
     /// Queue the files whose last published diagnostics may need clearing.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     pub fn queue_prior_diagnostics_for_test(&mut self) {
         self.closed = self.prior_diagnostics.keys().copied().collect();
     }
@@ -272,7 +292,8 @@ fn clear(client: &Client, uri: Uri) {
     });
 }
 
-fn schedule(state: &mut ServerState) {
+/// Reset the edit debounce or start its one timer.
+pub fn schedule(state: &mut ServerState) {
     state.delivery.generation += 1;
     let generation = state.delivery.generation;
     state.delivery.debounce = generation;
@@ -319,7 +340,8 @@ pub fn log_internal_errors(client: &Client, uri: &Uri, report: &FileReport) {
 
 /// Match the codes in the outgoing report even when it carries no source
 /// diagnostics. Only a recovered failure warrants a window log message.
-fn internal_error_lines(uri: &Uri, report: &FileReport) -> impl Iterator<Item = String> {
+/// The user-facing log lines for internal analysis errors in this report.
+pub fn internal_error_lines(uri: &Uri, report: &FileReport) -> impl Iterator<Item = String> {
     use vlie_diagnostics::DiagnosticKind;
 
     let codes = [
@@ -401,286 +423,4 @@ pub fn stream_partial<T: serde::Serialize>(
         }
     }
     Ok(())
-}
-
-/// Build a report with `n` empty diagnostics for protocol tests.
-#[cfg(any(test, feature = "test-utils"))]
-pub fn report(n: usize) -> FileReport {
-    let items = vec![gen_lsp_types::Diagnostic::default(); n];
-    let result_id = crate::diagnostics::result_id(&items);
-    FileReport {
-        items,
-        sources: Vec::new(),
-        partial: false,
-        result_id,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::Db as _;
-
-    #[tokio::test]
-    async fn review_sync_debounce_owns_one_resettable_timer() {
-        let mut state = ServerState::for_test();
-        schedule(&mut state);
-        let sender = state.delivery.debounce_reset.as_ref().unwrap().clone();
-        for _ in 0..100 {
-            schedule(&mut state);
-        }
-        assert!(sender.same_channel(state.delivery.debounce_reset.as_ref().unwrap()));
-        assert_eq!(*sender.borrow(), state.delivery.generation);
-    }
-
-    #[tokio::test]
-    async fn internal_errors_for_both_languages_reach_the_client_log() {
-        use tokio::io::{AsyncBufReadExt, BufReader};
-        use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
-
-        let (server, client) =
-            crate::transport::Session::new(|client| Router::new((), client.filter().clone()));
-        let mut errors = report(2);
-        for (item, code) in errors.items.iter_mut().zip(["J90001", "K90001"]) {
-            item.code = Some(gen_lsp_types::Code::String(code.into()));
-            item.message = gen_lsp_types::Message::String(format!("failure {code}"));
-        }
-        log_internal_errors(&client, &Uri::from("file:///input"), &errors);
-        // A final notification marks the end even when no error was logged.
-        crate::window::log_error(&client, "done");
-        let (pipe, peer) = tokio::io::duplex(4096);
-        let (read, write) = tokio::io::split(pipe);
-        let mut reader = BufReader::new(peer);
-        let read_messages = async {
-            for code in ["J90001", "K90001"] {
-                let mut header = String::new();
-                reader.read_line(&mut header).await.unwrap();
-                let size = header
-                    .trim()
-                    .strip_prefix("Content-Length: ")
-                    .unwrap()
-                    .parse::<usize>()
-                    .unwrap();
-                header.clear();
-                reader.read_line(&mut header).await.unwrap();
-                let mut body = vec![0; size];
-                tokio::io::AsyncReadExt::read_exact(&mut reader, &mut body)
-                    .await
-                    .unwrap();
-                let message: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(message["method"], "window/logMessage");
-                assert_eq!(
-                    message["params"]["message"],
-                    format!("file:///input: failure {code}")
-                );
-            }
-        };
-        tokio::select! {
-            result = server.run(futures::io::BufReader::new(read.compat()), write.compat_write()) => panic!("{result:?}"),
-            () = read_messages => {}
-        }
-    }
-
-    /// A reload's new file ids keep the open documents' last publishes, so a
-    /// close still clears them, and drop every other file's.
-    #[test]
-    fn a_renumbered_document_keeps_its_last_publish() {
-        let mut state = ServerState::for_test();
-        let (open, other, new) = (FileId::new(3), FileId::new(4), FileId::new(0));
-        state.delivery.published.insert(open, "open".to_owned());
-        state.delivery.published.insert(other, "other".to_owned());
-        state.delivery.last_active = Some(open);
-        state
-            .delivery
-            .prior_diagnostics
-            .insert(open, Uri::from("file:///A.java"));
-        state.delivery.closed.push_back(other);
-        renumber(&mut state, &[(open, new)]);
-        assert_eq!(state.delivery.last_active, Some(new));
-        assert!(state.delivery.prior_diagnostics.contains_key(&new));
-        assert!(state.delivery.closed.is_empty());
-        assert_eq!(
-            state.delivery.published,
-            FxHashMap::from_iter([(new, "open".to_owned())])
-        );
-    }
-
-    /// REQ-9822: an internal error, `J90001` or `K90001`, is logged, and no
-    /// other diagnostic is.
-    #[test]
-    fn internal_errors_are_logged() {
-        let mut report = report(4);
-        for (item, code) in report.items.iter_mut().zip(["J90001", "J90002", "K90001"]) {
-            item.code = Some(gen_lsp_types::Code::String(code.into()));
-            item.message = gen_lsp_types::Message::String(format!("failure {code}"));
-        }
-        let uri = Uri::from("file:///A.kt");
-        let lines: Vec<_> = internal_error_lines(&uri, &report).collect();
-        assert_eq!(
-            lines,
-            [
-                "file:///A.kt: failure J90001",
-                "file:///A.kt: failure K90001"
-            ]
-        );
-    }
-
-    async fn wait_for_snapshots(state: &ServerState) {
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while state.workspace.db.outstanding_snapshots() > 0 {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("background job snapshots settled");
-    }
-
-    #[tokio::test]
-    async fn pull_after_slow_warm_keeps_syntax_cap() {
-        for (path, language_id, text) in [
-            (
-                "/w/A.java",
-                gen_lsp_types::LanguageKind::Java,
-                "class A { int n = true; }",
-            ),
-            (
-                "/w/A.kt",
-                gen_lsp_types::LanguageKind::from("kotlin"),
-                "val n: Int = true",
-            ),
-        ] {
-            let mut state = ServerState::for_test();
-            state.delivery.mode = Mode::Pull;
-            state
-                .workspace
-                .db
-                .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-            state.workspace.db.set_parse_observations(
-                vlie_salsa::FullParseObservations::with_elapsed(|_| Duration::from_secs(6)),
-            );
-            let doc_uri = uri::from_path(std::path::Path::new(path));
-            state.did_open(gen_lsp_types::DidOpenTextDocumentParams {
-                text_document: gen_lsp_types::TextDocumentItem {
-                    uri: doc_uri,
-                    language_id,
-                    version: 1,
-                    text: text.to_owned(),
-                },
-            });
-            wait_for_snapshots(&state).await;
-            let id = state
-                .workspace
-                .vfs
-                .lookup(std::path::Path::new(path))
-                .unwrap();
-            let views = sources(&state.workspace.db, &state.workspace.vfs.ids_of(id)).unwrap();
-            assert!(
-                state
-                    .workspace
-                    .db
-                    .full_parse_observations()
-                    .is_slow(id, views[0].content_hash(&state.workspace.db))
-            );
-            assert!(
-                file_diagnostics(
-                    &state.workspace.db,
-                    &views,
-                    state.delivery.rendering,
-                    &state.uri_mapper(),
-                )
-                .items
-                .is_empty(),
-                "{path}"
-            );
-        }
-    }
-
-    /// REQ-8797, REQ-9858: `didOpen` computes diagnostics immediately without
-    /// arming the 200 ms edit debounce in both push and pull modes, whereas
-    /// `didChange` schedules the debounce.
-    #[tokio::test]
-    async fn did_open_bypasses_debounce_in_push_and_pull_modes() {
-        use parking_lot::Mutex;
-        use std::path::Path;
-        use std::sync::Arc;
-
-        use gen_lsp_types::{
-            DidChangeTextDocumentParams, DidOpenTextDocumentParams, LanguageKind,
-            TextDocumentContentChangeEvent, TextDocumentContentChangeWholeDocument,
-            TextDocumentIdentifier, TextDocumentItem, VersionedTextDocumentIdentifier,
-        };
-
-        for (mode, path, lang, text) in [
-            (Mode::Push, "/w/A.java", "java", "class A {}\n"),
-            (Mode::Pull, "/w/A.kt", "kotlin", "class A\n"),
-        ] {
-            let mut state = ServerState::for_test();
-            state.client.filter().set_client(serde_json::json!({
-                "workspace": {"semanticTokens": {"refreshSupport": true}}
-            }));
-            let logs = Arc::new(Mutex::new(Some(Vec::new())));
-            state.workspace.db = vlie_salsa::VlieDatabase::with_logs(logs.clone());
-            state.delivery.mode = mode;
-
-            let doc_uri = uri::from_path(Path::new(path));
-            let language_id: LanguageKind =
-                serde_json::from_value(serde_json::json!(lang)).unwrap();
-            assert_eq!(state.workspace.jobs.started("publish"), 0);
-            assert_eq!(state.workspace.jobs.started("warm"), 0);
-            state.did_open(DidOpenTextDocumentParams {
-                text_document: TextDocumentItem {
-                    uri: doc_uri.clone(),
-                    language_id,
-                    version: 1,
-                    text: text.to_owned(),
-                },
-            });
-            assert_eq!(
-                state.delivery.generation, 0,
-                "didOpen must not schedule the edit debounce ({mode:?})"
-            );
-            let (expected_publish, expected_warm) = match mode {
-                Mode::Push => (1, 0),
-                Mode::Pull => (0, 1),
-            };
-            assert_eq!(
-                state.workspace.jobs.started("publish"),
-                expected_publish,
-                "didOpen must start the expected publish job ({mode:?})"
-            );
-            assert_eq!(
-                state.workspace.jobs.started("warm"),
-                expected_warm,
-                "didOpen must start the expected warm job ({mode:?})"
-            );
-            assert!(state.refresh.tracks_declarations());
-
-            wait_for_snapshots(&state).await;
-            let ran = logs.lock().take().unwrap();
-            assert!(
-                ran.iter()
-                    .any(|event| event.contains("syntax_diagnostics(")),
-                "didOpen must execute diagnostics queries before any pull ({mode:?}): {ran:?}"
-            );
-            assert!(state.delivery.published.is_empty());
-
-            state.did_change(DidChangeTextDocumentParams {
-                text_document: VersionedTextDocumentIdentifier {
-                    text_document_identifier: TextDocumentIdentifier { uri: doc_uri },
-                    version: 2,
-                },
-                content_changes: vec![
-                    TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
-                        TextDocumentContentChangeWholeDocument {
-                            text: format!("{text}\n"),
-                        },
-                    ),
-                ],
-            });
-            assert_eq!(
-                state.delivery.generation, 1,
-                "didChange must arm the edit debounce ({mode:?})"
-            );
-        }
-    }
 }

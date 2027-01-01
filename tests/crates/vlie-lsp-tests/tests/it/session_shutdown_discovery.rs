@@ -5,7 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vlie_salsa::VlieDatabase;
 
-use super::*;
+use std::sync::Arc;
+use tokio::sync::oneshot;
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::executor::{Lease, runs, wanted_run};
+use vlie_lsp_scheduling::execution::Run;
+use vlie_lsp_scheduling::revisions::{Reruns, StartKind};
+use vlie_lsp_scheduling::retry::Rerun;
+use crate::session_disk_membership::reconcile_now;
 
 /// REQ-9895: a flush must take its snapshot after a pending discovery
 /// places a newly saved source, even if shutdown arrives first.
@@ -15,13 +22,13 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.roots = vec![root.clone()];
     std::fs::write(root.join("Z.java"), "class Z {}").unwrap();
     vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, &root);
     std::fs::write(root.join("A.java"), "class A {}").unwrap();
     std::fs::write(root.join("B.kt"), "class B").unwrap();
-    crate::disk_sync::reconcile_later(&mut state, Vec::new());
+    vlie_lsp_session::disk_sync::reconcile_later(&mut state, Vec::new());
 
     let prepared = Arc::new(AtomicUsize::new(0));
     let counted = prepared.clone();
@@ -68,7 +75,7 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
         0,
         "shutdown must remain parked"
     );
-    crate::disk_sync::reconcile_now(&mut state);
+    reconcile_now(&mut state);
     assert_eq!(prepared.load(Ordering::SeqCst), 1);
     let Ok(Rerun::Started { run, .. }) = receiver.await else {
         panic!("shutdown did not resume after discovery");

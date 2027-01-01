@@ -18,28 +18,28 @@ use crate::window::{self, Progress};
 pub struct Index;
 
 /// What an indexing job's disk scan ended with.
-pub(super) enum Scanned {
+pub enum Scanned {
     Cancelled(Progress),
     Failed { progress: Progress, message: String },
     Done(Scan),
 }
 
 /// The final indexing result shares the progress token of the source scan.
-pub(super) enum ClasspathResult {
+pub enum ClasspathResult {
     Done(Classpath),
     Failed { progress: Progress, message: String },
 }
 
-pub(super) struct Classpath {
-    pub(super) progress: Progress,
-    pub(super) total: usize,
-    pub(super) started: std::time::Instant,
+pub struct Classpath {
+    pub progress: Progress,
+    pub total: usize,
+    pub started: std::time::Instant,
     /// The first root the classpath was scanned for, if it had any.
-    pub(super) root: Option<PathBuf>,
-    pub(super) classpath: vlie_workspace::ClasspathScan,
+    pub root: Option<PathBuf>,
+    pub classpath: vlie_workspace::ClasspathScan,
 }
 
-pub(super) enum FolderScan {
+pub enum FolderScan {
     Plain(Box<vlie_workspace::WorkspaceScan>),
     Interned(vlie_workspace_git::PreparedAttach),
 }
@@ -88,19 +88,19 @@ impl FolderScan {
 
 /// What an indexing job's disk scan read: the sources of every root, or of
 /// none when the session has no root or the client cancelled the scan.
-pub(super) struct Scan {
-    pub(super) progress: Progress,
+pub struct Scan {
+    pub progress: Progress,
     /// How many source files the scan read.
-    pub(super) files: usize,
-    pub(super) started: std::time::Instant,
+    pub files: usize,
+    pub started: std::time::Instant,
     /// The roots `scans` holds the sources of, which the classpath is then
     /// scanned for.
-    pub(super) roots: Vec<PathBuf>,
-    pub(super) scans: Vec<(PathBuf, FolderScan)>,
-    pub(super) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
+    pub roots: Vec<PathBuf>,
+    pub scans: Vec<(PathBuf, FolderScan)>,
+    pub fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     /// Each folder's workspace store and what it holds for the scanned
     /// files, opened and probed by the job, beside `scans`.
-    pub(super) stores: Vec<
+    pub stores: Vec<
         Option<(
             Arc<vlie_item_tree::persist::CheckoutStore>,
             vlie_item_tree::persist::Presence,
@@ -133,16 +133,7 @@ impl FileProgress {
     }
 
     fn percentage(&self) -> u32 {
-        // The quotient is at most 100; widening avoids overflow before division.
-        let within_folder = if self.total == 0 {
-            100
-        } else {
-            self.read.min(self.total) as u128 * 100 / self.total as u128
-        };
-        // Sibling attachment discovers each folder's size independently.
-        // Count completed folders and the fraction of the current folder.
-        ((self.folder_index as u128 * 100 + within_folder) / self.folder_count as u128).min(100)
-            as u32
+        file_progress_percentage(self.total, self.read, self.folder_index, self.folder_count)
     }
 
     /// Report the count as it stands.
@@ -170,6 +161,16 @@ impl FileProgress {
             self.report();
         }
     }
+}
+
+/// Percentage completed across folders, with saturated file counts.
+pub fn file_progress_percentage(total: usize, read: usize, folder_index: usize, folder_count: usize) -> u32 {
+    let within_folder = if total == 0 {
+        100
+    } else {
+        read.min(total) as u128 * 100 / total as u128
+    };
+    ((folder_index as u128 * 100 + within_folder) / folder_count.max(1) as u128).min(100) as u32
 }
 
 /// Report `step`, a step after every one of `total` files was read.
@@ -339,7 +340,7 @@ impl ServerState {
             .is_some_and(|active| active.is(progress))
     }
 
-    pub(super) fn cancelled_scan(&mut self, progress: &Progress) {
+    pub fn cancelled_scan(&mut self, progress: &Progress) {
         progress.end("Cancelled");
         crate::executor::indexing_failed(
             self,
@@ -377,14 +378,14 @@ impl ServerState {
         crate::watch::start_scanner(self);
     }
 
-    pub(super) fn failed_index(&mut self, progress: &Progress, message: String) {
+    pub fn failed_index(&mut self, progress: &Progress, message: String) {
         self.workspace.indexing = None;
         self.scan_left_database();
         progress.end("Indexing failed");
         crate::executor::indexing_failed(self, async_lsp::ErrorCode::INTERNAL_ERROR, message);
     }
 
-    pub(super) fn scanned(&mut self, scanned: Scanned) {
+    pub fn scanned(&mut self, scanned: Scanned) {
         let progress = match &scanned {
             Scanned::Cancelled(progress) | Scanned::Failed { progress, .. } => progress,
             Scanned::Done(scan) => &scan.progress,
@@ -557,7 +558,7 @@ impl ServerState {
         );
     }
 
-    pub(super) fn classpathed(&mut self, result: ClasspathResult) {
+    pub fn classpathed(&mut self, result: ClasspathResult) {
         let progress = match &result {
             ClasspathResult::Done(result) => &result.progress,
             ClasspathResult::Failed { progress, .. } => progress,
@@ -718,82 +719,5 @@ impl ServerState {
             .unwrap_or_default();
         let jobs = delivery::analysis_jobs(self).threads();
         self.workspace.classpath_prefetch.replace(archives, jobs);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn indexing_percentage_handles_large_counts_and_clamps() {
-        let state = ServerState::for_test();
-        let mut files =
-            FileProgress::new(Progress::unreported(state.client.clone()), usize::MAX, 0, 1);
-        files.read = usize::MAX / 2;
-        assert_eq!(files.percentage(), 49);
-        files.read = usize::MAX;
-        assert_eq!(files.percentage(), 100);
-        files.total = 1;
-        assert_eq!(files.percentage(), 100);
-        files.total = 0;
-        assert_eq!(files.percentage(), 100);
-
-        let files = FileProgress::new(Progress::unreported(state.client.clone()), 1, 0, 0);
-        assert_eq!(files.percentage(), 0);
-        let files = FileProgress::new(Progress::unreported(state.client.clone()), 0, usize::MAX, 2);
-        assert_eq!(files.percentage(), 100);
-    }
-}
-
-#[cfg(test)]
-mod wire_progress_tests {
-    use super::*;
-    use crate::guard::test_wire::Wire;
-    use serde_json::json;
-
-    #[tokio::test]
-    async fn review_shared_multi_root_progress_is_monotone() {
-        let workspace = tempfile::tempdir().unwrap();
-        let first = workspace.path().join("first");
-        let second = workspace.path().join("second");
-        std::fs::create_dir(&first).unwrap();
-        std::fs::create_dir(&second).unwrap();
-        std::fs::write(first.join("A.java"), "class A {}\n").unwrap();
-        std::fs::write(second.join("B.kt"), "class B\n").unwrap();
-        let mut wire = Wire::serve(|router| {
-            router.state_mut().workspace.sharing = Some(crate::session::WorkspaceSharing {
-                interner: Arc::new(vlie_workspace::ContentInterner::new()),
-                tenant: vlie_workspace::TenantId::LOCAL,
-                find_sibling: Arc::new(|_, _| None),
-                publish_sibling: Arc::new(|_, _| {}),
-            });
-        });
-        wire.initialize_ready(
-            json!({"processId": null, "rootUri": null, "trace": "messages",
-                "workspaceFolders": [
-                    {"uri": crate::uri::from_path(&first), "name": "first"},
-                    {"uri": crate::uri::from_path(&second), "name": "second"}
-                ], "capabilities": {"window": {"workDoneProgress": true}}
-            }),
-        )
-        .await;
-        let progress: Vec<_> = wire
-            .seen()
-            .iter()
-            .filter(|message| message["method"] == "$/progress")
-            .map(|message| &message["params"]["value"])
-            .collect();
-        assert_eq!(progress.first().unwrap()["kind"], "begin");
-        assert_eq!(progress.last().unwrap()["kind"], "end");
-        let percentages: Vec<_> = progress
-            .iter()
-            .filter_map(|value| value["percentage"].as_u64())
-            .collect();
-        assert_eq!(percentages.last(), Some(&100));
-        assert!(
-            percentages.windows(2).all(|pair| pair[0] <= pair[1]),
-            "{percentages:?}"
-        );
     }
 }

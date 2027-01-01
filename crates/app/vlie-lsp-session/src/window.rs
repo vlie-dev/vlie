@@ -71,6 +71,11 @@ pub struct TelemetryEvent {
 }
 
 impl Window {
+    /// Number of active progress registrations.
+    pub fn active_progress_count(&self) -> usize {
+        self.progress.lock().len()
+    }
+
     /// Cancel the work of every progress, as the client could.
     pub fn cancel_progress(&self) {
         for cancelled in self.progress.lock().values() {
@@ -78,7 +83,8 @@ impl Window {
         }
     }
 
-    fn reserve_progress(&mut self, client: Client) -> (String, Progress) {
+    /// Reserve a progress token and its cancellation registration.
+    pub fn reserve_progress(&mut self, client: Client) -> (String, Progress) {
         self.next_token += 1;
         let name = format!("vlie/{}", self.next_token);
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -300,6 +306,17 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Begin reporting after the client accepted the reserved token.
+    pub fn begin(&mut self, token: Option<ProgressToken>, title: String) {
+        self.token = token;
+        self.send(serde_json::to_value(WorkDoneProgressBegin {
+            title,
+            cancellable: Some(true),
+            message: None,
+            percentage: None,
+        }));
+    }
+
     /// A progress token for work that reports nothing to the client.
     pub fn unreported(client: Client) -> Self {
         Progress {
@@ -403,13 +420,7 @@ pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, w
             })
             .await;
         // A client that refuses the token gets the work without progress.
-        progress.token = created.ok().map(|_| token);
-        progress.send(serde_json::to_value(WorkDoneProgressBegin {
-            title,
-            cancellable: Some(true),
-            message: None,
-            percentage: None,
-        }));
+        progress.begin(created.ok().map(|_| token), title);
         let _ = client.emit(ProgressReady { progress, work });
     });
 }
@@ -433,6 +444,3 @@ pub fn register(router: &mut Router<ServerState>) {
             ControlFlow::Continue(())
         });
 }
-
-#[cfg(test)]
-mod tests;

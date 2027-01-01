@@ -25,7 +25,7 @@ impl Idle {
     /// A failed attempt delays the next one, unless memory has since grown by
     /// a sixteenth of the limit: the pages the attempt found absent may have
     /// faulted back in.
-    fn page_release_due(&self, now: Instant, rss: u64) -> bool {
+    pub fn page_release_due(&self, now: Instant, rss: u64) -> bool {
         self.limit_bytes().is_some_and(|limit| {
             rss >= limit - limit / 4
                 && self.failed_page_release.is_none_or(|failed| {
@@ -35,7 +35,7 @@ impl Idle {
     }
 
     /// Record the resident memory around a release.
-    fn pages_released(&mut self, now: Instant, before: u64, after: Option<u64>) {
+    pub fn pages_released(&mut self, now: Instant, before: u64, after: Option<u64>) {
         self.failed_page_release =
             after
                 .filter(|&after| after >= before)
@@ -66,40 +66,4 @@ pub(super) fn release_open_store_pages(state: &mut ServerState, now: Instant) {
         .workspace
         .idle
         .pages_released(now, before, vlie_runtime::memory::current_rss());
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn idle(memory_limit: usize) -> Idle {
-        Idle {
-            memory_limit,
-            ..Idle::default()
-        }
-    }
-
-    #[test]
-    fn open_store_page_release_leaves_headroom_and_retries() {
-        let now = Instant::now();
-        let mut idle = idle(400);
-        assert!(!idle.page_release_due(now, (300 << 20) - 1));
-        assert!(idle.page_release_due(now, 300 << 20));
-        idle.pages_released(now, 310 << 20, Some(310 << 20));
-        assert!(!idle.page_release_due(now, 310 << 20));
-        assert!(idle.page_release_due(now + TICK, 310 << 20));
-        idle.pages_released(now, 400 << 20, Some(310 << 20));
-        assert!(idle.page_release_due(now, 310 << 20));
-        idle.memory_limit = 0;
-        assert!(!idle.page_release_due(now, u64::MAX));
-    }
-
-    #[test]
-    fn pages_faulted_back_after_a_failed_release_end_its_delay() {
-        let now = Instant::now();
-        let mut idle = idle(400);
-        idle.pages_released(now, 310 << 20, Some(310 << 20));
-        assert!(!idle.page_release_due(now, (335 << 20) - 1));
-        assert!(idle.page_release_due(now, 335 << 20));
-    }
 }

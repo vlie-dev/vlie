@@ -16,7 +16,7 @@ use crate::bridge::Client;
 use crate::guard::Update;
 use crate::server::ServerState;
 
-mod actor;
+pub mod actor;
 mod commit;
 use vlie_lsp_editor_state::versioned_edits::OpenBuffer;
 mod gate;
@@ -448,6 +448,13 @@ pub struct CommandRefreshResult {
     unread: Vec<PathBuf>,
 }
 
+impl CommandRefreshResult {
+    /// Whether verification found a change requiring membership discovery.
+    pub fn has_discovery(&self) -> bool {
+        self.discovery.is_some()
+    }
+}
+
 impl CommandRefresh {
     /// Verify source and bootstrap inputs without occupying the workspace writer.
     pub fn read(self) -> CommandRefreshResult {
@@ -482,7 +489,8 @@ impl CommandRefresh {
 }
 
 impl ServerState {
-    fn command_index_ready(&self) -> bool {
+    /// Whether a finite command can use the current workspace index.
+    pub fn command_index_ready(&self) -> bool {
         self.workspace.rebuilds.is_ready()
             && self.workspace.db.availability() == vlie_salsa::AvailabilityLevel::FullSemantic
     }
@@ -834,31 +842,5 @@ impl ServerState {
             }
         }
         result.map_err(|panic| SessionError::of_unwind(panic.as_ref()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(unix)]
-    mod refresh;
-
-    /// A cancelled first scan can install a platform after the index failed.
-    /// Full semantic availability alone must never admit a clean empty check.
-    #[test]
-    fn failed_index_refuses_commands_even_at_full_semantic() {
-        let mut state = ServerState::for_test();
-        state
-            .workspace
-            .db
-            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-        assert!(state.command_index_ready());
-        crate::executor::indexing_failed(
-            &mut state,
-            async_lsp::ErrorCode::REQUEST_CANCELLED,
-            "cancelled".into(),
-        );
-        assert!(!state.command_index_ready());
     }
 }

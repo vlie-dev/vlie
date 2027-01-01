@@ -233,8 +233,8 @@ cache corrupt rather than crash.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs]
@@ -277,8 +277,8 @@ lock MUST be treated as stale.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   crates/frontend/vlie-declaration-resolution/src/import_map.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs]
+  tests/crates/vlie-lsp-tests/tests/it/executor_reruns.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs]
 
 When the server or `vlie check` starts on a workspace it has indexed
 before, it MUST NOT parse or lower again any source file whose content
@@ -316,9 +316,9 @@ path identify the same files.
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
   tests/crates/vlie-inference-tests/tests/restored/supertypes.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs,
-  crates/app/vlie-lsp-session/src/executor/resuming.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
-  crates/app/vlie-lsp-session/src/usages/write_back.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
   tests/crates/vlied-tests/tests/it/check_rebuild_contract.rs,
   tests/crates/vlied-tests/tests/it/check_engine.rs,
   tests/crates/vlied-tests/tests/it/check_fix_rebuild_contract.rs,
@@ -380,7 +380,7 @@ maintenance operations on unrelated directories MUST be independent.
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
-  crates/app/vlie-lsp-session/src/usages/write_back.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_index_lifecycle.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs]
 

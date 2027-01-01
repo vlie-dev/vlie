@@ -4,7 +4,7 @@
 use gen_lsp_types::{DocumentDiagnosticReport, Uri};
 use vlie_lsp::pull_diagnostics::into_document_report;
 use vlie_lsp::pull_diagnostics::workspace::workspace_item;
-use vlie_lsp::delivery::report;
+use vlie_lsp_tests::report;
 use vlie_lsp::diagnostics::Rendering;
 use gen_lsp_types::WorkspaceDiagnosticReportPartialResult;
 

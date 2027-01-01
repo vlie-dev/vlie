@@ -84,7 +84,7 @@ where
 /// background usage collection) as well as document edits. Any other request
 /// reruns after document edits alone, and one an internal change cancelled
 /// answers `ContentModified`.
-fn reruns_of<R: Request>(state: &ServerState) -> Reruns {
+pub fn reruns_of<R: Request>(state: &ServerState) -> Reruns {
     if server_cancellable(R::METHOD.as_str(), state.client.filter()) {
         Reruns::NEVER
     } else if R::METHOD == gen_lsp_types::ExecuteCommandRequest::METHOD {
@@ -165,7 +165,7 @@ where
 
 /// What request `method` answers for how its last run ended, with
 /// `cancelled` the error a cancellation gets.
-fn answer<T>(
+pub fn answer<T>(
     method: &str,
     ended: Result<T, Run<T>>,
     cancelled: ResponseError,
@@ -320,65 +320,4 @@ where
         done.finish();
         answer
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::cancellation::SERVER_CANCELLED;
-
-    #[test]
-    fn unavailable_requests_finish_without_dispatching_work() {
-        use futures::FutureExt as _;
-        use gen_lsp_types::{ReferencesRequest, WorkspaceSymbolRequest};
-        let mut state = ServerState::for_test();
-        let uri = Uri("file:///Untitled.java".to_owned());
-        let refs =
-            on_document::<ReferencesRequest, _, _>(&mut state, &uri, None, |_, _, _| Some(1));
-        assert!(matches!(refs.now_or_never(), Some(Ok(None))));
-        let symbols =
-            on_snapshot::<WorkspaceSymbolRequest, _, _>(&mut state, Vec::new(), |_| vec![1]);
-        assert!(matches!(symbols.now_or_never(), Some(Ok(found)) if found.is_empty()));
-    }
-
-    /// REQ-9816: a diagnostic pull is server-cancellable, so it takes no
-    /// second round: a change ends it with `-32802` and the client pulls
-    /// again. A request the client can't cancel goes on across edits.
-    #[test]
-    fn a_diagnostic_pull_never_reruns() {
-        use gen_lsp_types::{
-            DocumentDiagnosticRequest, ExecuteCommandRequest, HoverRequest,
-            WorkspaceDiagnosticRequest,
-        };
-        let state = ServerState::for_test();
-        assert_eq!(
-            reruns_of::<WorkspaceDiagnosticRequest>(&state),
-            Reruns::NEVER
-        );
-        assert_eq!(
-            reruns_of::<DocumentDiagnosticRequest>(&state),
-            Reruns::NEVER
-        );
-        assert_eq!(reruns_of::<ExecuteCommandRequest>(&state), Reruns::ALWAYS);
-        assert_eq!(reruns_of::<HoverRequest>(&state), Reruns::AFTER_EDITS);
-    }
-
-    /// REQ-8309: a diagnostics pull that met a propagated panic answers an
-    /// internal error naming the propagation, never the cancellation the
-    /// client retries; a cancelled one still answers the cancellation.
-    #[test]
-    fn a_propagated_panic_answers_an_internal_error() {
-        let method = "textDocument/diagnostic";
-        let cancelled =
-            || cancellation_error(method, &crate::capabilities::CapabilityFilter::new());
-        let Err(error) = answer::<u8>(method, Err(Run::Propagated), cancelled()) else {
-            panic!("a propagated panic answered a result");
-        };
-        assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
-        assert!(error.message.contains("propagated"), "{}", error.message);
-        let Err(error) = answer::<u8>(method, Err(Run::Cancelled), cancelled()) else {
-            panic!("a cancellation answered a result");
-        };
-        assert_eq!(error.code, SERVER_CANCELLED);
-    }
 }

@@ -1216,8 +1216,8 @@ the cache during what the record calls a cold run.
   comparison scenario
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
-  crates/app/vlie-lsp-session/src/delivery.rs,
-  crates/app/vlie-lsp-session/src/usages/tests.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs]
 
 When an edit cancels background collection of the workspace's symbol
@@ -1618,7 +1618,7 @@ server's resident memory in the last 500-edit window MUST stay within
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/app/vlie-lsp-session/src/server/membership.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_membership.rs,
   tests/crates/vlie-bench-harness-tests/tests/servers_contracts_api.rs]
 
 When every document is closed and the language server has received no

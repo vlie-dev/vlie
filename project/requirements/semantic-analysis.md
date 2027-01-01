@@ -64,7 +64,7 @@ every `Schedule`.
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
-  crates/app/vlie-lsp-session/src/delivery/push.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs]
 
 `vlie check`, the LSP server, the MCP server and the workspace daemon
@@ -419,7 +419,7 @@ on the same input.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
-  crates/app/vlie-lsp-session/src/executor/resuming.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs]
 
 The analysis driver MUST support cancellation of an in-flight batch from
 its first version.
@@ -1939,7 +1939,7 @@ comments or literals unhighlighted.
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
-  crates/app/vlie-lsp-session/src/delivery.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 When the analysis of one unit panics, the driver MUST report an
@@ -1994,8 +1994,8 @@ A stack overflow kills the process, so no error handler can contain it.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
-  crates/app/vlie-lsp-session/src/disk_sync.rs,
-  crates/app/vlie-lsp-session/src/disk_sync/membership.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,

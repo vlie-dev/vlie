@@ -6,8 +6,16 @@ use std::time::Duration;
 
 use vlie_salsa::VlieDatabase;
 
-use super::permits::{collection_gates, lock_collection, usage_lock_paths};
-use super::*;
+use vlie_lsp_protocol::permits::{collection_gates, lock_collection, usage_lock_paths};
+use std::path::PathBuf;
+use std::sync::Arc;
+use salsa::Setter;
+use vlie_core::FileId;
+use vlie_salsa::{CompletionStats, UsageCounts};
+use vlie_lsp_session::guard::Update;
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_session::usages::{Collection, Collector, IndexWrite, StoreFiles, UsageCollected, collect, deliver, edits_paused};
+use crate::session_disk_membership::reconcile_now;
 
 /// A collection of `counts` on `state`'s current revision that probed nothing.
 fn collected(state: &ServerState, counts: Arc<UsageCounts>) -> UsageCollected {
@@ -52,7 +60,7 @@ fn collectors_wait_for_the_same_workspace_across_processes() {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "usages::tests::collectors_wait_for_the_same_workspace_across_processes",
+            "session_usage_contracts::collectors_wait_for_the_same_workspace_across_processes",
         ])
         .env(CHILD_PATH, path)
         .spawn()
@@ -78,23 +86,23 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
 
     let mut membership = StoreFiles::default();
     membership.insert(FileId::new(0));
-    let capacity = membership.positions.capacity();
+    let capacity = membership.position_capacity();
     membership.remove(FileId::new(0));
     for id in 1..16 {
         membership.insert(FileId::new(id));
         membership.remove(FileId::new(id));
-        assert_eq!(membership.positions.capacity(), capacity);
+        assert_eq!(membership.position_capacity(), capacity);
     }
     for id in 0..1_000 {
         membership.insert(FileId::new(id));
     }
-    assert!(membership.positions.capacity() >= 1_000);
+    assert!(membership.position_capacity() >= 1_000);
     for id in 0..1_000 {
         membership.remove(FileId::new(id));
     }
     assert!(membership.iter().next().is_none());
-    assert!(membership.positions.is_empty());
-    assert!(membership.positions.capacity() > 0 && membership.positions.capacity() <= 64);
+    assert!(membership.is_empty());
+    assert!(membership.position_capacity() > 0 && membership.position_capacity() <= 64);
 
     for extension in ["java", "kt"] {
         let root = tempfile::tempdir().unwrap();
@@ -106,7 +114,7 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         for (path, text) in [(&a, "class A {}"), (&b, "class B {}"), (&c, "class C {}")] {
             std::fs::write(path, text).unwrap();
         }
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         let report = vlie_workspace::bootstrap_workspace(
             &mut state.workspace.db,
             &mut state.workspace.vfs,
@@ -131,28 +139,28 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
                 .add_store(folder, store, order.clone());
         }
         let assert_order = |state: &ServerState, expected: &[FileId]| {
-            for folder in &state.workspace.usages.stores {
-                assert_eq!(folder.files.iter().copied().collect::<Vec<_>>(), expected);
+            for members in state.workspace.usages.store_memberships() {
+                assert_eq!(members.iter().copied().collect::<Vec<_>>(), expected);
             }
         };
         state.workspace.usages.track(&state.workspace.vfs, a_id);
         assert_order(&state, &order);
 
         std::fs::remove_file(&a).unwrap();
-        crate::disk_sync::sync_paths(&mut state, [(a.clone(), ChangeKind::Deleted)]);
+        vlie_lsp_session::disk_sync::sync_paths(&mut state, [(a.clone(), ChangeKind::Deleted)]);
         assert!(state.workspace.db.lookup_file(a_id).is_none());
         assert_order(&state, &[c_id, b_id]);
 
         // The native disk event cannot retire an open document. Closing it
         // after deletion must remove the source from both stores.
-        let uri = crate::uri::from_path(&b);
+        let uri = vlie_lsp_session::uri::from_path(&b);
         let open: DidOpenTextDocumentParams = serde_json::from_value(json!({
             "textDocument": {"uri": uri, "languageId": if extension == "java" {"java"} else {"kotlin"},
                 "version": 1, "text": "class B {}"}
         })).unwrap();
         state.did_open(open);
         std::fs::remove_file(&b).unwrap();
-        crate::disk_sync::sync_paths(&mut state, [(b, ChangeKind::Deleted)]);
+        vlie_lsp_session::disk_sync::sync_paths(&mut state, [(b, ChangeKind::Deleted)]);
         assert_order(&state, &[c_id, b_id]);
         let close: DidCloseTextDocumentParams = serde_json::from_value(json!({
             "textDocument": {"uri": uri}
@@ -163,7 +171,7 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         assert_order(&state, &[c_id]);
 
         std::fs::write(&a, "class A {}\n").unwrap();
-        crate::workspace::sync_source(&mut state, &a, ChangeKind::Created);
+        vlie_lsp_session::workspace::sync_sources(&mut state, &[vlie_vfs::RawFileEvent { path: a.clone(), kind: ChangeKind::Created }]);
         assert_eq!(state.workspace.vfs.lookup(&a), Some(a_id));
         assert_order(&state, &[c_id, a_id]);
 
@@ -173,7 +181,7 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         state.roots = vec![root.path().to_path_buf()];
         let copy = src.join(format!("Z.{extension}"));
         std::fs::write(&copy, "class C {}").unwrap();
-        crate::disk_sync::sync_paths(&mut state, [(copy.clone(), ChangeKind::Created)]);
+        vlie_lsp_session::disk_sync::sync_paths(&mut state, [(copy.clone(), ChangeKind::Created)]);
         let copy_id = state.workspace.vfs.lookup(&copy).unwrap();
         let view = state.workspace.vfs.add_view(copy_id);
         let language = if extension == "java" {
@@ -193,7 +201,7 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
         );
         state.workspace.usages.track(&state.workspace.vfs, view);
         assert_order(&state, &[c_id, a_id, copy_id, view]);
-        crate::disk_sync::reconcile_now(&mut state);
+        reconcile_now(&mut state);
         assert!(state.workspace.db.lookup_file(copy_id).is_none());
         assert!(state.workspace.db.lookup_file(view).is_none());
         assert_order(&state, &[c_id, a_id]);
@@ -206,46 +214,46 @@ async fn review_usage_store_membership_tracks_and_retires_in_order() {
 fn an_edit_schedules_collection_after_the_pause() {
     let mut collector = Collector::default();
     collector.edited();
-    assert_eq!(collector.collection, Collection::Pending);
-    collector.collection = Collection::Running;
+    assert_eq!(collector.collection(), Collection::Pending);
+    collector.begin();
     collector.edited();
-    assert_eq!(collector.collection, Collection::Pending);
+    assert_eq!(collector.collection(), Collection::Pending);
     collector.edited();
-    assert_eq!(collector.collection, Collection::Pending);
+    assert_eq!(collector.collection(), Collection::Pending);
     collector.clear();
-    assert_eq!(collector.collection, Collection::Idle);
+    assert_eq!(collector.collection(), Collection::Idle);
 }
 
 #[tokio::test]
 async fn a_finished_collection_after_an_edit_leaves_the_debounce_pending() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state
         .workspace
         .db
         .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-    state.workspace.usages.collection = Collection::Running;
+    state.workspace.usages.begin();
     state.workspace.usages.edited();
     let before = state.workspace.internal_changes;
     let counts = collected(&state, Arc::default());
     assert!(!deliver(&mut state, counts));
     assert!(state.workspace.db.completion_stats().is_none());
     assert_eq!(state.workspace.internal_changes, before);
-    assert_eq!(state.workspace.usages.collection, Collection::Pending);
+    assert_eq!(state.workspace.usages.collection(), Collection::Pending);
     let jobs = state.workspace.jobs.started("usage collection");
     edits_paused(&mut state);
     assert_eq!(state.workspace.jobs.started("usage collection"), jobs + 1);
-    assert_eq!(state.workspace.usages.collection, Collection::Running);
+    assert_eq!(state.workspace.usages.collection(), Collection::Running);
 }
 
 #[tokio::test]
 async fn unchanged_usage_counts_do_not_change_the_database_revision() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     assert!(!state.usage_collection_ready());
     let counts = Arc::new(UsageCounts::default());
     let stats = CompletionStats::new(&state.workspace.db, counts.clone());
     state.workspace.db.set_completion_stats(stats);
     assert!(state.usage_collection_ready());
-    state.workspace.usages.collection = Collection::Running;
+    state.workspace.usages.begin();
     assert!(!state.usage_collection_ready());
     let before = (
         state.workspace.internal_changes,
@@ -260,7 +268,7 @@ async fn unchanged_usage_counts_do_not_change_the_database_revision() {
         ),
         before
     );
-    assert_eq!(state.workspace.usages.collection, Collection::Idle);
+    assert_eq!(state.workspace.usages.collection(), Collection::Idle);
     assert!(state.usage_collection_ready());
     state.workspace.usages.edited();
     assert!(!state.usage_collection_ready());
@@ -271,7 +279,7 @@ async fn unchanged_usage_counts_do_not_change_the_database_revision() {
 /// loop then drops the result and collects again.
 #[tokio::test]
 async fn a_result_an_internal_change_outdated_is_collected_again() {
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state
         .workspace
         .db
@@ -284,16 +292,16 @@ async fn a_result_an_internal_change_outdated_is_collected_again() {
     assert!(!deliver(&mut state, outdated));
     assert!(state.workspace.db.completion_stats().is_none());
     assert_eq!(state.workspace.jobs.started("usage collection"), jobs + 1);
-    assert_eq!(state.workspace.usages.collection, Collection::Running);
+    assert_eq!(state.workspace.usages.collection(), Collection::Running);
 }
 
 /// Only User is a collection target. Its omitted-return dependency can
 /// require the full CST, while an explicit return type needs only the header.
 #[tokio::test]
 async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
-    use crate::idle::test_utils::log_queries;
+    use vlie_lsp_session::idle::test_utils::log_queries;
     use vlie_lsp_tests::state::full_parses;
-    use crate::server::OpenDocument;
+    use vlie_lsp_session::server::OpenDocument;
 
     for (callee, expected_parses) in [
         ("class K { fun f(): Int { return 1 } }", 1),
@@ -309,7 +317,7 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
             "class Unrelated { int f() { return 1; } }",
         )
         .unwrap();
-        let mut state = ServerState::for_test();
+        let mut state = vlie_lsp_tests::state::closed_state();
         let report = vlie_workspace::bootstrap_workspace(
             &mut state.workspace.db,
             &mut state.workspace.vfs,
@@ -358,7 +366,7 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
         // saved text and removes its usage counts from the next collection.
         state.did_close(gen_lsp_types::DidCloseTextDocumentParams {
             text_document: gen_lsp_types::TextDocumentIdentifier {
-                uri: crate::uri::from_path(&path),
+                uri: vlie_lsp_session::uri::from_path(&path),
             },
         });
         assert!(state.open.is_empty());
@@ -385,13 +393,13 @@ async fn deliver_creates_completion_stats_at_medium_durability() {
     }
 
     let validations = Arc::new(AtomicUsize::new(0));
-    let mut state = ServerState::for_test();
+    let mut state = vlie_lsp_tests::state::closed_state();
     state.workspace.db = VlieDatabase::with_validation_count(validations.clone());
     state
         .workspace
         .db
         .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-    state.workspace.usages.collection = Collection::Running;
+    state.workspace.usages.begin();
 
     let mut counts = UsageCounts::default();
     counts.overall.insert("A#m()".into(), 3);

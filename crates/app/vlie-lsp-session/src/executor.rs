@@ -48,10 +48,10 @@
 //! completion for the same document or closing it also stops the earlier
 //! completion (REQ-1355). The request type determines the cancellation code.
 
-mod jobs;
-mod requests;
+pub mod jobs;
+pub mod requests;
 mod reruns;
-mod resuming;
+pub mod resuming;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -63,7 +63,7 @@ pub use self::jobs::{
     on_disk, on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job,
     spawn_prepared, spawn_resuming_job,
 };
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub use self::requests::request_snapshot;
 pub use self::requests::{
     available, on_document, on_document_superseding, on_document_to_completion, on_snapshot,
@@ -308,59 +308,5 @@ where
             return Run::Cancelled;
         }
         work.run(snapshot, &lease)
-    }
-}
-
-#[cfg(test)]
-pub mod tests {
-    use gen_lsp_types::Uri;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use vlie_core::FileId;
-    use vlie_lsp_scheduling::superseding::Superseding;
-    use vlie_lsp_tests::scheduling::{holding, occupied};
-
-    use super::*;
-
-    /// REQ-1355: superseding a run still queued for a busy analysis thread
-    /// releases its unclaimed database snapshot immediately and skips running
-    /// the worker closure once a thread becomes free.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn superseding_releases_unclaimed_snapshot_and_skips_worker() {
-        let (runtime, release) = occupied();
-        let file = FileId::new(0);
-        let mut state = ServerState::for_test();
-        state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
-        let tracker = Superseding::default();
-        let uri = Uri::from("file:///queued/A.java");
-        let mut first = tracker.begin(&uri);
-        let cancel = first.cancel.clone();
-        let ran = Arc::new(AtomicBool::new(false));
-        let ran_flag = ran.clone();
-
-        let snapshot = state.snapshot();
-        let run = start_on(
-            &runtime,
-            snapshot,
-            move |_: &VlieDatabase| ran_flag.store(true, Ordering::SeqCst),
-            &mut state.workspace.snapshots,
-            Lease::new(Some(cancel.clone()), None),
-        );
-        assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
-
-        let _newer = tracker.begin(&uri);
-        assert_eq!(
-            state.workspace.db.outstanding_snapshots(),
-            0,
-            "superseding must drop the unclaimed snapshot immediately"
-        );
-        assert!(first.superseded.try_recv().is_ok());
-
-        let _ = release.send(());
-        assert!(matches!(run.await, Run::Cancelled));
-        assert!(
-            !ran.load(Ordering::SeqCst),
-            "superseded queued run must not execute its worker"
-        );
-        drop(runtime);
     }
 }

@@ -8,9 +8,6 @@
 //! snapshot executor, diagnostics push delivery, file watching, and workspace
 //! synchronization.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod delivery;
 pub mod disk_sync;
 pub mod document;

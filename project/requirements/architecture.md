@@ -97,9 +97,9 @@ only the already-materialized `SyntaxNode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  crates/app/vlie-lsp-session/src/usages/tests.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
