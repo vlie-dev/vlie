@@ -5,6 +5,7 @@
 //! `vlie-hir-lower-kotlin`.
 
 pub(crate) mod annotations;
+pub use annotations::lower_annotation_values;
 mod entry;
 mod inner;
 
@@ -16,8 +17,6 @@ pub use vlie_hir_lower_kotlin::{
     lower_kotlin_member,
 };
 pub(crate) use vlie_hir_model::lower::ctx;
-#[cfg(test)]
-pub(crate) use vlie_hir_model::lower::test_support;
 pub(crate) use vlie_hir_model::lower::{LoweringCtx, node_ident_text};
 
 pub use entry::{is_default_constructor, is_enum_constant, is_initializer, lower_function_body};

@@ -10,6 +10,7 @@ mod expand;
 mod expanded;
 mod identity;
 mod library;
+pub use library::lower_kotlin_type;
 mod lookup;
 mod subst;
 mod type_ref;
@@ -763,6 +764,3 @@ fn dotted(path: &[Name]) -> SmolStr {
     let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
     SmolStr::from(segments.join("."))
 }
-
-#[cfg(test)]
-mod tests;

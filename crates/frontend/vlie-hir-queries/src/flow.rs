@@ -5,8 +5,7 @@
 
 mod build;
 mod plan;
-#[cfg(test)]
-mod tests;
+
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
@@ -17,7 +16,7 @@ use smallvec::SmallVec;
 use vlie_salsa::Db;
 
 use crate::{Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass, PatId};
-use plan::FlowPlan;
+pub use plan::FlowPlan;
 pub use plan::{FlowArm, FlowControl, FlowJumpKind, FlowTransfer, PatternTest};
 
 /// Cap on distinct `(point, context)` states explored by
@@ -185,12 +184,13 @@ pub enum WhenCoverage {
 /// Backed by an optional shared slice so unchanged paths clone in `O(1)`
 /// without heap allocation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-struct FlowContext<'db> {
+pub struct FlowContext<'db> {
     routes: Option<Arc<[(ExprId<'db>, usize)]>>,
 }
 
 impl<'db> FlowContext<'db> {
-    fn as_slice(&self) -> &[(ExprId<'db>, usize)] {
+    /// Pending clause and route pairs in execution order.
+    pub fn as_slice(&self) -> &[(ExprId<'db>, usize)] {
         self.routes.as_deref().unwrap_or(&[])
     }
 
@@ -200,7 +200,8 @@ impl<'db> FlowContext<'db> {
         }
     }
 
-    fn push_unique(&self, entry: (ExprId<'db>, usize)) -> Self {
+    /// Add a pending route unless already present.
+    pub fn push_unique(&self, entry: (ExprId<'db>, usize)) -> Self {
         let slice = self.as_slice();
         if slice.contains(&entry) {
             return self.clone();
@@ -249,6 +250,9 @@ pub struct FlowSkeleton<'db> {
 }
 
 impl<'db> FlowSkeleton<'db> {
+    /// The shared type-independent plan from which this graph was built.
+    pub fn plan(&self) -> &Arc<FlowPlan<'db>> { &self.plan }
+
     /// Build the same structural graph for an owned synthetic body, whose
     /// arena does not correspond to a cached function-body query.
     pub fn of_body(source: &BodyWithSourceMap<'db>, kotlin: bool) -> Self {
@@ -589,7 +593,8 @@ fn local_classes_by_block<'db>(
     classes
 }
 
-fn anonymous_classes_in_body<'db>(
+/// Associate each anonymous class declaration with its type identity in the body.
+pub fn anonymous_classes_in_body<'db>(
     source: &BodyWithSourceMap<'db>,
 ) -> FxHashMap<vlie_salsa::TypeId<'db>, InnerClass> {
     let mut anonymous = FxHashMap::default();
@@ -649,7 +654,7 @@ fn anonymous_classes_in_body<'db>(
         unmatched.sort_unstable_by_key(|(index, range)| (range.len(), *index));
         let mut strict_unmatched: Vec<(u32, rowan::TextRange)> = Vec::new();
         for (index, decl_range) in unmatched {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
             if let Some(bucket) = exact.get_mut(&decl_range)
                 && let Some((_, tid)) = bucket.pop()
@@ -739,7 +744,7 @@ fn anonymous_classes_in_body<'db>(
                 |stack: &mut Vec<OpenDecl<'db>>,
                  anonymous: &mut FxHashMap<vlie_salsa::TypeId<'db>, InnerClass>| {
                     let mut closed = stack.pop().expect("non-empty open decl stack");
-                    #[cfg(test)]
+                    #[cfg(feature = "test-utils")]
                     ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
                     while let Some(cand) = closed.heap.pop() {
                         if closed.range.contains_range(cand.range) {
@@ -751,7 +756,7 @@ fn anonymous_classes_in_body<'db>(
                         if closed.heap.len() > parent.heap.len() {
                             std::mem::swap(&mut parent.heap, &mut closed.heap);
                         }
-                        #[cfg(test)]
+                        #[cfg(feature = "test-utils")]
                         ANON_MATCH_STEPS.with(|c| c.set(c.get() + closed.heap.len()));
                         parent.heap.extend(closed.heap);
                     }
@@ -759,7 +764,7 @@ fn anonymous_classes_in_body<'db>(
 
             let mut stack: Vec<OpenDecl<'db>> = Vec::new();
             for event in events {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 ANON_MATCH_STEPS.with(|c| c.set(c.get() + 1));
                 let r = event.range();
                 while stack.last().is_some_and(|top| top.range.end() <= r.start()) {
@@ -797,10 +802,11 @@ fn anonymous_classes_in_body<'db>(
     anonymous
 }
 
+/// The memoized type-independent control instructions of a function body.
 // SAFETY: `la_arena::Idx<T>` is an integer key with a phantom marker. The
 // projection owns its vectors and contains no borrowed syntax nodes or bodies.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
-fn flow_plan<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<FlowPlan<'db>> {
+pub fn flow_plan<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<FlowPlan<'db>> {
     let source = crate::function_body(db, func);
     let mut classes = FxHashMap::default();
     if !source.body.local_classes.is_empty() {
@@ -835,11 +841,12 @@ fn flow_plan<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<FlowPlan<'db>>
 }
 
 /// The untyped graph, cached independently of the types in a lowered body.
+/// The memoized type-independent control instructions of a function body.
 // SAFETY: `la_arena::Idx<T>` is an integer key with a phantom marker. The
 // graph owns all its maps and edges and retains no borrowed syntax or bodies.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn flow_skeleton<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<FlowSkeleton<'db>> {
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     BUILDS.with(|count| count.set(count.get() + 1));
     Arc::new(build::build_skeleton(&flow_plan(db, func)))
 }
@@ -849,8 +856,10 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, capacity: usize) {
     flow_skeleton::set_lru_capacity(db, capacity);
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
-    static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static ANON_MATCH_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Number of flow skeleton builds on this thread.
+    pub static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Anonymous-class matching steps on this thread.
+    pub static ANON_MATCH_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

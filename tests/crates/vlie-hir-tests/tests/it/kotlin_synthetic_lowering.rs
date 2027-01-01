@@ -12,11 +12,12 @@ use vlie_runtime::depth;
 use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::lower::class_init::{class_init_parts, supertype_by_delegate};
-use crate::lower::lower_kotlin::driver::{run_block, run_expr, run_stmt_or_expr};
-use crate::lower::lower_kotlin::{lower_function_body, lower_script_statements, members};
-use crate::lower::test_support::{raw, with_ctx};
-use crate::{Expr, FunctionLoc, Literal, LiteralKind, Pat, ScopeKind, Stmt};
+use vlie_hir_lower_kotlin::class_init::{class_init_parts, supertype_by_delegate};
+use vlie_hir_lower_kotlin::lower_kotlin::driver::{run_block, run_stmt_or_expr};
+use vlie_hir_lower_kotlin::lower_kotlin::expr::lower_expr as run_expr;
+use vlie_hir_lower_kotlin::lower_kotlin::{lower_function_body, lower_script_statements, members};
+use crate::synthetic_lowering::{raw, with_ctx};
+use vlie_hir_model::{Expr, FunctionLoc, Literal, LiteralKind, Pat, ScopeKind, Stmt};
 
 #[test]
 fn deeply_nested_local_fun_with_context_params_does_not_overflow_stack() {
@@ -129,7 +130,7 @@ fn when_val_wildcard_destructuring_balances_scope_stack() {
         vlie_declaration_types::ItemLoc::top_level(0),
         0,
     );
-    let mut ctx = crate::lower::LoweringCtx::new(db.db(), func);
+    let mut ctx = vlie_hir_model::lower::LoweringCtx::new(db.db(), func);
     let root = run_block(&mut ctx, &node);
     let lowered = ctx.finish(Box::new([]), Some(root));
     let after_stmt = lowered
@@ -648,7 +649,7 @@ fn missing_callable_ref_name_lowers_to_missing_name() {
         else {
             panic!("expected Expr::MethodRef");
         };
-        assert_eq!(method_name.as_str(), crate::MISSING_NAME);
+        assert_eq!(method_name.as_str(), vlie_hir_model::MISSING_NAME);
     });
 }
 

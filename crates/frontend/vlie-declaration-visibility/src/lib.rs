@@ -4,9 +4,6 @@
 //! Compilation and module visibility, source path ranking, archive
 //! views, and JPMS export scope.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod archive_views;
 pub mod compilation_scope;
 pub mod module_imports;

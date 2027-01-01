@@ -11,6 +11,9 @@ description = "Tracked HIR lowering and body queries, flow analysis, contracts, 
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 vlie-hir-model = { path = "../vlie-hir-model" }
 vlie-hir-lower-java = { path = "../vlie-hir-lower-java" }

@@ -34,3 +34,8 @@ mod source_nullability;
 mod declaration_provider;
 mod kotlin_api_availability;
 mod kotlin_builtins;
+mod compilation_visibility_work;
+mod module_import_invalidation;
+mod kotlin_override_signature_visibility;
+mod kotlin_metadata_alias_lowering;
+mod jvm_companion_projection_work;

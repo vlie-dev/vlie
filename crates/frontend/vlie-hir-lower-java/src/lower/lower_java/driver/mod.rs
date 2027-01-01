@@ -679,7 +679,7 @@ pub(crate) fn run_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
     d.pop_expr()
 }
 
-#[cfg(test)]
+/// Lower a detached statement or expression in the supplied context.
 pub fn run_stmt_or_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
     let mut d = JavaLowerDriver::new(ctx);
     d.tasks.push(JavaLowerTask::StmtOrExpr(node.clone()));

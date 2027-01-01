@@ -11,9 +11,9 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::lower::lower_java::driver::run_stmt_or_expr;
-use crate::lower::test_support::{raw, with_ctx};
-use crate::{Expr, FunctionLoc, Literal, LiteralKind, Pat, Stmt};
+use vlie_hir_lower_java::lower_java::driver::run_stmt_or_expr;
+use crate::synthetic_lowering::{raw, with_ctx};
+use vlie_hir_model::{Expr, FunctionLoc, Literal, LiteralKind, Pat, Stmt};
 
 #[test]
 fn annotated_flat_twr_synthetic_cst_skips_annotation_child() {
@@ -303,10 +303,10 @@ fn annotated_method_ref_qualifier_site_skips_annotation() {
         vlie_declaration_types::ItemLoc::top_level(0),
         0,
     );
-    let mut ctx = crate::lower::LoweringCtx::new(db.db(), func);
+    let mut ctx = vlie_hir_model::lower::LoweringCtx::new(db.db(), func);
     let id = run_stmt_or_expr(&mut ctx, &root);
     let lowered = ctx.finish(Box::new([]), Some(id));
-    let sites = crate::lower::lower_java::sites::record(
+    let sites = vlie_hir_lower_java::lower_java::sites::record(
         &lowered.body,
         &lowered.source_map,
         &root,
@@ -342,7 +342,7 @@ fn missing_method_ref_name_lowers_to_missing_name_and_preserves_new() {
         else {
             panic!("expected Expr::MethodRef");
         };
-        assert_eq!(method_name.as_str(), crate::MISSING_NAME);
+        assert_eq!(method_name.as_str(), vlie_hir_model::MISSING_NAME);
     });
 
     // 2. `Foo::new` preserves `"new"` as `method_name`.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Private projection traversal probe.
+//! Companion projection traversal work.
 
 use vlie_item_tree::item_tree::{ClassItem, Item, ItemTree, MemberItem, Modifiers};
 use vlie_salsa::TestDb;
@@ -44,9 +44,9 @@ fn companion_statics_scans_only_companion_appended_members() {
 
     let (mut db, file) = TestDb::single_kotlin(&source);
     db.seal_workspace();
-    super::class::reset_companion_appended_scans();
-    let p = super::jvm_projection(db.db(), file);
-    let scans = super::class::companion_appended_scans();
+    vlie_declarations_kotlin::jvm_projection::reset_companion_appended_scans();
+    let p = vlie_declarations_kotlin::jvm_projection::jvm_projection(db.db(), file);
+    let scans = vlie_declarations_kotlin::jvm_projection::companion_appended_scans();
 
     // 40 methods * 2 generated overloads each = 80 appended members in the companion.
     assert_eq!(scans, 80);

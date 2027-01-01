@@ -15,6 +15,8 @@ test-tools = ["jdk", "kotlinc"]
 workspace = true
 
 [dev-dependencies]
+serde_json = { workspace = true }
+vlie-source-index = { path = "../../../crates/frontend/vlie-source-index" }
 vlie-constant-evaluation = { path = "../../../crates/frontend/vlie-constant-evaluation" }
 vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
 tracing = { workspace = true }

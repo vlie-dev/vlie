@@ -16,16 +16,12 @@ use crate::{
     StmtId,
 };
 
-#[cfg(test)]
-mod absent_operator_tests;
 pub mod driver;
 pub mod expr;
 mod kind;
 pub mod members;
 pub mod sites;
 mod stmt;
-#[cfg(test)]
-mod tests;
 mod when;
 
 // ── Entry points ──────────────────────────────────────────────────────────────

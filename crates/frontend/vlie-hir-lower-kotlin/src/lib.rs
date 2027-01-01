@@ -4,12 +4,6 @@
 //! Kotlin CST-to-HIR lowering, class initialization parts, detached
 //! lowering, and syntax site recording.
 
-#[cfg(test)]
-use vlie_declarations_kotlin as _;
-#[cfg(test)]
-use vlie_extension_declarations as _;
-#[cfg(test)]
-use vlie_test_support as _;
 
 pub(crate) use vlie_hir_model::*;
 

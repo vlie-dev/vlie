@@ -4,11 +4,11 @@
 //! The dependency order of type parameters and inference variables that name
 //! each other in their bounds.
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     /// How often [`strongly_connected_components`] entered a node, followed an
     /// edge or left a node on this thread.
-    pub(crate) static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The strongly connected component of each node of the graph whose edges
@@ -39,7 +39,7 @@ pub fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
         call_stack.push((start, 0));
 
         while let Some((v, next_edge)) = call_stack.last_mut() {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             STEPS.with(|steps| steps.set(steps.get() + 1));
             let v = *v;
             if *next_edge < depends[v].len() {

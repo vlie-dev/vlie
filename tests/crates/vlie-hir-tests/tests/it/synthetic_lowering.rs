@@ -10,8 +10,8 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::TestDb;
 use vlie_syntax_kind::SyntaxKind;
 
-use super::LoweringCtx;
-use crate::{Expr, FunctionLoc, ItemLoc};
+use vlie_hir_model::lower::LoweringCtx;
+use vlie_hir_model::{Expr, FunctionLoc, ItemLoc, ExprId};
 
 pub fn raw(kind: SyntaxKind) -> rowan::SyntaxKind {
     rowan::SyntaxKind(kind as u16)
@@ -44,7 +44,7 @@ pub fn with_ctx(check: impl for<'db> FnOnce(&mut LoweringCtx<'db>)) {
 pub fn assert_lowers_to_lone_missing(
     ctx: &mut LoweringCtx<'_>,
     node: &SyntaxNode,
-    lower: for<'a> fn(&mut LoweringCtx<'a>, &SyntaxNode) -> crate::ExprId<'a>,
+    lower: for<'a> fn(&mut LoweringCtx<'a>, &SyntaxNode) -> ExprId<'a>,
 ) {
     let id = lower(ctx, node);
     assert!(matches!(ctx.exprs[id], Expr::Missing), "{:?}", node.kind());

@@ -13,11 +13,8 @@
 //! | A non-inner class boundary hides outer type parameters while retaining classifiers. | pure algorithm | REQ-6953 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs::class_alias_scope_respects_nested_capture_boundaries` |
 //! | Class-header alias lookup respects outer capture and the header's own type parameters. | pure algorithm | REQ-6953 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs::class_header_alias_scope_respects_capture_boundaries` |
 //! | Kotlin library alias declarations preserve metadata visibility. | bytecode decoding | — | `tests/crates/vlie-declaration-tests/tests/it/kotlin_type_aliases.rs::library_alias_declarations_preserve_metadata_visibility` |
-//! | Library Kotlin metadata inner-class aliases preserve enclosing outer types and parameters. | bytecode decoding | REQ-6953 | `crates/frontend/vlie-declarations-kotlin/src/type_aliases/tests.rs::library_metadata_inner_class_alias_preserves_outer_type` |
-//! | Library Kotlin metadata lowering decodes context parameters, rejects absent aliases, and propagates budget limits to the root. | bytecode decoding | REQ-6953 | `crates/frontend/vlie-declarations-kotlin/src/type_aliases/tests.rs::library_metadata_context_params_absent_alias_and_budget_propagation` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Library Kotlin metadata inner-class aliases preserve enclosing outer types and parameters. | bytecode decoding | REQ-6953 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs::library_metadata_inner_class_alias_preserves_outer_type` |
+//! | Library Kotlin metadata lowering decodes context parameters, rejects absent aliases, and propagates budget limits to the root. | bytecode decoding | REQ-6953 | `tests/crates/vlie-declaration-tests/tests/it/kotlin_metadata_alias_lowering.rs::library_metadata_context_params_absent_alias_and_budget_propagation` |
 
 pub mod expanded_type;
 pub mod jvm_projection;

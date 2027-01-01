@@ -28,11 +28,11 @@ tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core", features = ["serde"] }
 vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-index" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
-vlie-declaration-visibility = { path = "../../../crates/frontend/vlie-declaration-visibility" }
+vlie-declaration-visibility = { path = "../../../crates/frontend/vlie-declaration-visibility", features = ["test-utils"] }
 vlie-workspace-type-index = { path = "../../../crates/frontend/vlie-workspace-type-index" }
 vlie-extension-declarations = { path = "../../../crates/frontend/vlie-extension-declarations" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
-vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin" }
+vlie-declarations-kotlin = { path = "../../../crates/frontend/vlie-declarations-kotlin", features = ["test-utils"] }
 vlie-name-resolution = { path = "../../../crates/frontend/vlie-name-resolution" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }

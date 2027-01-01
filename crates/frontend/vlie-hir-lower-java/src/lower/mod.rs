@@ -11,8 +11,6 @@ pub mod lower_java;
 pub use vlie_hir_model::DetachedBody;
 pub use vlie_hir_model::lower::ancestors_in_body;
 pub use vlie_hir_model::lower::ctx::{self, Introduced, LoweringCtx};
-#[cfg(test)]
-pub use vlie_hir_model::lower::test_support;
 pub use vlie_hir_model::lower::util::{
     self, child_node, child_nodes, kt_value_arg_expr, kt_value_arg_name, left_spine,
     node_ident_range, node_ident_text, parse_java_int_literal, parse_kotlin_int_literal_checked,

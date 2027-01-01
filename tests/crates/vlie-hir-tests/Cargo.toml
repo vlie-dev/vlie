@@ -26,7 +26,7 @@ vlie-declaration-index = { path = "../../../crates/frontend/vlie-declaration-ind
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
-vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }
+vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries", features = ["test-utils"] }
 vlie-hir-model = { path = "../../../crates/frontend/vlie-hir-model", features = ["test-utils"] }
 vlie-hir-lower-java = { path = "../../../crates/frontend/vlie-hir-lower-java" }
 vlie-hir-lower-kotlin = { path = "../../../crates/frontend/vlie-hir-lower-kotlin" }

@@ -3,18 +3,14 @@
 
 //! Java CST → HIR lowering.
 
-#[cfg(test)]
-mod absent_operator_tests;
 pub mod driver;
 pub mod expr;
-mod field_init;
+pub mod field_init;
 mod introduction;
 mod kind;
 pub mod sites;
 mod stmt;
 mod switch;
-#[cfg(test)]
-mod tests;
 
 pub use expr::lower_enum_constant;
 pub use field_init::FieldInit;

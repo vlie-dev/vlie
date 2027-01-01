@@ -3,7 +3,7 @@
 
 //! Compilation and module visibility distances and ranking.
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -273,20 +273,22 @@ fn shared_view_rank(
     (distance, edge_distance, module_rank)
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static GRAPH_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
     static CLOSURE_EDGE_VISITS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(super) fn reset_edge_visit_counters() {
+#[cfg(feature = "test-utils")]
+/// Reset the compilation graph work counters for this thread.
+pub fn reset_edge_visit_counters() {
     GRAPH_EDGE_VISITS.with(|c| c.set(0));
     CLOSURE_EDGE_VISITS.with(|c| c.set(0));
 }
 
-#[cfg(test)]
-pub(super) fn edge_visit_counters() -> (usize, usize) {
+#[cfg(feature = "test-utils")]
+/// Counts of adjacency and closure edge visits on this thread.
+pub fn edge_visit_counters() -> (usize, usize) {
     (
         GRAPH_EDGE_VISITS.with(Cell::get),
         CLOSURE_EDGE_VISITS.with(Cell::get),
@@ -321,7 +323,7 @@ fn compilation_graph(db: &dyn Db, compilations: vlie_salsa::FileCompilations) ->
             .chain(&compilation.kmp_depends_on)
             .chain(&compilation.friend_compilations)
         {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             GRAPH_EDGE_VISITS.with(|c| c.set(c.get() + 1));
             if dep.module == id.module {
                 same.push(dep.clone());
@@ -381,7 +383,7 @@ fn own_module_closure_of<'db>(
         ordered.push((next.clone(), depth));
         if let Some(deps) = graph.same_module_deps.get(next) {
             for dep in deps {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 CLOSURE_EDGE_VISITS.with(|c| c.set(c.get() + 1));
                 if !distances.contains_key(dep) {
                     distances.insert(dep.clone(), depth + 1);
@@ -501,7 +503,7 @@ fn visible_other_module_edges<'a, 'db>(
                     .flat_map(move |edges| edges.iter().map(move |edge| (reader, edge, *depth)))
             })
             .filter_map(move |(reader, edge, depth)| {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 CLOSURE_EDGE_VISITS.with(|c| c.set(c.get() + 1));
                 let readable = if edge == declaring
                     || !table.contains_key(edge)
@@ -521,114 +523,4 @@ fn visible_other_module_edges<'a, 'db>(
                 readable.then_some((edge, depth))
             }),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn compilation_visibility_closures_are_linear_and_lazy() {
-        use std::collections::BTreeMap;
-
-        let mut db = TestDb::new();
-        let modules_count = 30usize;
-        let comps_per_module = 8usize;
-        let mut by_file = BTreeMap::new();
-        let mut table = BTreeMap::new();
-        let mut module_by_file = BTreeMap::new();
-        let mut module_deps = BTreeMap::new();
-        let mut files = Vec::new();
-        let mut total_edges = 0usize;
-
-        let comp_id = |m: usize, c: usize| vlie_salsa::CompilationId {
-            module: smol_str::format_smolstr!("m{m}"),
-            name: smol_str::format_smolstr!("c{c}"),
-        };
-
-        for m in 0..modules_count {
-            let mod_name = smol_str::format_smolstr!("m{m}");
-            let mut deps_for_module = Vec::new();
-            // Each module depends on up to 6 later modules.
-            for offset in 1..=6 {
-                if m + offset < modules_count {
-                    deps_for_module.push(smol_str::format_smolstr!("m{}", m + offset));
-                }
-            }
-            module_deps.insert(mod_name.clone(), deps_for_module);
-
-            for c in 0..comps_per_module {
-                let (_, file_id) = db.add_java(&format!("package p{m}; class C_{m}_{c} {{}}"));
-                let id = comp_id(m, c);
-                by_file.insert(file_id, id.clone());
-                module_by_file.insert(file_id, mod_name.clone());
-                if c == 0 || c == comps_per_module - 1 {
-                    files.push((m, c, file_id));
-                }
-
-                let mut depends_on = Vec::new();
-                // Same-module chain: c -> c-1 -> ... -> 0.
-                if c > 0 {
-                    depends_on.push(comp_id(m, c - 1));
-                }
-                // Cross-module edges from every compilation to the module's cross-module targets.
-                for offset in 1..=6 {
-                    if m + offset < modules_count {
-                        depends_on.push(comp_id(m + offset, 0));
-                    }
-                }
-                total_edges += depends_on.len();
-                table.insert(
-                    id,
-                    vlie_salsa::Compilation {
-                        depends_on,
-                        ..Default::default()
-                    },
-                );
-            }
-        }
-        db.seal_workspace();
-
-        let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, table);
-        db.db_mut().set_file_compilations(compilations);
-        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), module_by_file, module_deps);
-        db.db_mut().set_module_assignments(assignments);
-
-        let file_of = |m: usize, c: usize| {
-            files
-                .iter()
-                .find(|&&(fm, fc, _)| fm == m && fc == c)
-                .unwrap()
-                .2
-        };
-
-        reset_edge_visit_counters();
-        // Query a single cross-module visibility check from (m0, c7) to (m1, c0).
-        assert!(compilation_sees(db.db(), file_of(0, 7), file_of(1, 0)));
-        let (graph_visits, closure_visits) = edge_visit_counters();
-
-        // Graph build is strictly linear O(V + E).
-        assert_eq!(graph_visits, total_edges);
-        // Lazy closure only walks m0's own 7 same-module edges plus at most 1 matching
-        // cross-module edge to m1 (stops at the first visible edge).
-        assert_eq!(
-            closure_visits, 8,
-            "expected only m0's 7 same-module edges + 1 matching cross-module edge, got {closure_visits}"
-        );
-
-        // Subsequent queries reuse memoized compilation_graph and m0's closure.
-        reset_edge_visit_counters();
-        assert!(compilation_sees(db.db(), file_of(0, 7), file_of(0, 0)));
-        assert!(!compilation_sees(db.db(), file_of(0, 7), file_of(10, 0)));
-        assert!(compilation_sees(db.db(), file_of(0, 7), file_of(6, 0)));
-        let (graph_visits_2, closure_visits_2) = edge_visit_counters();
-        assert_eq!(graph_visits_2, 0);
-        // Only the single matching cross-module edge to m6 is visited (m10 has no edges from m0).
-        assert_eq!(closure_visits_2, 1);
-
-        // Unrelated module m20 still sees its own dependency m25 and not m0.
-        assert!(compilation_sees(db.db(), file_of(20, 7), file_of(25, 0)));
-        assert!(!compilation_sees(db.db(), file_of(20, 7), file_of(0, 0)));
-    }
 }

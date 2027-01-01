@@ -46,26 +46,32 @@ pub enum FieldInit {
 
 /// A constructor a plugin added, as its field initialization reads it: the
 /// fields it assigns, and the node its assignments are reported at.
-pub(crate) struct PluginConstructorBody<'a> {
-    pub(crate) assigns: &'a [SmolStr],
-    pub(crate) site: SyntaxNode,
+pub struct PluginConstructorBody<'a> {
+    /// Fields assigned by this constructor.
+    pub assigns: &'a [SmolStr],
+    /// Syntax site of the added constructor.
+    pub site: SyntaxNode,
 }
 
 /// The lowered parts of a field-initialization body.
-pub(crate) struct LoweredFieldInit<'db> {
-    pub(crate) body: Option<ExprId<'db>>,
-    pub(crate) fields: Vec<(BindingId<'db>, TextRange)>,
-    pub(crate) delegates: bool,
+pub struct LoweredFieldInit<'db> {
+    /// The lowered initialization body.
+    pub body: Option<ExprId<'db>>,
+    /// Blank final field bindings and source ranges.
+    pub fields: Vec<(BindingId<'db>, TextRange)>,
+    /// Whether the constructor delegates to another constructor.
+    pub delegates: bool,
     /// Whether the constructor is a record's compact one, which assigns each
     /// component's field its body leaves unassigned.
-    pub(crate) compact: bool,
-    pub(crate) end: Option<TextRange>,
+    pub compact: bool,
+    /// Range at the end of the initialization body.
+    pub end: Option<TextRange>,
     /// The constructor's early construction context (JLS 8.8.7.1): its body
     /// from the opening brace to the end of its explicit invocation.
-    pub(crate) early: Option<TextRange>,
+    pub early: Option<TextRange>,
     /// The ranges of the initializer blocks the body runs, whose own
     /// reachability is checked here (JLS 14.22): no other body holds them.
-    pub(crate) initializers: Vec<TextRange>,
+    pub initializers: Vec<TextRange>,
 }
 
 fn has_modifier(node: &SyntaxNode, kw: SyntaxKind) -> bool {
@@ -93,9 +99,11 @@ fn fields_of(class_body: &SyntaxNode, is_static: bool) -> impl Iterator<Item = S
 /// name: the fields a plugin makes final (`@Value`, `@FieldDefaults`), and
 /// the fields whose written initializer a plugin moves out of construction
 /// (`@Getter(lazy = true)`), which construction then doesn't run.
-pub(crate) struct FieldInitOverrides<'a> {
-    pub(crate) made_final: &'a FxHashSet<SmolStr>,
-    pub(crate) skipped_initializers: &'a FxHashSet<SmolStr>,
+pub struct FieldInitOverrides<'a> {
+    /// Fields a plugin makes final.
+    pub made_final: &'a FxHashSet<SmolStr>,
+    /// Fields a plugin initializes outside construction.
+    pub skipped_initializers: &'a FxHashSet<SmolStr>,
 }
 
 /// Declares the blank `final` field `name` of the declarator or record
@@ -166,7 +174,7 @@ fn declare_field<'db>(
 /// assigns each field it names once, each assignment reported at its site,
 /// and its end is that site, where javac reports for the constructor a
 /// processor writes.
-pub(crate) fn lower_field_init<'db>(
+pub fn lower_field_init<'db>(
     ctx: &mut LoweringCtx<'db>,
     class_body: &SyntaxNode,
     kind: FieldInit,
@@ -411,63 +419,5 @@ pub(crate) fn lower_field_init<'db>(
         end,
         early,
         initializers,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use rowan::{GreenNodeBuilder, TextRange, TextSize};
-    use rustc_hash::FxHashSet;
-    use vlie_parse_queries::SyntaxNode;
-    use vlie_syntax_kind::SyntaxKind;
-
-    use super::{FieldInit, FieldInitOverrides, lower_field_init};
-    use crate::lower::test_support::{raw, with_ctx};
-
-    #[test]
-    fn empty_constructor_block_at_offset_zero_does_not_underflow() {
-        let mut builder = GreenNodeBuilder::new();
-        builder.start_node(raw(SyntaxKind::CLASS_BODY));
-        builder.start_node(raw(SyntaxKind::CONSTRUCTOR_DECL));
-        builder.start_node(raw(SyntaxKind::BLOCK));
-        builder.finish_node();
-        builder.finish_node();
-        builder.start_node(raw(SyntaxKind::FIELD_DECL));
-        builder.start_node(raw(SyntaxKind::MODIFIER_LIST));
-        builder.token(raw(SyntaxKind::FINAL_KW), "final");
-        builder.finish_node();
-        builder.start_node(raw(SyntaxKind::PRIMITIVE_TYPE));
-        builder.token(raw(SyntaxKind::INT_KW), "int");
-        builder.finish_node();
-        builder.start_node(raw(SyntaxKind::DECLARATOR));
-        builder.start_node(raw(SyntaxKind::NAME));
-        builder.token(raw(SyntaxKind::IDENT), "x");
-        builder.finish_node();
-        builder.finish_node();
-        builder.finish_node();
-        builder.finish_node();
-
-        let class_body = SyntaxNode::new_root(builder.finish());
-        let ctor = class_body
-            .children()
-            .find(|c| c.kind() == SyntaxKind::CONSTRUCTOR_DECL)
-            .expect("constructor node");
-        let empty_set = FxHashSet::default();
-        let overrides = FieldInitOverrides {
-            made_final: &empty_set,
-            skipped_initializers: &empty_set,
-        };
-        with_ctx(|ctx| {
-            let lowered = lower_field_init(
-                ctx,
-                &class_body,
-                FieldInit::Constructor(0),
-                Some(&ctor),
-                None,
-                &overrides,
-            );
-            assert!(lowered.body.is_some());
-            assert_eq!(lowered.end, Some(TextRange::empty(TextSize::from(0))));
-        });
     }
 }

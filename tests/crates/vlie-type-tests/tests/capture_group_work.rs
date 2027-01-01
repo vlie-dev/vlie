@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_test_support as _;
+
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
-use super::*;
-use crate::type_arg::TypeArg;
+use vlie_type_model::{CaptureBounds, CaptureSite, Nullability, Type, TypeKind, SETTLED};
+use vlie_type_model::TypeArg;
 
 fn id<'db>(db: &'db dyn vlie_salsa::Db, name: &str) -> TypeId<'db> {
     TypeId::new(
@@ -45,7 +47,7 @@ fn counted<'db>(
     owner: TypeId<'db>,
     bounds: &[CaptureBounds<'db>],
 ) -> (Vec<Type<'db>>, usize, usize) {
-    crate::graph::STEPS.set(0);
+    vlie_type_model::graph::STEPS.set(0);
     SETTLED.set(0);
     let captures = Type::capture_group(
         db,
@@ -54,7 +56,7 @@ fn counted<'db>(
         bounds,
         Nullability::Unknown,
     );
-    (captures, crate::graph::STEPS.get(), SETTLED.get())
+    (captures, vlie_type_model::graph::STEPS.get(), SETTLED.get())
 }
 
 /// Each parameter and each name in a bound is looked at a fixed number of

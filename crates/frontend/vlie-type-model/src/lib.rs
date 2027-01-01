@@ -18,8 +18,8 @@
 //! | A capture that is its own bound is bounded by the error type. | an error path that no source file can reach | REQ-1202 | `tests/crates/vlie-type-tests/tests/capture_model.rs::a_capture_that_is_its_own_bound_is_bounded_by_the_error_type` |
 //! | Following upper bounds ends for a chain that leads back into itself. | an error path that no source file can reach | REQ-1202 | `tests/crates/vlie-type-tests/tests/capture_model.rs::a_chain_of_upper_bounds_that_never_ends_reads_as_the_error_type` |
 //! | `InferTy` does not implement `salsa::SalsaValue` and cannot enter Salsa outputs. | pure data structure or algorithm | REQ-2007 | `tests/crates/vlie-type-tests/tests/infer_ty_model.rs::infer_ty_does_not_implement_salsa_value` |
-//! | Making a group of captures takes work proportional to its parameters and the names in their bounds. | pure data structure or algorithm | REQ-9889 | `kind::capture::tests::a_capture_groups_work_grows_with_its_bounds` |
-//! | The bounds of a cycle of captures are rewritten once. | pure data structure or algorithm | REQ-9889 | `kind::capture::tests::the_bounds_of_a_cycle_are_rewritten_once` |
+//! | Making a group of captures takes work proportional to its parameters and the names in their bounds. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-type-tests/tests/capture_group_work.rs::a_capture_groups_work_grows_with_its_bounds` |
+//! | The bounds of a cycle of captures are rewritten once. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-type-tests/tests/capture_group_work.rs::the_bounds_of_a_cycle_are_rewritten_once` |
 //! | A component of a dependency graph comes after the ones it leads to. | pure data structure or algorithm | — | `tests/crates/vlie-type-tests/tests/it/type_graph.rs::a_component_comes_after_the_ones_it_leads_to` |
 //! | A part a type holds many times is walked once. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-type-tests/tests/type_kind_model.rs::a_part_a_type_holds_many_times_is_walked_once` |
 //! | A walk over a deeply nested type doesn't recurse. | pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-type-tests/tests/type_kind_model.rs::a_deeply_nested_type_is_walked_without_recursion` |
@@ -28,9 +28,6 @@
 //! | A surrogate pair split between two constant strings too long to keep joins. | pure data structure or algorithm | — | `tests/crates/vlie-type-tests/tests/constant_string.rs::a_pair_split_between_long_strings_joins` |
 //! | A string of any length is folded as a constant. | pure data structure or algorithm | REQ-6806 | `tests/crates/vlie-type-tests/tests/constant_model.rs::a_string_far_beyond_what_a_class_file_holds_is_still_a_constant` |
 //! | Every `NaN` is one constant, whatever its bits. | pure data structure or algorithm | — | `tests/crates/vlie-type-tests/tests/constant_model.rs::every_nan_is_one_constant` |
-
-#[cfg(test)]
-use vlie_test_support as _;
 
 pub mod constant;
 mod flags;
@@ -41,6 +38,9 @@ pub mod mapping;
 mod nullability;
 mod primitive;
 mod type_arg;
+
+#[cfg(feature = "test-utils")]
+pub use kind::SETTLED;
 
 pub use flags::TypeFlags;
 pub use infer_ty::{InferTy, InferenceVarId};

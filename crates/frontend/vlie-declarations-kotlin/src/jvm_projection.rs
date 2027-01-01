@@ -17,8 +17,8 @@
 
 mod class;
 mod members;
-#[cfg(test)]
-mod tests;
+#[cfg(feature = "test-utils")]
+pub use class::{reset_companion_appended_scans, companion_appended_scans};
 mod types;
 mod value_classes;
 mod wildcards;

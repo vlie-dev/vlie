@@ -3,7 +3,7 @@
 
 //! Class, companion-object static forwarding, and file-facade JVM projection.
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 use std::cell::Cell;
 use std::ops::Range;
 use std::sync::Arc;
@@ -26,18 +26,20 @@ use super::types::{Position, is_object};
 use super::wildcards::WildcardPolicy;
 use super::{AppendedMember, KotlinDecl, Members, Projector};
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static COMPANION_APPENDED_SCANS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[cfg(test)]
-pub(super) fn reset_companion_appended_scans() {
+#[cfg(feature = "test-utils")]
+/// Reset companion-member scan work on this thread.
+pub fn reset_companion_appended_scans() {
     COMPANION_APPENDED_SCANS.with(|count| count.set(0));
 }
 
-#[cfg(test)]
-pub(super) fn companion_appended_scans() -> usize {
+#[cfg(feature = "test-utils")]
+/// Count of generated companion members scanned on this thread.
+pub fn companion_appended_scans() -> usize {
     COMPANION_APPENDED_SCANS.with(Cell::get)
 }
 
@@ -313,7 +315,7 @@ impl Projector<'_> {
         let companion_loc = outer.clone().nested(index);
         let mut overloads_by_member: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
         for appended in &self.appended[appended_range] {
-            #[cfg(test)]
+            #[cfg(feature = "test-utils")]
             COMPANION_APPENDED_SCANS.with(|count| count.set(count.get() + 1));
             if appended.class == companion_loc
                 && appended.kotlin.loc == companion_loc

@@ -57,14 +57,9 @@ pub(super) fn lower_library_alias<'db>(
         .collect();
     let mut budget = ExpansionBudget::new();
     let mut visited = vec![TypeAliasLoc::Library { facade, index }];
-    let body =
-        match lower_library_alias_body(db, view, from, facade, index, &mut budget, &mut visited) {
-            Ok(body) if body.error_kind().is_none() && !body.within_bounds() => {
-                Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded))
-            }
-            Ok(body) => body,
-            Err(err) => Arc::new(ExpandedAliasType::Error(err)),
-        };
+    let body = finish_lowering(lower_library_alias_body(
+        db, view, from, facade, index, &mut budget, &mut visited,
+    ));
     Some(ExpandedAlias { type_params, body })
 }
 
@@ -495,8 +490,9 @@ fn resolve_metadata_alias_loc<'db>(
     None
 }
 
-#[cfg(test)]
-pub(super) fn lower_kotlin_type_for_test<'db>(
+/// Lower a standalone metadata type in a library alias’s declaration context.
+/// Applies the same expansion budget and bounds as a declared library alias.
+pub fn lower_kotlin_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
@@ -513,7 +509,13 @@ pub(super) fn lower_kotlin_type_for_test<'db>(
         facade,
         alias_params,
     };
-    match ctx.lower_type(ty, &mut budget, &mut visited) {
+    finish_lowering(ctx.lower_type(ty, &mut budget, &mut visited))
+}
+
+fn finish_lowering<'db>(
+    lowered: Result<Arc<ExpandedAliasType<'db>>, AliasError>,
+) -> Arc<ExpandedAliasType<'db>> {
+    match lowered {
         Ok(body) if body.error_kind().is_none() && !body.within_bounds() => {
             Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded))
         }

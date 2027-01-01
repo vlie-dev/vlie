@@ -12,10 +12,10 @@ use crate::InferVarId;
 use crate::graph::strongly_connected_components;
 use crate::nullability::Nullability;
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     /// How many bounds [`Type::capture_group`] rewrote on this thread.
-    static SETTLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static SETTLED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The bit that sets a capture's self placeholder apart from its class's
@@ -294,7 +294,7 @@ impl<'db> Type<'db> {
         for cycle in cycles {
             let settled = |index: u16| captures[*positions.get(&index)?];
             let settle = |bound: Self| {
-                #[cfg(test)]
+                #[cfg(feature = "test-utils")]
                 SETTLED.with(|settled| settled.set(settled.get() + 1));
                 bound.replace_capture_placeholders(db, owner, &settled)
             };
@@ -465,6 +465,3 @@ fn with_cyclic_bounds_unknown<'db>(
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

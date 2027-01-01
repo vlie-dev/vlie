@@ -45,3 +45,6 @@ mod java_import_classification;
 mod kotlin_import_recovery;
 mod java_constant_on_demand;
 mod kotlin_constant_concat_cost;
+mod source_word_filter;
+mod source_subtype_edges;
+mod source_path_lookup;

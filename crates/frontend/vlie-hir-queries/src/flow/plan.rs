@@ -15,7 +15,7 @@ use crate::{
 /// annotation does not invalidate this projection's consumers unless its
 /// topology changes too.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct FlowPlan<'db> {
+pub struct FlowPlan<'db> {
     pub(super) nodes: Vec<Instruction<'db>>,
     indices: FxHashMap<HirNode<'db>, usize>,
     pub(super) jump_targets: JumpTargets<'db>,

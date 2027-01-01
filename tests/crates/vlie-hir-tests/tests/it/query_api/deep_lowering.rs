@@ -9,7 +9,7 @@ use vlie_runtime::depth;
 use vlie_syntax_kind::SyntaxKind;
 
 use vlie_hir_model::lower::LoweringCtx;
-use vlie_hir_model::lower::test_support::{
+use crate::synthetic_lowering::{
     left_chain, outer_binary_with_operator_less_lhs, right_chain, with_ctx,
 };
 use vlie_hir_queries::{BinaryOp, Expr, ExprId, Literal, LiteralKind};

@@ -7,10 +7,10 @@
 
 use vlie_syntax_kind::SyntaxKind;
 
-use super::expr::lower_expr;
-use super::lower_stmt_or_expr;
-use crate::Pat;
-use crate::lower::test_support::{assert_lowers_to_lone_missing, operator_less, with_ctx};
+use vlie_hir_lower_kotlin::lower_kotlin::expr::lower_expr;
+use vlie_hir_lower_kotlin::lower_kotlin::driver::run_stmt_or_expr as lower_stmt_or_expr;
+use vlie_hir_model::Pat;
+use crate::synthetic_lowering::{assert_lowers_to_lone_missing, operator_less, with_ctx};
 
 #[test]
 fn expression_without_an_operator_lowers_to_missing() {

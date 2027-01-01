@@ -25,21 +25,27 @@ use vlie_item_tree::queries::item_tree;
 
 /// The descriptor facts needed to determine ownership and imported packages.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct WorkspaceModuleDescriptor {
-    file: FileId,
-    name: SmolStr,
-    root_dir: SmolStr,
-    compilation: Option<vlie_salsa::CompilationId>,
+pub struct WorkspaceModuleDescriptor {
+    /// File containing this descriptor.
+    pub file: FileId,
+    /// Module name.
+    pub name: SmolStr,
+    /// Directory that owns this module.
+    pub root_dir: SmolStr,
+    /// The compilation that owns this module.
+    pub compilation: Option<vlie_salsa::CompilationId>,
     /// Whether that compilation compiles tests, as the project model marks it.
-    test: bool,
-    requires: Box<[ModuleRequires]>,
-    exports: Box<[ModuleExports]>,
+    pub test: bool,
+    /// Explicit requires directives.
+    pub requires: Box<[ModuleRequires]>,
+    /// Exported packages.
+    pub exports: Box<[ModuleExports]>,
 }
 
 /// Every compiled workspace `module-info.java` descriptor, extracted from
 /// [`item_tree`] without full parses or symbol resolution.
 #[salsa::tracked(returns(clone))]
-fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]> {
+pub fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]> {
     let Some(workspace) = db.workspace() else {
         return Arc::default();
     };
@@ -446,52 +452,4 @@ fn join_package(pkg: &PackageName) -> SmolStr {
         out.push_str(seg.as_str());
     }
     SmolStr::new(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn module_descriptor_edit_updates_packages_and_body_edit_backdates() {
-        let mut db = TestDb::new();
-        let (mod_sf, _) = db.add_file_at(
-            "/w/lib/module-info.java",
-            "module my.lib { exports com.lib.a; }",
-            Language::Java,
-        );
-        let (code_sf, code_file) = db.add_file_at(
-            "/w/app/Use.java",
-            "class Use { void f() { int x = 1; } }",
-            Language::Java,
-        );
-        db.seal_workspace();
-
-        let desc_before = workspace_module_descriptors(db.db());
-        assert_eq!(
-            module_import_packages(db.db(), code_file, "my.lib").as_deref(),
-            Some(&[SmolStr::new("com.lib.a")][..])
-        );
-
-        // Editing a non-module-info source file leaves descriptors equal.
-        let before = module_import_packages(db.db(), code_file, "my.lib").unwrap();
-        db.set_file_text(code_sf, "class Use { void f() { int x = 2; } }");
-        assert_eq!(desc_before, workspace_module_descriptors(db.db()));
-        let after = module_import_packages(db.db(), code_file, "my.lib").unwrap();
-        assert!(
-            Arc::ptr_eq(&before, &after),
-            "a body edit recomputed the export closure"
-        );
-
-        // Editing module-info.java updates exported packages immediately.
-        db.set_file_text(
-            mod_sf,
-            "module my.lib { exports com.lib.a; exports com.lib.b; }",
-        );
-        assert_eq!(
-            module_import_packages(db.db(), code_file, "my.lib").as_deref(),
-            Some(&[SmolStr::new("com.lib.a"), SmolStr::new("com.lib.b")][..])
-        );
-    }
 }
