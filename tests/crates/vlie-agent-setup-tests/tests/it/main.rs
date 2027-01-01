@@ -12,4 +12,5 @@ mod agent_setup_patch;
 mod agent_setup_skills;
 mod command_contract;
 mod patch_contract;
+mod setup_records;
 mod skills_contract;

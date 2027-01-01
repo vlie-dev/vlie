@@ -17,7 +17,7 @@ use super::Host;
 use super::REFUSED;
 use super::UNHEALTHY;
 use super::entry::Entry;
-use super::entry::EntryDaemon;
+use crate::daemon_target::EntryDaemon;
 use super::entry::McpState;
 use super::format_error_chain;
 use super::named;

@@ -20,7 +20,7 @@
 //! | Patch upsert, read, and remove preserve neighbors and round-trip over generated empty, compact, and multiline documents | property over generated input | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs::roundtrip_property_across_all_formats_for_generated_keys_and_values` |
 //! | Patch commits enforce the previewed snapshot before rewriting or deleting a file | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs::commit_enforces_before_snapshot_and_deletes_when_after_is_none` |
 //! | Locked file deletion rejects concurrent replacement before unlink and preserves the new bytes | concurrency or cancellation | REQ-6225 | `patch::tests::delete_existing_file_rejects_concurrent_replacement_and_keeps_new_bytes` |
-//! | JSON array patching validates key segments, rejects non-array targets, and round-trips entries | an error path that no source file can reach | REQ-6225 | `patch::tests::edit_json_array_validates_segments_rejects_non_array_and_roundtrips` |
+//! | JSON array patching validates key segments, rejects non-array targets, and round-trips entries | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/patch_contract.rs::edit_json_array_validates_segments_rejects_non_array_and_roundtrips` |
 //! | Dangling symlink resolution stops at the symlink depth limit with an I/O error | an error path that no source file can reach | REQ-6225 | `patch::tests::dangling_symlink_cycle_returns_io_error` |
 //! | Skill relative-path validation accepts generated safe paths and rejects traversal, metadata names, and Windows reserved names | property over generated input | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs::validate_relative_path_property_accepts_safe_and_rejects_unsafe_paths` |
 //! | Skill version comparison obeys SemVer precedence, total order, and build-metadata invariance | property over generated input | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs::compare_versions_property_satisfies_total_order_and_ignores_build_metadata` |
@@ -34,17 +34,17 @@
 //! | Skill uninstall rejects concurrent file replacement during locked deletion | concurrency or cancellation | REQ-6225 | `skills::tests::uninstall_rejects_concurrent_edit_during_deletion` |
 //! | Skill directory locks retain their identity across uninstall and subsequent install | concurrency or cancellation | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs::uninstall_preserves_stable_lock_identity` |
 //! | Shared-owner skill uninstall preserves skills for remaining owners and rejects post-preview conflicts | concurrency or cancellation | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/skills_contract.rs::preview_and_apply_detect_conflicts_and_manage_shared_owners` |
-//! | Agent setup records reverse only unbroken chains of Vlie writes | configuration, project-model or command-line parsing | REQ-6225 | `record::tests::only_an_unbroken_chain_of_writes_is_reversed` |
-//! | Agent setup records reject malformed JSON and unsupported schema versions | an error path that no source file can reach | REQ-6225 | `record::tests::parse_rejects_malformed_json_and_unsupported_schema_version` |
-//! | Agent setup record removal restores original bytes from `.bak` and falls back to entry removal when unrecoverable | configuration, project-model or command-line parsing | REQ-6225 | `record::tests::removal_restores_from_backup_and_falls_back_when_original_unrecoverable` |
-//! | Agent setup records round-trip generated entries through render and parse | property over generated input | REQ-6225 | `record::tests::records_render_and_parse_roundtrip_property` |
+//! | Agent setup records reverse only unbroken chains of Vlie writes | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs::only_an_unbroken_chain_of_writes_is_reversed` |
+//! | Agent setup records reject malformed JSON and unsupported schema versions | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs::parse_rejects_malformed_json_and_unsupported_schema_version` |
+//! | Agent setup record removal restores original bytes from `.bak` and falls back to entry removal when unrecoverable | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs::removal_restores_from_backup_and_falls_back_when_original_unrecoverable` |
+//! | Agent setup records round-trip generated entries through render and parse | property over generated input | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/setup_records.rs::records_render_and_parse_roundtrip_property` |
 //! | Agent adapters report typed errors for unsupported scopes, missing home directories, and missing project roots | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/adapter_contract.rs::adapter_errors_for_unsupported_scope_missing_home_and_missing_project_root` |
 //! | Malformed setup records fail `detect` and `status` with stderr diagnostics and exit code 2 | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs::detect_and_status_report_malformed_record_to_stderr_and_exit_two` |
 //! | Partial plan errors are reported once while valid steps still apply | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs::partial_plan_error_is_reported_once_during_apply` |
 //! | Agent setup write failures surface the underlying OS error cause on stderr | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs::write_failure_surfaces_underlying_io_cause_on_stderr` |
 //! | Malformed hook files report their path, non-array hook events fail, and existing hook scripts are not overwritten | an error path that no source file can reach | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs::malformed_and_non_array_hook_files_report_path_and_occupied_script_fails` |
 //! | A `.bak` file created between preview and apply is kept with a warning | concurrency or cancellation | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs::backup_created_between_preview_and_apply_emits_warning_and_keeps_backup` |
-//! | Entry daemon target parsing resolves flags, environment variables, and disable overrides | configuration, project-model or command-line parsing | REQ-6225 | `command::tests::daemon_target_parses_flags_env_vars_and_disable_overrides` |
+//! | Entry daemon target parsing resolves flags, environment variables, and disable overrides | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-agent-setup-tests/tests/it/command_contract.rs::daemon_target_parses_flags_env_vars_and_disable_overrides` |
 //! | Uninstall leaves a pre-existing hook untouched when Vlie did not create it | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-tests/tests/it/agent_cli.rs::uninstall_keeps_a_hook_that_was_present_before_setup` |
 //! | `vlie agent` previews, confirms, applies and reverses changes, and a second `setup` changes nothing | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-tests/tests/it/agent_cli.rs::setup_twice_changes_nothing_the_second_time` |
 //! | Opt-in post-edit hooks preview, install, report status, and uninstall with the original configuration restored | configuration, project-model or command-line parsing | REQ-6225 | `tests/crates/vlie-tests/tests/it/agent_cli.rs::hooks_are_opt_in_previewed_and_round_trip` |
@@ -56,6 +56,7 @@ pub mod agents;
 mod atomic_output;
 pub mod cli;
 pub mod command;
+pub mod daemon_target;
 pub mod patch;
-mod record;
+pub mod record;
 pub mod skills;

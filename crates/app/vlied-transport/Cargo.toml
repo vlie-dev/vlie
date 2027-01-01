@@ -11,6 +11,10 @@ description = "Daemon listeners, canonical root grants, confined path translatio
 [lints]
 workspace = true
 
+[features]
+## Expose stream framing instrumentation to tests.
+test-utils = []
+
 [dependencies]
 vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
 clap = { version = "4", features = ["derive"] }

@@ -73,7 +73,7 @@ vlied-engine = { path = "../../../crates/app/vlied-engine" }
 vlied-format = { path = "../../../crates/app/vlied-format" }
 vlied-output = { path = "../../../crates/app/vlied-output" }
 vlied-logging = { path = "../../../crates/app/vlied-logging" }
-vlied-transport = { path = "../../../crates/app/vlied-transport" }
+vlied-transport = { path = "../../../crates/app/vlied-transport", features = ["test-utils"] }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }
 

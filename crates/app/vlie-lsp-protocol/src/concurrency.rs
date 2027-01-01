@@ -108,6 +108,13 @@ impl Ongoing {
         self.0.lock().len()
     }
 
+    /// Number and capacity of the retained request registrations.
+    #[cfg(feature = "test-utils")]
+    pub fn registration_load(&self) -> (usize, usize) {
+        let requests = self.0.lock();
+        (requests.len(), requests.capacity())
+    }
+
     /// Whether a client already has a request in flight with this ID.
     fn contains(&self, id: &RequestId) -> bool {
         self.0.lock().contains_key(id)
@@ -212,52 +219,5 @@ where
 
     fn emit(&mut self, event: AnyEvent) -> ControlFlow<async_lsp::Result<()>> {
         self.inner.emit(event)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use futures::future::AbortHandle;
-
-    use super::*;
-
-    /// REQ-1300: finished registrations and their allocation do not stay
-    /// behind after a burst of concurrent requests ends.
-    #[test]
-    fn finished_requests_release_their_registrations() {
-        let ongoing = Ongoing::default();
-        let (handle, _) = AbortHandle::new_pair();
-        drop(ongoing.track(async_lsp::RequestId::Number(0), Some(handle)));
-        let capacity = ongoing.0.lock().capacity();
-        assert!(
-            capacity > 0,
-            "a completed request discarded its small allocation"
-        );
-        for id in 1..16 {
-            let (handle, _) = AbortHandle::new_pair();
-            drop(ongoing.track(async_lsp::RequestId::Number(id), Some(handle)));
-            assert_eq!(ongoing.0.lock().capacity(), capacity, "request {id}");
-        }
-        let mut live = Vec::new();
-        for id in 0..1_000 {
-            let (handle, registration) = AbortHandle::new_pair();
-            live.push((
-                ongoing.track(async_lsp::RequestId::Number(id), Some(handle)),
-                registration,
-            ));
-        }
-        assert_eq!(ongoing.0.lock().len(), 1_000);
-        let (first, registration) = live.pop().unwrap();
-        let id = first.id.clone();
-        assert!(ongoing.cancel(&id));
-        assert!(registration.handle().is_aborted());
-        assert!(ongoing.contains(&id));
-        drop(first);
-        assert!(!ongoing.contains(&id));
-        assert!(!ongoing.cancel(&id));
-        drop(live);
-        let handles = ongoing.0.lock();
-        assert!(handles.is_empty());
-        assert!(handles.capacity() > 0 && handles.capacity() <= 64);
     }
 }

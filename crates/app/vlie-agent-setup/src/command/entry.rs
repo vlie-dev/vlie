@@ -16,6 +16,7 @@ use crate::agents::AgentAdapter;
 use crate::agents::McpServerSpec;
 use crate::agents::McpTarget;
 use crate::agents::Scope;
+use crate::daemon_target::EntryDaemon;
 
 /// The text of the file at `path`, `None` when there is none.
 pub(super) fn read_optional(path: &Path) -> Result<Option<String>, String> {
@@ -180,76 +181,8 @@ impl Entry {
 
     /// The daemon connection target for a rendered or on-disk entry value.
     pub(super) fn daemon_target_for(&self, host: &Host, value: &Value) -> EntryDaemon {
-        let args = self
-            .target
-            .entry_shape
-            .launch(value)
-            .map(|(_, args)| args)
-            .unwrap_or_default();
-        let env = self.target.entry_shape.env(value);
-        let no_daemon_flag = args.iter().any(|arg| arg == "--no-daemon");
-        let no_daemon_env = env
-            .get("VLIE_NO_DAEMON")
-            .is_some_and(|value| !value.is_empty() && value != "0");
-        let disabled_env = env
-            .get("VLIE_DAEMON_ENABLED")
-            .is_some_and(|value| value == "false" || value == "0");
-        if no_daemon_flag || no_daemon_env || disabled_env {
-            return EntryDaemon::Disabled;
-        }
-        let arg_value = |flag: &str| -> Option<String> {
-            let prefix = format!("{flag}=");
-            let mut iter = args.iter();
-            while let Some(arg) = iter.next() {
-                if arg == flag {
-                    return iter.next().cloned();
-                }
-                if let Some(value) = arg.strip_prefix(&prefix) {
-                    return Some(value.to_owned());
-                }
-            }
-            None
-        };
-        let env_non_empty = |key: &str| env.get(key).filter(|value| !value.is_empty()).cloned();
-        // A set address (even empty) takes precedence over aliases and the local daemon.
-        let address = arg_value("--daemon-addr")
-            .or_else(|| env.get(vlie_ipc::ADDRESS_VAR).cloned())
-            .or_else(|| env.get(vlie_ipc::ADDRESS_ALIAS_VAR).cloned());
-        if let Some(address) = address {
-            let token_file = arg_value("--token-file")
-                .or_else(|| env_non_empty(vlie_ipc::TOKEN_FILE_VAR))
-                .map(|raw| {
-                    let path = PathBuf::from(raw);
-                    if path.is_relative() {
-                        host.project_root.join(path)
-                    } else {
-                        path
-                    }
-                });
-            let env_token = env_non_empty(vlie_ipc::TOKEN_VAR);
-            return EntryDaemon::Addressed {
-                address,
-                token_file,
-                env_token,
-            };
-        }
-        let daemon_dir = env_non_empty(vlie_ipc::DIRECTORY_VAR).map(PathBuf::from);
-        EntryDaemon::Local { daemon_dir }
+        EntryDaemon::from_entry(self.target.entry_shape, &host.project_root, value)
     }
-}
-
-/// The daemon target extracted from one configured MCP entry.
-pub(super) enum EntryDaemon {
-    /// The entry explicitly disables daemon forwarding.
-    Disabled,
-    /// The entry connects to the local per-user daemon (started on demand).
-    Local { daemon_dir: Option<PathBuf> },
-    /// The entry connects to an explicit daemon address.
-    Addressed {
-        address: String,
-        token_file: Option<PathBuf>,
-        env_token: Option<String>,
-    },
 }
 
 pub(super) enum McpState {

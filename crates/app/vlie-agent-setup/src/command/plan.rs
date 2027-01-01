@@ -15,7 +15,7 @@ use super::Parts;
 use super::Request;
 use super::SkillsDir;
 use super::entry::Entry;
-use super::entry::EntryDaemon;
+use crate::daemon_target::EntryDaemon;
 use super::entry::read_optional;
 use super::format_error_chain;
 use super::skills_dirs;

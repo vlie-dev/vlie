@@ -23,9 +23,28 @@ use tokio::task::JoinHandle;
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
 use tower::Layer as _;
 
-use super::*;
-use crate::concurrency::ConcurrencyLayer;
-use crate::router::Router;
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use serde_json::Value;
+use vlie_lsp_protocol::ServerError;
+use vlie_lsp_protocol::bridge::Client;
+use vlie_lsp_protocol::concurrency::ConcurrencyLayer;
+use vlie_lsp_protocol::router::Router;
+use vlie_lsp_protocol::transport::{FrameDecoder, Session, encode};
+
+// Contract limits a public transport must honor.
+const MAX_IN_FLIGHT: usize = 1024;
+const MAX_READ_AHEAD: usize = 256;
+const MAX_QUEUED: usize = 1024;
+const MAX_QUEUED_BYTES: usize = 16 * 1024 * 1024;
+const DRAIN: Duration = Duration::from_secs(2);
+
+fn at_limit(client: &Client) -> bool {
+    let (messages, bytes) = client.link().queued();
+    messages >= MAX_QUEUED || bytes >= MAX_QUEUED_BYTES
+}
 
 /// How long one wait lasts before its test fails.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -168,8 +187,8 @@ impl Peer {
 
     /// Send the client notifications it doesn't read until the queue is at its limit.
     async fn block_output(&self) {
-        while !self.client.link().at_limit() {
-            while !self.client.link().at_limit() {
+        while !at_limit(&self.client) {
+            while !at_limit(&self.client) {
                 let filler = ProgressParams {
                     token: ProgressToken::String("filler".to_owned()),
                     value: Value::Null,
@@ -228,7 +247,7 @@ async fn a_client_that_does_not_read_stops_the_session() {
         peer.request(id, "test/text", SIZE);
     }
     peer.until("the queue reaches its limit", |peer| {
-        peer.client.link().at_limit()
+        at_limit(&peer.client)
     })
     .await;
     let handled = MAX_QUEUED_BYTES / SIZE + 1;
@@ -270,7 +289,7 @@ async fn cancellation_passes_the_requests_that_wait() {
     let cancelled = peer.receive().await;
     assert_eq!(cancelled["id"], 5000);
     assert_eq!(cancelled["error"]["code"], ErrorCode::REQUEST_CANCELLED.0);
-    let at_limit = |peer: &Peer| peer.client.ongoing().len() == MAX_IN_FLIGHT;
+    let at_limit = |peer: &Peer| peer.client.ongoing().registration_load().0 == MAX_IN_FLIGHT;
     peer.until("the limit is reached", at_limit).await;
     assert!(
         peer.marks.lock().is_empty(),
@@ -283,7 +302,7 @@ async fn cancellation_passes_the_requests_that_wait() {
     assert_eq!(cancelled["error"]["code"], ErrorCode::REQUEST_CANCELLED.0);
     peer.until("the mark is handled", |peer| *peer.marks.lock() == [1])
         .await;
-    assert_eq!(peer.client.ongoing().len(), MAX_IN_FLIGHT);
+    assert_eq!(peer.client.ongoing().registration_load().0, MAX_IN_FLIGHT);
 
     peer.release.notify_waiters();
     let mut answered = FxHashSet::default();
@@ -302,7 +321,7 @@ async fn cancellation_passes_the_requests_that_wait() {
 async fn cancellation_reaches_a_request_behind_blocked_output() {
     let mut peer = Peer::start();
     peer.request(1, "test/hold", Value::Null);
-    peer.until("the request runs", |peer| peer.client.ongoing().len() == 1)
+    peer.until("the request runs", |peer| peer.client.ongoing().registration_load().0 == 1)
         .await;
     peer.block_output().await;
     peer.request(4, "test/text", 1);
@@ -310,7 +329,7 @@ async fn cancellation_reaches_a_request_behind_blocked_output() {
     peer.cancel(1);
     peer.cancel(4);
     peer.until("the running request ends", |peer| {
-        peer.client.ongoing().len() == 0
+        peer.client.ongoing().registration_load().0 == 0
     })
     .await;
     assert!(peer.marks.lock().is_empty());
@@ -515,4 +534,25 @@ async fn reports_and_logs_give_way_at_the_limit() {
     );
     trace("kept");
     assert_eq!(peer.receive().await["params"]["message"], "kept");
+}
+
+/// REQ-9812: a request whose caller stopped waiting isn't retained while
+/// the client ignores it. The next live request can still receive a reply.
+#[tokio::test]
+async fn abandoned_requests_are_forgotten() {
+    let mut peer = Peer::start();
+    let link = peer.client.link();
+    for _ in 0..3 {
+        drop(link.request("test/ask", &Value::Null).unwrap());
+    }
+    let answered = link.request("test/ask", &Value::Null).unwrap();
+    assert_eq!(link.waiting_count(), 1);
+    for id in 0..4 {
+        let request = peer.receive().await;
+        assert_eq!(request["id"], id);
+        assert_eq!(request["method"], "test/ask");
+    }
+    peer.send(&json!({"jsonrpc": "2.0", "id": 3, "result": true}));
+    let answer = tokio::time::timeout(PATIENCE, answered).await.unwrap().unwrap();
+    assert!(matches!(answer, Ok(Value::Bool(true))));
 }

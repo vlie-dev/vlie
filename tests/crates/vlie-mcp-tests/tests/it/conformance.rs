@@ -17,6 +17,7 @@ use vlie_mcp::{
 };
 
 mod bounded_results;
+mod result_encoding;
 mod call_lifecycle;
 mod scripts;
 mod wire_metadata;

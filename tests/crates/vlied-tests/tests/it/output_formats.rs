@@ -1082,9 +1082,9 @@ fn text_format_prints_fix_lines_with_overflow_and_shell_quoting_while_compact_om
     // Single quotes in path and `$` in fix id are escaped for POSIX shells and fish.
     let mut quoted = diag(
         "src/a'b/Foo.java",
-        source,
+        "List x;\n",
         DiagnosticKind::UnresolvedTypeRef,
-        (0, 0),
+        (0, 4),
     );
     quoted.fixes = vec![serde_json::json!({
         "id": "add-import:pkg.Outer$Inner",

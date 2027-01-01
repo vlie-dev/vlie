@@ -24,7 +24,7 @@ serde_json = { workspace = true, features = ["raw_value"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat"] }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
-vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol", features = ["test-utils"] }
 vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session", features = ["test-utils"] }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
@@ -57,6 +57,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 vlie-config = { path = "../../../crates/base/vlie-config" }
 vlie-item-tree = { path = "../../../crates/frontend/vlie-item-tree" }
+vlie-source-index = { path = "../../../crates/frontend/vlie-source-index" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-hir-queries = { path = "../../../crates/frontend/vlie-hir-queries" }

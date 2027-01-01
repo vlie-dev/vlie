@@ -30,8 +30,6 @@ use crate::capabilities::CapabilityFilter;
 
 mod inlet;
 mod link;
-#[cfg(test)]
-mod tests;
 
 pub use link::Link;
 

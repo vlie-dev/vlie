@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use serde_json::{Value, json};
+use vlie_mcp::{EvalItem, EvalOutcome, bound_evaluation};
+use vlie_mcp::result::{
+    bounded_content, bounded_response, reset_result_counters, result_counters, text_block,
+    text_block_size,
+};
 
 #[test]
 fn modern_structured_text_copy_fits_without_displacing_result_or_provenance() {
@@ -40,12 +45,12 @@ fn result_size_preflight_does_not_build_text_blocks() {
     let text = format!("{text}\\\"é😀").repeat(128);
     let mut outcome =
         EvalOutcome::success(vec![EvalItem::Result(text.clone())]).with_text_sources(text.clone());
-    TEXT_BLOCKS.with(|blocks| blocks.set(0));
-    let answer = bounded(&mut outcome, 64 * 1024, true);
+    reset_result_counters();
+    let answer = bounded_content(&mut outcome, 64 * 1024, true);
     assert_eq!(answer["isError"], false);
     assert_eq!(answer["content"][0]["text"], text);
     assert_eq!(answer["content"][1]["text"], text);
-    TEXT_BLOCKS.with(|blocks| assert_eq!(blocks.get(), 2));
+    assert_eq!(result_counters().text_blocks, 2);
     let text_size = text_block_size(&text);
     assert_eq!(text_size, text_block(text).to_string().len());
     assert_eq!(
@@ -64,7 +69,7 @@ fn diagnostic_summary_cannot_cut_a_script_value() {
             text: "large diagnostic".into(),
         },
     ]);
-    let answer = bounded(&mut outcome, 256, true);
+    let answer = bounded_content(&mut outcome, 256, true);
     assert!(answer.to_string().len() <= 256, "{answer}");
     assert_eq!(answer["isError"], true, "{answer}");
     assert!(
@@ -82,7 +87,7 @@ fn oversized_script_value_keeps_fitting_provenance() {
     let mut outcome =
         EvalOutcome::success(vec![EvalItem::Result(json!("x".repeat(1000)).to_string())])
             .with_text_sources(records.into());
-    let answer = bounded(&mut outcome, 512, true);
+    let answer = bounded_content(&mut outcome, 512, true);
     assert!(answer.to_string().len() <= 512, "{answer}");
     assert_eq!(answer["isError"], true, "{answer}");
     assert_eq!(
@@ -105,7 +110,7 @@ fn transaction_rebudgeting_cannot_report_success_without_required_provenance() {
         "truncated": false,
         "stats": {"diff_bytes":0}
     });
-    let answer = bounded(
+    let answer = bounded_content(
         &mut EvalOutcome::success(vec![EvalItem::Result("1\n".into())])
             .with_text_sources(records)
             .with_evaluation(evaluation),
@@ -123,7 +128,7 @@ fn provenance_only_result_does_not_reserve_an_unneeded_summary() {
         "{}\n",
         json!({"file": "x".repeat(80), "text_source":"overlay"})
     );
-    let answer = bounded(
+    let answer = bounded_content(
         &mut EvalOutcome::success(vec![]).with_text_sources(records.clone()),
         256,
         true,
@@ -203,8 +208,8 @@ fn minimum_transaction_estimate_does_not_copy_diagnostic_payloads() {
         "truncated": false,
         "stats": {"diff_bytes": 1000}
     });
-    MINIMUM_COPY_BYTES.with(|bytes| bytes.set(0));
-    let answer = bounded(
+    reset_result_counters();
+    let answer = bounded_content(
         &mut EvalOutcome::success(vec![EvalItem::Result("null\n".into())])
             .with_evaluation(evaluation),
         512,
@@ -216,14 +221,14 @@ fn minimum_transaction_estimate_does_not_copy_diagnostic_payloads() {
         2
     );
     assert!(answer.to_string().len() <= 512, "{answer}");
-    MINIMUM_COPY_BYTES
-        .with(|bytes| assert!((1..=512).contains(&bytes.get()), "{} bytes", bytes.get()));
+    let bytes = result_counters().minimum_copy_bytes;
+    assert!((1..=512).contains(&bytes), "{bytes} bytes");
 }
 
 #[test]
 fn malformed_evaluation_metadata_is_a_tool_error() {
     for evaluation in [json!([]), json!({"ok":true,"tx":[],"stats":{}})] {
-        let answer = bounded(
+        let answer = bounded_content(
             &mut EvalOutcome::success(vec![]).with_evaluation(evaluation.clone()),
             256,
             true,
@@ -240,7 +245,7 @@ fn malformed_evaluation_metadata_is_a_tool_error() {
 fn transaction_result_keeps_status_under_the_byte_limit() {
     let diff = "-old\n+élan\n".repeat(1000);
     let evaluation = json!({"ok":true,"result":42,"tx":{"status":"dry_run","files_changed":2,"diff":diff},"truncated":false,"stats":{"diff_bytes":diff.len()}});
-    let full = bounded(
+    let full = bounded_content(
         &mut EvalOutcome::success(vec![EvalItem::Result("42\n".into())])
             .with_evaluation(evaluation.clone()),
         64 * 1024,
@@ -255,7 +260,7 @@ fn transaction_result_keeps_status_under_the_byte_limit() {
     for limit in [256, 400, 512] {
         let mut outcome = EvalOutcome::success(vec![EvalItem::Result("42\n".into())])
             .with_evaluation(evaluation.clone());
-        let bounded = bounded(&mut outcome, limit, true);
+        let bounded = bounded_content(&mut outcome, limit, true);
         let result = &bounded["structuredContent"];
         assert_eq!(result["tx"]["status"], "dry_run");
         assert_eq!(result["tx"]["files_changed"], 2);
@@ -273,7 +278,7 @@ fn transaction_result_reports_an_oversized_value_as_an_error() {
     for limit in [256, 400, 512] {
         let mut outcome = EvalOutcome::success(vec![EvalItem::Result(format!("{value}\n"))])
             .with_evaluation(evaluation.clone());
-        let answer = bounded(&mut outcome, limit, true);
+        let answer = bounded_content(&mut outcome, limit, true);
         let result = &answer["structuredContent"];
         assert_eq!(answer["isError"], true, "{answer}");
         assert_eq!(result["ok"], false, "{answer}");
@@ -302,7 +307,7 @@ fn transaction_metadata_fits_the_minimum_tool_output_bound() {
     });
     for modern in [false, true] {
         for limit in [256, 257, 288, 512] {
-            let answer = bounded(
+            let answer = bounded_content(
                 &mut EvalOutcome::success(vec![EvalItem::Result(format!(
                     "{}\n",
                     evaluation["result"]
@@ -338,7 +343,7 @@ fn oversized_transaction_metadata_preserves_the_write_outcome() {
         "truncated": false,
         "stats": {"diff_bytes": u64::MAX}
     });
-    let answer = bounded(
+    let answer = bounded_content(
         &mut EvalOutcome::success(vec![]).with_evaluation(evaluation),
         256,
         true,
@@ -388,7 +393,7 @@ fn transaction_result_bounds_introduced_diagnostics_delta_under_limit() {
     let limit = 512;
     let mut outcome =
         EvalOutcome::success(vec![EvalItem::Result("null\n".into())]).with_evaluation(evaluation);
-    let bounded = bounded(&mut outcome, limit, true);
+    let bounded = bounded_content(&mut outcome, limit, true);
     let result = &bounded["structuredContent"];
     assert_eq!(bounded["isError"], true, "{bounded}");
     assert_eq!(result["tx"]["status"], "rolled_back", "{bounded}");
@@ -414,7 +419,7 @@ fn trimming_diagnostics_does_not_reserialize_the_remaining_evaluation() {
         "stats":{"diff_bytes":0},
         "tx":{"status":"rolled_back","files_changed":1,"diff":"", "diagnostics_delta":{"fixed":2,"introduced":diagnostics}}
     });
-    EVALUATION_SIZE_CHECKS.with(|checks| checks.set(0));
+    reset_result_counters();
     let bounded = bound_evaluation(evaluation, 512);
     assert!(bounded.to_string().len() <= 512);
     let retained = bounded["tx"]["diagnostics_delta"]["introduced"]
@@ -433,13 +438,8 @@ fn trimming_diagnostics_does_not_reserialize_the_remaining_evaluation() {
         .push(json!({"id":next_id,"message":"😀\nerror"}));
     assert!(too_large.to_string().len() > 512);
     assert_eq!(bounded["tx"]["diagnostics_delta"]["fixed"], 2);
-    EVALUATION_SIZE_CHECKS.with(|checks| {
-        assert!(
-            checks.get() <= 8,
-            "{} entire evaluation encodings",
-            checks.get()
-        );
-    });
+    let checks = result_counters().evaluation_size_checks;
+    assert!(checks <= 8, "{checks} entire evaluation encodings");
 }
 
 #[test]

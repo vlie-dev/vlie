@@ -146,7 +146,10 @@ pub struct PatchResult {
 }
 
 /// Adds or removes an exact JSON array entry while retaining neighboring nodes.
-pub(crate) fn edit_json_array(
+///
+/// # Errors
+/// Returns a patch error if the key segments or target array are invalid.
+pub fn edit_json_array(
     doc: &str,
     segments: &[&str],
     entry: &Value,

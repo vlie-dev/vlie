@@ -92,32 +92,6 @@ fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_inta
 }
 
 #[test]
-fn edit_json_array_validates_segments_rejects_non_array_and_roundtrips() {
-    let item = json!({"command": "vlie agent hook"});
-    assert!(matches!(
-        edit_json_array("{}", &[], &item, true),
-        Err(PatchError::InvalidKeyPath { .. })
-    ));
-    assert!(matches!(
-        edit_json_array("{\"hooks\": 42}", &["hooks"], &item, true),
-        Err(PatchError::Parse {
-            format: Format::Jsonc,
-            ..
-        })
-    ));
-
-    let initial = "{\n  \"hooks\": {\n    \"PostToolUse\": [{\"command\": \"other\"}]\n  }\n}\n";
-    let added = edit_json_array(initial, &["hooks", "PostToolUse"], &item, true).unwrap();
-    let again = edit_json_array(&added, &["hooks", "PostToolUse"], &item, true).unwrap();
-    assert_eq!(added, again);
-    let removed = edit_json_array(&added, &["hooks", "PostToolUse"], &item, false).unwrap();
-    assert_eq!(
-        read_segments(Format::Jsonc, &removed, &["hooks", "PostToolUse"]).unwrap(),
-        Some(json!([{"command": "other"}]))
-    );
-}
-
-#[test]
 fn delete_existing_file_rejects_concurrent_replacement_and_keeps_new_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("cfg.json");

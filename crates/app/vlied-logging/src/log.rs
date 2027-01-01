@@ -46,7 +46,7 @@ fn open(path: &Path) -> io::Result<File> {
 /// write is one record, and finds the file another process may have rotated.
 pub struct RotatingLog {
     path: PathBuf,
-    limit: u64,
+    limit: RecordLimit,
 }
 
 impl RotatingLog {
@@ -58,11 +58,15 @@ impl RotatingLog {
         Self::with_limit(path, LIMIT)
     }
 
-    fn with_limit(path: &Path, limit: u64) -> io::Result<Self> {
+    /// Open a rotating log with an explicit size limit in bytes.
+    ///
+    /// # Errors
+    /// Returns an error when the log cannot be opened.
+    pub fn with_limit(path: &Path, limit: u64) -> io::Result<Self> {
         open(path)?;
         Ok(Self {
             path: path.to_path_buf(),
-            limit,
+            limit: RecordLimit::new(limit),
         })
     }
 
@@ -77,9 +81,21 @@ impl RotatingLog {
         Ok(())
     }
 
+}
+
+/// Limits the encoded record without copying its prefix.
+#[derive(Copy, Clone, Debug)]
+pub struct RecordLimit(u64);
+
+impl RecordLimit {
+    /// Limit in bytes including the truncation marker.
+    pub fn new(bytes: u64) -> Self {
+        Self(bytes)
+    }
+
     /// The borrowed record prefix and truncation marker that fit one file.
-    fn bounded<'a>(&self, record: &'a [u8]) -> (&'a [u8], &'static [u8]) {
-        let limit = usize::try_from(self.limit).unwrap_or(usize::MAX);
+    pub fn bounded<'a>(&self, record: &'a [u8]) -> (&'a [u8], &'static [u8]) {
+        let limit = usize::try_from(self.0).unwrap_or(usize::MAX);
         if record.len() <= limit {
             return (record, &[]);
         }
@@ -90,12 +106,12 @@ impl RotatingLog {
 
 impl io::Write for RotatingLog {
     fn write(&mut self, record: &[u8]) -> io::Result<usize> {
-        let (prefix, marker) = self.bounded(record);
+        let (prefix, marker) = self.limit.bounded(record);
         let bounded_len = prefix.len() + marker.len();
         let _lock = lock_log(&self.path)?;
         let mut file = open(&self.path)?;
         let length = file.metadata()?.len();
-        if length > 0 && length.saturating_add(bounded_len as u64) > self.limit {
+        if length > 0 && length.saturating_add(bounded_len as u64) > self.limit.0 {
             if self.rotate().is_ok() {
                 file = open(&self.path)?;
             } else {
@@ -118,15 +134,20 @@ impl io::Write for RotatingLog {
     }
 }
 
-/// Copies `input` into the log until it ends.
-fn copy(mut input: impl Read, log: &mut RotatingLog) -> io::Result<()> {
-    let mut chunk = vec![0; CHUNK];
-    loop {
-        match input.read(&mut chunk) {
-            Ok(0) => return Ok(()),
-            Ok(read) => log.write_all(&chunk[..read])?,
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
+impl RotatingLog {
+    /// Copy a stream into the rotating log until it ends.
+    ///
+    /// # Errors
+    /// Returns any non-interrupted input error or a log write failure.
+    pub fn copy_from(&mut self, mut input: impl Read) -> io::Result<()> {
+        let mut chunk = vec![0; CHUNK];
+        loop {
+            match input.read(&mut chunk) {
+                Ok(0) => return Ok(()),
+                Ok(read) => self.write_all(&chunk[..read])?,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
         }
     }
 }
@@ -138,7 +159,7 @@ pub fn relay(path: &Path) -> i32 {
     // a process that already leads its group, which a spawned one doesn't.
     #[cfg(unix)]
     let _ = rustix::process::setsid();
-    let relayed = RotatingLog::open(path).and_then(|mut log| copy(io::stdin().lock(), &mut log));
+    let relayed = RotatingLog::open(path).and_then(|mut log| log.copy_from(io::stdin().lock()));
     match relayed {
         Ok(()) => 0,
         Err(e) => {
@@ -194,169 +215,4 @@ fn spawn_relay(path: &Path) -> io::Result<PipeWriter> {
     }
     command.spawn()?;
     Ok(output)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn read(path: &Path) -> String {
-        fs::read_to_string(path).unwrap()
-    }
-
-    #[test]
-    fn the_log_rotates_at_its_limit_and_keeps_three_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("state/vlie/vlied-x.log");
-        let mut log = RotatingLog::with_limit(&path, 8).unwrap();
-        for record in ["one\n", "two\n", "three\n", "four\n", "five\n"] {
-            log.write_all(record.as_bytes()).unwrap();
-        }
-        assert_eq!(read(&path), "five\n");
-        assert_eq!(read(&log_generation(&path, 1)), "four\n");
-        assert_eq!(read(&log_generation(&path, 2)), "three\n");
-        assert!(!log_generation(&path, 3).exists());
-    }
-
-    #[test]
-    fn no_record_takes_a_file_past_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vlied-x.log");
-        let mut log = RotatingLog::open(&path).unwrap();
-        let limit = usize::try_from(LIMIT).unwrap();
-        log.write_all(&vec![b'a'; limit]).unwrap();
-        assert!(!log_generation(&path, 1).exists(), "it fits exactly");
-        log.write_all(&vec![b'b'; limit + 100]).unwrap();
-        let cut = fs::read(&path).unwrap();
-        assert_eq!(cut.len(), limit);
-        assert!(cut.ends_with(CUT));
-        assert!(cut[..limit - CUT.len()].iter().all(|byte| *byte == b'b'));
-        assert_eq!(fs::metadata(log_generation(&path, 1)).unwrap().len(), LIMIT);
-    }
-
-    #[test]
-    fn truncation_borrows_the_record_prefix_and_respects_the_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let record = b"longer than the file\n";
-        for limit in 0..=record.len() + 2 {
-            let path = dir.path().join(format!("vlied-{limit}.log"));
-            let mut log = RotatingLog::with_limit(&path, limit as u64).unwrap();
-            let (prefix, marker) = log.bounded(record);
-            assert_eq!(prefix.as_ptr(), record.as_ptr());
-            let expected = if limit >= record.len() {
-                record.to_vec()
-            } else {
-                let mut expected = record[..limit.saturating_sub(CUT.len())].to_vec();
-                expected.extend(CUT.iter().take(limit));
-                expected
-            };
-            assert_eq!([prefix, marker].concat(), expected);
-            assert_eq!(log.write(record).unwrap(), record.len());
-            assert_eq!(fs::read(path).unwrap(), expected);
-        }
-    }
-
-    #[test]
-    fn log_creation_lock_and_reopen_failures_are_reported() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vlied.log");
-        fs::write(&path, "existing").unwrap();
-        assert!(RotatingLog::open(&path.join("nested.log")).is_err());
-        let mut log = RotatingLog::open(&path).unwrap();
-        let mut lock_path = path.as_os_str().to_os_string();
-        lock_path.push(".writers");
-        fs::create_dir(&lock_path).unwrap();
-        assert!(log.write_all(b"record").is_err());
-        assert_eq!(read(&path), "existing");
-        fs::remove_dir(&lock_path).unwrap();
-        fs::remove_file(&path).unwrap();
-        fs::create_dir(&path).unwrap();
-        assert!(RotatingLog::open(&path).is_err());
-        assert!(copy(&b"relayed record"[..], &mut log).is_err());
-    }
-
-    /// A log that can't be renamed keeps its newest record alone.
-    #[test]
-    fn a_log_that_cannot_rotate_starts_over() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vlied-x.log");
-        // The older file can't take the place of a directory that holds one.
-        let oldest = log_generation(&path, 2);
-        fs::create_dir(&oldest).unwrap();
-        fs::write(oldest.join("held"), "").unwrap();
-        fs::write(log_generation(&path, 1), "old\n").unwrap();
-        let mut log = RotatingLog::with_limit(&path, 8).unwrap();
-        for record in ["one\n", "two\n", "three\n", "4\n"] {
-            log.write_all(record.as_bytes()).unwrap();
-        }
-        assert_eq!(read(&path), "three\n4\n");
-        assert_eq!(read(&log_generation(&path, 1)), "old\n");
-    }
-
-    /// What the relay reads from the daemon's standard error rotates too.
-    #[test]
-    fn relayed_output_rotates() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vlied-x.log");
-        let mut log = RotatingLog::with_limit(&path, 8).unwrap();
-        copy(&b"fatal: overflow\n"[..], &mut log).unwrap();
-        copy(&b"again\n"[..], &mut log).unwrap();
-        assert_eq!(read(&path), "again\n");
-        assert_eq!(read(&log_generation(&path, 1)), "fatal:~\n");
-    }
-
-    #[test]
-    fn relay_retries_interrupted_reads_and_reports_other_read_errors() {
-        struct InterruptedThenFailed {
-            step: usize,
-        }
-
-        impl Read for InterruptedThenFailed {
-            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-                self.step += 1;
-                match self.step {
-                    1 => Err(ErrorKind::Interrupted.into()),
-                    2 => {
-                        buf[..3].copy_from_slice(b"ok\n");
-                        Ok(3)
-                    }
-                    _ => Err(io::Error::other("relay read failed")),
-                }
-            }
-        }
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vlied.log");
-        let mut log = RotatingLog::open(&path).unwrap();
-        let error = copy(InterruptedThenFailed { step: 0 }, &mut log).unwrap_err();
-        assert_eq!(error.to_string(), "relay read failed");
-        assert_eq!(read(&path), "ok\n");
-    }
-
-    /// Writers with handles of their own, as workers have, lose no retained
-    /// record to each other's rotations and tear none.
-    #[test]
-    fn concurrent_writers_share_the_rotation() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vlied-x.log");
-        std::thread::scope(|scope| {
-            for writer in 0..4 {
-                let path = &path;
-                scope.spawn(move || {
-                    let mut log = RotatingLog::with_limit(path, 64).unwrap();
-                    for number in 0..100 {
-                        let record = format!("w{writer} {number:03}\n");
-                        log.write_all(record.as_bytes()).unwrap();
-                    }
-                });
-            }
-        });
-        for generation in 0..LOG_KEPT {
-            let text = read(&log_generation(&path, generation));
-            assert!(text.len() <= 64, "{text:?}");
-            assert!(text.ends_with('\n'), "{text:?}");
-            assert!(text.lines().all(|line| line.len() == 6), "{text:?}");
-        }
-        assert!(!log_generation(&path, LOG_KEPT).exists());
-    }
 }

@@ -333,8 +333,16 @@ impl Link {
         warning.frame().ok()
     }
 
-    #[cfg(test)]
-    pub(super) fn queued(&self) -> (usize, usize) {
+    /// Number of retained server-request answer channels, including any
+    /// abandoned ones that the next request must reclaim.
+    #[cfg(feature = "test-utils")]
+    pub fn waiting_count(&self) -> usize {
+        self.0.state.lock().waiting.len()
+    }
+
+    /// Number and encoded size of the queued frames.
+    #[cfg(feature = "test-utils")]
+    pub fn queued(&self) -> (usize, usize) {
         let state = self.0.state.lock();
         (state.queue.len(), state.bytes)
     }
@@ -417,23 +425,5 @@ impl Writer {
             self.unflushed = true;
             self.progressed = true;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// REQ-9812: a request whose caller stopped waiting isn't kept for a client that never answers.
-    #[test]
-    fn abandoned_requests_are_forgotten() {
-        let link = Link::default();
-        for _ in 0..3 {
-            drop(link.request("test/ask", &Value::Null).unwrap());
-        }
-        let mut answered = link.request("test/ask", &Value::Null).unwrap();
-        assert_eq!(link.0.state.lock().waiting.len(), 1);
-        link.resolve(3, Ok(Value::Bool(true)));
-        assert!(matches!(answered.try_recv(), Ok(Ok(Value::Bool(true)))));
     }
 }

@@ -13,9 +13,9 @@
 //! | A change of the script set reaches a client of either revision once, and only one that asked for it in the modern one. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::a_changed_script_set_is_announced_to_the_clients_that_listen` |
 //! | A printed line reaches caller stderr or the legacy log at the requested level, separately from the result. | configuration, project-model or command-line parsing | REQ-0790 | `tests/it/scripts.rs::printed_text_goes_to_the_log_the_client_asked_for` |
 //! | Modern script print output stays out of protocol log messages, including arbitrary user data. | configuration, project-model or command-line parsing | REQ-0658, REQ-0790 | `tests/it/bounded_results.rs::modern_script_print_is_never_an_mcp_logging_message` |
-//! | The complete modern structured text copy fits without displacing the value, diagnostics or final provenance. | a pure data structure or algorithm | REQ-0751, REQ-0767 | `result::tests::modern_structured_text_copy_fits_without_displacing_result_or_provenance` |
+//! | The complete modern structured text copy fits without displacing the value, diagnostics or final provenance. | a pure data structure or algorithm | REQ-0751, REQ-0767 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::modern_structured_text_copy_fits_without_displacing_result_or_provenance` |
 //! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/bounded_results.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
-//! | Transaction diff truncation preserves the status and counts. | a pure data structure or algorithm | REQ-0754 | `result::tests::transaction_result_keeps_status_under_the_byte_limit` |
+//! | Transaction diff truncation preserves the status and counts. | a pure data structure or algorithm | REQ-0754 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::transaction_result_keeps_status_under_the_byte_limit` |
 //! | Any line leaves the session serving the next request. | error path that no source file can reach | — | `tests/it/conformance.rs::any_line_leaves_the_session_serving` |
 //! | Modern result identity is emitted when it fits without displacing bounded tool output. | configuration, project-model or command-line parsing | REQ-0744, REQ-0751 | `tests/it/bounded_results.rs::modern_success_responses_include_server_identity_within_the_result_bound` |
 //! | Modern unpaged lists omit nextCursor and reject every supplied cursor. | configuration, project-model or command-line parsing | REQ-0671 | `tests/it/wire_metadata.rs::modern_lists_finish_without_cursor_and_reject_unissued_cursors` |
@@ -32,7 +32,7 @@
 //! | Modern progress tokens are strings or integers; a fractional token is refused before evaluation. | configuration, project-model or command-line parsing | REQ-0750 | `tests/it/call_lifecycle.rs::modern_progress_tokens_must_be_strings_or_integers` |
 //! | Subscription IDs remain occupied until cancelled, including empty filters, with a bounded number of streams. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::subscriptions_keep_request_ids_and_bound_active_streams` |
 //! | Stopping the last resource watch releases the snapshot and an in-flight read cannot restore it. | concurrency or cancellation | REQ-0663 | `notify::tests::stopped_watch_releases_its_snapshot_even_during_a_refresh` |
-//! | Trimming introduced diagnostics preserves the longest fitting ordered prefix with a bounded number of full encodings. | property over generated input | REQ-0751 | `result::tests::trimming_diagnostics_does_not_reserialize_the_remaining_evaluation` |
+//! | Trimming introduced diagnostics preserves the longest fitting ordered prefix with a bounded number of full encodings. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::trimming_diagnostics_does_not_reserialize_the_remaining_evaluation` |
 //! | Progress tokens belong to one active request, including subscriptions, until completion or cancellation. | concurrency or cancellation | REQ-0750 | `tests/it/call_lifecycle.rs::active_requests_reserve_progress_tokens_until_completion_or_cancellation` |
 //! | A progress burst is bounded per request without regressing sent values. | a pure data structure or algorithm | REQ-0750 | `session::tests::progress_window_limits_a_burst_and_preserves_monotonic_values` |
 //! | Accepted cancellation emits debug categories without untrusted request IDs or reason text. | concurrency or cancellation | REQ-0749 | `session::tests::cancellation_debug_records_exclude_untrusted_ids_and_reasons` |
@@ -60,27 +60,27 @@
 //! | Evaluator-side invalid parameters become protocol errors after requested print output. | error path that no source file can reach | REQ-0671 | `tests/it/call_lifecycle.rs::evaluator_invalid_params_becomes_json_rpc_error` |
 //! | A script can be listed, read, and evaluated by its advertised name. | configuration, project-model or command-line parsing | REQ-0742 | `tests/it/scripts.rs::a_script_is_listed_read_and_called_by_its_name` |
 //! | An oversized script result fails instead of producing a misleading truncated value. | property over generated input | REQ-0751 | `tests/it/scripts.rs::a_result_that_does_not_fit_is_an_error_and_never_cut` |
-//! | Transaction truncation reports an oversized value and preserves its byte count. | property over generated input | REQ-0751 | `result::tests::transaction_result_reports_an_oversized_value_as_an_error` |
-//! | A diagnostic omission summary cannot displace and cut a complete script value. | error path that no source file can reach | REQ-0751 | `result::tests::diagnostic_summary_cannot_cut_a_script_value` |
-//! | An oversized value still carries fitting source-provenance records. | error path that no source file can reach | REQ-0767 | `result::tests::oversized_script_value_keeps_fitting_provenance` |
-//! | Rebudgeting a transaction cannot keep a successful report when required provenance is refused. | error path that no source file can reach | REQ-0767, REQ-0751 | `result::tests::transaction_rebudgeting_cannot_report_success_without_required_provenance` |
-//! | A provenance-only result uses its available byte bound without reserving an unnecessary summary. | a pure data structure or algorithm | REQ-0751, REQ-0767 | `result::tests::provenance_only_result_does_not_reserve_an_unneeded_summary` |
-//! | A fitting transaction value survives trimming a large introduced-diagnostic list. | a pure data structure or algorithm | REQ-0751 | `result::tests::small_transaction_value_survives_trimming_a_large_diagnostic_delta` |
-//! | The CLI evaluation retains mandatory status and counts at the minimum byte bound. | property over generated input | REQ-0751 | `result::tests::cli_evaluation_metadata_fits_the_minimum_bound` |
-//! | Minimum report sizing does not copy introduced diagnostics. | a pure data structure or algorithm | REQ-0751 | `result::tests::minimum_transaction_estimate_does_not_copy_diagnostic_payloads` |
-//! | Malformed embedding-host evaluation metadata becomes a bounded error. | error path that no source file can reach | REQ-0671, REQ-0751 | `result::tests::malformed_evaluation_metadata_is_a_tool_error` |
-//! | Whole-result and provenance size preflight counts escaped bytes without constructing text blocks. | a pure data structure or algorithm | REQ-0751 | `result::tests::result_size_preflight_does_not_build_text_blocks` |
-//! | Transaction metadata fits the minimum tool output bound in either protocol revision. | error path that no source file can reach | REQ-0751 | `result::tests::transaction_metadata_fits_the_minimum_tool_output_bound` |
-//! | A metadata overflow preserves the write outcome under the bound. | property over generated input | REQ-0751 | `result::tests::oversized_transaction_metadata_preserves_the_write_outcome` |
-//! | The introduced-diagnostic list fits with the transaction status and counts. | property over generated input | REQ-0751 | `result::tests::transaction_result_bounds_introduced_diagnostics_delta_under_limit` |
-//! | An oversized value is dropped before trimming introduced errors. | a pure data structure or algorithm | REQ-0751 | `result::tests::bound_evaluation_drops_oversized_result_before_trimming_introduced_errors` |
+//! | Transaction truncation reports an oversized value and preserves its byte count. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::transaction_result_reports_an_oversized_value_as_an_error` |
+//! | A diagnostic omission summary cannot displace and cut a complete script value. | error path that no source file can reach | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::diagnostic_summary_cannot_cut_a_script_value` |
+//! | An oversized value still carries fitting source-provenance records. | error path that no source file can reach | REQ-0767 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::oversized_script_value_keeps_fitting_provenance` |
+//! | Rebudgeting a transaction cannot keep a successful report when required provenance is refused. | error path that no source file can reach | REQ-0767, REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::transaction_rebudgeting_cannot_report_success_without_required_provenance` |
+//! | A provenance-only result uses its available byte bound without reserving an unnecessary summary. | a pure data structure or algorithm | REQ-0751, REQ-0767 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::provenance_only_result_does_not_reserve_an_unneeded_summary` |
+//! | A fitting transaction value survives trimming a large introduced-diagnostic list. | a pure data structure or algorithm | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::small_transaction_value_survives_trimming_a_large_diagnostic_delta` |
+//! | The CLI evaluation retains mandatory status and counts at the minimum byte bound. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::cli_evaluation_metadata_fits_the_minimum_bound` |
+//! | Minimum report sizing does not copy introduced diagnostics. | a pure data structure or algorithm | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::minimum_transaction_estimate_does_not_copy_diagnostic_payloads` |
+//! | Malformed embedding-host evaluation metadata becomes a bounded error. | error path that no source file can reach | REQ-0671, REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::malformed_evaluation_metadata_is_a_tool_error` |
+//! | Whole-result and provenance size preflight counts escaped bytes without constructing text blocks. | a pure data structure or algorithm | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::result_size_preflight_does_not_build_text_blocks` |
+//! | Transaction metadata fits the minimum tool output bound in either protocol revision. | error path that no source file can reach | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::transaction_metadata_fits_the_minimum_tool_output_bound` |
+//! | A metadata overflow preserves the write outcome under the bound. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::oversized_transaction_metadata_preserves_the_write_outcome` |
+//! | The introduced-diagnostic list fits with the transaction status and counts. | property over generated input | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::transaction_result_bounds_introduced_diagnostics_delta_under_limit` |
+//! | An oversized value is dropped before trimming introduced errors. | a pure data structure or algorithm | REQ-0751 | `tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs::bound_evaluation_drops_oversized_result_before_trimming_introduced_errors` |
 
 #[cfg(test)]
 use vlie_test_support as _;
 
 mod notify;
 mod protocol;
-mod result;
+pub mod result;
 mod session;
 
 use std::path::{Path, PathBuf};

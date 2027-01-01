@@ -4,9 +4,12 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+use serde_json::json;
+
 use vlie_agent_setup::agents::{self, HostEnv, Scope, TargetOs, UserPathKind};
 use vlie_agent_setup::cli::{AgentApply, AgentCommand, AgentScope, AgentTarget};
 use vlie_agent_setup::command::{Console, DaemonEnv, Host, run};
+use vlie_agent_setup::daemon_target::EntryDaemon;
 
 const REFUSED: i32 = 2;
 
@@ -305,4 +308,48 @@ fn hook_subcommand_is_refused_by_agent_setup_runner() {
         &host,
     );
     assert_eq!(code, REFUSED);
+}
+
+#[test]
+fn daemon_target_parses_flags_env_vars_and_disable_overrides() {
+    let temp = tempfile::tempdir().unwrap();
+    let project_root = temp.path().join("project");
+    let cursor = vlie_agent_setup::agents::find("cursor").unwrap();
+    let shape = cursor.mcp_target(Scope::User).unwrap().entry_shape;
+
+    let addressed = json!({
+        "command": "vlie",
+        "args": ["mcp", "--daemon-addr=127.0.0.1:9999", "--token-file", "tok.txt"]
+    });
+    match EntryDaemon::from_entry(shape, &project_root, &addressed) {
+        EntryDaemon::Addressed {
+            address,
+            token_file,
+            env_token,
+        } => {
+            assert_eq!(address, "127.0.0.1:9999");
+            assert_eq!(token_file, Some(project_root.join("tok.txt")));
+            assert_eq!(env_token, None);
+        }
+        _ => panic!("expected Addressed daemon target"),
+    }
+
+    let disabled_flag = json!({
+        "command": "vlie",
+        "args": ["mcp", "--no-daemon"]
+    });
+    assert!(matches!(
+        EntryDaemon::from_entry(shape, &project_root, &disabled_flag),
+        EntryDaemon::Disabled
+    ));
+
+    let disabled_env = json!({
+        "command": "vlie",
+        "args": ["mcp"],
+        "env": { "VLIE_DAEMON_ENABLED": "false" }
+    });
+    assert!(matches!(
+        EntryDaemon::from_entry(shape, &project_root, &disabled_env),
+        EntryDaemon::Disabled
+    ));
 }

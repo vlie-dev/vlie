@@ -18,3 +18,16 @@ pub fn closed_client() -> Client {
 pub fn closed_state() -> ServerState {
     ServerState::new(closed_client())
 }
+
+/// How many full parses `logs` recorded since the last call. Salsa's
+/// memory report counts an evicted memo as a memo, because eviction
+/// drops the value and keeps the dependencies, so a recomputed parse is
+/// what shows the value went. The log is the test's own database's,
+/// so a test running beside it parses nothing into it.
+pub fn full_parses(logs: &vlie_lsp_session::idle::test_utils::Logs) -> usize {
+    let mut guard = logs.lock();
+    let ran = guard.replace(Vec::new()).unwrap();
+    ran.iter()
+        .filter(|event| event.contains("full_cst("))
+        .count()
+}

@@ -11,13 +11,13 @@ use crate::{EvalItem, EvalOutcome};
 
 /// Attach advisory server identity when the configured result budget has
 /// room after preserving the evaluation value, diagnostics and provenance.
-pub(crate) fn bounded_response(
+pub fn bounded_response(
     mut outcome: EvalOutcome,
     limit: usize,
     modern: bool,
     version: &str,
 ) -> Value {
-    let mut result = bounded(&mut outcome, limit, modern);
+    let mut result = bounded_content(&mut outcome, limit, modern);
     if modern {
         let metadata = server_metadata(version);
         let additional = ",\"_meta\":".len() + encoded_size(&metadata, limit);
@@ -67,7 +67,10 @@ fn add_structured_text(result: &mut Value, limit: usize, records: Option<&str>) 
         .insert(index, text_block(text));
 }
 
-fn bounded(outcome: &mut EvalOutcome, limit: usize, modern: bool) -> Value {
+/// Render bounded result content before optional implementation identity and
+/// structured text-copy metadata are added. Keeps the complete value and
+/// mandatory provenance under the supplied output limit.
+pub fn bounded_content(outcome: &mut EvalOutcome, limit: usize, modern: bool) -> Value {
     let Some(mut evaluation) = outcome.evaluation.take() else {
         return bounded_items(
             &outcome.items,
@@ -271,7 +274,7 @@ fn minimum_evaluation_size(evaluation: &Value, omit_result: bool) -> usize {
         minimum["stats"]["result_bytes"] = size.clone();
     }
     let bytes = encoded_size(&minimum, usize::MAX);
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     MINIMUM_COPY_BYTES.with(|copied| copied.set(bytes));
     if omit_result {
         bytes
@@ -478,14 +481,14 @@ fn trim_evaluation(mut value: Value, limit: usize) -> Value {
     value
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static EVALUATION_SIZE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static MINIMUM_COPY_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn evaluation_size(value: &Value) -> usize {
-    #[cfg(test)]
+    #[cfg(feature = "test-utils")]
     EVALUATION_SIZE_CHECKS.with(|checks| checks.set(checks.get() + 1));
     encoded_size(value, usize::MAX)
 }
@@ -648,17 +651,19 @@ fn shell(is_error: bool, modern: bool) -> Value {
 
 const EMPTY_TEXT_BLOCK_BYTES: usize = r#"{"type":"text","text":""}"#.len();
 
-fn text_block_size(text: &str) -> usize {
+/// Exact encoded byte length of a text content block, without allocation.
+pub fn text_block_size(text: &str) -> usize {
     EMPTY_TEXT_BLOCK_BYTES + text.chars().map(encoded_char_width).sum::<usize>()
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-utils")]
 thread_local! {
     static TEXT_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-fn text_block(text: String) -> Value {
-    #[cfg(test)]
+/// Create a protocol text content block, taking ownership of its text.
+pub fn text_block(text: String) -> Value {
+    #[cfg(feature = "test-utils")]
     TEXT_BLOCKS.with(|blocks| blocks.set(blocks.get() + 1));
     let mut block = json!({"type":"text"});
     block["text"] = Value::String(text);
@@ -744,5 +749,34 @@ fn encoded_size(value: &Value, limit: usize) -> usize {
     }
 }
 
-#[cfg(test)]
-mod tests;
+
+
+/// Counts collected by the result encoder's test instrumentation.
+#[cfg(feature = "test-utils")]
+#[derive(Debug, Default)]
+pub struct ResultCounters {
+    /// Text blocks materialized by the encoder.
+    pub text_blocks: usize,
+    /// Bytes in the last minimum transaction envelope estimate.
+    pub minimum_copy_bytes: usize,
+    /// Whole-evaluation encodings performed by the size preflight.
+    pub evaluation_size_checks: usize,
+}
+
+/// Reset the calling thread's result encoding instrumentation.
+#[cfg(feature = "test-utils")]
+pub fn reset_result_counters() {
+    TEXT_BLOCKS.with(|blocks| blocks.set(0));
+    MINIMUM_COPY_BYTES.with(|bytes| bytes.set(0));
+    EVALUATION_SIZE_CHECKS.with(|checks| checks.set(0));
+}
+
+/// Read the calling thread's result encoding instrumentation.
+#[cfg(feature = "test-utils")]
+pub fn result_counters() -> ResultCounters {
+    ResultCounters {
+        text_blocks: TEXT_BLOCKS.with(std::cell::Cell::get),
+        minimum_copy_bytes: MINIMUM_COPY_BYTES.with(std::cell::Cell::get),
+        evaluation_size_checks: EVALUATION_SIZE_CHECKS.with(std::cell::Cell::get),
+    }
+}
