@@ -52,15 +52,11 @@ pub(super) struct Reconcile<'a> {
 }
 
 /// Brings `dir` to `bundle`. The caller holds the directory lock to write.
-pub(super) fn reconcile<H>(
+pub(super) fn reconcile(
     dir: &Path,
     bundle: &SkillBundle<'_>,
     options: Reconcile<'_>,
-    before_persist: &mut H,
-) -> Result<UpdateReport, SkillsError>
-where
-    H: FnMut(&Path) -> io::Result<()>,
-{
+) -> Result<UpdateReport, SkillsError> {
     for file in &bundle.files {
         validate_relative_path(file.path)?;
     }
@@ -99,7 +95,7 @@ where
 
         if !exists {
             if write {
-                create_confined_file(dir, file.path, stamped.as_bytes(), |p| before_persist(p))?;
+                create_confined_file(dir, file.path, stamped.as_bytes())?;
             } else {
                 report.changes.push(FileDiff {
                     path: target,
@@ -144,9 +140,7 @@ where
             (None, false) => Some(old_entry.sha256.as_str()),
         };
         let outcome = if write {
-            replace_confined_file(dir, file.path, expected_sha, stamped.as_bytes(), |p| {
-                before_persist(p)
-            })?
+            replace_confined_file(dir, file.path, expected_sha, stamped.as_bytes())?
         } else {
             let current = read_confined_regular_file_if_exists(dir, &target)?.unwrap_or_default();
             let outcome = classify_replacement(&current, expected_sha, stamped.as_bytes());
@@ -234,7 +228,6 @@ where
                             dir,
                             old_path,
                             Some(disk_sha.as_str()),
-                            |p| before_persist(p),
                         )? {
                             report.removed.push(old_path.clone());
                         }
@@ -292,18 +285,7 @@ pub(super) fn remove_installed(
     owners: Option<&[&str]>,
     mode: ApplyMode,
 ) -> Result<UninstallReport, SkillsError> {
-    remove_installed_with_hook(dir, owners, mode, &mut |_| Ok(()))
-}
 
-pub(super) fn remove_installed_with_hook<H>(
-    dir: &Path,
-    owners: Option<&[&str]>,
-    mode: ApplyMode,
-    before_remove: &mut H,
-) -> Result<UninstallReport, SkillsError>
-where
-    H: FnMut(&Path) -> io::Result<()>,
-{
     let write = mode == ApplyMode::Write;
     let Some(mut manifest) = read_manifest(dir)? else {
         return Ok(UninstallReport::default());
@@ -340,7 +322,7 @@ where
         match read_confined_regular_file_if_exists(dir, &target)? {
             None => {
                 if write {
-                    let _ = remove_confined_file(dir, &rel_path, None, |_| Ok(()))?;
+                    let _ = remove_confined_file(dir, &rel_path, None)?;
                     manifest.files.remove(&rel_path);
                     write_manifest(dir, &manifest)?;
                 }
@@ -349,9 +331,7 @@ where
                 let disk_sha = sha256_hex(&disk_bytes);
                 if disk_sha == entry.sha256 {
                     if write {
-                        if remove_confined_file(dir, &rel_path, Some(entry.sha256.as_str()), |p| {
-                            before_remove(p)
-                        })? {
+                        if remove_confined_file(dir, &rel_path, Some(entry.sha256.as_str()))? {
                             report.removed.push(rel_path.clone());
                         }
                         manifest.files.remove(&rel_path);

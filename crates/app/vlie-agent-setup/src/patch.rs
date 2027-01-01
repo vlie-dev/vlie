@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 use thiserror::Error;
 
-pub use self::atomic::backup_path;
+pub use self::atomic::{backup_path, resolve_dangling_symlink};
 pub use self::file::ApplyMode;
 pub use self::file::FilePatchResult;
 pub use self::file::PatchOp;
@@ -473,5 +473,4 @@ fn validate_segments(segments: &[&str]) -> Result<(), PatchError> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;
+

@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use serde_json::json;
-
-use super::*;
+use serde_json::{Value, json};
+use vlie_agent_setup::faults::{Point, with_fault};
+#[cfg(unix)]
+use vlie_agent_setup::patch::{backup_target, resolve_dangling_symlink};
+use vlie_agent_setup::patch::{ApplyMode, Format, PatchError, PatchOp, apply_file, backup_path, commit};
 
 fn sample_entry() -> Value {
     json!({
@@ -29,20 +31,16 @@ fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_inta
     std::fs::write(&target, original).unwrap();
     let entry = sample_entry();
 
-    let resolved = atomic::resolve_target(&target).unwrap();
-
     // Interrupted write leaves original intact, creates no .bak, leaves no temp files.
-    let interrupted = atomic::apply_file_write(
-        &resolved,
-        "settings.jsonc",
-        true,
-        |before| upsert(Format::Jsonc, before, "context_servers.vlie", &entry),
-        |_| {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
-                "simulated interruption",
-            ))
+    let apply = || apply_file(&target, Format::Jsonc, PatchOp::Upsert {
+        key_path: "context_servers.vlie", entry: &entry,
+    }, ApplyMode::Write);
+    let interrupted = with_fault(
+        |point, _| {
+            assert!(point == Point::BeforePublish);
+            Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "simulated interruption"))
         },
+        apply,
     );
     assert!(matches!(interrupted, Err(PatchError::Io { .. })));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), original);
@@ -50,17 +48,15 @@ fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_inta
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 
     // Concurrent replacement before persist is rejected as Conflict.
-    let conflict = atomic::apply_file_write(
-        &resolved,
-        "settings.jsonc",
-        true,
-        |before| upsert(Format::Jsonc, before, "context_servers.vlie", &entry),
-        |_| {
-            let replacement = dir.path().join("other.tmp");
+    let conflict = with_fault(
+        |point, path| {
+            assert!(point == Point::BeforePublish);
+            let replacement = path.with_extension("other.tmp");
             std::fs::write(&replacement, "{\"replaced\": true}\n")?;
-            std::fs::rename(&replacement, &target)?;
+            std::fs::rename(&replacement, path)?;
             Ok(())
         },
+        apply,
     );
     assert!(matches!(conflict, Err(PatchError::Conflict { .. })));
     assert_eq!(
@@ -71,16 +67,13 @@ fn interrupted_write_competing_backup_and_concurrent_conflict_keep_original_inta
     // Restore original and test competing .bak creation (must never clobber).
     std::fs::write(&target, original).unwrap();
     let bak = backup_path(&target);
-    let resolved2 = atomic::resolve_target(&target).unwrap();
-    let result = atomic::apply_file_write(
-        &resolved2,
-        "settings.jsonc",
-        true,
-        |before| upsert(Format::Jsonc, before, "context_servers.vlie", &entry),
-        |_| {
-            std::fs::write(&bak, "pre-existing backup\n")?;
+    let result = with_fault(
+        |point, path| {
+            assert!(point == Point::BeforePublish);
+            std::fs::write(backup_path(path), "pre-existing backup\n")?;
             Ok(())
         },
+        apply,
     )
     .unwrap();
     assert!(result.changed);
@@ -97,12 +90,13 @@ fn delete_existing_file_rejects_concurrent_replacement_and_keeps_new_bytes() {
     let target = dir.path().join("cfg.json");
     std::fs::write(&target, "v1\n").unwrap();
 
-    let err = atomic::delete_existing_file(&target, "v1\n", |path| {
-        let replacement = dir.path().join("replacement.tmp");
+    let err = with_fault(|point, path| {
+        assert!(point == Point::BeforeRemove);
+        let replacement = path.with_extension("replacement.tmp");
         std::fs::write(&replacement, "concurrent\n")?;
         std::fs::rename(&replacement, path)?;
         Ok(())
-    })
+    }, || commit(&target, Some("v1\n"), None, false))
     .unwrap_err();
     assert!(matches!(err, PatchError::Conflict { .. }));
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "concurrent\n");
@@ -119,10 +113,10 @@ fn dangling_symlink_cycle_returns_io_error() {
 
     // Verify both public resolution and the direct MAX_SYMLINK_DEPTH guard.
     assert!(matches!(
-        atomic::resolve_target(&a),
+        backup_target(&a),
         Err(PatchError::Io { .. })
     ));
-    let err = atomic::resolve_dangling_symlink(&a).unwrap_err();
+    let err = resolve_dangling_symlink(&a).unwrap_err();
     assert!(matches!(
         err,
         PatchError::Io { ref source, .. }

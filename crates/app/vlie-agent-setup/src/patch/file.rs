@@ -193,7 +193,7 @@ pub(crate) fn commit_with_permissions(
         let Some(expected_before) = before else {
             return Err(conflict());
         };
-        atomic::delete_existing_file(&target.path, expected_before, |_| Ok(()))?;
+        atomic::delete_existing_file(&target.path, expected_before)?;
         return Ok(None);
     };
     let written = atomic::apply_file_write(

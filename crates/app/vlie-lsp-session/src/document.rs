@@ -20,6 +20,7 @@ use gen_lsp_types::{
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Durability;
 use vlie_core::{FileId, Language};
+use vlie_ide_symbol_queries::archive::extracted_document_path;
 use vlie_salsa::{Db, SourceFile, VfsChange, apply_vfs_changes};
 use vlie_vfs::{FileLanguage, Vfs};
 

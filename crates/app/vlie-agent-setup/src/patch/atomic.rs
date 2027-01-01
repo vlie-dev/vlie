@@ -81,7 +81,11 @@ pub(super) fn resolve_target(path: &Path) -> Result<ResolvedTarget, PatchError> 
     }
 }
 
-pub(super) fn resolve_dangling_symlink(path: &Path) -> Result<PathBuf, PatchError> {
+/// Resolve a symlink chain even when its final target does not exist.
+///
+/// # Errors
+/// Returns a filesystem error or an error when the symlink depth is exceeded.
+pub fn resolve_dangling_symlink(path: &Path) -> Result<PathBuf, PatchError> {
     let mut current = path.to_path_buf();
     for _ in 0..MAX_SYMLINK_DEPTH {
         let meta = match std::fs::symlink_metadata(&current) {
@@ -213,6 +217,11 @@ where
         path: temp.path().to_path_buf(),
         source,
     })?;
+    #[cfg(feature = "test-utils")]
+    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| PatchError::Io {
+        path: temp.path().to_path_buf(),
+        source,
+    })?;
 
     // Reject if another writer replaced or modified the path concurrently.
     let current_meta = match std::fs::symlink_metadata(path) {
@@ -300,6 +309,11 @@ where
         path: temp.path().to_path_buf(),
         source,
     })?;
+    #[cfg(feature = "test-utils")]
+    crate::faults::at(crate::faults::Point::BeforePublish, path).map_err(|source| PatchError::Io {
+        path: temp.path().to_path_buf(),
+        source,
+    })?;
 
     match temp.persist_noclobber(path) {
         Ok(_) => {
@@ -325,14 +339,10 @@ where
 /// Deletes an existing file under an exclusive advisory lock only if its
 /// bytes still equal `expected_before` and its metadata snapshot has not
 /// changed concurrently.
-pub(super) fn delete_existing_file<H>(
+pub(super) fn delete_existing_file(
     path: &Path,
     expected_before: &str,
-    before_remove: H,
-) -> Result<(), PatchError>
-where
-    H: FnOnce(&Path) -> std::io::Result<()>,
-{
+) -> Result<(), PatchError> {
     let file = File::open(path).map_err(|source| PatchError::Io {
         path: path.to_path_buf(),
         source,
@@ -366,7 +376,8 @@ where
         });
     }
 
-    before_remove(path).map_err(|source| PatchError::Io {
+    #[cfg(feature = "test-utils")]
+    crate::faults::at(crate::faults::Point::BeforeRemove, path).map_err(|source| PatchError::Io {
         path: path.to_path_buf(),
         source,
     })?;

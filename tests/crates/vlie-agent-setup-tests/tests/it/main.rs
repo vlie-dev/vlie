@@ -14,3 +14,6 @@ mod command_contract;
 mod patch_contract;
 mod setup_records;
 mod skills_contract;
+
+mod patch_faults;
+mod skills_faults;

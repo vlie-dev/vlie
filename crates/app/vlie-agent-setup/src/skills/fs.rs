@@ -216,15 +216,11 @@ pub(super) fn inspect_confined_target(
 
 /// Creates a new confined skill file atomically using `persist_noclobber`,
 /// returning [`SkillsError::Conflict`] if another writer created it concurrently.
-pub(super) fn create_confined_file<H>(
+pub(super) fn create_confined_file(
     root: &Path,
     rel_path: &str,
     payload: &[u8],
-    before_persist: H,
-) -> Result<(), SkillsError>
-where
-    H: FnOnce(&Path) -> io::Result<()>,
-{
+) -> Result<(), SkillsError> {
     let target = ensure_confined_parent_dirs(root, rel_path)?;
     ensure_target_absent_and_safe(&target)?;
 
@@ -244,7 +240,8 @@ where
             source,
         })?;
 
-    before_persist(&target).map_err(|source| SkillsError::Io {
+    #[cfg(feature = "test-utils")]
+    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| SkillsError::Io {
         path: target.clone(),
         source,
     })?;
@@ -271,16 +268,12 @@ where
 /// When `expected_sha256` is `Some(digest)` and the locked file's bytes do not
 /// match `digest` (and differ from `payload`), returns
 /// [`ReplaceOutcome::ModifiedLocally`] without modifying the file.
-pub(super) fn replace_confined_file<H>(
+pub(super) fn replace_confined_file(
     root: &Path,
     rel_path: &str,
     expected_sha256: Option<&str>,
     payload: &[u8],
-    before_persist: H,
-) -> Result<ReplaceOutcome, SkillsError>
-where
-    H: FnOnce(&Path) -> io::Result<()>,
-{
+) -> Result<ReplaceOutcome, SkillsError> {
     let (target, exists) = inspect_confined_target(root, rel_path)?;
     if !exists {
         return Err(SkillsError::Conflict { path: target });
@@ -349,7 +342,8 @@ where
             source,
         })?;
 
-    before_persist(&target).map_err(|source| SkillsError::Io {
+    #[cfg(feature = "test-utils")]
+    crate::faults::at(crate::faults::Point::BeforePublish, &target).map_err(|source| SkillsError::Io {
         path: target.clone(),
         source,
     })?;
@@ -392,15 +386,11 @@ where
 /// When `expected_sha256` is `Some(digest)`, acquires an exclusive advisory
 /// lock on the target, verifies that its raw bytes match `digest` and that its
 /// metadata snapshot has not changed concurrently before unlinking.
-pub(super) fn remove_confined_file<H>(
+pub(super) fn remove_confined_file(
     root: &Path,
     rel_path: &str,
     expected_sha256: Option<&str>,
-    before_remove: H,
-) -> Result<bool, SkillsError>
-where
-    H: FnOnce(&Path) -> io::Result<()>,
-{
+) -> Result<bool, SkillsError> {
     let (target, exists) = inspect_confined_target(root, rel_path)?;
     if !exists {
         prune_empty_parents(root, target.parent());
@@ -444,7 +434,8 @@ where
             return Err(SkillsError::Conflict { path: target });
         }
 
-        before_remove(&target).map_err(|source| SkillsError::Io {
+        #[cfg(feature = "test-utils")]
+        crate::faults::at(crate::faults::Point::BeforeRemove, &target).map_err(|source| SkillsError::Io {
             path: target.clone(),
             source,
         })?;

@@ -384,7 +384,7 @@ fn write_bundle(
         approved_digests: None,
     };
     with_dir_lock(dir, true, || {
-        reconcile(dir, bundle, options, &mut |_| Ok(()))
+        reconcile(dir, bundle, options)
     })
 }
 
@@ -399,6 +399,19 @@ pub fn preview_update(
     force: bool,
     owners: &[&str],
 ) -> Result<UpdateReport, SkillsError> {
+    preview_bundle_update(dir, &embedded_bundle(), force, owners)
+}
+
+/// Preview the update of an arbitrary skill bundle without writing files.
+///
+/// # Errors
+/// Returns [`SkillsError`] as [`update_bundle`] does.
+pub fn preview_bundle_update(
+    dir: &Path,
+    bundle: &SkillBundle<'_>,
+    force: bool,
+    owners: &[&str],
+) -> Result<UpdateReport, SkillsError> {
     let options = Reconcile {
         force,
         prune: true,
@@ -406,7 +419,7 @@ pub fn preview_update(
         owners,
         approved_digests: None,
     };
-    reconcile(dir, &embedded_bundle(), options, &mut |_| Ok(()))
+    reconcile(dir, bundle, options)
 }
 
 /// Writes what `approved`, a [`preview_update`] of the same arguments,
@@ -421,6 +434,21 @@ pub fn apply_update(
     owners: &[&str],
     approved: &UpdateReport,
 ) -> Result<UpdateReport, SkillsError> {
+    apply_bundle_update(dir, &embedded_bundle(), force, owners, approved)
+}
+
+/// Apply the previously approved update of an arbitrary skill bundle.
+///
+/// # Errors
+/// Returns [`SkillsError::Conflict`] when the directory changed since the
+/// preview, and any error described by [`update_bundle`].
+pub fn apply_bundle_update(
+    dir: &Path,
+    bundle: &SkillBundle<'_>,
+    force: bool,
+    owners: &[&str],
+    approved: &UpdateReport,
+) -> Result<UpdateReport, SkillsError> {
     let options = Reconcile {
         force,
         prune: true,
@@ -429,12 +457,17 @@ pub fn apply_update(
         approved_digests: Some(&approved.before_digests),
     };
     with_dir_lock(dir, true, || {
-        if preview_update(dir, force, owners)? != *approved {
+        if preview_bundle_update(dir, bundle, force, owners)? != *approved {
             return Err(SkillsError::Conflict {
                 path: dir.to_path_buf(),
             });
         }
-        let report = reconcile(dir, &embedded_bundle(), options, &mut |_| Ok(()))?;
+        #[cfg(feature = "test-utils")]
+        crate::faults::at(crate::faults::Point::AfterPreview, dir).map_err(|source| SkillsError::Io {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        let report = reconcile(dir, bundle, options)?;
         check_applied(&approved.changes)?;
         Ok(report)
     })
@@ -510,5 +543,4 @@ pub fn apply_uninstall(
     })
 }
 
-#[cfg(test)]
-mod tests;
+

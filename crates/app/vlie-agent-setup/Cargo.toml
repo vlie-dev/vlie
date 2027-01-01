@@ -11,6 +11,9 @@ description = "Local coding-agent configuration, patching, hooks, and packaged s
 [lints]
 workspace = true
 
+[features]
+test-utils = []
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 fd-lock = "4"
@@ -27,5 +30,3 @@ tokio = { version = "1.54", features = ["net", "rt", "time"] }
 toml_edit = "0.25"
 vlie-ipc = { path = "../../base/vlie-ipc" }
 
-[dev-dependencies]
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
