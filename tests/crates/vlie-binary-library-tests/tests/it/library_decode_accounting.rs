@@ -7,7 +7,7 @@ use vlie_library_index::timing::*;
 fn background_decode_is_not_charged_to_analysis() {
     assert!(!is_background());
     in_background(|| {
-        assert!(in_background(|| measure_decode(|| is_background())));
+        assert!(in_background(|| measure_decode(is_background)));
         assert!(is_background());
     });
     assert!(!is_background());

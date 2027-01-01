@@ -198,7 +198,7 @@ fn a_malformed_table_is_not_intact() {
         ("extension order", |t| t.unchecked_extensions().reverse()),
         ("a plain declaration", |t| t.unchecked_extensions()[1] = 2),
         ("a missing extension", |t| {
-            t.unchecked_extensions().truncate(1)
+            t.unchecked_extensions().truncate(1);
         }),
         ("a repeated extension", |t| {
             t.unchecked_extensions()[1] = t.unchecked_extensions()[0];
