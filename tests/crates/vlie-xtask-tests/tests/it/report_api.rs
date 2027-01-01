@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -37,7 +38,7 @@ fn child_report() -> bool {
         ReportCommand::Nightly(args) => report::nightly(&args),
         ReportCommand::Release(args) => report::release(&args),
     };
-    println!("{RESULT}{}", json!(result.err().map(|error| error.to_string())));
+    writeln!(std::io::stdout(), "{RESULT}{}", json!(result.err().map(|error| error.to_string()))).unwrap();
     true
 }
 

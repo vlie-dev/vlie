@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 141 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 142 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 47 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -196,7 +196,7 @@ grouped directories under `crates/` plus root `vlie` (omitting
 graph TD
   CLI["root: vlie"]
   AGENT["crates/app: vlie-agent-setup"]
-  APP["crates/app: vlied, vlied-engine, vlied-format, vlied-logging, vlied-output, vlie-lsp*, vlie-mcp"]
+  APP["crates/app: vlied, vlied-engine, vlied-format, vlied-logging, vlied-transport, vlied-output, vlie-lsp*, vlie-mcp"]
   EXT["crates/ext: vlie-script, vlie-extension-starlark, vlie-extension-wasm, vlie-extension-abi"]
   IDE["crates/ide: vlie-service, vlie-ide-*"]
   ANA["crates/analysis: vlie-analysis*, vlie-cfg-*"]
@@ -286,7 +286,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises root `vlie`, 141 member crates grouped in ten
+The workspace comprises root `vlie`, 142 member crates grouped in ten
 directories under `crates/<group>/`, and 47 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
@@ -462,6 +462,7 @@ together (`default-members`).
 | `vlied-engine` | Core engine workspace sessions, `check`, `fix`, `refactor`, `script`, watch loop, and LMDB `CostLedger` adapter. |
 | `vlied-format` | Daemon formatting and import organization for workspace documents. |
 | `vlied-logging` | Daemon and command logging, bounded relay, and request tracing. |
+| `vlied-transport` | Daemon listeners, canonical root grants, confined path translation, pipes, and stream forwarding. |
 | `vlied-output` | CLI diagnostic formatters (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), streams, `init`, and `doctor`. |
 
 #### `crates/tools/`
@@ -790,7 +791,7 @@ projects. The local benchmarks measure performance on other workspaces
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package, all 141 crates grouped
+Every workspace crate (the root `vlie` package, all 142 crates grouped
 under `crates/`, and all 47 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
