@@ -10,8 +10,9 @@
 # runner: only figures and reports are uploaded.
 #
 # With `fill-cache`, the `cache` job also builds what the unit jobs build and
-# saves their compiler cache. A push to `main` asks for it: no pull request can
-# read a cache that a merge group saved, and no job measures on such a push.
+# saves their compiler cache. A push to `main` that changes Rust asks for it: no
+# pull request can read a cache that a merge group saved, and the unit jobs of a
+# push that has to measure save none.
 name: "Check: Coverage"
 
 on:

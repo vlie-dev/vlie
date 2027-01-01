@@ -63,8 +63,8 @@ const FAMILIES: &[(&str, usize)] = &[
 
 #[derive(Args)]
 pub(crate) struct RetireCachesArgs {
-    /// The commit of the run. A run that `main` has left behind deletes
-    /// nothing.
+    /// The commit of the checkout, whose families the run goes by. A checkout
+    /// that `main` has left behind deletes nothing.
     #[arg(long, env = "GITHUB_SHA")]
     commit: String,
     /// List what a run would delete.

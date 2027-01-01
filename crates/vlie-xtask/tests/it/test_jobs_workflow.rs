@@ -507,9 +507,55 @@ fn compiler_cache_is_shared_by_debug_builds_and_warmed_on_main() -> Result<()> {
             .context("required jobs")?
             .contains(&Value::from("warm-compiler-cache"))
     );
+    Ok(())
+}
+
+/// Whether a job of the workflow `name`, or of one it calls, saves a cache.
+/// The setup actions, which every run shares, don't count.
+fn saves_a_cache(name: &str) -> Result<bool> {
+    let mut workflows = called_workflows(name)?;
+    workflows.insert(name.to_owned());
+    for workflow in workflows {
+        let text = read(&format!(".github/workflows/{workflow}.yml"))?;
+        if text.contains("actions/cache/save@") || text.contains("Swatinem/rust-cache@") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// A cache that is saved after the old ones are retired leaves both behind.
+#[test]
+fn old_caches_are_retired_after_every_job_that_saves_one() -> Result<()> {
+    let ci = jobs(".github/workflows/ci.yml")?;
     let retire = &ci["retire-caches"];
-    assert!(text(retire, "if").contains("github.event_name == 'push'"));
-    running(retire, "ci:retire-caches")?;
+    let needs = retire["needs"].as_array().context("needs")?;
+    let mut writers = Vec::new();
+    for (name, job) in ci.as_object().context("the jobs")? {
+        let called = text(job, "uses")
+            .strip_prefix("./.github/workflows/")
+            .and_then(|file| file.strip_suffix(".yml"));
+        if let Some(called) = called
+            && saves_a_cache(called)?
+        {
+            writers.push(name.as_str());
+        }
+    }
+    assert!(writers.contains(&"coverage"), "{writers:?}");
+    for writer in writers {
+        assert!(needs.contains(&Value::from(writer)), "{writer}");
+    }
+    let required = ci["ci"]["needs"].as_array().context("required jobs")?;
+    assert!(!required.contains(&Value::from("retire-caches")));
+    assert_eq!(
+        retire["if"],
+        "${{ !cancelled() && github.event_name == 'push' }}"
+    );
+    // Pushes that arrive while it waits don't stop it.
+    let checkout = using(retire, "actions/checkout@")?;
+    assert_eq!(checkout["with"]["ref"], "main");
+    let run = running(retire, "ci:retire-caches")?;
+    assert!(text(run, "run").contains("--commit \"$(git rev-parse HEAD)\""));
     Ok(())
 }
 
@@ -541,8 +587,12 @@ fn a_push_to_main_fills_the_compiler_cache_of_the_unit_jobs() -> Result<()> {
 
     let ci = jobs(".github/workflows/ci.yml")?;
     assert_eq!(
+        ci["changes"]["outputs"]["coverage-cache"],
+        "${{ steps.select.outputs.coverage-cache }}"
+    );
+    assert_eq!(
         ci["coverage"]["with"]["fill-cache"],
-        "${{ github.event_name == 'push' && needs.changes.outputs.warm == 'true' }}"
+        "${{ needs.changes.outputs.coverage-cache == 'true' }}"
     );
     Ok(())
 }

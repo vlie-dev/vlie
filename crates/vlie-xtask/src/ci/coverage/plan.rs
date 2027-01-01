@@ -267,8 +267,9 @@ pub(super) fn make(
     if changed.is_none() {
         jobs.extend(gold_jobs(root)?);
     }
-    // Every gold job builds the same runners, so one of them saves their cache.
-    // A unit job builds its own crates alone, so a push to `main` fills theirs.
+    // The gold jobs share most of what they build, so the first of them saves
+    // the cache of all. A unit job builds its own crates alone, so a push to
+    // `main` fills theirs.
     let gold = jobs
         .iter_mut()
         .find(|job| matches!(job.work, Work::Gold { .. }));

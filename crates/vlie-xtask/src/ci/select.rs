@@ -63,6 +63,10 @@ struct Selection {
     editors: Vec<Editor>,
     /// Fill the compiler cache of `main` after a push that needs no checks.
     warm: bool,
+    /// Fill the compiler cache of the coverage unit jobs. A push to `main`
+    /// does so for a Rust change, verified or not: its own unit jobs save none,
+    /// and no pull request can read a cache of a merge group.
+    coverage_cache: bool,
 }
 
 impl Selection {
@@ -77,13 +81,14 @@ impl Selection {
             guide: true,
             editors: Editor::ALL.to_vec(),
             warm: false,
+            coverage_cache: false,
         }
     }
 
     /// The jobs that `event` runs for a change. `verified` tells that the merge
     /// queue passed this commit.
     fn new(event: Event, scope: &ChangeScope, verified: bool) -> Self {
-        match event {
+        let checks = match event {
             Event::Push if verified => Self {
                 warm: scope.run_rust,
                 ..Self::default()
@@ -103,8 +108,13 @@ impl Selection {
                     guide: scope.run_guide,
                     editors: scope.editors.iter().copied().collect(),
                     warm: false,
+                    coverage_cache: false,
                 }
             }
+        };
+        Self {
+            coverage_cache: event == Event::Push && scope.run_rust,
+            ..checks
         }
     }
 
@@ -148,6 +158,7 @@ impl Selection {
             ("debug", self.debug().to_string()),
             ("binaries", (self.tests || self.debug()).to_string()),
             ("warm", self.warm.to_string()),
+            ("coverage-cache", self.coverage_cache.to_string()),
             ("expected", self.expected()),
         ]
     }
@@ -355,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn a_verified_push_only_warms_the_cache_after_a_rust_change() {
+    fn a_push_fills_the_caches_after_a_rust_change() {
         let root = workspace_root().expect("the workspace");
         let graph = WorkspaceGraph::load(&root).expect("the manifests");
         let push = |path: &str, verified| {
@@ -366,9 +377,22 @@ mod tests {
             push("src/main.rs", true),
             Selection {
                 warm: true,
+                coverage_cache: true,
                 ..Selection::default()
             }
         );
+        // A full verification builds the debug cache in its own jobs, and the
+        // coverage cache still has no other writer.
+        assert_eq!(
+            push("src/main.rs", false),
+            Selection {
+                coverage_cache: true,
+                ..Selection::everything()
+            }
+        );
+        for event in [Event::PullRequest, Event::MergeGroup] {
+            assert!(!select(event, &["src/main.rs"]).coverage_cache, "{event:?}");
+        }
         assert_eq!(push("guide/src/SUMMARY.md", true), Selection::default());
         assert_eq!(push("guide/src/SUMMARY.md", false), Selection::everything());
         assert_eq!(push("src/main.rs", true).expected(), "changes");
