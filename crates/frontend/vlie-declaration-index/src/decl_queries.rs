@@ -4,7 +4,7 @@
 //! Salsa tracked queries for the declaration layer.
 //!
 //! Implements `workspace_type_index` and `type_decl`, which together provide the
-//! package → TypeId lookup backbone consumed by `vlie-resolve`'s `FileImportMap`.
+//! package → TypeId lookup backbone consumed by `vlie-name-resolution`'s `FileImportMap`.
 mod archive_views;
 mod facades;
 mod method_owners;

@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Integration tests for vlie-def"
+description = "Integration tests for declaration indexing and type projection"
 
 [package.metadata.vlie]
 test-tools = ["jdk"]

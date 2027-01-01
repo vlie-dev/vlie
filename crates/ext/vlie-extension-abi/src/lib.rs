@@ -6,7 +6,7 @@
 //! A plugin reads one class as [`ClassDecl`] and returns a
 //! [`PluginOutput`] of [`Member`]s and [`Fact`]s. These types are the
 //! contract an extension is written against, so they stay stable within a
-//! minor release while the item tree they are made from changes; `vlie-def`
+//! minor release while the item tree they are made from changes; `vlie-extension-declarations`
 //! converts between the two. [`API_VERSION`] is the contract's version, and
 //! [`compatible`] says whether a pack built for another version of it is
 //! accepted.

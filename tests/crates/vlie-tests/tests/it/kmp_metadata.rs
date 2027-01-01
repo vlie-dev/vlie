@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 /// The archives of the library the Kotlin Gradle plugin 2.4.20 published
-/// from Vlie's own sources, as `crates/vlie-stubs/tests/it/jar_integration.rs`
+/// from Vlie's own sources, as `tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs`
 /// describes them: the composite metadata archive, whose `commonMain`
 /// declares `CommonApi`, `commonFun` and `expect class Platform`, whose
 /// `nonJvmMain` declares `nonJvmFun` and whose `webMain` declares `WebApi`,

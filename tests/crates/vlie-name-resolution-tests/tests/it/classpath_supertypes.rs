@@ -151,7 +151,7 @@ fn a_library_class_supertype_of_a_jdk_class_stays_on_the_classpath() {
 
 /// Regression test: `resolve_type_ref_to_id` (the tree-local resolver
 /// `superclass()`/`interfaces()` use, since this layer cannot depend on
-/// `vlie-resolve`'s full `FileImportMap`) only checked same-package,
+/// `vlie-name-resolution`'s full `FileImportMap`) only checked same-package,
 /// explicit named imports, and the implicit `java.lang.*` fallback — an
 /// `implements` name reachable only via an on-demand (star) import
 /// (`import com.example.*;`, a common style for JDK packages like

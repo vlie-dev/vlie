@@ -499,7 +499,7 @@ mod tests {
         // A nested class inside a generic signature's type argument
         // (`Collector$MetricFamilySamples`, io.prometheus.client's real
         // shape) keeps its binary `$` separator here — `stub_type_ref_to_def_type_ref`
-        // (vlie-def) is responsible for splitting it into a proper nested
+        // (vlie-declaration-index) is responsible for splitting it into a proper nested
         // reference so it resolves to the same `TypeId` a dotted source
         // reference to the same class would.
         let result = parse_field_signature(

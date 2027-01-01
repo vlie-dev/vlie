@@ -726,7 +726,7 @@ mod tests {
     use super::render_java;
 
     /// javac's `--release 17` output for an interface with a default, a
-    /// static, a private and an abstract method (`vlie-stubs` fixture).
+    /// static, a private and an abstract method (`vlie-binary-library-tests` fixture).
     const INTERFACE: &[u8] =
         include_bytes!("../../../../../tests/crates/vlie-binary-library-tests/tests/fixtures/iface/I.class");
 

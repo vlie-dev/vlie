@@ -3,7 +3,7 @@
 
 //! Resolution, visible-names, and import-map stages for the gold writer.
 //!
-//! Ported from `crates/vlie-resolve/tests/it/common.rs`.
+//! Shared fixture resolver for the gold and integration test crates.
 
 use std::fmt::Write;
 

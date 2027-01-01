@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Mechanism, incremental, bytecode, and malformed-input tests for
-//! `vlie-resolve`'s `resolve` module (REQ-9420).
+//! `vlie-name-resolution`'s `resolve` module (REQ-9420).
 
 use std::sync::Arc;
 

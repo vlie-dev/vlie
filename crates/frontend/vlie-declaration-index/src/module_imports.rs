@@ -6,7 +6,7 @@
 //! Reads workspace `module-info.java` files via [`vlie_item_tree::queries::item_tree`],
 //! compilation-visible classpath archives via [`vlie_library_index::jar_module`] and
 //! [`vlie_library_index::jar_class_index`], and JDK descriptors via
-//! [`vlie_library_index::jdk_module_descriptors_for_file`] — all below `vlie-resolve` and
+//! [`vlie_library_index::jdk_module_descriptors_for_file`] — all below `vlie-name-resolution` and
 //! without symbol resolution (`REQ-1000`, `REQ-2800`).
 
 use std::cmp::Reverse;

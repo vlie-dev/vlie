@@ -723,8 +723,8 @@ mod tests {
 
     use super::*;
 
-    /// Lightweight supertype resolver for unit tests in `vlie-def`, where
-    /// `vlie-resolve` is not linked.
+    /// Lightweight supertype resolver for unit tests in `vlie-declarations-kotlin`, where
+    /// `vlie-name-resolution` is not linked.
     fn test_supertypes<'db>(
         db: &'db dyn Db,
         key: ClassViewKey<'db>,

@@ -3,7 +3,7 @@
 
 //! Libraries built by Kotlin compilers older than the oldest supported
 //! language version stay readable (REQ-1175). Each jar under
-//! `vlie-stubs/tests/fixtures` was built by the release its name states,
+//! `tests/crates/vlie-binary-library-tests/tests/fixtures` was built by the release its name states,
 //! from the `Library.kt` beside it, with that release's standard library.
 
 use std::path::Path;

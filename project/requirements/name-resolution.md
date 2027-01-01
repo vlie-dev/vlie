@@ -532,7 +532,7 @@ struct field.
 - verification: static
 - tests: [tests/crates/vlie-testsuite/tests/layers.rs]
 
-The `vlie-hir-queries` crate MUST NOT depend on the `vlie-resolve` crate.
+The `vlie-hir-queries` crate MUST NOT depend on the `vlie-name-resolution` crate.
 
 ## REQ-2540
 

@@ -13,7 +13,7 @@
 //!
 //! The crate knows neither Salsa nor the item tree: [`vlie_extension_abi`] is the
 //! data model a plugin reads and writes, this crate converts it to and from
-//! Starlark values, and `vlie-def` converts the item tree to and from it.
+//! Starlark values, and `vlie-extension-declarations` converts the item tree to and from it.
 //!
 //! The extensions Vlie ships live in the repository's `extensions/`
 //! directory and are compiled in; [`bundled`] loads each one once per

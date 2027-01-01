@@ -4,9 +4,9 @@
 //! Scope data structures for function-level name resolution.
 //!
 //! Defined here in `vlie-hir-queries` (where they are built by the lowering pass) and
-//! re-exported by `vlie-resolve` so that resolution consumers have a single
+//! re-exported by `vlie-name-resolution` so that resolution consumers have a single
 //! dependency. This placement avoids a circular crate dependency:
-//! `vlie-hir-queries` ← `vlie-resolve`, not the other way around.
+//! `vlie-hir-queries` ← `vlie-name-resolution`, not the other way around.
 
 use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -271,7 +271,7 @@ impl<'db> ScopeData<'db> {
 /// When a Java statement introduces pattern variables into the statements
 /// after it (JLS 6.3.2). The rule reads whether statements can complete
 /// normally (JLS 14.22), which takes constant expressions and so name
-/// resolution, so lowering records the rule and `vlie-resolve` decides it.
+/// resolution, so lowering records the rule and `vlie-name-resolution` decides it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternIntroduction<'db> {
     /// The rule of the statement itself.

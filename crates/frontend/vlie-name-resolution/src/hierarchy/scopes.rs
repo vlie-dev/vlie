@@ -305,7 +305,7 @@ fn class_scope_name<'db>(
 }
 
 /// The class `ty` names inside the classes of `written`, the answer
-/// `vlie-def` reads through [`vlie_declaration_index::DeclarationResolver`].
+/// `vlie-declaration-index` reads through [`vlie_declaration_index::DeclarationResolver`].
 pub(super) fn class_named<'db>(
     db: &'db dyn Db,
     written: TypeScope<'_, 'db>,

@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The port through which this crate reads what `vlie-resolve` answers: the
+//! The port through which this crate reads what `vlie-name-resolution` answers: the
 //! class a written type names, a class's supertypes and its member types.
 //!
 //! Each answer follows the declaring file's imports, which only
-//! `vlie-resolve` resolves. The JVM projection, typealias expansion and the
+//! `vlie-name-resolution` resolves. The JVM projection, typealias expansion and the
 //! bounds of a source declaration need the answers, and they sit below that
-//! crate because every declaration read goes through them. `vlie-resolve`
+//! crate because every declaration read goes through them. `vlie-name-resolution`
 //! submits its queries at link time, and a binary without it resolves no
 //! written name.
 
@@ -200,7 +200,7 @@ impl<'db> DirectSupertypes<'db> {
     }
 }
 
-/// The answers of `vlie-resolve`, which it submits with
+/// The answers of `vlie-name-resolution`, which it submits with
 /// `inventory::submit!`.
 pub struct DeclarationResolver {
     /// The class `ty` names where it is written, `None` for a type variable
@@ -297,7 +297,7 @@ pub struct KotlinDecl {
     pub member_index: Option<u32>,
 }
 
-/// Port through which `vlie-def-model` calls into `vlie-declarations-kotlin` (JVM
+/// Port through which `vlie-declaration-index` calls into `vlie-declarations-kotlin` (JVM
 /// projection and declaration-scope typealias expansion) without a crate cycle.
 pub struct KotlinDefPort {
     /// The JVM-projected item tree for `file`.
@@ -315,7 +315,7 @@ fn kotlin_def_port() -> Option<&'static KotlinDefPort> {
     *PORT.get_or_init(|| inventory::iter::<KotlinDefPort>.into_iter().next())
 }
 
-/// Port through which `vlie-def-model` and `vlie-declarations-kotlin` read
+/// Port through which `vlie-declaration-index` and `vlie-declarations-kotlin` read
 /// extension-augmented source declarations from `vlie-extension-declarations` without a crate
 /// cycle.
 pub struct SourceDeclarationsPort {

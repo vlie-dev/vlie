@@ -532,7 +532,7 @@ fn search_tier<'db>(
         // `java.io.FileSystem`) must not shadow the one a later import
         // supplies (`java.nio.file.FileSystem`).
         //
-        // Kotlin is excluded: `class_visibility_from_flags` (vlie-stubs)
+        // Kotlin is excluded: `class_visibility_from_flags` (vlie-binary-declarations)
         // reads Kotlin's module-scoped `internal` as package-private in a
         // class file, so the check would reject a visible `internal` class.
         let Some(class) =

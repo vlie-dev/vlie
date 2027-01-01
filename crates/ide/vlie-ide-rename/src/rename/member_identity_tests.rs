@@ -438,7 +438,7 @@ fn a_function_takes_no_name_that_gives_two_one_jvm_signature() {
             format!("class A {{ {first}\n{second} }}"),
             format!("fun f() {{ object {{ {first}\n{second} }} }}"),
         ] {
-            // A class in a body has no class file that vlie-def projects.
+            // A class in a body has no class file that vlie-declaration-index projects.
             if text.contains("object") && second.contains("Continuation") {
                 continue;
             }

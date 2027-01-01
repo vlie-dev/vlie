@@ -11,7 +11,7 @@ use super::*;
 /// shape a value class's primary constructor must have, structurally enforced
 /// by `K14010 ValueClassInvalidParameters`. When present, the primary
 /// constructor is always the first member the collector emits (see
-/// `collect_class` in `crates/vlie-def/src/collector/kotlin/decl.rs`).
+/// `collect_class` in `crates/frontend/vlie-item-tree/src/collector/kotlin/decl.rs`).
 fn value_class_param_type(item: &ClassItem) -> Option<&TypeRef> {
     match item.members.first()? {
         MemberItem::Constructor(ctor) if ctor.params.len() == 1 => Some(&ctor.params[0].type_ref),

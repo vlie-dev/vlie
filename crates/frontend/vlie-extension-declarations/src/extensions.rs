@@ -6,7 +6,7 @@
 //! [`java_declarations`] gives a Java file's item tree with the members each
 //! enabled plugin adds appended to each class after its own, nested classes
 //! included, so a source member keeps its index (ADR-0679's slot rule) and
-//! every reader of a Java class sees the members through `vlie-def`'s
+//! every reader of a Java class sees the members through `vlie-declaration-index`'s
 //! accessors. A plugin reads one class as [`vlie_extension_abi::ClassDecl`],
 //! made here from the file's own tree, and returns members this module
 //! checks and converts back. Kotlin compiler-generated declarations are

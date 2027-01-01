@@ -246,8 +246,8 @@ pub(super) fn members<'db>(
 }
 
 /// Completion item and declared visibility of one member of a local or
-/// anonymous class (`vlie_hir_queries::local_or_anon_members`), which `vlie-def`'s
-/// `type_decl` cannot index directly because `vlie-def` sits below
+/// anonymous class (`vlie_hir_queries::local_or_anon_members`), which `vlie-declaration-index`'s
+/// `type_decl` cannot index directly because `vlie-declaration-index` sits below
 /// `vlie-hir-queries`.
 fn local_or_anon_member_item<'db>(
     access: &Access<'db>,

@@ -345,7 +345,7 @@ mod tests {
         assert!(depending_platforms(&compilations, &compilations[3]).is_empty());
     }
 
-    /// kotlin-test's composite metadata, as `crates/vlie-stubs` reads it.
+    /// kotlin-test's composite metadata, as `vlie-metadata-kotlin` reads it.
     fn kotlin_test() -> vlie_binary_archives::ProjectStructure {
         vlie_binary_archives::ProjectStructure::parse(
             br#"{"projectStructure":{"variants":[

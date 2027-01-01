@@ -513,7 +513,7 @@ fn relocated_facade_is_imported_from_its_kotlin_package() {
 }
 
 /// `classes_in_package` is the candidate-scan `classpath_package_member`
-/// (in `vlie-def`) needs to find a Kotlin top-level function's
+/// (in `vlie-declaration-index`) needs to find a Kotlin top-level function's
 /// synthetic file-facade class — Kotlin source never names it, so it
 /// can't be found by exact-name lookup the way an ordinary type is.
 /// Must return only *direct* children of the package (never a

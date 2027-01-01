@@ -16,7 +16,7 @@ use vlie_declaration_index::TypeScope;
 use super::value_classes::ValueClasses;
 use super::{JvmProjection, KotlinDecl, project};
 
-/// Lightweight class resolver for `vlie-def` unit tests where `vlie-resolve`
+/// Lightweight class resolver for `vlie-declarations-kotlin` unit tests where `vlie-name-resolution`
 /// is not linked: walks `scope.enclosing` nested types, then the declaring
 /// file's package in `workspace_type_index`.
 fn test_class_named<'db>(

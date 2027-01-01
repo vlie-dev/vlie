@@ -10,7 +10,7 @@ use crate::kind::Type;
 /// `? extends T` and Kotlin's `out T` projection both become `Covariant(T)`.
 ///
 /// Declaration-site variance (Kotlin `class List<out T>`) is stored on
-/// `TypeParamDecl.variance` in `vlie-def`, not here.
+/// `TypeParamDecl.variance` in `vlie-item-tree`, not here.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub enum TypeArg<'db> {
     Invariant(Type<'db>),

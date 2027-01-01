@@ -27,7 +27,7 @@ use vlie_item_tree::item_tree::Item;
 /// `@JvmName` methods and property accessors back to their Kotlin source
 /// declaration name). Returns `None` when the class or member slot is missing
 /// or is not a method, constructor, or property, or when `class` is a
-/// body-local or anonymous class (which callers above `vlie-def` validate via
+/// body-local or anonymous class (which callers above `vlie-declaration-index` validate via
 /// HIR and construct with [`inner_method_type_param_owner`]).
 pub fn method_type_param_owner<'db>(
     db: &'db dyn Db,
@@ -188,7 +188,7 @@ pub fn method_type_param_owner_in_view<'db>(
 /// Build the `DeclOrigin::InnerMethodTypeParams` owner for a validated member
 /// of a local or anonymous class. Returns `None` if `class` is not a
 /// `DeclOrigin::Local` or `DeclOrigin::Anonymous` type or `canonical_name` is
-/// empty. Callers above `vlie-def` validate `member_index` against HIR before
+/// empty. Callers above `vlie-declaration-index` validate `member_index` against HIR before
 /// invoking this constructor.
 pub fn inner_method_type_param_owner<'db>(
     db: &'db dyn Db,
