@@ -9,7 +9,38 @@ use vlie_parser::{
     AstNode, DiagnosticKind, ParseMode, SyntaxNode, parse_java, parse_java_module, parse_kotlin,
     parse_kotlin_script,
 };
+use vlie_syntax::lexer::{Lexed, java, kotlin};
+use vlie_syntax::parser::core::Parser;
+use vlie_syntax::parser::token_source::TokenSource;
 use vlie_syntax_kind::SyntaxKind;
+
+#[test]
+fn unclosed_group_skip_retains_full_meaningful_length() {
+    let source = "head ( a /* gap */ b";
+    for (language, lexed) in [
+        ("Java", Lexed::from(java::token_stream(source))),
+        ("Kotlin", Lexed::from(kotlin::token_stream(source))),
+    ] {
+        for (construction, tokens) in [
+            ("raw", TokenSource::new(&lexed.tokens, source)),
+            ("lexed", TokenSource::from_lexed(&lexed, source)),
+        ] {
+            let mut parser = Parser::new(tokens, ParseMode::Full);
+            let case = format!("{language}, {construction}");
+            assert_eq!(parser.tokens_left(), 4, "{case}");
+            parser.bump();
+            let limit = parser.enter_token_limit(2, None);
+            assert_eq!(parser.tokens_left(), 1, "{case}");
+            assert_eq!(parser.nth(1), SyntaxKind::EOF, "{case}");
+            // Lookahead for a group without a closer falls back to the
+            // end of the full meaningful stream, even during recovery.
+            assert_eq!(parser.skip_group(0), 3, "{case}");
+            parser.leave_token_limit(&limit);
+            assert_eq!(parser.tokens_left(), 3, "{case}");
+            assert_eq!(parser.skip_group(0), 3, "{case}");
+        }
+    }
+}
 
 #[test]
 fn java_error_cap_keeps_the_tree_lossless() {

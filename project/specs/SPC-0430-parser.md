@@ -193,7 +193,10 @@ the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
 `LINE_COMMENT`, `BLOCK_COMMENT`, and `DOC_COMMENT`. `SHEBANG` and `BOM`
 are meaningful tokens, which the source-file grammars consume. Raw
-tokens remain accessible for trivia attachment by `TreeSink`.
+tokens remain accessible for trivia attachment by `TreeSink`. The full
+meaningful length (`len`) is internal to the shared parser module. The
+visible end (`end`) can be temporarily shortened for recovery.
+Unclosed-group lookahead falls back to the full length.
 
 | Method                                                   | Result                                                                 |
 | -------------------------------------------------------- | ---------------------------------------------------------------------- |

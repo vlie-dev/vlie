@@ -154,9 +154,10 @@ impl<'t> TokenSource<'t> {
         pos >= self.end && self.end < self.meaningful.len()
     }
 
-    /// Number of meaningful tokens.
+    /// Number of meaningful tokens in the full stream, including tokens
+    /// beyond a temporary recovery boundary.
     #[inline]
-    pub fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.meaningful.len()
     }
 
