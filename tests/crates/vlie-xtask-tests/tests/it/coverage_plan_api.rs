@@ -83,7 +83,10 @@ fn a_new_crate_and_a_new_test_crate_are_planned_by_themselves() {
     );
     for tree in ["diagnostics", "pipeline"] {
         write(root, &format!("tests/{tree}/java/01-a/A.java"), "");
+        write(root, &format!("tests/{tree}/kotlin/01-a/A.kt"), "");
     }
+    write(root, "tests/layers/cst/java/A.java", "");
+    write(root, "tests/layers/cst/java/A.java.cst.gold", "");
     write(root, "tests/layers/cst/kotlin/A.kt", "");
     write(root, "tests/layers/cst/kotlin/A.kt.cst.gold", "");
     write(
@@ -107,9 +110,12 @@ fn a_new_crate_and_a_new_test_crate_are_planned_by_themselves() {
         [
             "New language contracts",
             "Tool contracts",
-            "java: lexical rules",
-            "kotlin: layers gold fixtures",
-            "java: pipeline gold fixtures"
+            "Gold diagnostics / Java: lexical rules",
+            "Gold diagnostics / Kotlin: lexical rules",
+            "Gold layers / Java",
+            "Gold layers / Kotlin",
+            "Gold pipeline / Java",
+            "Gold pipeline / Kotlin"
         ]
     );
     assert_eq!(jobs[0]["kind"], "unit");

@@ -300,9 +300,9 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
         names,
         [
             "Product contracts",
-            "java: Lexical",
-            "kotlin: layers gold fixtures",
-            "java: pipeline gold fixtures"
+            "Gold diagnostics / Java: Lexical",
+            "Gold layers / Kotlin",
+            "Gold pipeline / Java"
         ]
     );
     for job in jobs {
@@ -450,7 +450,7 @@ fn a_job_build_failure_cannot_publish_its_verdict_or_part() -> Result<()> {
     for (job, reason) in [
         ("Product contracts", "listing this job's tests"),
         (
-            "java: Lexical",
+            "Gold diagnostics / Java: Lexical",
             "building this job's instrumented gold harness",
         ),
     ] {

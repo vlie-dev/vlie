@@ -300,7 +300,9 @@ the tests again.
   every companion crate has a subject. The dependencies and executable
   inputs of those tests, together with the gold runners, reach every
   workspace crate. Gold jobs group fixtures by language and diagnostic
-  subject, with pipeline and layer jobs by language.
+  subject, with pipeline and layer jobs by language. The names begin
+  with `Gold diagnostics / Java:`, `Gold layers / Java`, or
+  `Gold pipeline / Java`, with Kotlin jobs following the same scheme.
 - **Selection** — the merge queue and nightly run select every test and
   every gold fixture. A pull request selects changed crates, all their
   transitive dependents (including dev, build, platform and executable

@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use sha2::{Digest, Sha256};
 
 use super::export;
 use super::model::{Files, Measured, Part};
@@ -324,7 +325,9 @@ fn report(root: &Path, counted: &Counted, scratch: &Path, objects: &[PathBuf]) -
 }
 
 fn write_part(out: &Path, name: &str, part: &Part) -> Result<()> {
-    let path = out.join(format!("{name}.json"));
+    // The part records its human-readable job name. File names must also
+    // work when that name contains a slash or another path separator.
+    let path = out.join(format!("{:x}.json", Sha256::digest(name.as_bytes())));
     std::fs::write(&path, serde_json::to_string(part)?)
         .with_context(|| format!("writing {}", path.display()))
 }

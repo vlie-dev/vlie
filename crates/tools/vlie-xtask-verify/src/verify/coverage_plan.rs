@@ -342,10 +342,11 @@ pub fn from_workspace(root: &Path, mode: Mode) -> Result<Plan> {
                     shard: 1,
                     shards: 1,
                 };
+                let language_label = if language == "java" { "Java" } else { "Kotlin" };
                 let label = if suite == Suite::Diagnostics {
-                    format!("{language}: {topic}")
+                    format!("Gold diagnostics / {language_label}: {topic}")
                 } else {
-                    format!("{language}: {topic} gold fixtures")
+                    format!("Gold {} / {language_label}", suite.name())
                 };
                 let mut job = Job::new(label, work, [TestTool::Jdk, TestTool::Gold].into());
                 job.gold_fixtures = fixtures;
