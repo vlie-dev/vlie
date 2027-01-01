@@ -414,7 +414,7 @@ Two independent parses of the same source text MUST produce equal
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-invalidation/src/declarations.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   crates/app/vlie-lsp-session/src/idle.rs,

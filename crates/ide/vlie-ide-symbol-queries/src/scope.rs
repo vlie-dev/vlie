@@ -61,17 +61,3 @@ fn is_under(path: &str, root: &Path) -> bool {
     path.strip_prefix(root)
         .is_some_and(|rest| rest.starts_with('/'))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_is_under_its_directories_only() {
-        let root = Path::new("/w/core/src");
-        assert!(is_under("/w/core/src/p/A.java", root));
-        assert!(!is_under("/w/core/srcgen/p/A.java", root));
-        assert!(!is_under("/w/core/src", root));
-        assert!(is_under("/w/core/src/A.java", Path::new("/w/core/src/")));
-    }
-}

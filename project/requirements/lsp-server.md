@@ -1413,7 +1413,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-navigation-targets/src/structure_links.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/document_link_address_boundaries.rs,
   tests/crates/vlie-ide-tests/tests/it/view_document_links.rs]
 
 `textDocument/documentLink` MUST return a link for every `http` or
@@ -1431,7 +1431,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/documentation_references.rs,
-  crates/ide/vlie-ide-navigation-targets/src/structure_links.rs,
+  tests/crates/vlie-ide-tests/tests/it/document_link_address_boundaries.rs,
   tests/crates/vlie-ide-tests/tests/it/view_document_links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs,
@@ -1491,7 +1491,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-symbol-queries/src/structure/selection.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/selection_trailing_trivia.rs,
   tests/crates/vlie-ide-tests/tests/it/core_selection.rs]
 
 `textDocument/selectionRange` MUST return, for each requested position,

@@ -417,9 +417,9 @@ persisted index.
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/usage_freshness.rs,
   tests/crates/vlie-ide-tests/tests/scale.rs,
-  crates/ide/vlie-ide-invalidation/src/declarations.rs,
+  tests/crates/vlie-ide-tests/tests/it/declaration_hash_contract.rs,
   tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
-  crates/ide/vlie-ide-invalidation/src/dependencies/graph.rs,
+  tests/crates/vlie-ide-tests/tests/it/dependency_condensation.rs,
   crates/frontend/vlie-class-file/src/class_references.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]

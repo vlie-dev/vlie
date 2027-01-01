@@ -10,7 +10,7 @@ use vlie_salsa::{AvailabilityLevel, TestDb};
 
 use vlie_ide_code_actions::code_actions::*;
 use vlie_ide_edit::formatting::FormatOptions;
-use vlie_salsa::Db;
+use smol_str::SmolStr;
 use vlie_diagnostics::Diagnostic;
 use vlie_ide_edit::transaction::{apply, TransactionError};
 
@@ -44,7 +44,7 @@ fn batched(text: &str, language: Language, mut fixes: Vec<CodeActionData>) -> St
     let (file, _) = db.add_file_at(name, text, language);
     db.seal_workspace();
     let mut run = || {
-        let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.clone() }, &FormatOptions::default()).unwrap();
+        let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
         fixes.reverse();
         apply(text, &tx.file_edits[0].edits)
     };
@@ -143,7 +143,7 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
         replace(class, "return 0;", "return Helper.a();", "p.Helper"),
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
     ];
-    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.clone() }, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
     assert_eq!(
         apply(class, &tx.file_edits[0].edits),
         "import p.Helper;\n\n\
@@ -165,7 +165,7 @@ fn a_batch_leaves_out_the_edit_whose_import_clashes() {
         },
         replace(class, "return 1;", "return Helper.b();", "q.Helper"),
     ];
-    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.clone() }, &FormatOptions::default()).unwrap();
+    let tx = compute_code_action(db.db(), file, &CodeActionData::FixAll { fixes: fixes.to_vec() }, &FormatOptions::default()).unwrap();
     assert_eq!(
         apply(class, &tx.file_edits[0].edits),
         format!("import p.Helper;\n\n{class}")

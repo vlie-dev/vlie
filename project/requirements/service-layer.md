@@ -63,7 +63,7 @@ requests, cancellation, and internal failures.
   crates/app/vlie-lsp-session/src/delivery.rs,
   crates/app/vlie-lsp-session/src/delivery/push.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  crates/ide/vlie-ide-diagnostic-reports/src/cache.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_source_path.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs,

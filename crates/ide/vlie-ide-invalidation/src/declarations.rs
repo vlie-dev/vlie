@@ -62,7 +62,7 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
         return hash;
     }
     let parse = vlie_parse_queries::queries::diet_cst(db, file);
-    hash_declarations(&SyntaxNode::new_root(parse.green().clone()))
+    DeclarationHash::of_tree(&SyntaxNode::new_root(parse.green().clone()))
 }
 
 /// The hash of each declaration of `file`, by its simple name, by the token
@@ -109,7 +109,7 @@ pub fn declaration_hash_of_text(
     }
     let parsed =
         vlie_parse_queries::parse_text(path, text, language, vlie_parse_queries::ParseMode::Diet);
-    hash_declarations(&parsed.cst())
+    DeclarationHash::of_tree(&parsed.cst())
 }
 
 /// What stands for a block body in a hash.
@@ -136,7 +136,9 @@ fn hashed<'t>(part: &DeclarationPart<'t>) -> Option<[&'t [u8]; 2]> {
 
 /// Hash the significant tokens under `root`, each body block replaced by a
 /// marker.
-fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
+impl DeclarationHash {
+    /// Hash the significant declaration tokens of either a full or diet syntax tree.
+    pub fn of_tree(root: &SyntaxNode) -> Self {
     let mut hasher = Xxh3::new();
     walk_declarations(
         root,
@@ -147,7 +149,8 @@ fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
             }
         },
     );
-    DeclarationHash(hasher.digest())
+    Self(hasher.digest())
+    }
 }
 
 /// The declaration hash as a per-file index in the workspace store.
@@ -167,8 +170,8 @@ impl PerFileIndex for DeclarationHashIndex {
 /// so an edit rejoins only its own module.
 #[salsa::tracked(returns(clone))]
 fn unit_declaration_hash<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> u64 {
-    #[cfg(test)]
-    tests::JOINED.with(|j| j.borrow_mut().push(unit.module(db).clone()));
+    #[cfg(feature = "test-utils")]
+    join_probe::JOINED.with(|j| j.borrow_mut().push(unit.module(db).clone()));
     let mut hasher = Xxh3::new();
     for &file in unit_files(db, unit).iter() {
         let Some(source) = db.lookup_file(file) else {
@@ -263,147 +266,12 @@ pub fn environment_fingerprint(db: &dyn Db) -> u64 {
     hasher.digest()
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(feature = "test-utils")]
+pub mod join_probe {
+    //! Records the modules whose declaration hashes are joined on this thread.
     use std::cell::RefCell;
-
     use smol_str::SmolStr;
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    thread_local! {
-        pub(super) static JOINED: RefCell<Vec<SmolStr>> = const { RefCell::new(Vec::new()) };
-    }
-
-    /// A Java file's diet tree, which skips its bodies, hashes as its full
-    /// tree does, lambdas and anonymous classes in initializers included.
-    #[test]
-    fn a_java_diet_tree_hashes_as_its_full_tree() {
-        let text = "class A {\n  static { init(); }\n  { count++; }\n  int count = 1;\n  \
-                    Runnable r = () -> { run(); };\n  Object o = new Object() { int g() { return 1; } };\n  \
-                    A() { this.count = 2; }\n  int f(int x) { return x + 1; }\n  \
-                    enum E { X { void h() {} }; void h() {} }\n}\n";
-        let (db, file) = TestDb::single_java(text);
-        let full = vlie_parse_queries::queries::full_cst(db.db(), file);
-        let diet = vlie_parse_queries::queries::diet_cst(db.db(), file);
-        assert_eq!(
-            hash_declarations(&SyntaxNode::new_root(full.green().clone())),
-            hash_declarations(&SyntaxNode::new_root(diet.green().clone()))
-        );
-        assert_eq!(
-            file_declaration_hash(db.db(), file),
-            hash_declarations(&SyntaxNode::new_root(full.green().clone()))
-        );
-    }
-
-    /// REQ-1831: Kotlin diet stubs retain the tokens needed by the declaration hash.
-    #[test]
-    fn a_kotlin_diet_tree_hashes_as_its_full_tree() {
-        let text = r#"
-            class A {
-                /** @deprecated use next */
-                fun old() = 1 + 2
-                fun next(): Int { return 3 }
-                var count = 1
-                    get() = field + 1
-                    set(value) { field = value }
-                val name: String
-                    get() { return "name" }
-                init { count++ }
-                constructor() { count = 2 }
-                val listener = object : Listener {
-                    init { initialize() }
-                    override fun on() { /** @deprecated */ work() }
-                }
-                fun create(): Listener = object : Listener {
-                    init { initialize() }
-                    override fun on() { work() }
-                }
-                val delegated by lazy {
-                    object : Listener {
-                        init { initialize() }
-                        override fun on() { work() }
-                    }
-                }
-                val custom: Int
-                    get() {
-                        class Local { constructor() { construct() } }
-                        fun local() { work() }
-                        local()
-                        return 1
-                    }
-                var customSetter: Int = 0
-                    set(value) {
-                        fun local() { work() }
-                        local()
-                        field = value
-                    }
-            }
-        "#;
-        let (mut db, file) = TestDb::single_kotlin(text);
-        let full = vlie_parse_queries::queries::full_cst(db.db(), file);
-        let diet = vlie_parse_queries::queries::diet_cst(db.db(), file);
-        assert_eq!(
-            hash_declarations(&full.cst()),
-            hash_declarations(&diet.cst())
-        );
-        let hash = file_declaration_hash(db.db(), file);
-        assert_eq!(hash, hash_declarations(&full.cst()));
-        assert_eq!(
-            hash,
-            declaration_hash_of_text(file.path(db.db()), text, file.language(db.db()))
-        );
-        for (old, new) in [
-            ("work()", "changedWork()"),
-            ("initialize()", "changedInitialization()"),
-            ("construct()", "changedConstruction()"),
-            ("/** @deprecated */ work()", "work()"),
-        ] {
-            let edited = text.replace(old, new);
-            db.set_file_text(file, &edited);
-            assert_eq!(file_declaration_hash(db.db(), file), hash, "{old}");
-            assert_eq!(
-                declaration_hash_of_text(file.path(db.db()), &edited, file.language(db.db())),
-                hash,
-                "{old}"
-            );
-        }
-        for (old, new) in [
-            ("1 + 2", "1 + 3"),
-            ("count = 1", "count = 2"),
-            ("@deprecated use next", "Old"),
-            ("override fun on()", "override fun other()"),
-        ] {
-            let edited = text.replace(old, new);
-            assert_ne!(
-                hash,
-                declaration_hash_of_text(file.path(db.db()), &edited, file.language(db.db()))
-            );
-        }
-    }
-
-    /// ADR-0452: a body edit leaves the file's hash equal, so it backdates
-    /// and no module rejoins; a declaration edit rejoins only its own
-    /// module and changes the fingerprint.
-    #[test]
-    fn an_edit_rejoins_only_its_module() {
-        let mut db = TestDb::new();
-        let (a, a_id) = db.add_java("package a; class A { int f() { return 1; } }");
-        let (_, b_id) = db.add_java("package b; class B {}");
-        db.seal_workspace();
-        let by_file = BTreeMap::from([(a_id, SmolStr::new(":a")), (b_id, SmolStr::new(":b"))]);
-        let assignments = vlie_salsa::ModuleAssignments::new(db.db(), by_file, BTreeMap::new());
-        db.db_mut().set_module_assignments(assignments);
-
-        let before = workspace_declaration_fingerprint(db.db());
-        JOINED.with(|j| j.borrow_mut().clear());
-        db.set_file_text(a, "package a; class A { int f() { return 2; } }");
-        assert_eq!(workspace_declaration_fingerprint(db.db()), before);
-        JOINED.with(|j| assert!(j.borrow().is_empty(), "joined {:?}", j.borrow()));
-
-        db.set_file_text(a, "package a; class A { int g() { return 2; } }");
-        assert_ne!(workspace_declaration_fingerprint(db.db()), before);
-        JOINED.with(|j| assert_eq!(*j.borrow(), [SmolStr::new(":a")]));
-    }
+    thread_local! { pub(super) static JOINED: RefCell<Vec<SmolStr>> = const { RefCell::new(Vec::new()) }; }
+    /// Return the accumulated module names and clear the record.
+    pub fn take() -> Vec<SmolStr> { JOINED.with(|joined| std::mem::take(&mut *joined.borrow_mut())) }
 }

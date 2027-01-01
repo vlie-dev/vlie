@@ -38,7 +38,8 @@ use vlie_source_index::subtype_edges::{
     DeclarationLinks, NameKey, Subtype, file_links, file_type_edges, spelled_names,
 };
 
-mod graph;
+/// Strongly connected components and the fingerprints of their dependency closures.
+pub mod graph;
 
 /// The workspace's declarations and the names that link them.
 #[derive(Debug, Default, PartialEq, Eq)]

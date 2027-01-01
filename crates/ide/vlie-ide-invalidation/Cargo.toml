@@ -11,6 +11,9 @@ description = "Declaration fingerprints, dependency closures, affected-file sele
 [package.metadata.vlie]
 test-tools = ["jdk"]
 
+[features]
+test-utils = []
+
 [lints]
 workspace = true
 

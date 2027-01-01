@@ -92,22 +92,3 @@ pub(super) fn urls(text: &str) -> Vec<(usize, &str)> {
     }
     found
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn urls_end_where_the_address_does() {
-        use super::urls;
-        let text = "// see https://example.com/a?b=1, and (http://x.org/p).";
-        let found: Vec<&str> = urls(text).into_iter().map(|(_, u)| u).collect();
-        assert_eq!(found, ["https://example.com/a?b=1", "http://x.org/p"]);
-        assert!(urls("https://").is_empty());
-        // An escape sequence of a string literal ends the address.
-        let escaped: Vec<&str> = urls(r"at http://x.org/a\nor https://y.org\t")
-            .into_iter()
-            .map(|(_, u)| u)
-            .collect();
-        assert_eq!(escaped, ["http://x.org/a", "https://y.org"]);
-        assert_eq!(urls("http http:/ httpshttp://a.b"), [(17, "http://a.b")]);
-    }
-}

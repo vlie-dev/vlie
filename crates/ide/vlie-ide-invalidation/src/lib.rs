@@ -8,7 +8,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A component's fingerprint changes with exactly the nodes it reaches, in one pass with no sort. | a pure data structure or algorithm | REQ-8305 | `crates/ide/vlie-ide-invalidation/src/dependencies/graph.rs::a_fingerprint_follows_exactly_what_a_node_reaches` |
+//! | A component's fingerprint changes with exactly the nodes it reaches, in one pass with no sort. | a pure data structure or algorithm | REQ-8305 | `tests/crates/vlie-ide-tests/tests/it/dependency_condensation.rs::a_fingerprint_follows_exactly_what_a_node_reaches` |
 //! | Extension content and activation changes invalidate usage fingerprints. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs::an_extension_changes_the_fingerprint` |
 //! | Types named by extensions or their configuration invalidate all dependent usage fingerprints. | incremental recomputation | REQ-8305 | `tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs::extension_named_declarations_are_implicit_dependencies` |
 //! | The per-declaration hashes change exactly when the file's hash does, and name what changed. | a pure data structure or algorithm | REQ-0734 | `tests/crates/vlie-ide-tests/tests/it/core_each_declaration.rs::an_edit_changes_the_hashes_of_what_it_declares` |
@@ -28,7 +28,7 @@
 //! | SAM parameter and inferred-type routes compose. | a pure data structure or algorithm | REQ-0734 | `tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs::widening_composes_parameter_and_inferred_routes` |
 //! | Cyclic hierarchies and mutually inferred declarations reach a fixed point. | a pure data structure or algorithm | REQ-0734 | `tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs::widening_terminates_on_cycles` |
 //! | A changed declaration that syntax reaches without a word asks for the whole workspace. | a pure data structure or algorithm | REQ-0734 | `tests/crates/vlie-ide-tests/tests/it/core_dependents.rs::a_declaration_reached_by_syntax_takes_the_whole_workspace` |
-//! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `crates/ide/vlie-ide-invalidation/src/dependencies/graph.rs::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
+//! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `tests/crates/vlie-ide-tests/tests/it/dependency_condensation.rs::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
 //! | Outer SAM type-parameter widening respects lexical shadowing and chained enclosing bounds. | a pure data structure or algorithm | REQ-0734 | `tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs::widening_respects_shadowed_and_chained_enclosing_sam_bounds` |
 
 #[cfg(test)]

@@ -197,7 +197,7 @@ class into an error.
   crates/base/vlie-store/src/tests.rs,
   tests/crates/vlie-store-tests/tests/it/store_behavior.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
-  crates/ide/vlie-ide-invalidation/src/portable.rs,
+  tests/crates/vlie-ide-tests/tests/it/portable_compilation_contract.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_word_filter.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/usages_contention.rs,
   crates/base/vlie-core/src/path.rs,

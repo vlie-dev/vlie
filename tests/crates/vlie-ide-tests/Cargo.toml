@@ -28,7 +28,7 @@ zip = { workspace = true }
 vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
 vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
 vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }
-vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation" }
+vlie-ide-invalidation = { path = "../../../crates/ide/vlie-ide-invalidation", features = ["test-utils"] }
 vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
 vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
 vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }

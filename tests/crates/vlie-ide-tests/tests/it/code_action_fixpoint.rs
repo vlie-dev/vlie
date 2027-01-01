@@ -8,7 +8,7 @@ use vlie_salsa::{AvailabilityLevel, TestDb};
 
 use vlie_ide_code_actions::code_actions::*;
 use vlie_ide_edit::formatting::FormatOptions;
-use vlie_salsa::{Db, VlieDatabase};
+use vlie_salsa::VlieDatabase;
 use vlie_core::FileId;
 use vlie_diagnostics::Diagnostic;
 

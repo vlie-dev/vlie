@@ -386,13 +386,9 @@ impl CodeActionProvider for InsertMember {
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let at = TextRange::empty(TextSize::of("class A {\n"));
         let member = "void run() {\nint x = 1;\n}\n".to_owned();
-        Some(transaction_of(
-            db,
-            file,
-            "Insert",
-            Some((at, member)),
-            options,
-        ))
+        let (range, text) = vlie_ide_edit::formatting::normalize_generated_edit(file.content(db), at, member, file.language(db), options);
+        let mut transaction = RefactoringTransaction::new("Insert");
+        Some(transaction.edit(db, file.file_id(db), range, text).map(|_| transaction))
     }
 }
 
