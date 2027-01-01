@@ -516,6 +516,3 @@ fn statement_roots_in<'db>(graph: &FlowSkeleton<'db>) -> Vec<ExprId<'db>> {
     }
     roots
 }
-
-#[cfg(test)]
-mod tests;

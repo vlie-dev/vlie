@@ -10,8 +10,11 @@
 use vlie_hir_queries::{Expr, FunctionLoc, Stmt, function_body};
 use vlie_salsa::TestDb;
 
-use super::*;
-use crate::import_map::file_import_map;
+use rustc_hash::FxHashSet;
+use vlie_hir_queries::flow::FlowControl;
+use vlie_name_resolution::completion::{body_ends_alive, body_reachability, completion};
+use vlie_name_resolution::file_import_map;
+use vlie_statement_flow::graph_for_body;
 
 const SOURCE: &str = r#"
 class C {

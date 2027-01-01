@@ -50,3 +50,4 @@ vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 xxhash-rust = { workspace = true }
 zip = { workspace = true }
+vlie-statement-flow = { path = "../../../crates/frontend/vlie-statement-flow" }

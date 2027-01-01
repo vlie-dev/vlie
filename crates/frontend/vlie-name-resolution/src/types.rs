@@ -125,20 +125,3 @@ pub enum StarImportSource<'db> {
     /// type declares or inherits, member types among them (JLS 7.5.4).
     Static(TypeId<'db>),
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn namespace_eq() {
-        assert_eq!(Namespace::Type, Namespace::Type);
-        assert_ne!(Namespace::Type, Namespace::Value);
-    }
-
-    #[test]
-    fn import_target_debug_unresolved() {
-        let t: ImportTarget<'_> = ImportTarget::Unresolved;
-        assert!(format!("{t:?}").contains("Unresolved"));
-    }
-}

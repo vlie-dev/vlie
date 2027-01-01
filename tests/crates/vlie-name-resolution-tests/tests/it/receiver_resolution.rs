@@ -10,10 +10,10 @@ use vlie_item_tree::{Name, TypeRef};
 use vlie_hir_queries::{FunctionLoc, ImplicitReceiverKind};
 use vlie_salsa::TestDb;
 
-use super::*;
-use crate::import_map::file_import_map;
-use crate::resolve::resolve_name_in_body;
-use crate::types::{Namespace, ResolvedName};
+use vlie_declaration_index::ClassViewKey;
+use vlie_name_resolution::receivers::*;
+use vlie_name_resolution::{file_import_map, resolve_name_in_body, resolve_type_ref_to_id,
+    Namespace, ResolvedName, WrittenFacts};
 
 fn make_func(
     db: &TestDb,
@@ -200,12 +200,12 @@ fn on_demand_imports_resolve_a_name_as_the_supertype_resolver_does() {
     let db = db.db();
     for (form, name, sf) in probes {
         let map = file_import_map(db, sf);
-        let from_imports = match crate::on_demand_types(db, &map, name).as_slice() {
+        let from_imports = match vlie_name_resolution::on_demand_types(db, &map, name).as_slice() {
             [only] => Some(*only),
             _ => None,
         };
         let probe = vlie_declaration_index::workspace_type_index(db).lookup("app", &format!("{form}{name}"))[0];
-        let from_supertype = crate::resolved_interfaces(db, probe).first().copied();
+        let from_supertype = vlie_name_resolution::resolved_interfaces(db, probe).first().copied();
         assert_eq!(from_supertype, from_imports, "{form} {name}");
         let expected = match form {
             "Static" => matches!(name, "Own" | "Inherited" | "Top" | "Terminator"),
@@ -254,7 +254,7 @@ fn dispatch_receiver_resolves_member_via_step2() {
         bws.scopes.root,
         "field",
         Namespace::Value,
-        &crate::WrittenFacts,
+        &WrittenFacts,
     );
     assert!(
         matches!(result.first(), Some(ResolvedName::Member { .. })),

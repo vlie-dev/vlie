@@ -34,8 +34,6 @@
 //! only through an explicit `this@label` (REQ-2526).
 
 mod class_scope;
-#[cfg(test)]
-mod tests;
 mod type_var_bounds;
 
 use std::collections::VecDeque;
