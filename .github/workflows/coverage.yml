@@ -8,6 +8,11 @@
 # commit, and waits for a run that is still making them. The other jobs are
 # then skipped. The instrumented build stays on the
 # runner: only figures and reports are uploaded.
+#
+# With `fill-cache`, the `cache` job also builds what the unit jobs build and
+# saves their compiler cache. A push to `main` that changes Rust asks for it: no
+# pull request can read a cache that a merge group saved, and the unit jobs of a
+# push that has to measure save none.
 name: "Check: Coverage"
 
 on:
@@ -35,6 +40,10 @@ on:
         default: ""
       standalone:
         description: "Fill the test environment first, as no other workflow has"
+        type: boolean
+        default: false
+      fill-cache:
+        description: "Fill the compiler cache of the unit jobs"
         type: boolean
         default: false
   workflow_dispatch:
@@ -155,9 +164,9 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
-    env:
+    env: &build-env
       CARGO_INCREMENTAL: "0"
-      SCCACHE_CACHE_SIZE: 1500M
+      SCCACHE_CACHE_SIZE: 2G
       SCCACHE_GHA_ENABLED: "false"
       SCCACHE_CACHE_PROC_MACROS: "1"
     steps:
@@ -175,11 +184,13 @@ jobs:
         with:
           jdk: true
           gold: ${{ contains(matrix.tools, 'gold') }}
-      - name: Install Rust and its LLVM tools
+      - &rust
+        name: Install Rust and its LLVM tools
         run: |
           tools/attempt.sh "Rust toolchain" rustup toolchain install
           tools/attempt.sh "LLVM tools" rustup component add llvm-tools-preview
-      - name: Use the compiler cache
+      - &use-cache
+        name: Use the compiler cache
         run: |
           {
             echo "RUSTC_WRAPPER=$(mise which sccache)"
@@ -193,7 +204,8 @@ jobs:
           path: ${{ runner.temp }}/sccache
           key: coverage-sccache-v1-${{ matrix.kind }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
           restore-keys: coverage-sccache-v1-${{ matrix.kind }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Download the Rust packages
+      - &packages
+        name: Download the Rust packages
         run: tools/attempt.sh "Rust packages" cargo fetch --locked
       # What the tests of some crates start, as their manifests name it.
       - name: Prepare the Gradle test store
@@ -230,6 +242,16 @@ jobs:
         env:
           COVERAGE_JOB: ${{ matrix.name }}
           XDG_CONFIG_HOME: ${{ runner.temp }}/coverage-test-config
+      - &statistics
+        name: Compiler cache statistics
+        if: ${{ !cancelled() && env.RUSTC_WRAPPER != '' }}
+        run: |
+          {
+            echo '### Compiler cache (rustc calls)'
+            echo '```'
+            "$RUSTC_WRAPPER" --show-stats
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-part-${{ matrix.name }}
@@ -239,6 +261,41 @@ jobs:
           if-no-files-found: error
       - name: Save the compiler cache
         if: github.ref == 'refs/heads/main' && matrix.save-cache && steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+  # Beside the other jobs, which no run waits for. It builds crate by crate, as
+  # the unit jobs do, so that the features of the dependencies are theirs.
+  cache:
+    name: Fill the compiler cache
+    if: inputs.fill-cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: *build-env
+    steps:
+      - *checkout
+      - name: Install the tools
+        uses: ./.github/actions/setup-mise
+        with:
+          tools: github:taiki-e/cargo-llvm-cov github:nextest-rs/nextest sccache
+      - *xtask
+      - *rust
+      - *use-cache
+      - name: Restore the compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: coverage-sccache-v1-unit-${{ hashFiles('rust-toolchain.toml') }}-
+      - *packages
+      - name: Build what the unit jobs build
+        run: mise run ci:coverage build
+      - *statistics
+      - name: Save the compiler cache
+        if: github.ref == 'refs/heads/main' && steps.compiler-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sccache

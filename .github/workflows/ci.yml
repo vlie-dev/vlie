@@ -75,6 +75,7 @@ jobs:
       debug: ${{ steps.select.outputs.debug }}
       binaries: ${{ steps.select.outputs.binaries }}
       warm: ${{ steps.select.outputs.warm }}
+      coverage-cache: ${{ steps.select.outputs.coverage-cache }}
       expected: ${{ steps.select.outputs.expected }}
       pr-base: ${{ steps.select.outputs.pr-base }}
     steps:
@@ -131,13 +132,21 @@ jobs:
       cache-only: true
 
   # Cache keys are immutable. Once `main` has a new cache, the ones it replaces
-  # only use up the quota.
+  # only use up the quota. So this waits for every job that saves one, which can
+  # take hours, and goes by the newest `main`: a push in the meantime would
+  # otherwise stop it.
   retire-caches:
     name: Delete old caches
-    needs: [binaries, warm-compiler-cache]
-    if: >-
-      !cancelled() && github.event_name == 'push' &&
-      (needs.binaries.result == 'success' || needs.warm-compiler-cache.result == 'success')
+    needs:
+      - code-checks
+      - binaries
+      - warm-compiler-cache
+      - test-environment
+      - build-and-test
+      - coverage
+      - grammars
+      - editors
+    if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -146,10 +155,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
       - uses: ./.github/actions/setup-xtask
-      - run: mise run ci:retire-caches
+      - run: mise run ci:retire-caches --commit "$(git rev-parse HEAD)"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -185,6 +195,7 @@ jobs:
       mode: ${{ github.event_name == 'pull_request' && 'changed' || 'full' }}
       reuse: ${{ github.event_name == 'push' }}
       keep: ${{ github.event_name == 'push' && 'coverage-main' || '' }}
+      fill-cache: ${{ needs.changes.outputs.coverage-cache == 'true' }}
 
   grammars:
     name: Grammars

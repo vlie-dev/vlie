@@ -453,12 +453,20 @@ stable compiler can't measure them.
   always measures.
 - **No waiting** — the required check `CI` doesn't need the coverage
   jobs.
+- **Compiler cache** — the instrumented builds have caches of their own,
+  one of the unit jobs and one of the gold jobs, of at most 2 GiB each.
+  A push to `main` that changes Rust, whether or not the merge queue
+  verified it, builds what the unit jobs build, crate by crate, runs no
+  test and saves the first: no pull request can read a cache of a merge
+  group, and no unit job saves one. The first gold job of a run on
+  `main` that measures saves the second. The summary of each job that
+  compiles shows the hits and misses.
 - **Form** — the figures are on the summary page of the run, and the
   report of a CI, nightly or preparation run holds them without the
   tables by module. The artifact `coverage-report` has `report.json`,
   the Markdown, `unit.lcov`, `tools.lcov`, `gold.lcov` and pages to
-  browse. The instrumented build stays on its runner, and has a compiler
-  cache of its own. Nothing is sent to another service.
+  browse. The instrumented build stays on its runner. Nothing is sent to
+  another service.
 
 ## Applied quick fixes
 

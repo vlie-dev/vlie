@@ -35,6 +35,7 @@ done
 case $sub in
   clean) rm -f "$FAKE/last" ;;
   nextest)
+    [ ! -f "$FAKE/$package.broken" ] || exit 1
     echo "$package" > "$FAKE/last"
     if [ -f "$FAKE/$package.junit" ]; then
       mkdir -p target/nextest/coverage
@@ -243,5 +244,38 @@ fn the_commands_measure_and_merge_a_workspace() -> Result<()> {
     ];
     assert!(!coverage(&root, fake, &args)?.status.success());
     assert!(!coverage(&root, fake, &combine)?.status.success());
+    Ok(())
+}
+
+/// The build that fills the cache builds every crate, as `measure` does, runs
+/// no test and reports nothing.
+#[test]
+fn the_build_that_fills_the_cache_builds_every_crate_and_runs_no_test() -> Result<()> {
+    let checkout = tempfile::tempdir()?;
+    let root = checkout.path().canonicalize()?;
+    let scratch = tempfile::tempdir()?;
+    let fake = scratch.path();
+    workspace(&root)?;
+    fake_cargo(&root, fake)?;
+    let built = |krate: &str| {
+        format!(
+            "llvm-cov nextest --locked --no-report --profile coverage --no-tests=pass \
+             --package {krate} --filterset none()\n"
+        )
+    };
+
+    succeeded(&coverage(&root, fake, &["build"])?)?;
+    let all: String = ["new", "vlie", "vlie-testsuite"].map(built).concat();
+    assert_eq!(fs::read_to_string(fake.join("log"))?, all);
+
+    // A crate that doesn't build fails the command, and so nothing is saved.
+    fs::remove_file(fake.join("log"))?;
+    write(fake, "vlie.broken", "")?;
+    let output = coverage(&root, fake, &["build"])?;
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("building the unit tests of vlie"), "{error}");
+    let until_it = ["new", "vlie"].map(built).concat();
+    assert_eq!(fs::read_to_string(fake.join("log"))?, until_it);
     Ok(())
 }

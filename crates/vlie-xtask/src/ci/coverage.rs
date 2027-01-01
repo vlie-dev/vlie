@@ -8,7 +8,8 @@
 //! one job under `cargo llvm-cov` and writes a part for what it measured, and
 //! `combine` merges the parts into the reports. `find` and `restore` take the
 //! reports of an earlier run of the same commit, and `baseline` finds those to
-//! compare with.
+//! compare with. `build` builds what the unit jobs build and measures nothing,
+//! to fill their compiler cache.
 
 mod combine;
 mod export;
@@ -36,6 +37,8 @@ enum CoverageCommand {
     Plan(plan::PlanArgs),
     /// Run one job of the plan and write its parts.
     Measure(measure::MeasureArgs),
+    /// Build what the unit jobs build, and run no test.
+    Build,
     /// Merge the parts into the reports.
     Combine(combine::CombineArgs),
     /// Find an earlier run with the reports of this content.
@@ -50,6 +53,7 @@ pub(super) fn run(args: &CoverageArgs) -> Result<()> {
     match &args.command {
         CoverageCommand::Plan(args) => plan::run(args),
         CoverageCommand::Measure(args) => measure::run(args),
+        CoverageCommand::Build => measure::build(),
         CoverageCommand::Combine(args) => combine::run(args),
         CoverageCommand::Find(args) => reuse::find(args),
         CoverageCommand::Restore(args) => reuse::restore(args),
