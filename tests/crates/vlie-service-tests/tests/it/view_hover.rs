@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_item_tree::TypeRef;
-use vlie_salsa::TestDb;
+use std::sync::Arc;
 
-use super::*;
-use crate::render::type_ref_text;
+use rowan::TextSize;
+use vlie_core::Language;
+use vlie_ide_view::hover::*;
+use vlie_ide_view::render::{library_signature, type_ref_text};
+use vlie_item_tree::TypeRef;
+use vlie_salsa::{AvailabilityLevel, TestDb};
 
 /// REQ-8706: hover on a library method shows its parameters by the
 /// names its source archive gives, else by type, never `argN`.
@@ -37,7 +40,7 @@ fn kotlin_library_hover_and_signature_help_show_platform_types() {
     let hovered = hover(db.db(), file, TextSize::from(start + 1)).unwrap();
     let expected = "fun put(String!, Int): Unit";
     assert!(hovered.markdown.contains(expected), "{}", hovered.markdown);
-    let help = crate::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
+    let help = vlie_ide_view::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
     assert_eq!(help.signatures[0].label, expected);
 }
 
@@ -150,7 +153,7 @@ fn kotlin_hover_and_signature_help_preserve_java_void_and_platform_substitution(
         let start = text.find(name).unwrap();
         let result = hover(db.db(), file, TextSize::from(start as u32 + 1)).unwrap();
         assert!(result.markdown.contains(declaration), "{}", result.markdown);
-        let help = crate::signature_help(
+        let help = vlie_ide_view::signature_help(
             db.db(),
             file,
             TextSize::from((start + name.len() + 1) as u32),
@@ -306,11 +309,11 @@ fn hover_links_the_parsed_reference_a_javadoc_writes() {
     let mut db = TestDb::new();
     let file = db.add_java(text).0;
     db.seal_workspace();
-    let uri = |destination: &crate::navigation::Destination| match destination {
-        crate::navigation::Destination::Workspace(target) => {
+    let uri = |destination: &vlie_ide_core::navigation::Destination| match destination {
+        vlie_ide_core::navigation::Destination::Workspace(target) => {
             Some(format!("vlie:{}", &text[target.focus_range]))
         }
-        crate::navigation::Destination::Library(_) => None,
+        vlie_ide_core::navigation::Destination::Library(_) => None,
     };
     let linked = hover_linked(db.db(), file, at(text, "run(1)", 0), Some(&uri))
         .unwrap()
@@ -344,11 +347,11 @@ fn hover_links_resolved_documentation_references() {
         let mut db = TestDb::new();
         let file = db.add_file_lang(text, language).0;
         db.seal_workspace();
-        let uri = |destination: &crate::navigation::Destination| match destination {
-            crate::navigation::Destination::Workspace(target) => {
+        let uri = |destination: &vlie_ide_core::navigation::Destination| match destination {
+            vlie_ide_core::navigation::Destination::Workspace(target) => {
                 Some(format!("vlie:{}", &text[target.focus_range]))
             }
-            crate::navigation::Destination::Library(_) => None,
+            vlie_ide_core::navigation::Destination::Library(_) => None,
         };
         let offset = at(text, name, 0);
         let linked = hover_linked(db.db(), file, offset, Some(&uri))
@@ -400,7 +403,7 @@ fn early_hover_shows_each_declarator_its_own_dimensions() {
 /// hover of its declaration.
 #[test]
 fn names_in_element_values_have_a_hover() {
-    let text = crate::navigation::tests::ELEMENT_VALUES;
+    let text = vlie_ide_core::navigation::tests::ELEMENT_VALUES;
     let mut db = TestDb::new();
     let file = db
         .add_file_at("q/U.java", text, vlie_salsa::Language::Java)
@@ -619,7 +622,7 @@ fn a_comment_edit_runs_the_doc_comment_query_again_once() {
         // Hover, completion resolve and signature help read the memo.
         *logs.lock() = Some(Vec::new());
         let again = source_documentation(db.db(), &symbol).unwrap();
-        let view = crate::navigation::symbol_view(db.db(), file);
+        let view = vlie_ide_core::navigation::symbol_view(db.db(), file);
         let resolved = symbol_documentation(db.db(), view, &symbol, Language::Java).unwrap();
         assert!(resolved.ends_with("Counts."));
         assert!(Arc::ptr_eq(&first, &again));
@@ -652,7 +655,7 @@ fn a_library_constructor_shows_no_return_type() {
     let Some(symbol) = vlie_ide_core::symbol_at(db.db(), file, at(text, "StringBuilder", 0)) else {
         return;
     };
-    let view = crate::navigation::symbol_view(db.db(), file);
+    let view = vlie_ide_core::navigation::symbol_view(db.db(), file);
     let signature = library_signature(db.db(), view, &symbol, false).unwrap();
     assert!(signature.starts_with("StringBuilder("), "{signature}");
 }

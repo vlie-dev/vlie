@@ -653,6 +653,3 @@ pub fn doc_comment(db: &dyn Db, file: SourceFile, ast_id: FileAstId) -> Option<A
 pub fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     doc_comment::set_lru_capacity(db, cap);
 }
-
-#[cfg(test)]
-mod tests;

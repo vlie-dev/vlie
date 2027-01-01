@@ -57,7 +57,6 @@ vlie-extension-abi = { path = "../../ext/vlie-extension-abi" }
 vlie-ide-core = { path = "../vlie-ide-core", features = ["test-utils"] }
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }
-vlie-fixtures = { path = "../../tools/vlie-fixtures" }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
 tempfile = "3"

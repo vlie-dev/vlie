@@ -461,8 +461,3 @@ fn render_signature(
         vararg.is_some_and(|index| index + 1 == params.len()),
     )
 }
-
-#[cfg(test)]
-mod call_tests;
-#[cfg(test)]
-mod tests;

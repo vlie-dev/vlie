@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use rowan::TextSize;
+use vlie_core::Language;
+use vlie_ide_view::signature_help;
 use vlie_salsa::TestDb;
-
-use super::*;
 
 fn at(text: &str, needle: &str) -> TextSize {
     TextSize::from((text.find(needle).unwrap() + needle.len()) as u32)
@@ -56,14 +57,14 @@ fn kotlin_labels(files: &[&str], needle: &str) -> Vec<String> {
     db.seal_workspace();
     let fixtures = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../tests/crates/vlie-binary-library-tests/tests/fixtures/"
+        "/../vlie-binary-library-tests/tests/fixtures/"
     );
     let archives = [
         "stdlib-slice.jar",
         "kotlin-callables.jar",
         "kotlin-renamed-facade.jar",
     ];
-    crate::callables::tests::use_archives(
+    vlie_ide_core::callables::tests::use_archives(
         &mut db,
         archives.map(|jar| std::path::Path::new(fixtures).join(jar)),
     );

@@ -29,3 +29,12 @@ mod splice;
 mod sweep;
 mod target;
 mod usage_freshness;
+
+mod view_colors;
+mod view_document_links;
+mod view_documentation;
+mod view_hover;
+mod view_inline_values;
+mod view_lenses;
+mod view_signature;
+mod view_signature_calls;

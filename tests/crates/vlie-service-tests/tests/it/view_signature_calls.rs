@@ -7,7 +7,7 @@ use vlie_core::Language::{self, Java, Kotlin};
 use vlie_salsa::AvailabilityLevel::{self, FullSemantic, FullyParsed};
 use vlie_salsa::TestDb;
 
-use super::{SignatureHelp, signature_help};
+use vlie_ide_view::{SignatureHelp, signature_help};
 
 const BOTH: &[AvailabilityLevel] = &[FullyParsed, FullSemantic];
 const SEMANTIC: &[AvailabilityLevel] = &[FullSemantic];
