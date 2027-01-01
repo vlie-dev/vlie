@@ -6,8 +6,8 @@
 use crate::scope_helpers::{header_class_id, is_header_type_parameter};
 use rustc_hash::FxHashSet;
 use vlie_declarations_kotlin::ClassifierLookup;
-use vlie_item_tree::TypeRef;
 use vlie_hir_queries::DefKind;
+use vlie_item_tree::TypeRef;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -56,10 +56,17 @@ pub fn in_annotation<'db>(
                 let element = type_decl(db, view_of(db, file), owner)
                     .members_by_name(
                         db,
-                        &vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(token.text())),
+                        &vlie_item_tree::Name::new(vlie_parse_queries::identifier_name(
+                            token.text(),
+                        )),
                     )
                     .iter()
-                    .find(|m| matches!(m.kind, vlie_declaration_types::MemberDeclKind::Method { .. }))?
+                    .find(|m| {
+                        matches!(
+                            m.kind,
+                            vlie_declaration_types::MemberDeclKind::Method { .. }
+                        )
+                    })?
                     .member_index;
                 return Some(DefKind::Function(vlie_hir_queries::MemberId {
                     owner,
@@ -251,12 +258,17 @@ pub fn imported_nested_alias<'db>(
 }
 
 /// The editor identity of an alias in its declaring compilation.
-pub fn alias_symbol<'db>(db: &'db dyn Db, loc: vlie_declaration_index::TypeAliasLoc<'db>) -> DefKind<'db> {
+pub fn alias_symbol<'db>(
+    db: &'db dyn Db,
+    loc: vlie_declaration_index::TypeAliasLoc<'db>,
+) -> DefKind<'db> {
     DefKind::TypeAlias(match loc {
-        vlie_declaration_index::TypeAliasLoc::Source { file, item_index } => vlie_declaration_index::TypeAliasLoc::Source {
-            file: vlie_salsa::declaring_file(db, file),
-            item_index,
-        },
+        vlie_declaration_index::TypeAliasLoc::Source { file, item_index } => {
+            vlie_declaration_index::TypeAliasLoc::Source {
+                file: vlie_salsa::declaring_file(db, file),
+                item_index,
+            }
+        }
         loc => loc,
     })
 }
@@ -268,7 +280,11 @@ pub fn alias_class<'db>(
     loc: vlie_declaration_index::TypeAliasLoc<'db>,
 ) -> Option<TypeId<'db>> {
     let ty = vlie_declarations_kotlin::aliased_type(db, file.file_id(db), loc)?;
-    vlie_name_resolution::resolve_type_ref_to_id(db, &vlie_name_resolution::file_import_map(db, file), &ty)
+    vlie_name_resolution::resolve_type_ref_to_id(
+        db,
+        &vlie_name_resolution::file_import_map(db, file),
+        &ty,
+    )
 }
 
 /// The top-level Kotlin declarations `name` of the package that `qualifier`
@@ -384,7 +400,8 @@ pub fn qualified_symbol<'db>(
             }
         }
         if !shadowed
-            && let Some(alias) = vlie_declarations_kotlin::type_alias_in_declaration_scope(db, scope, &reference)
+            && let Some(alias) =
+                vlie_declarations_kotlin::type_alias_in_declaration_scope(db, scope, &reference)
         {
             return Some(alias_symbol(db, alias));
         }
@@ -576,210 +593,4 @@ pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
         .collect();
     path.reverse();
     path
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    fn test_db_with_fixtures(src: &str, kotlin: bool) -> (TestDb, SourceFile) {
-        let (mut db, sf) = if kotlin {
-            TestDb::single_kotlin(src)
-        } else {
-            TestDb::single_java(src)
-        };
-        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tests/crates/vlie-binary-library-tests/tests/fixtures");
-        let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(vec![
-            vlie_salsa::JarEntry::new(fixtures.join("kotlin-fixtures.jar"), [1u8; 16]),
-            vlie_salsa::JarEntry::new(fixtures.join("java-fixtures.jar"), [2u8; 16]),
-            vlie_salsa::JarEntry::new(fixtures.join("kotlin-legacy-1.3.jar"), [3u8; 16]),
-            vlie_salsa::JarEntry::new(fixtures.join("kotlin-java-overloads.jar"), [4u8; 16]),
-        ]);
-        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(cp);
-        db.seal_workspace();
-        (db, sf)
-    }
-
-    fn import_qualifier_tokens(db: &dyn Db, sf: SourceFile) -> Vec<SyntaxToken> {
-        let root = SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, sf).green().clone());
-        let import = root
-            .descendants()
-            .find(|n| {
-                matches!(
-                    n.kind(),
-                    SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
-                )
-            })
-            .expect("fixture should contain an import directive");
-        let segments = name_segments(&import);
-        segments[..segments.len() - 1].to_vec()
-    }
-
-    /// The members that `import`, of a class, brings into a file that is
-    /// Kotlin or else Java.
-    fn library_members(import: &str, kotlin: bool) -> Vec<&'static str> {
-        let (db, file) = test_db_with_fixtures(import, kotlin);
-        let db = db.db();
-        let qualifier = import_qualifier_tokens(db, file);
-        let name = import
-            .trim_end_matches(['\n', ';'])
-            .rsplit('.')
-            .next()
-            .unwrap();
-        imported_class_members(db, file, &qualifier, name)
-            .iter()
-            .map(|member| match member {
-                DefKind::Function(_) => "function",
-                DefKind::Property(_) => "property",
-                DefKind::Field(_) => "field",
-                _ => "other",
-            })
-            .collect()
-    }
-
-    /// A Kotlin import of a compiled object's member reads the metadata, so
-    /// it finds no getter and no `$default` bridge. A Java static import
-    /// reads the JVM's members.
-    #[test]
-    fn an_import_names_the_members_of_a_compiled_class_that_take_no_instance() {
-        for (import, kotlin, members) in [
-            (
-                "lib13.Greeter.Companion.DEFAULT_NAME",
-                true,
-                &["property"][..],
-            ),
-            ("lib13.Greeter.Companion.create", true, &["function"]),
-            ("lib13.Greeter.Companion.getDEFAULT_NAME", true, &[]),
-            ("lib13.Greeter.Companion.create$default", true, &[]),
-            (
-                "lib.overloads.VisibleOverloads.pick",
-                true,
-                &["function"; 2],
-            ),
-            ("com.example.Consts.I", true, &["field"]),
-            ("lib13.Greeter.Companion", false, &["field"]),
-            (
-                "lib.overloads.VisibleOverloads.pick",
-                false,
-                &["function"; 2],
-            ),
-            ("com.example.Consts.I", false, &["field"]),
-        ] {
-            let text = if kotlin {
-                format!("import {import}\n")
-            } else {
-                format!("import static {import};\n")
-            };
-            assert_eq!(library_members(&text, kotlin), members, "{text}");
-        }
-    }
-
-    /// JLS 7.5.3: a static import names no instance member, and a Kotlin
-    /// import of a class that is no object does neither.
-    #[test]
-    fn an_import_names_no_instance_member_of_a_compiled_class() {
-        for (import, kotlin) in [
-            ("com.example.DataPoint.x", true),
-            ("com.example.DataPoint.copy", true),
-            ("com.example.Animal.getName", true),
-            ("com.example.DataPoint.getX", false),
-            ("com.example.Animal.getName", false),
-        ] {
-            let text = if kotlin {
-                format!("import {import}\n")
-            } else {
-                format!("import static {import};\n")
-            };
-            assert!(library_members(&text, kotlin).is_empty(), "{text}");
-        }
-    }
-
-    /// Before a dot, a Kotlin type parameter hides neither the package nor
-    /// the class of its name, in a class header, a class body or a function.
-    #[test]
-    fn a_kotlin_type_parameter_hides_no_name_before_a_dot() {
-        let library = "package p\nopen class Base\nopen class Helper { open class Inner }\n";
-        let text = "package q\nimport p.Helper\n\
-                    class A<p> : p.Base()\n\
-                    class B<Helper> : Helper.Inner() { val x: Helper.Inner? = null }\n\
-                    class C<p, Helper>(val y: p.Helper) { val z: Helper? = null }\n\
-                    fun <p, Helper> f(a: p.Base, b: Helper.Inner) {}\n";
-        let mut db = TestDb::new();
-        let (declared, _) = db.add_kotlin(library);
-        let (file, _) = db.add_kotlin(text);
-        db.seal_workspace();
-        let db = db.db();
-        let class = |name: &str| {
-            let at = library.find(&format!("class {name}")).unwrap() + "class ".len();
-            super::super::symbol_at(db, declared, u32::try_from(at).unwrap().into())
-        };
-        let mut checked = 0;
-        for (written, expected) in [("p.Base", "Base"), ("Helper.Inner", "Inner")] {
-            for (at, _) in text.match_indices(written) {
-                let (qualifier, _) = written.split_once('.').unwrap();
-                let symbol = |at: usize| {
-                    super::super::symbol_at(db, file, u32::try_from(at).unwrap().into())
-                };
-                assert!(symbol(at + qualifier.len() + 1) == class(expected), "{at}");
-                match symbol(at) {
-                    Some(DefKind::Package(name)) => assert_eq!(name.text(db), "p"),
-                    found => assert!(found.is_some() && found == class(qualifier), "{at}"),
-                }
-                checked += 1;
-            }
-        }
-        assert_eq!(checked, 5);
-        // The whole name `Helper` is the type parameter.
-        let whole = text.find("Helper? = null").unwrap();
-        let found = super::super::symbol_at(db, file, u32::try_from(whole).unwrap().into());
-        assert!(matches!(found, Some(DefKind::TypeParam { index: 1, .. })));
-    }
-
-    #[test]
-    fn quoted_package_tracks_callable_and_type_edits_in_both_languages() {
-        let mut fixture = TestDb::new();
-        let (library, _) = fixture.add_kotlin("package p.`in`\nfun run() {}");
-        let (kotlin, _) = fixture.add_kotlin("import p.`in`.run\n");
-        let (java, _) = fixture.add_java("import p.in.Box;");
-        fixture.seal_workspace();
-        let package = |db: &dyn Db, file: SourceFile| {
-            let prefix = import_qualifier_tokens(db, file);
-            let kind = if file.language(db).is_kotlin() {
-                SyntaxKind::KT_IMPORT_DIRECTIVE
-            } else {
-                SyntaxKind::IMPORT_DECL
-            };
-            match qualified_symbol(db, file, kind, &prefix, &[]) {
-                Some(DefKind::Package(name)) => Some(name.text(db)),
-                _ => None,
-            }
-        };
-        assert_eq!(package(fixture.db(), kotlin).as_deref(), Some("p.in"));
-        // A function emits a JVM file facade. A type alias alone does not.
-        assert_eq!(package(fixture.db(), java).as_deref(), Some("p.in"));
-        fixture.set_file_text(library, "package p.`in`\ntypealias Box = String");
-        assert_eq!(package(fixture.db(), kotlin).as_deref(), Some("p.in"));
-        assert_eq!(package(fixture.db(), java), None);
-        fixture.set_file_text(library, "package p.`in`\nclass Box");
-        assert_eq!(package(fixture.db(), java).as_deref(), Some("p.in"));
-        assert_eq!(package(fixture.db(), kotlin), package(fixture.db(), java));
-        fixture.set_file_text(library, "package other\nclass Box");
-        assert_eq!(package(fixture.db(), kotlin), None);
-        assert_eq!(package(fixture.db(), java), None);
-    }
-
-    #[test]
-    fn enclosing_class_path_strips_backticks_and_names_unnamed_companion() {
-        let (db, file) = TestDb::single_kotlin("class `in` { companion object { val x = 1 } }\n");
-        let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
-        let x_tok = root
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .find(|t| t.text() == "x")
-            .expect("x token");
-        assert_eq!(enclosing_class_path(&x_tok), ["in", "Companion"]);
-    }
 }

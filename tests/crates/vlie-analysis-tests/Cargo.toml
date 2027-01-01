@@ -60,3 +60,4 @@ vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["analysis"] }
+vlie-analysis-suppression = { path = "../../../crates/analysis/vlie-analysis-suppression" }

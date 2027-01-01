@@ -23,7 +23,9 @@ use vlie_parse_queries::parser::parse_java_type;
 use vlie_salsa::TypeId;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
-use vlie_analysis_semantic_context::semantic::{SemanticContext, TypeNameAt, enclosing_class_path, type_name_at};
+use vlie_analysis_semantic_context::semantic::{
+    SemanticContext, TypeNameAt, enclosing_class_path, type_name_at,
+};
 
 /// What a reference names.
 #[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
@@ -243,11 +245,21 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
         let db = self.cx.db();
         let dotted = erased_name(qualifier);
         let sees = |package: &str| {
-            vlie_analysis_modules::module_graph::package_visible_to(db, self.cx.file(), module, package)
+            vlie_analysis_modules::module_graph::package_visible_to(
+                db,
+                self.cx.file(),
+                module,
+                package,
+            )
         };
         if let Written::Class(owner) = self.written_text(qualifier) {
             if self.read_by_javac_27()
-                && vlie_analysis_modules::module_graph::module_holds_class(db, self.cx.file(), module, owner)
+                && vlie_analysis_modules::module_graph::module_holds_class(
+                    db,
+                    self.cx.file(),
+                    module,
+                    owner,
+                )
             {
                 return self.of_class(owner, reference);
             }
@@ -320,7 +332,8 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
     fn named_class(&self) -> Option<TypeId<'db>> {
         let db = self.cx.db();
         let path = enclosing_class_path(db, self.cx.file().file_id(db), &self.context);
-        (!path.is_empty()).then(|| vlie_name_resolution::class_on_path(db, &self.cx.import_map(), &path))
+        (!path.is_empty())
+            .then(|| vlie_name_resolution::class_on_path(db, &self.cx.import_map(), &path))
     }
 
     /// A member written with no qualifier: of an anonymous class around the
@@ -573,7 +586,10 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
                 return Some(found);
             }
         }
-        if !explicit && let Some(&enclosing) = vlie_declarations_kotlin::class_and_enclosing(db, owner).get(1) {
+        if !explicit
+            && let Some(&enclosing) =
+                vlie_declarations_kotlin::class_and_enclosing(db, owner).get(1)
+        {
             return self.method(search, enclosing, name, written, strict, explicit);
         }
         None
@@ -605,7 +621,8 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
             return Some((owner, index));
         }
         if !explicit
-            && let Some(&enclosing) = vlie_declarations_kotlin::class_and_enclosing(db, owner).get(1)
+            && let Some(&enclosing) =
+                vlie_declarations_kotlin::class_and_enclosing(db, owner).get(1)
             && let Some(found) = self.field(search, enclosing, name, explicit)
         {
             return Some(found);
@@ -677,13 +694,18 @@ impl<'a, 'db> JavaDocScope<'a, 'db> {
             return false;
         }
         let view = self.cx.view();
-        let Some(erased) =
-            vlie_inference_bodies::erased_parameter_names_given(db, view, owner, member.member_index, None)
-        else {
+        let Some(erased) = vlie_inference_bodies::erased_parameter_names_given(
+            db,
+            view,
+            owner,
+            member.member_index,
+            None,
+        ) else {
             return true;
         };
         let erased: Vec<Option<String>> = erased.into_vec().into_iter().map(Some).collect();
-        let variables = vlie_inference_bodies::type_variable_parameters(db, view, owner, member.member_index);
+        let variables =
+            vlie_inference_bodies::type_variable_parameters(db, view, owner, member.member_index);
         self.takes(written, &erased, &variables, strict)
     }
 
@@ -899,6 +921,3 @@ struct Search<'db> {
     complete: bool,
     seen: FxHashSet<TypeId<'db>>,
 }
-
-#[cfg(test)]
-mod tests;

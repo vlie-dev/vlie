@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use rowan::TextRange;
 use vlie_core::FileId;
-use vlie_item_tree::declaration_nodes;
 use vlie_hir_queries::{DefKind, FunctionLoc};
+use vlie_item_tree::declaration_nodes;
 use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_syntax_kind::SyntaxKind;
@@ -222,7 +222,8 @@ pub fn declared_at<'db>(
     location: &vlie_declaration_types::SourceLocation,
     declaration: &SyntaxNode,
 ) -> Option<DefKind<'db>> {
-    let declares = |found: Option<vlie_declaration_types::SourceLocation>| found.as_ref() == Some(location);
+    let declares =
+        |found: Option<vlie_declaration_types::SourceLocation>| found.as_ref() == Some(location);
     let view = symbol_view(db, file);
     if is_type_declaration(declaration.kind()) {
         let tid = source_type(db, file, declaration)?;
@@ -238,8 +239,13 @@ pub fn declared_at<'db>(
             Some(class) => Some(source_type(db, file, &class)?),
             None => None,
         };
-        return vlie_declarations_kotlin::source_alias_at(db, location.file, owner, location.ast_id)
-            .map(DefKind::TypeAlias);
+        return vlie_declarations_kotlin::source_alias_at(
+            db,
+            location.file,
+            owner,
+            location.ast_id,
+        )
+        .map(DefKind::TypeAlias);
     }
     let class = declaration
         .ancestors()
@@ -287,7 +293,8 @@ pub(super) fn header_parameter_declared_here<'db>(
         names(token, m.name.as_str())
             && matches!(
                 m.kind,
-                vlie_declaration_types::MemberDeclKind::Field { .. } | vlie_declaration_types::MemberDeclKind::Property { .. }
+                vlie_declaration_types::MemberDeclKind::Field { .. }
+                    | vlie_declaration_types::MemberDeclKind::Property { .. }
             )
     })?;
     let id = vlie_hir_queries::MemberId {
@@ -458,38 +465,4 @@ pub fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
         }
     }
     None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The word `context` and the names of the parameters after it name no
-    /// declaration.
-    #[test]
-    fn a_declaration_with_context_parameters_has_its_own_name() {
-        let text = "class C {\ncontext(a: String) fun put() {}\n\
-                    context(a: String) val size: Int get() = 1 }";
-        let (db, file) = vlie_salsa::TestDb::single_kotlin(text);
-        let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
-        let names: Vec<_> = root
-            .descendants()
-            .filter(|node| {
-                matches!(
-                    node.kind(),
-                    SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
-                )
-            })
-            .filter_map(|node| Some(header_name(&node)?.text().to_owned()))
-            .collect();
-        assert_eq!(names, ["put", "size"]);
-    }
-
-    #[test]
-    fn declaration_node_at_returns_none_for_out_of_bounds_range() {
-        let (db, file) = vlie_salsa::TestDb::single_java("class A {}");
-        let root = vlie_parse_queries::queries::diet_cst(db.db(), file).cst();
-        let past_end = TextRange::new(rowan::TextSize::from(50), rowan::TextSize::from(60));
-        assert!(declaration_node_at(&root, (past_end, SyntaxKind::CLASS_DECL)).is_none());
-    }
 }

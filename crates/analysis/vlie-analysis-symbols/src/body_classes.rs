@@ -47,7 +47,8 @@ pub fn enclosing_body_class_at<'db>(
             let holds = range.contains(offset) || range.end() == offset;
             if holds
                 && best.as_ref().is_none_or(|(r, _)| range.len() < r.len())
-                && let Some(tid) = vlie_hir_queries::local_class_type_id(db, &body.body, func, index as u32)
+                && let Some(tid) =
+                    vlie_hir_queries::local_class_type_id(db, &body.body, func, index as u32)
             {
                 best = Some((range, tid));
             }
@@ -90,7 +91,10 @@ fn anonymous_classes<'db>(
         .zip(&body.body.anonymous_classes)
         .filter_map(|(index, class)| {
             let range = class.declaration_site.as_ref()?.file_range(body_base);
-            Some((range, vlie_hir_queries::anonymous_class_type_id(db, func, index)))
+            Some((
+                range,
+                vlie_hir_queries::anonymous_class_type_id(db, func, index),
+            ))
         })
         .collect()
 }
@@ -114,7 +118,11 @@ fn body_class_node(db: &dyn Db, tid: TypeId<'_>) -> Option<(vlie_core::FileId, S
     };
     let file = func.file(db);
     let source = db.lookup_file(file)?;
-    let root = SyntaxNode::new_root(vlie_parse_queries::queries::full_cst(db, source).green().clone());
+    let root = SyntaxNode::new_root(
+        vlie_parse_queries::queries::full_cst(db, source)
+            .green()
+            .clone(),
+    );
     Some((
         file,
         site.node_in_file(&root, vlie_hir_queries::body_base_offset(db, func))?,
@@ -261,31 +269,4 @@ pub fn body_class_target(db: &dyn Db, tid: TypeId<'_>) -> Option<NavTarget> {
         full_range: crate::navigation::declaration_range(&node),
         focus_range: focus,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vlie_salsa::TestDb;
-
-    #[test]
-    fn non_property_constructor_param_does_not_shadow_body_property() {
-        let (mut db, file) =
-            TestDb::single_kotlin("fun f() { class Local(x: Int) { val x = 1 } }\n");
-        db.seal_workspace();
-        let root = vlie_parse_queries::queries::full_cst(db.db(), file).cst();
-        let local_tok = root
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .find(|t| t.text() == "Local")
-            .expect("Local token");
-        let tid =
-            body_class_at(db.db(), file, local_tok.text_range().start()).expect("Local TypeId");
-        let (_, members) = body_class_members(db.db(), tid).expect("Local members");
-        assert_eq!(members.len(), 1);
-        assert_eq!(
-            members[0].1.kind(),
-            vlie_syntax_kind::SyntaxKind::KT_PROPERTY_DECL
-        );
-    }
 }

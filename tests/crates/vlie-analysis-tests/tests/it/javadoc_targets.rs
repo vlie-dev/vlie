@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_analysis_documentation::documentation::java::{JavaDocTarget, doc_reference_targets};
 use vlie_core::Language;
 use vlie_hir_queries::CstPtr;
 use vlie_salsa::{SourceFile, TestDb};
-
-use super::{JavaDocTarget, doc_reference_targets};
 
 /// What each reference of `file` names, by its text, in source order.
 fn named(db: &TestDb, file: SourceFile) -> Vec<(String, &'static str)> {

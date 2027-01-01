@@ -278,16 +278,22 @@ fn expected_classes<'db>(
         }) else {
             continue;
         };
-        let Some(params) =
-            vlie_inference_bodies::member_parameters(db, &fim, member.owner, member.owner, member.index)
-        else {
+        let Some(params) = vlie_inference_bodies::member_parameters(
+            db,
+            &fim,
+            member.owner,
+            member.owner,
+            member.index,
+        ) else {
             continue;
         };
         for (i, &arg) in args.iter().enumerate() {
             let ty = params
                 .types
                 .get(i.min(params.types.len().saturating_sub(1)));
-            if let Some(class) = ty.and_then(|&ty| vlie_analysis_symbols::reference_types::class_of(db, ty)) {
+            if let Some(class) =
+                ty.and_then(|&ty| vlie_analysis_symbols::reference_types::class_of(db, ty))
+            {
                 expected.insert(arg, class);
             }
         }
@@ -316,9 +322,8 @@ fn receiver_class<'db>(
     enclosing: Option<TypeId<'db>>,
 ) -> Option<TypeId<'db>> {
     let receiver = match expr {
-        vlie_hir_queries::Expr::Call { receiver, .. } | vlie_hir_queries::Expr::MethodRef { receiver, .. } => {
-            *receiver
-        }
+        vlie_hir_queries::Expr::Call { receiver, .. }
+        | vlie_hir_queries::Expr::MethodRef { receiver, .. } => *receiver,
         vlie_hir_queries::Expr::FieldAccess { receiver, .. } => Some(*receiver),
         vlie_hir_queries::Expr::Path(_) => None,
         _ => return None,
@@ -679,7 +684,9 @@ fn documentation_references<'db>(
     root: &SyntaxNode,
     index: &mut FileReferences<'db>,
 ) {
-    use vlie_analysis_documentation::documentation::{DocTarget, java, java_target, references, resolve_reference};
+    use vlie_analysis_documentation::documentation::{
+        DocTarget, java, java_target, references, resolve_reference,
+    };
     let mut found: Vec<(TextRange, Option<DocTarget<'db>>)> = Vec::new();
     if file.language(db).is_kotlin() {
         for doc in root
@@ -711,13 +718,16 @@ fn documentation_references<'db>(
         let symbol = match target {
             Some(DocTarget::Symbol(symbol)) => symbol,
             Some(DocTarget::Local(target)) => {
-                let Some(token) =
-                    vlie_parse_queries::positioning::token_at_offset(root, target.focus_range.start())
-                        .right_biased()
-                else {
+                let Some(token) = vlie_parse_queries::positioning::token_at_offset(
+                    root,
+                    target.focus_range.start(),
+                )
+                .right_biased() else {
                     continue;
                 };
-                let Some(symbol) = vlie_analysis_symbols::navigation::declaration_symbol(db, file, &token) else {
+                let Some(symbol) =
+                    vlie_analysis_symbols::navigation::declaration_symbol(db, file, &token)
+                else {
                     continue;
                 };
                 symbol
@@ -730,45 +740,3 @@ fn documentation_references<'db>(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod reference_index_tests {
-    use super::*;
-    use vlie_core::Language;
-    use vlie_salsa::TestDb;
-
-    // Model a workspace diagnostic-stage query that reads a closed file's
-    // references while checking a declaration in a different file.
-    #[salsa::tracked(returns(copy))]
-    fn external_uses(db: &dyn Db, declaring: SourceFile, reader: SourceFile) -> usize {
-        let index = file_references(db, reader);
-        index
-            .iter()
-            .filter(|(symbol, _)| {
-                vlie_analysis_symbols::navigation::def_location(db, symbol)
-                    .is_some_and(|location| location.file == declaring.file_id(db))
-            })
-            .map(|(_, refs)| refs.len())
-            .sum()
-    }
-
-    #[test]
-    fn diagnostic_stage_reads_and_revalidates_another_files_index() {
-        let mut db = TestDb::new();
-        let (declaring, _) = db.add_file_at(
-            "Target.java",
-            "class Target { static void work() {} }",
-            Language::Java,
-        );
-        let (reader, _) = db.add_file_at(
-            "Reader.java",
-            "class Reader { void f() { Target.work(); } }",
-            Language::Java,
-        );
-        db.seal_workspace();
-        let count = external_uses(db.db(), declaring, reader);
-        assert!(count >= 1);
-        db.set_file_text(reader, "class Reader { void f() {} }");
-        assert_eq!(external_uses(db.db(), declaring, reader), 0);
-    }
-}

@@ -14,17 +14,17 @@
 //! so they agree on what every name and operator denotes.
 
 mod aliases;
-#[cfg(test)]
-mod tests;
 
 pub use aliases::{aliased_uses, typealias_names, typealiased_uses};
 
 use smol_str::SmolStr;
+use vlie_hir_queries::{
+    ConventionSite, ConventionSiteKind, DefId, DefKind, ExprId, InferenceResult,
+};
 use vlie_item_tree::jvm_names::{JvmName, JvmNameKind};
-use vlie_hir_queries::{ConventionSite, ConventionSiteKind, DefId, DefKind, ExprId, InferenceResult};
-use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 pub use vlie_name_resolution::operator_functions;
 use vlie_name_resolution::{ConventionName, operator_tokens};
+use vlie_parse_queries::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, DeclOrigin};
 use vlie_syntax_kind::SyntaxKind;
 
@@ -186,7 +186,9 @@ pub const NOT_THE_SAME_ACCESSOR: &str =
 /// the setter's by each getter it can be paired with, always in one order.
 /// Empty for a name that isn't an accessor's.
 pub fn kotlin_properties(method: &str) -> Vec<SmolStr> {
-    use vlie_item_tree::jvm_names::{kotlin_properties_of_java_setter, kotlin_property_of_java_getter};
+    use vlie_item_tree::jvm_names::{
+        kotlin_properties_of_java_setter, kotlin_property_of_java_getter,
+    };
     match kotlin_property_of_java_getter(method) {
         Some(property) => vec![property.into()],
         None => kotlin_properties_of_java_setter(method)
@@ -438,7 +440,8 @@ pub fn expression_alias<'db>(
         _ => return None,
     };
     let enclosing = vlie_name_resolution::enclosing_type_ids(db, func);
-    let alias = vlie_declarations_kotlin::type_alias_in_scope(db, file.file_id(db), &enclosing, &written)?;
+    let alias =
+        vlie_declarations_kotlin::type_alias_in_scope(db, file.file_id(db), &enclosing, &written)?;
     if crate::navigation::alias_class(db, file, alias)? != class {
         return None;
     }
@@ -676,7 +679,10 @@ fn jvm_spellings<'db>(
         && let Some(vlie_item_tree::MemberItem::Property(p)) =
             crate::navigation::body_member_item(db, *member)
     {
-        return vlie_item_tree::jvm_names::property(&p, vlie_item_tree::jvm_names::Container::Class);
+        return vlie_item_tree::jvm_names::property(
+            &p,
+            vlie_item_tree::jvm_names::Container::Class,
+        );
     }
     let DeclOrigin::Source(file) = owner.origin(db) else {
         return Vec::new();
@@ -694,7 +700,11 @@ fn jvm_spellings<'db>(
     let class = vlie_declaration_index::class_item_for_fqn(tree, &owner.fqn(db));
     let member = match symbol {
         DefKind::Property(member) | DefKind::Function(member) => *member,
-        _ => return class.map(vlie_item_tree::jvm_names::class).unwrap_or_default(),
+        _ => {
+            return class
+                .map(vlie_item_tree::jvm_names::class)
+                .unwrap_or_default();
+        }
     };
     let projection = vlie_declarations_kotlin::jvm_projection::jvm_projection(db, source);
     let projected = |ast_id| projection.member_names(ast_id).map(<[_]>::to_vec);
@@ -702,7 +712,9 @@ fn jvm_spellings<'db>(
         Some(class) => {
             let container = match class.kind {
                 vlie_item_tree::ClassKind::Object => vlie_item_tree::jvm_names::Container::Object,
-                vlie_item_tree::ClassKind::CompanionObject => vlie_item_tree::jvm_names::Container::Companion,
+                vlie_item_tree::ClassKind::CompanionObject => {
+                    vlie_item_tree::jvm_names::Container::Companion
+                }
                 _ => vlie_item_tree::jvm_names::Container::Class,
             };
             match class.members.get(member.index as usize) {

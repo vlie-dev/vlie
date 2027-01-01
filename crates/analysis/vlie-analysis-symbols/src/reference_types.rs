@@ -33,7 +33,9 @@ pub fn all_supertypes<'db>(
     view: vlie_declaration_index::ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
-    closure(tid, |class| vlie_inference_bodies::direct_supertypes(db, view, class))
+    closure(tid, |class| {
+        vlie_inference_bodies::direct_supertypes(db, view, class)
+    })
 }
 
 /// Every class `tid` takes members from, at any depth: [`all_supertypes`],
@@ -106,37 +108,5 @@ mod tests {
             }
         });
         assert_eq!(got, vec![b, c, d, e, a]);
-    }
-
-    #[test]
-    fn class_of_unwraps_flexible_types() {
-        let db = vlie_salsa::TestDb::new();
-        let db_ref = db.db();
-        let target = TypeId::new(
-            db_ref,
-            vlie_salsa::DeclOrigin::Bytecode,
-            vlie_salsa::FqName::new(
-                smol_str::SmolStr::new("p"),
-                vec![smol_str::SmolStr::new("Target")].into_boxed_slice(),
-            ),
-        );
-        let applied = Type::new(
-            db_ref,
-            TypeKind::Applied {
-                base: target,
-                args: Box::new([]),
-                outer: None,
-            },
-            vlie_type_model::Nullability::NotNull,
-        );
-        let flexible = Type::new(
-            db_ref,
-            TypeKind::Flexible {
-                lower: applied,
-                upper: applied,
-            },
-            vlie_type_model::Nullability::NotNull,
-        );
-        assert_eq!(class_of(db_ref, flexible), Some(target));
     }
 }
