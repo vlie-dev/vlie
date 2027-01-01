@@ -18,7 +18,7 @@ use gen_lsp_types::{
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
 use vlie_salsa::VlieDatabase;
-use vlie_service::Destination;
+use vlie_ide_symbol_queries::Destination;
 
 use crate::convert::Converter;
 use crate::document::Document;
@@ -94,11 +94,11 @@ fn go_to<R, F, T>(
                 let (found, name) = match document {
                     Document::Workspace(file) => (
                         find(db, *file, offset),
-                        vlie_service::name_at(db, *file, offset),
+                        vlie_ide_symbol_queries::name_at(db, *file, offset),
                     ),
                     Document::Library(library) => (
                         in_library(db, library, offset),
-                        vlie_service::library::library_symbol_at(db, library, offset)
+                        vlie_ide_declaration_rendering::library::library_symbol_at(db, library, offset)
                             .map(|(_, range)| range),
                     ),
                 };
@@ -113,16 +113,16 @@ fn go_to<R, F, T>(
 
 /// A go-to request's answer in a library document.
 type LibraryFind =
-    fn(&VlieDatabase, &vlie_service::library::LibraryDocument, rowan::TextSize) -> Vec<Destination>;
+    fn(&VlieDatabase, &vlie_ide_declaration_rendering::library::LibraryDocument, rowan::TextSize) -> Vec<Destination>;
 
 /// The workspace implementations of the type or method named in a library
 /// document.
 fn library_implementations(
     db: &VlieDatabase,
-    document: &vlie_service::library::LibraryDocument,
+    document: &vlie_ide_declaration_rendering::library::LibraryDocument,
     offset: rowan::TextSize,
 ) -> Vec<Destination> {
-    vlie_service::library::library_implementations(db, document, offset)
+    vlie_ide_declaration_rendering::library::library_implementations(db, document, offset)
 }
 
 /// Where a references request's locations go: into its result, or, when
@@ -149,7 +149,7 @@ impl<'a> ReferenceSink<'a> {
     }
 
     /// Take one file's references.
-    fn workspace(&mut self, batch: &[vlie_service::Reference]) {
+    fn workspace(&mut self, batch: &[vlie_ide_symbol_queries::Reference]) {
         let converted: Result<Vec<Location>, ResponseError> = batch
             .iter()
             .map(|reference| self.cx.range(reference.file, reference.range))
@@ -236,12 +236,12 @@ fn workspace_symbols(
     encoding: crate::position::Encoding,
 ) -> Result<Vec<WorkspaceSymbol>, ResponseError> {
     let mut cx = Converter::new(db, uris, encoding);
-    vlie_service::workspace_symbols(db, query, &vlie_service::SearchScope::Workspace)
+    vlie_ide_symbol_search::workspace_symbols::workspace_symbols(db, query, &vlie_ide_symbol_queries::SearchScope::Workspace)
         .into_iter()
         // The workspace scope searches no classpath class.
         .filter_map(|found| match found {
-            vlie_service::FoundSymbol::Workspace(symbol) => Some(symbol),
-            vlie_service::FoundSymbol::Library(_) => None,
+            vlie_ide_symbol_search::workspace_symbols::FoundSymbol::Workspace(symbol) => Some(symbol),
+            vlie_ide_symbol_search::workspace_symbols::FoundSymbol::Library(_) => None,
         })
         .map(|symbol| {
             Ok(WorkspaceSymbol {
@@ -317,13 +317,13 @@ pub fn register(router: &mut Router<ServerState>) {
                     let offset = text.offset(at.position);
                     let (symbol, view) = match &document {
                         Document::Workspace(file) => {
-                            let symbols = vlie_service::symbols_at(db, *file, offset);
+                            let symbols = vlie_ide_symbol_queries::symbols_at(db, *file, offset);
                             if symbols.is_empty() {
                                 return out.finish().map(|_| None);
                             }
-                            vlie_service::find_references_by_file_in(
+                            vlie_ide_symbol_queries::find_references_by_file_in(
                                 db,
-                                vlie_service::navigation::symbol_view(db, *file),
+                                vlie_ide_symbol_queries::navigation::symbol_view(db, *file),
                                 &symbols,
                                 include_declaration,
                                 &mut |batch| out.workspace(batch),
@@ -332,17 +332,17 @@ pub fn register(router: &mut Router<ServerState>) {
                         }
                         Document::Library(library) => {
                             let Some((symbol, _)) =
-                                vlie_service::library::library_symbol_at(db, library, offset)
+                                vlie_ide_declaration_rendering::library::library_symbol_at(db, library, offset)
                             else {
                                 return out.finish().map(|_| None);
                             };
-                            let Some(view) = vlie_service::library::document_view(db, library)
+                            let Some(view) = vlie_ide_declaration_rendering::library::document_view(db, library)
                             else {
                                 return out.finish().map(|_| None);
                             };
                             if include_declaration {
                                 for location in
-                                    vlie_service::library::library_definition(db, library, offset)
+                                    vlie_ide_declaration_rendering::library::library_definition(db, library, offset)
                                 {
                                     out.library(&location);
                                 }
@@ -350,7 +350,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             (symbol, view)
                         }
                     };
-                    vlie_service::find_references_by_file_in(
+                    vlie_ide_symbol_queries::find_references_by_file_in(
                         db,
                         view,
                         std::slice::from_ref(&symbol),
@@ -365,8 +365,8 @@ pub fn register(router: &mut Router<ServerState>) {
     go_to::<DefinitionRequest, _, _>(
         router,
         |n| n.definition_links,
-        vlie_service::definition,
-        |db, document, offset| vlie_service::library::library_definition(db, document, offset),
+        vlie_ide_navigation_targets::navigation_ext::definition,
+        |db, document, offset| vlie_ide_declaration_rendering::library::library_definition(db, document, offset),
         |targets| match targets {
             Targets::Links(links) => DefinitionResponse::DefinitionLinkList(links),
             Targets::Locations(l) => DefinitionResponse::Definition(Definition::LocationList(l)),
@@ -376,8 +376,8 @@ pub fn register(router: &mut Router<ServerState>) {
     go_to::<DeclarationRequest, _, _>(
         router,
         |n| n.declaration_links,
-        vlie_service::declaration,
-        |db, document, offset| vlie_service::library::library_definition(db, document, offset),
+        vlie_ide_navigation_targets::navigation_ext::declaration,
+        |db, document, offset| vlie_ide_declaration_rendering::library::library_definition(db, document, offset),
         |targets| match targets {
             Targets::Links(links) => DeclarationResponse::DeclarationLinkList(links),
             Targets::Locations(locations) => {
@@ -389,8 +389,8 @@ pub fn register(router: &mut Router<ServerState>) {
     go_to::<TypeDefinitionRequest, _, _>(
         router,
         |n| n.type_definition_links,
-        vlie_service::type_definition,
-        |db, document, offset| vlie_service::library::library_type_definition(db, document, offset),
+        vlie_ide_navigation_targets::navigation_ext::type_definition,
+        |db, document, offset| vlie_ide_declaration_rendering::library::library_type_definition(db, document, offset),
         |targets| match targets {
             Targets::Links(links) => TypeDefinitionResponse::DefinitionLinkList(links),
             Targets::Locations(l) => {
@@ -403,7 +403,7 @@ pub fn register(router: &mut Router<ServerState>) {
         router,
         |n| n.implementation_links,
         |db, file, offset| {
-            vlie_service::implementation(db, file, offset)
+            vlie_ide_symbol_queries::implementation(db, file, offset)
                 .into_iter()
                 .map(Destination::Workspace)
                 .collect()

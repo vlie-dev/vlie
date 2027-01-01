@@ -308,7 +308,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     let store = vlied::open_store(project_dir, report.model_fingerprint)
         .ok_or_else(|| std::io::Error::other("benchmark workspace store unavailable"))?;
     store.hold_files(&db, &files);
-    vlie_item_tree::persist::load(&mut db, &store, &files, &vlie_service::workspace_indexes());
+    vlie_item_tree::persist::load(&mut db, &store, &files, &vlie_ide_workspace_indexes::workspace_indexes());
     vlie_declaration_index::workspace_type_index(&db);
     let fully_parsed = started.elapsed();
 
@@ -319,7 +319,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     // Full syntax trees for the search indexes are transient. Evict
     // them between batches so the benchmark can finish a cold write.
     for batch in files.chunks(2048) {
-        vlie_item_tree::persist::persist(&db, &store, batch, &vlie_service::content_indexes())
+        vlie_item_tree::persist::persist(&db, &store, batch, &vlie_ide_workspace_indexes::content_indexes())
             .map_err(std::io::Error::other)?;
         db.gc_sweep();
     }
@@ -357,7 +357,10 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
 /// Search the classpath's archives for types and members: once to bring
 /// every archive's symbol index in, then for four more queries.
 fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
-    use vlie_service::{SearchScope, workspace_symbols};
+    use {
+        vlie_ide_symbol_queries::SearchScope,
+        vlie_ide_symbol_search::workspace_symbols::workspace_symbols,
+    };
     let archives = db.classpath()?.jars(db).len();
     if archives == 0 {
         return None;

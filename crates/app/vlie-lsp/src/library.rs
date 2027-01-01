@@ -57,7 +57,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 // classpath can be empty until the new index is installed.
                 on_snapshot_to_completion::<TextDocumentContentRequest, _, _, _>(state, move |_| {
                     let path = path.clone();
-                    move |db| vlie_service::library::library_document_at(db, &path)
+                    move |db| vlie_ide_declaration_rendering::library::library_document_at(db, &path)
                 })
             });
             async move {

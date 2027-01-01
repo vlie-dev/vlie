@@ -185,7 +185,7 @@ pub trait Analysis: Send + Sync {
     fn prepare_transaction(
         &self,
         _: &VlieDatabase,
-        _: &vlie_service::transaction::RefactoringTransaction,
+        _: &vlie_ide_edit::transaction::RefactoringTransaction,
     ) -> Result<(), TransactionHostError> {
         Ok(())
     }
@@ -198,7 +198,7 @@ pub trait Analysis: Send + Sync {
         &self,
         _: &VlieDatabase,
         id: &str,
-    ) -> Result<vlie_service::transaction::RefactoringTransaction, TransactionHostError> {
+    ) -> Result<vlie_ide_edit::transaction::RefactoringTransaction, TransactionHostError> {
         Err(TransactionHostError::FixNotFound(id.to_owned()))
     }
 
@@ -207,8 +207,8 @@ pub trait Analysis: Send + Sync {
         &self,
         _: &VlieDatabase,
         _: FileId,
-    ) -> vlie_service::formatting::FormatOptions {
-        vlie_service::formatting::FormatOptions::default()
+    ) -> vlie_ide_edit::formatting::FormatOptions {
+        vlie_ide_edit::formatting::FormatOptions::default()
     }
 
     /// The files of `files` a check of the whole workspace reports on.

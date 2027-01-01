@@ -22,6 +22,8 @@ serde_json = "1"
 tempfile = "3"
 
 [dev-dependencies]
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-quick-fixes = { path = "../../../crates/ide/vlie-ide-quick-fixes" }
 vlie-diagnostics = { path = "../../../crates/base/vlie-diagnostics" }
 vlie-fixtures = { path = "../../../crates/tools/vlie-fixtures" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
@@ -37,7 +39,6 @@ vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" , features = ["test-utils"] }
-vlie-service = { path = "../../../crates/ide/vlie-service" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 expect-test = "1"

@@ -5,7 +5,7 @@
 
 use vlie_salsa::VlieDatabase;
 use vlie_script::{Limits, Script, ScriptError};
-use vlie_service::transaction::{RefactoringTransaction, apply};
+use vlie_ide_edit::transaction::{RefactoringTransaction, apply};
 
 use crate::support::{run_with, workspace};
 

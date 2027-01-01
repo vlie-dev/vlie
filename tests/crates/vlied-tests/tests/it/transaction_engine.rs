@@ -10,7 +10,7 @@ use vlie_workspace_writes::write::{WriteError, WriteOptions};
 use std::path::Path;
 use vlie_core::ContentHash;
 use vlie_salsa::Db;
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_workspace_writes::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteOutcome,
 };

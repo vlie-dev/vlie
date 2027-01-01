@@ -4,7 +4,7 @@
 use gen_lsp_types::ServerCapabilities;
 use serde_json::{Value, json};
 use vlie_salsa::AvailabilityLevel;
-use vlie_service::fixes::FixRegistry;
+use vlie_ide_quick_fixes::fixes::FixRegistry;
 
 use vlie_lsp::capabilities::{CapabilityFilter, Negotiated};
 use vlie_lsp::registration::{Feature, Registrations, features, minimum_execution_level};

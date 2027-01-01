@@ -16,8 +16,8 @@ use gen_lsp_types::Uri;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vlie_core::ContentHash;
-use vlie_service::fixes::{ActionAnchor, FixData};
-use vlie_service::symbol::SymbolId;
+use vlie_ide_edit::fix_api::{ActionAnchor, FixData};
+use vlie_ide_symbol_queries::symbol::SymbolId;
 
 /// The payload format; a payload of any other version names nothing.
 const VERSION: u32 = 2;
@@ -81,7 +81,7 @@ pub enum ResolveItem {
         /// The declaration.
         symbol: SymbolId,
         /// What the lens counts.
-        counts: vlie_service::lenses::LensKind,
+        counts: vlie_ide_decorations::lenses::LensKind,
     },
     /// An inlay hint: the declaration each label part names, which doesn't
     /// depend on the text (ADR-0466).

@@ -86,7 +86,7 @@ pub fn attach(
 
 /// Translate the file a declaration target names, and keep it in the workspace.
 fn translate_target(session: &SessionPaths, root: &Path, target: &mut String) -> io::Result<()> {
-    if let Some((path, suffix)) = vlie_ide_view::target::target_path(target) {
+    if let Some((path, suffix)) = vlie_ide_navigation_targets::target::target_path(target) {
         let resolved = session.model_target(root, Path::new(path))?;
         session.check_workspace(&resolved)?;
         *target = format!("{}{suffix}", vlie_core::logical_path(&resolved));

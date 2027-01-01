@@ -12,7 +12,7 @@ use vlie_analysis::{DriverEvent, Jobs};
 use vlie_core::FileId;
 use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
-use vlie_service::diagnostics::Demand;
+use vlie_ide_diagnostic_reports::Demand;
 
 use vlie_lsp_session::delivery::*;
 use vlie_lsp_scheduling::revisions::Reruns;

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use vlie_item_tree::persist::{CheckoutStore, PerFileIndex, load, persist};
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
-use vlie_service::usages::{UsageIndex, file_usages};
+use vlie_ide_symbol_queries::usages::{UsageIndex, file_usages};
 
 /// The sources of the build: a library, and a Java and a Kotlin user of it.
 const SOURCES: &[(&str, &str)] = &[
@@ -168,7 +168,7 @@ fn synced_worktrees_open_one_store_and_read_what_a_cold_start_computes() {
     let dir = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();
     let [main, linked] = worktrees(dir.path());
-    let indexes = vlie_service::workspace_indexes();
+    let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let open = |root: &Path, model: u64| -> Arc<CheckoutStore> {
         vlie_item_tree::persist::open_workspace_store_for_model_in(root, cache.path(), model, &indexes)
             .unwrap()

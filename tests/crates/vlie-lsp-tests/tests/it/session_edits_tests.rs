@@ -6,7 +6,7 @@ use vlie_lsp_protocol::uri;
 use vlie_lsp_protocol::edits::to_workspace_edit;
 use vlie_lsp_protocol::position::Encoding;
 use vlie_lsp_protocol::uri_mapper::OpenDocument;
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_vfs::FileLanguage;
 
 #[test]

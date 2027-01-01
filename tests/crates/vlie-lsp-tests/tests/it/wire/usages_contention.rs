@@ -57,7 +57,7 @@ impl Look {
         let text = file.content(&state.workspace.db).clone();
         let attached = file.persisted(&state.workspace.db).is_some_and(|handle| {
             handle.content_hash == ContentHash::of(&text)
-                && vlie_service::content_indexes()
+                && vlie_ide_workspace_indexes::content_indexes()
                     .iter()
                     .all(|index| handle.has_table(index.table().bit()))
         });
@@ -79,7 +79,7 @@ impl Look {
     /// The content tables the store holds no value in for the file with
     /// `text`.
     fn missing(&self, text: &str) -> Vec<&'static str> {
-        let indexes = vlie_service::content_indexes();
+        let indexes = vlie_ide_workspace_indexes::content_indexes();
         assert_eq!(indexes.len(), 7);
         let entry = StoreEntry {
             content_hash: ContentHash::of(text),

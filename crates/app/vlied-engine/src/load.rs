@@ -63,7 +63,7 @@ pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<Che
         project_root,
         &cache,
         model_fingerprint,
-        &vlie_service::workspace_indexes(),
+        &vlie_ide_workspace_indexes::workspace_indexes(),
     )
 }
 

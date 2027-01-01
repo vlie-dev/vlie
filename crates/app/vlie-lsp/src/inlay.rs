@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Inlay hints, adapted from `vlie_service::inlay_hints` (SPC-0860,
+//! Inlay hints, adapted from `vlie_ide_decorations::inlay_hints` (SPC-0860,
 //! ADR-0466).
 //!
 //! `textDocument/inlayHint` lists the hints in the requested range of the
@@ -18,8 +18,11 @@ use gen_lsp_types::{
 use rustc_hash::FxHashMap;
 use vlie_core::Language;
 use vlie_salsa::VlieDatabase;
-use vlie_service::inlay_hints::{HintKind, InlayHint as Hint, resolve_hint};
-use vlie_service::symbol::SymbolId;
+use {
+    vlie_ide_decorations::inlay_hints::{HintKind, resolve_hint},
+    vlie_ide_decorations::inlay_hints::InlayHint as Hint,
+};
+use vlie_ide_symbol_queries::symbol::SymbolId;
 
 use crate::convert::Converter;
 use crate::executor::{on_document, on_snapshot};
@@ -113,7 +116,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let language = file.language(db);
                 let mut cx = Converter::new(db, &uris, text.encoding);
                 let mut resolved = FxHashMap::default();
-                let hints = vlie_service::inlay_hints::inlay_hints(db, file, requested, kinds)
+                let hints = vlie_ide_decorations::inlay_hints::inlay_hints(db, file, requested, kinds)
                     .into_iter()
                     .filter_map(|hint: Hint| {
                         let parts: Vec<Option<SymbolId>> =

@@ -150,7 +150,7 @@ fn organized_text_with(
         }
         let mut shown = report.diagnostics.to_vec();
         shown.extend(vlie_analysis::unresolved_name_diagnostics(db, file));
-        Ok(vlie_service::fixes::organized_text(
+        Ok(vlie_ide_quick_fixes::fixes::organized_text(
             db, file, &shown, options,
         ))
     });

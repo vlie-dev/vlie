@@ -70,11 +70,11 @@ fn realistic_files_keep_their_code() {
     for (name, source) in [
         (
             "Shapes.java",
-            include_str!("../../../vlie-service-tests/tests/sweep/Shapes.java"),
+            include_str!("../../../vlie-ide-tests/tests/sweep/Shapes.java"),
         ),
         (
             "Model.kt",
-            include_str!("../../../vlie-service-tests/tests/sweep/Model.kt"),
+            include_str!("../../../vlie-ide-tests/tests/sweep/Model.kt"),
         ),
     ] {
         format_lossless(name, source, &options);

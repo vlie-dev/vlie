@@ -17,7 +17,7 @@ use salsa::plumbing::AsId;
 use serde_json::{Value, json};
 use tokio::sync::OwnedSemaphorePermit;
 use vlie_analysis::DriverEvent;
-use vlie_service::diagnostics::Demand;
+use vlie_ide_diagnostic_reports::Demand;
 
 use vlie_lsp_session::delivery::{Batch, Target, delivered_views};
 use vlie_lsp_scheduling::revisions::Reruns;

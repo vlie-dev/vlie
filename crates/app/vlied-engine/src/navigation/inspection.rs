@@ -10,13 +10,17 @@ use std::path::Path;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 use vlie::cli::{KindFilter, SymbolScope};
-use vlie_service::document::SyntaxDocument;
-use vlie_service::navigation::{Destination, destination};
-use vlie_service::target::{
-    TargetError, canonical_target, declaration_at_position, indexed_declarations, resolve_position,
-    source_file, top_level_class,
+use vlie_ide_symbol_queries::document::SyntaxDocument;
+use {
+    vlie_ide_symbol_queries::navigation::Destination,
+    vlie_ide_declaration_rendering::library::destination,
 };
-use vlie_service::{DefKind, FoundSymbol, LibrarySymbol, SearchScope, Symbol, SymbolKind};
+use vlie_ide_navigation_targets::target::{TargetError, canonical_target, declaration_at_position, indexed_declarations, resolve_position, source_file, top_level_class};
+use {
+    vlie_hir_queries::DefKind,
+    vlie_ide_symbol_search::workspace_symbols::{FoundSymbol, LibrarySymbol},
+    vlie_ide_symbol_queries::{SearchScope, Symbol, SymbolKind},
+};
 
 use super::{Answer, Location, Omitted, Row, Workspace, position_of, shown_path};
 
@@ -118,7 +122,7 @@ pub(super) fn symbols(
         }
         _ => return usage("--source-root goes with --scope source-root".to_owned()),
     };
-    let mut found = vlie_service::all_symbol_matches(db, query, &scope, kind.map(symbol_kind))
+    let mut found = vlie_ide_symbol_search::workspace_symbols::all_symbol_matches(db, query, &scope, kind.map(symbol_kind))
         .into_iter()
         .peekable();
     let mut listing = Listing {
@@ -244,7 +248,7 @@ fn usage(error: String) -> Answer {
 
 fn workspace_declaration(
     workspace: &Workspace<'_>,
-    symbol: &vlie_service::workspace_symbols::FileSymbol,
+    symbol: &vlie_ide_symbol_search::workspace_symbols::FileSymbol,
 ) -> Option<Declaration> {
     let db = workspace.db;
     let file = db.lookup_file(symbol.file)?;
@@ -299,7 +303,7 @@ pub(super) fn outline(
             ..Answer::default()
         };
     };
-    let symbols = vlie_service::document_symbols(db, &SyntaxDocument::File(file));
+    let symbols = vlie_ide_symbol_queries::document_symbols(db, &SyntaxDocument::File(file));
     let mut pending: Vec<(&Symbol, usize)> = symbols.iter().rev().map(|s| (s, 0)).collect();
     let limit = limit.map_or(usize::MAX, NonZeroUsize::get);
     let mut rows = Vec::new();
@@ -310,7 +314,7 @@ pub(super) fn outline(
             omitted += 1;
             continue;
         }
-        let found = vlie_service::workspace_symbols::FileSymbol {
+        let found = vlie_ide_symbol_search::workspace_symbols::FileSymbol {
             name: symbol.name.clone(),
             container: Default::default(),
             kind: symbol.kind,
@@ -355,12 +359,12 @@ pub(super) fn hover(workspace: &Workspace<'_>, target: &str) -> Answer {
     let db = workspace.db;
     let found = match resolve_position(db, &workspace.absolute(target)) {
         Err(error) => return workspace.failure(error),
-        Ok(Some((file, offset))) => match vlie_service::hover(db, file, offset) {
+        Ok(Some((file, offset))) => match vlie_ide_declaration_rendering::hover(db, file, offset) {
             Some(found) => Some(found),
             // A declaration keyword, such as an unnamed companion's, is no
             // name hover reads.
             None => match declaration_at_position(db, file, offset) {
-                Some(symbol) => vlie_service::symbol_hover(db, &symbol),
+                Some(symbol) => vlie_ide_declaration_rendering::symbol_hover(db, &symbol),
                 None => return not_found(),
             },
         },
@@ -369,7 +373,7 @@ pub(super) fn hover(workspace: &Workspace<'_>, target: &str) -> Answer {
                 Ok(symbol) => symbol,
                 Err(answer) => return answer,
             };
-            vlie_service::symbol_hover(db, &symbol)
+            vlie_ide_declaration_rendering::symbol_hover(db, &symbol)
         }
     };
     found.map_or_else(Answer::default, |found| {
@@ -388,10 +392,10 @@ pub(super) fn type_at(workspace: &Workspace<'_>, target: &str) -> Answer {
     let (ty, kotlin) = match resolve_position(db, &workspace.absolute(target)) {
         Err(error) => return workspace.failure(error),
         Ok(Some((file, offset))) => {
-            let ty = match vlie_service::type_at_offset(db, file, offset) {
+            let ty = match vlie_ide_declaration_rendering::api_types::type_at_offset(db, file, offset) {
                 Some(ty) => Some(ty),
                 None => match declaration_at_position(db, file, offset) {
-                    Some(symbol) => vlie_service::declaration_type(db, &symbol),
+                    Some(symbol) => vlie_ide_declaration_rendering::api_types::declaration_type(db, &symbol),
                     None => return not_found(),
                 },
             };
@@ -410,14 +414,14 @@ pub(super) fn type_at(workspace: &Workspace<'_>, target: &str) -> Answer {
                 None => None,
             };
             (
-                vlie_service::declaration_type(db, &symbol),
+                vlie_ide_declaration_rendering::api_types::declaration_type(db, &symbol),
                 language.is_some_and(kotlin),
             )
         }
     };
     ty.map_or_else(Answer::default, |ty| {
         one(Row::Type {
-            ty: vlie_service::type_text(&ty, kotlin),
+            ty: vlie_ide_declaration_rendering::api_types::type_text(&ty, kotlin),
         })
     })
 }

@@ -496,9 +496,9 @@ fn cost_ledger_contract_holds_for_mock_and_store_costs() {
 fn assert_library_source_reader_contract(
     archive_path: &Path,
     missing_path: &Path,
-    reader: &dyn vlie_ide_view::library::LibrarySourceReader,
+    reader: &dyn vlie_ide_declaration_rendering::library::LibrarySourceReader,
 ) {
-    use vlie_ide_view::library::Sources;
+    use vlie_ide_declaration_rendering::library::Sources;
 
     assert!(reader.archive_exists(archive_path));
     assert!(!reader.archive_exists(missing_path));
@@ -528,7 +528,7 @@ fn assert_library_source_reader_contract(
 
 #[test]
 fn library_source_reader_contract_holds_for_mock_and_zip_adapter() {
-    use vlie_ide_view::library::ZipLibrarySourceReader;
+    use vlie_ide_declaration_rendering::library::ZipLibrarySourceReader;
     use vlie_test_mocks::MemoryLibrarySourceReader;
 
     let mock = MemoryLibrarySourceReader::new();

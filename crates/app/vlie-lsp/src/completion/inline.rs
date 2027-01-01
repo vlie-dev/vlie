@@ -23,9 +23,9 @@ pub(super) fn register(router: &mut Router<ServerState>) {
             None,
             move |db, document, text| {
                 let file = document.workspace()?;
-                let mut found = vlie_service::completion(db, file, text.offset(at.position));
+                let mut found = vlie_ide_completion::completion(db, file, text.offset(at.position));
                 boosts.apply(&mut found.items);
-                let found = vlie_service::inline_suggestion(found)?;
+                let found = vlie_ide_completion::inline_suggestion(found)?;
                 let range = text.range(found.replace);
                 if selected.as_ref().is_some_and(|selected| {
                     selected.range != range

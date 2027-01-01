@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use vlie_lsp_protocol::{library_uris::LibraryUris, uri};
-use vlie_service::library::LibraryDocument;
+use vlie_ide_declaration_rendering::library::LibraryDocument;
 
 fn document(text: &str) -> LibraryDocument {
     LibraryDocument {

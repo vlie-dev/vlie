@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use smol_str::SmolStr;
 use tokio::sync::oneshot;
-use vlie_service::fixes::{Answers, OptionKind, RefactoringOption};
+use vlie_ide_edit::fix_api::{Answers, OptionKind, RefactoringOption};
 
 use crate::actions::{ActionEdit, current_fix, require_apply_edit, resolve_edit, send_edit};
 use crate::bridge::Client;
@@ -339,9 +339,12 @@ mod tests {
     use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
     use vlie_core::{ContentHash, Language};
     use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
-    use vlie_service::fixes::{ActionKind, FixData, FixProvider, FixRegistry};
-    use vlie_service::formatting::FormatOptions;
-    use vlie_service::transaction::{RefactoringTransaction, TransactionError};
+    use {
+        vlie_ide_edit::fix_api::{ActionKind, FixData, FixProvider},
+        vlie_ide_quick_fixes::fixes::FixRegistry,
+    };
+    use vlie_ide_edit::formatting::FormatOptions;
+    use vlie_ide_edit::transaction::{RefactoringTransaction, TransactionError};
 
     use super::*;
 

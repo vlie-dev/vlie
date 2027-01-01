@@ -16,7 +16,7 @@ use vlie_lsp::session::{OpenBuffer, WorkspaceActor};
 use vlie_runtime::evaluation::{EvalMode, Verify};
 use vlie_salsa::VlieDatabase;
 use vlie_script::{DiagnosticsDelta, RunOutput, Script, ScriptError, TransactionReport};
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{WriteBatch, WriteError, WriteOptions, WriteOutcome};
 

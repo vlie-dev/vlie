@@ -13,8 +13,8 @@ use starlark::values::structs::StructRef;
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 use vlie_core::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::Destination;
-use vlie_service::library::LibraryDocument;
+use vlie_ide_symbol_queries::Destination;
+use vlie_ide_declaration_rendering::library::LibraryDocument;
 
 use crate::api::{Type, field, record};
 use crate::run::{Run, refuse};

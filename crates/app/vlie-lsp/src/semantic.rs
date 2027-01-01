@@ -63,7 +63,7 @@ fn encode(
         data.extend([delta_line, delta_start, length, kind, modifiers]);
         (line, start) = (range.start.line, range.start.character);
     };
-    for token in vlie_service::semantic_tokens(db, &document.syntax(), within) {
+    for token in vlie_ide_semantic_tokens::semantic_tokens(db, &document.syntax(), within) {
         let whole = within.is_none_or(|w| w.contains_range(token.range));
         let single_line = || {
             let slice = text.slice(token.range);

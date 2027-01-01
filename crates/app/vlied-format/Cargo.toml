@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-quick-fixes = { path = "../../ide/vlie-ide-quick-fixes" }
 globset = "0.4"
 rustc-hash = { workspace = true }
 similar = "3"
@@ -27,7 +28,6 @@ vlie-formatter = { path = "../../syntax/vlie-formatter" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-service = { path = "../../ide/vlie-service" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }

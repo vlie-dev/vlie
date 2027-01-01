@@ -142,7 +142,7 @@ pub struct Refresh {
     pending: Vec<Feature>,
     scheduled: bool,
     /// Each tracked open document's declaration hash at the last check.
-    declarations: FxHashMap<FileId, vlie_service::DeclarationHash>,
+    declarations: FxHashMap<FileId, vlie_ide_invalidation::DeclarationHash>,
     /// Files edited since the last declaration refresh check.
     pending_declarations: FxHashSet<FileId>,
 }
@@ -215,9 +215,9 @@ fn tracks(state: &ServerState, file: FileId) -> bool {
         && state.open.values().any(|document| document.file == file)
 }
 
-fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_service::DeclarationHash> {
+fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_ide_invalidation::DeclarationHash> {
     let source = state.workspace.db.lookup_file(file)?;
-    Some(vlie_service::file_declaration_hash(
+    Some(vlie_ide_invalidation::file_declaration_hash(
         &state.workspace.db,
         source,
     ))
@@ -338,7 +338,7 @@ pub fn changed_library_documents(
     served
         .iter()
         .filter_map(|(path, hash)| {
-            let document = vlie_service::library::library_document_at(db, path)?;
+            let document = vlie_ide_declaration_rendering::library::library_document_at(db, path)?;
             let now = vlie_lsp_protocol::library_uris::text_hash(&document.text);
             (now != *hash).then(|| path.clone())
         })
@@ -575,7 +575,7 @@ mod tests {
     #[tokio::test]
     async fn declaration_refresh_checks_wait_for_the_window() {
         use crate::idle::test_utils::log_queries;
-        use vlie_service::document::SyntaxDocument;
+        use vlie_ide_symbol_queries::document::SyntaxDocument;
 
         for (path, language, original, declared) in [
             (
@@ -612,7 +612,7 @@ mod tests {
             let file = state.open[Path::new(path)].file;
             let source = state.workspace.db.lookup_file(file).unwrap();
             let document = SyntaxDocument::File(source);
-            let initial_folds = vlie_service::folding_ranges(&state.workspace.db, &document);
+            let initial_folds = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
             assert_eq!(initial_folds.len(), 2, "{language}");
             take_due(&mut state);
 
@@ -625,7 +625,7 @@ mod tests {
                     TextDocumentContentChangePartial::new(Range::new(at, at), None, " ".to_owned()),
                 ),
             );
-            let folds = vlie_service::folding_ranges(&state.workspace.db, &document);
+            let folds = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
             assert_eq!(folds.len(), initial_folds.len(), "{language}");
             for (old, new) in initial_folds.iter().zip(&folds) {
                 assert_eq!(old.range.end() + rowan::TextSize::from(1), new.range.end());

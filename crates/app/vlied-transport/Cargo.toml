@@ -12,6 +12,7 @@ description = "Daemon listeners, root grants, confined path translation and call
 workspace = true
 
 [dependencies]
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
 clap = { version = "4", features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
@@ -20,7 +21,6 @@ vlie = { path = "../../.." }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-ipc = { path = "../../base/vlie-ipc" }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
-vlie-ide-view = { path = "../../ide/vlie-ide-view" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlied-output = { path = "../vlied-output" }
 

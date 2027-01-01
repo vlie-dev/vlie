@@ -78,8 +78,8 @@ fn workspace_indexing_runs_no_full_parses() {
     assert_eq!(files.len(), 4);
     for (file, word) in files.into_iter().zip(["A", "K", "scriptValue", "app"]) {
         vlie_item_tree::queries::item_tree(db.db(), file);
-        vlie_service::file_declaration_hash(db.db(), file);
-        assert!(vlie_service::file_word_filter(db.db(), file).may_contain(word));
+        vlie_ide_invalidation::file_declaration_hash(db.db(), file);
+        assert!(vlie_source_index::word_filter::file_word_filter(db.db(), file).may_contain(word));
     }
     let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert_eq!(graph.modules.len(), 1);
@@ -172,7 +172,7 @@ async fn a_rebuild_answers_as_before_with_an_unsaved_document() {
     // The `A` of `new A()` in `B.java`.
     let hover = |db: &VlieDatabase| {
         let source = db.lookup_file(file).unwrap();
-        vlie_service::hover(db, source, rowan::TextSize::from(31)).map(|h| format!("{h:?}"))
+        vlie_ide_declaration_rendering::hover(db, source, rowan::TextSize::from(31)).map(|h| format!("{h:?}"))
     };
     let hover_before = hover(&state.workspace.db);
     rebuild(&mut state);
@@ -427,7 +427,7 @@ async fn flush_and_rebuild_clear_retained_diagnostic_cache() {
             partial: false,
             capped: false,
         };
-        let (id, prepared) = vlie_service::diagnostics::DiagnosticCache::prepare_report(
+        let (id, prepared) = vlie_ide_diagnostic_reports::DiagnosticCache::prepare_report(
             &state.workspace.db,
             &report,
         );

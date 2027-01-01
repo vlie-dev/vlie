@@ -17,8 +17,8 @@ use vlie_diagnostics::{Diagnostic, Severity};
 use vlie_parse_queries::{LineIndex, SyntaxNode};
 use vlie_runtime::scheduler::{Lane, Scheduler};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
-use vlie_service::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
-use vlie_service::{ChangedFile, dependent_files};
+use vlie_ide_edit::transaction::{FileEdits, RefactoringTransaction, TextEdit, apply};
+use vlie_ide_invalidation::{ChangedFile, dependent_files};
 use vlie_syntax_kind::SyntaxKind;
 use vlie_vfs::Vfs;
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
@@ -315,7 +315,7 @@ impl SemanticGate<'_> {
         } else {
             tx
         };
-        vlie_service::transaction::admit(db, &tx).map_err(raised)?;
+        vlie_ide_edit::transaction::admit(db, &tx).map_err(raised)?;
         Ok(tx)
     }
 
@@ -450,7 +450,7 @@ impl SemanticGate<'_> {
                 )));
             }
             let file = report.unit;
-            let findings: Vec<_> = vlie_service::diagnostics::report_view(db, &report, self.config)
+            let findings: Vec<_> = vlie_ide_diagnostic_reports::report_view(db, &report, self.config)
                 .filter(|(_, severity)| *severity == Severity::Error)
                 .map(|(diagnostic, _)| diagnostic)
                 .collect();

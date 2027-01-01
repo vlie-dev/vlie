@@ -23,7 +23,10 @@ use vlie_declaration_index::ClassViewKey;
 use vlie_extension_abi::{AnnotationDecl, Declaration, ImportDecl, ParamDecl, TypeParamDecl};
 use vlie_extension_starlark::values;
 use vlie_salsa::VlieDatabase;
-use vlie_service::{DefKind, Destination, PartKind};
+use {
+    vlie_hir_queries::DefKind,
+    vlie_ide_symbol_queries::{Destination, PartKind},
+};
 
 use crate::api::Type;
 use crate::key::{Key, Member, kind_name};
@@ -374,7 +377,7 @@ impl DeclarationValue {
                     let ty = self
                         .key
                         .symbol(db)
-                        .and_then(|symbol| vlie_service::declaration_type(db, &symbol));
+                        .and_then(|symbol| vlie_ide_declaration_rendering::api_types::declaration_type(db, &symbol));
                     let described = (ty.is_none() && self.described.get().is_none())
                         .then(|| describe(&self.key, db).map(Arc::new));
                     (ty, described)
@@ -549,7 +552,7 @@ impl DeclarationValue {
         call: &'static str,
         limit: i32,
         eval: &Evaluator<'v, '_, '_>,
-        query: fn(&vlie_salsa::VlieDatabase, &DefKind<'_>) -> Vec<vlie_service::Call>,
+        query: fn(&vlie_salsa::VlieDatabase, &DefKind<'_>) -> Vec<vlie_ide_navigation_targets::navigation_ext::Call>,
         callers: Callers,
     ) -> starlark::Result<Value<'v>> {
         let limit = Limit::new(limit)?;
@@ -562,12 +565,12 @@ impl DeclarationValue {
             // Nothing calls a parameter or a local, which the call hierarchy
             // of an editor doesn't offer either.
             let Some(symbol) =
-                symbol.filter(|symbol| vlie_service::callable_item(db, symbol).is_some())
+                symbol.filter(|symbol| vlie_ide_navigation_targets::navigation_ext::callable_item(db, symbol).is_some())
             else {
                 return sorted_page(Vec::new(), limit, |_| ());
             };
             // The call sites are in the caller's file.
-            let own = vlie_service::destination(db, None, &symbol);
+            let own = vlie_ide_declaration_rendering::library::destination(db, None, &symbol);
             let ends = query(db, &symbol)
                 .into_iter()
                 .filter_map(|call| {
@@ -685,11 +688,11 @@ fn describe(key: &Key, db: &VlieDatabase) -> Option<Described> {
                 let DefKind::Type(tid) = symbol else {
                     return None;
                 };
-                let item = vlie_service::type_item(db, tid)?;
+                let item = vlie_ide_navigation_targets::navigation_ext::type_item(db, tid)?;
                 (kind_name(item.kind), item.name)
             }
             Some((kind, _)) => {
-                let item = vlie_service::callable_item(db, &symbol);
+                let item = vlie_ide_navigation_targets::navigation_ext::callable_item(db, &symbol);
                 let kind = match kind {
                     Member::Function => "method",
                     Member::Field => "field",

@@ -1726,7 +1726,7 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
         return;
     };
     let root = folder.canonicalize().unwrap();
-    let indexes = vlie_service::workspace_indexes();
+    let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let store =
         vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
@@ -1898,7 +1898,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         std::fs::write(&a, original).unwrap();
         std::fs::write(&b, "class B {}").unwrap();
     }
-    let indexes = vlie_service::workspace_indexes();
+    let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let store =
         vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
@@ -1977,7 +1977,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     let masks = present_masks(
         &store,
         &[keys[0].clone(), keys[1].clone(), key(&a, edited)],
-        &vlie_service::content_indexes(),
+        &vlie_ide_workspace_indexes::content_indexes(),
     );
     assert_eq!(
         masks,
@@ -2088,7 +2088,7 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
     std::fs::create_dir(root.join("build")).unwrap();
     std::fs::write(&output, "class Out {}").unwrap();
     std::fs::write(&script, "plugins { java }").unwrap();
-    let indexes = vlie_service::workspace_indexes();
+    let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let store =
         vlie_item_tree::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
@@ -2775,7 +2775,7 @@ async fn a_deeply_nested_file_leaves_the_server_running() {
 #[tokio::test]
 async fn static_requests_degrade_before_the_workspace_is_indexed() {
     use vlie_lsp::resolve::{ResolveData, ResolveItem};
-    use vlie_service::fixes::FixData;
+    use vlie_ide_edit::fix_api::FixData;
 
     for (name, text, language) in [
         (
@@ -3298,8 +3298,8 @@ async fn each_availability_level_refreshes_tokens_and_pulled_diagnostics() {
                         "semanticTokens": {
                             "dynamicRegistration": true,
                             "requests": {"full": {"delta": true}, "range": true},
-                            "tokenTypes": vlie_service::TOKEN_TYPES,
-                            "tokenModifiers": vlie_service::TOKEN_MODIFIERS,
+                            "tokenTypes": vlie_ide_semantic_tokens::TOKEN_TYPES,
+                            "tokenModifiers": vlie_ide_semantic_tokens::TOKEN_MODIFIERS,
                             "formats": ["relative"]
                         }
                     },

@@ -1061,7 +1061,7 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
 #[tokio::test]
 async fn keystroke_without_refresh_support_skips_declaration_hash() {
     use vlie_lsp_session::idle::test_utils::log_queries;
-    use vlie_service::document::SyntaxDocument;
+    use vlie_ide_symbol_queries::document::SyntaxDocument;
 
     let cases = [
         (
@@ -1100,7 +1100,7 @@ async fn keystroke_without_refresh_support_skips_declaration_hash() {
         let file = state.open[path].file;
         let source = state.workspace.db.lookup_file(file).unwrap();
         let document = SyntaxDocument::File(source);
-        let before = vlie_service::folding_ranges(&state.workspace.db, &document);
+        let before = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
         assert_eq!(before.len(), 2, "{language}: class and method folds");
         *logs.lock() = Some(Vec::new());
 
@@ -1121,7 +1121,7 @@ async fn keystroke_without_refresh_support_skips_declaration_hash() {
                 ),
             ],
         });
-        let after = vlie_service::folding_ranges(&state.workspace.db, &document);
+        let after = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
         assert_eq!(after.len(), before.len(), "{language}");
         for (old, new) in before.iter().zip(&after) {
             assert_eq!(old.kind, new.kind, "{language}");
@@ -1154,7 +1154,7 @@ async fn large_document_keystrokes_preserve_folds() {
     use std::fmt::Write as _;
 
     use rowan::{TextRange, TextSize};
-    use vlie_service::document::SyntaxDocument;
+    use vlie_ide_symbol_queries::document::SyntaxDocument;
 
     for (path, language, header, statement, result) in [
         (
@@ -1213,7 +1213,7 @@ async fn large_document_keystrokes_preserve_folds() {
             .lookup_file(state.open[path].file)
             .unwrap();
         let document = SyntaxDocument::File(source);
-        let baseline = vlie_service::folding_ranges(&state.workspace.db, &document);
+        let baseline = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
         assert_eq!(baseline.len(), 201, "{language}");
         vlie_parse_queries::queries::diet_cst(&state.workspace.db, source);
         for key in 0..10 {
@@ -1237,7 +1237,7 @@ async fn large_document_keystrokes_preserve_folds() {
                 content_changes: vec![change],
             });
             let parsed = vlie_parse_queries::queries::full_cst(&state.workspace.db, source);
-            let folds = vlie_service::folding_ranges(&state.workspace.db, &document);
+            let folds = vlie_ide_symbol_queries::folding_ranges(&state.workspace.db, &document);
 
             assert_eq!(folds.len(), baseline.len(), "{language}: {key}");
             assert_eq!(

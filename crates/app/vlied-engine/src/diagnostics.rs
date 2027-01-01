@@ -30,12 +30,12 @@ pub fn render_merged_files(
     vfs: &Vfs,
     reported: Vec<(FileId, FileDiagnostic)>,
 ) -> Vec<FileDiagnostic> {
-    vlie_service::diagnostics::merge_reported_views(
+    vlie_ide_diagnostic_reports::merge_reported_views(
         db,
         reported,
         |id| vfs.file_of(id),
         |file| vfs.ids_of(file),
-        |d| vlie_service::diagnostics::FindingMetadata {
+        |d| vlie_ide_diagnostic_reports::FindingMetadata {
             diagnostic: &d.diagnostic,
             severity: d.severity,
             partial: d.partial,
@@ -151,7 +151,7 @@ impl Reporter<'_> {
         let java_compiler = vlie_salsa::resolve_target_versions(self.db, file_id).java_compiler;
         let start = out.len();
         for (diagnostic, severity) in
-            vlie_service::diagnostics::report_view(self.db, report, Some(self.config))
+            vlie_ide_diagnostic_reports::report_view(self.db, report, Some(self.config))
         {
             let reported = FileDiagnostic {
                 path: path.clone(),
@@ -218,7 +218,7 @@ pub fn compilation_reports_with_class_files<'a>(
     text: Option<FileId>,
     working_set: &vlie_workspace::WorkingSet,
 ) -> Vec<FileDiagnostic> {
-    vlie_service::diagnostics::report_compilations(
+    vlie_ide_diagnostic_reports::report_compilations(
         db,
         reported
             .into_iter()

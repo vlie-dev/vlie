@@ -17,9 +17,9 @@ use starlark::{starlark_module, starlark_simple_value};
 use vlie_core::FileId;
 use vlie_extension_starlark::Stability;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::file_moves::{FileMove, PackageName, moved_files};
-use vlie_service::imports::ImportBlock;
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_ide_rename::file_moves::{FileMove, PackageName, moved_files};
+use vlie_ide_edit::imports::ImportBlock;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 
 use crate::api::{Me, Method, Param, Pass, Type};
 use crate::declaration::DeclarationValue;
@@ -88,7 +88,7 @@ pub(crate) fn rename_declaration(
         .key
         .symbol(db)
         .ok_or("the declaration is gone")?;
-    let mut tx = vlie_service::rename::rename_declaration(db, symbol, new_name)
+    let mut tx = vlie_ide_rename::rename::rename_declaration(db, symbol, new_name)
         .map_err(|e| e.to_string())?;
     tx.file_edits
         .map_files(|file| vlie_salsa::declaring_file(db, file));
@@ -345,7 +345,7 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
         this.stage(format!("move_package({})", file.path), |db| {
             let file = source(db, file.file)?;
             let package = PackageName::for_source(db, file, package).ok_or_else(|| {
-                vlie_service::rename::RenameError::InvalidName(package.into()).to_string()
+                vlie_ide_rename::rename::RenameError::InvalidName(package.into()).to_string()
             })?;
             moved_files(
                 db,
@@ -487,7 +487,7 @@ pub(crate) fn preview_changes(
         merge::MergeMode::Preview,
     )
     .map_err(refuse)?;
-    let edits_by_file: rustc_hash::FxHashMap<FileId, &[vlie_service::transaction::TextEdit]> = tx
+    let edits_by_file: rustc_hash::FxHashMap<FileId, &[vlie_ide_edit::transaction::TextEdit]> = tx
         .file_edits
         .iter()
         .map(|edit| (edit.file, edit.edits.as_slice()))
@@ -516,7 +516,7 @@ pub(crate) fn preview_changes(
         }
         let text: Arc<str> = edits_by_file.get(&file).map_or_else(
             || source.content(db).clone(),
-            |edits| vlie_service::transaction::apply(source.content(db), edits).into(),
+            |edits| vlie_ide_edit::transaction::apply(source.content(db), edits).into(),
         );
         let new_path = moves_by_file
             .get(&file)

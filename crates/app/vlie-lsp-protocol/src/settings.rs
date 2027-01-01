@@ -24,7 +24,7 @@ pub struct EditorSettings {
     pub sync: SyncMode,
     /// The `vlie.inlayHints.*` kinds of inlay hint shown, each on unless set
     /// to `false` (REQ-9937).
-    pub inlay_hints: vlie_service::inlay_hints::HintKinds,
+    pub inlay_hints: vlie_ide_decorations::inlay_hints::HintKinds,
     /// `vlie.formatOnSave` enables whole-document edits before a save (REQ-9831).
     pub format_on_save: bool,
     /// `vlie.captureBuildDiagnostics`: whether a project sync captures the
@@ -53,7 +53,7 @@ impl EditorSettings {
                 "automatic" => SyncMode::Automatic,
                 _ => SyncMode::Ask,
             },
-            inlay_hints: vlie_service::inlay_hints::HintKinds {
+            inlay_hints: vlie_ide_decorations::inlay_hints::HintKinds {
                 types: INLAY_HINT_TYPES.flag(sections),
                 parameter_names: INLAY_HINT_PARAMETER_NAMES.flag(sections),
                 lambda_receivers: INLAY_HINT_LAMBDA_RECEIVERS.flag(sections),

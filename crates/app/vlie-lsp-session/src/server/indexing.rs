@@ -284,7 +284,7 @@ impl ServerState {
                     hold.hold();
                 }
                 report_step(&progress, total_files, "reading the index store");
-                let indexes = vlie_service::workspace_indexes();
+                let indexes = vlie_ide_workspace_indexes::workspace_indexes();
                 let stores = scans
                     .iter()
                     .map(|(folder, scan)| {

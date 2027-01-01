@@ -294,7 +294,7 @@ pub fn select_changed_and_dependents(
                 let (logical, current) = lookup_current(&change.path);
                 if let Some((primary, after)) = current {
                     changed_primary_ids.insert(primary);
-                    changed_files.push(vlie_service::ChangedFile {
+                    changed_files.push(vlie_ide_invalidation::ChangedFile {
                         path: logical,
                         before: None,
                         after: Some(after),
@@ -305,13 +305,13 @@ pub fn select_changed_and_dependents(
                 let (logical, current) = lookup_current(&change.path);
                 if let Some((primary, after)) = current {
                     changed_primary_ids.insert(primary);
-                    changed_files.push(vlie_service::ChangedFile {
+                    changed_files.push(vlie_ide_invalidation::ChangedFile {
                         path: logical,
                         before: head_text,
                         after: Some(after),
                     });
                 } else {
-                    changed_files.push(vlie_service::ChangedFile {
+                    changed_files.push(vlie_ide_invalidation::ChangedFile {
                         path: logical,
                         before: head_text,
                         after: None,
@@ -322,13 +322,13 @@ pub fn select_changed_and_dependents(
                 let (logical, current) = lookup_current(&change.path);
                 if let Some((primary, after)) = current {
                     changed_primary_ids.insert(primary);
-                    changed_files.push(vlie_service::ChangedFile {
+                    changed_files.push(vlie_ide_invalidation::ChangedFile {
                         path: logical,
                         before: head_text,
                         after: Some(after),
                     });
                 } else {
-                    changed_files.push(vlie_service::ChangedFile {
+                    changed_files.push(vlie_ide_invalidation::ChangedFile {
                         path: logical,
                         before: head_text,
                         after: None,
@@ -338,7 +338,7 @@ pub fn select_changed_and_dependents(
             GitChangeKind::Renamed(old_rel) => {
                 let old_abs = Vfs::canonical_path(&git.root().join(&old_rel));
                 let old_logical = vlie_core::logical_path(&old_abs);
-                changed_files.push(vlie_service::ChangedFile {
+                changed_files.push(vlie_ide_invalidation::ChangedFile {
                     path: old_logical,
                     before: head_text,
                     after: None,
@@ -346,7 +346,7 @@ pub fn select_changed_and_dependents(
                 let (new_logical, current) = lookup_current(&change.path);
                 if let Some((primary, after)) = current {
                     changed_primary_ids.insert(primary);
-                    changed_files.push(vlie_service::ChangedFile {
+                    changed_files.push(vlie_ide_invalidation::ChangedFile {
                         path: new_logical,
                         before: None,
                         after: Some(after),
@@ -356,7 +356,7 @@ pub fn select_changed_and_dependents(
         }
     }
 
-    let dependents = vlie_service::dependent_files(db, &changed_files);
+    let dependents = vlie_ide_invalidation::dependent_files(db, &changed_files);
     if let Some(reason) = dependents.whole_workspace_reason {
         return ChangedSelection::WholeWorkspace(reason.to_string());
     }
@@ -421,7 +421,7 @@ pub fn select_targets(
             if !before.is_empty() {
                 let changes: Vec<_> = before
                     .iter()
-                    .map(|(path, text)| vlie_service::ChangedFile {
+                    .map(|(path, text)| vlie_ide_invalidation::ChangedFile {
                         path: vlie_core::logical_path(path),
                         before: Some(Arc::clone(text)),
                         after: vfs
@@ -430,7 +430,7 @@ pub fn select_targets(
                             .map(|file| Arc::clone(file.content(db))),
                     })
                     .collect();
-                let dependents = vlie_service::dependent_files(db, &changes);
+                let dependents = vlie_ide_invalidation::dependent_files(db, &changes);
                 let working = working_set_targets(db, working_set, files_indexed, config);
                 if dependents.whole_workspace_reason.is_some() {
                     selected.extend(working);

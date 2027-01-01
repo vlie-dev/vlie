@@ -17,7 +17,7 @@
 //! `ServerState::completions` holds.
 //!
 //! Inline completion offers the first-ranked candidate as inline text
-//! (REQ-9836), through `vlie_service::inline_suggestion` on the same boosted list.
+//! (REQ-9836), through `vlie_ide_completion::inline_suggestion` on the same boosted list.
 
 use gen_lsp_types::Range;
 

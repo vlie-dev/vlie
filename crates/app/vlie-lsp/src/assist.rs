@@ -60,7 +60,7 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<HoverRequest, _>(|state, params| {
         let at = params.text_document_position_params;
         let position = at.position;
-        let shown = |found: vlie_service::HoverResult, text: &crate::structure::Text| Hover {
+        let shown = |found: vlie_ide_declaration_rendering::HoverResult, text: &crate::structure::Text| Hover {
             contents: Contents::MarkupContent(markdown(found.markdown)),
             range: Some(text.range(found.range)),
         };
@@ -76,13 +76,13 @@ pub fn register(router: &mut Router<ServerState>) {
                         let mut converter =
                             crate::convert::Converter::new(db, &uris, text.encoding);
                         let cell = std::cell::RefCell::new(&mut converter);
-                        let uri = |destination: &vlie_service::Destination| {
+                        let uri = |destination: &vlie_ide_symbol_queries::Destination| {
                             crate::structure::destination_uri(&mut cell.borrow_mut(), destination)
                         };
-                        vlie_service::hover_linked(db, *file, offset, Some(&uri))?
+                        vlie_ide_declaration_rendering::hover_linked(db, *file, offset, Some(&uri))?
                     }
                     Document::Library(library) => {
-                        vlie_service::library::library_hover(db, library, offset)?
+                        vlie_ide_declaration_rendering::library::library_hover(db, library, offset)?
                     }
                 };
                 Some(shown(found, text))
@@ -101,7 +101,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 // A library document's body isn't analyzed, and its text is
                 // read-only, so it has no call to help with.
                 let file = document.workspace()?;
-                let help = vlie_service::signature_help(db, file, text.offset(at.position))?;
+                let help = vlie_ide_signature::signature_help(db, file, text.offset(at.position))?;
                 Some(signature_help(help, &negotiated))
             },
         )
@@ -109,7 +109,7 @@ pub fn register(router: &mut Router<ServerState>) {
 }
 
 /// `help` as a client with the capabilities `negotiated` reads it.
-fn signature_help(help: vlie_service::SignatureHelp, negotiated: &Negotiated) -> SignatureHelp {
+fn signature_help(help: vlie_ide_signature::SignatureHelp, negotiated: &Negotiated) -> SignatureHelp {
     let per_signature = negotiated.signature_active_parameter;
     let null_active = negotiated.signature_null_active_parameter;
     let offsets = negotiated.signature_label_offsets;
@@ -154,7 +154,7 @@ fn signature_help(help: vlie_service::SignatureHelp, negotiated: &Negotiated) ->
 /// maps the argument at the cursor to it. Where no parameter takes that
 /// argument none is active, which `null` says to a client that takes it.
 fn active_parameter(
-    signature: &vlie_service::Signature,
+    signature: &vlie_ide_signature::Signature,
     null_active: bool,
 ) -> Option<ActiveParameter> {
     let Some(index) = signature.active_parameter else {
@@ -198,7 +198,7 @@ mod tests {
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
         let at = u32::try_from(text.find("1, a").unwrap()).unwrap();
-        let help = vlie_service::signature_help(db.db(), file, at.into()).unwrap();
+        let help = vlie_ide_signature::signature_help(db.db(), file, at.into()).unwrap();
         for (support, each, active) in [
             (
                 json!({"activeParameterSupport": true}),

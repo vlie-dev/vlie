@@ -23,7 +23,7 @@ use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_core::FileId;
 use vlie_salsa::VlieDatabase;
-use vlie_service::transaction::{FileEdit, RefactoringTransaction};
+use vlie_ide_edit::transaction::{FileEdit, RefactoringTransaction};
 
 use crate::convert::Converter;
 use crate::position::Encoding;
@@ -84,9 +84,9 @@ fn failed(message: impl std::fmt::Display) -> ResponseError {
 }
 
 /// Convert a refused transaction to the request error the client can act on.
-pub fn transaction_error(error: vlie_service::transaction::TransactionError) -> ResponseError {
+pub fn transaction_error(error: vlie_ide_edit::transaction::TransactionError) -> ResponseError {
     let code = match error {
-        vlie_service::transaction::TransactionError::StaleContent(_) => ErrorCode::CONTENT_MODIFIED,
+        vlie_ide_edit::transaction::TransactionError::StaleContent(_) => ErrorCode::CONTENT_MODIFIED,
         _ => ErrorCode::REQUEST_FAILED,
     };
     ResponseError::new(code, error)
@@ -115,7 +115,7 @@ type Marks = Vec<(std::ops::Range<usize>, usize)>;
 /// the client is to leave selected for the user.
 fn client_edit(
     mut marks: Marks,
-    edit: &vlie_service::transaction::TextEdit,
+    edit: &vlie_ide_edit::transaction::TextEdit,
     sent: TextEdit,
 ) -> Edit {
     if marks.is_empty() {

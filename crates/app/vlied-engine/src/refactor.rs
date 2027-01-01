@@ -4,8 +4,8 @@
 //! `vlie refactor` implementation (`SPC-0750`, `SPC-0370`, `REQ-6221`).
 //!
 //! Resolves `<path>:<line>:<col>[-<line>:<col>]`, queries the registered
-//! [`vlie_service::fixes::FixProvider`] refactoring providers via
-//! [`vlie_service::fixes::code_actions_with_options`], previews a unified diff
+//! [`vlie_ide_edit::fix_api::FixProvider`] refactoring providers via
+//! [`vlie_ide_quick_fixes::fixes::code_actions_with_options`], previews a unified diff
 //! by default, or validates, admits, and writes the edits to disk through
 //! [`crate::transaction::write_batch`] with `--apply`.
 
@@ -16,12 +16,11 @@ use rowan::{TextRange, TextSize};
 use vlie_parse_queries::LineIndex;
 use vlie_sync_dispatch::FormatConfigs;
 use vlie_salsa::Db;
-use vlie_service::fixes::{
-    CodeAction, FixRegistry, code_actions_with_options, compute_fix_with_options,
+use {
+    vlie_ide_edit::fix_api::CodeAction,
+    vlie_ide_quick_fixes::fixes::{FixRegistry, code_actions_with_options, compute_fix_with_options},
 };
-use vlie_service::transaction::{
-    AdmitError, RefactoringTransaction, TransactionError, admit, apply,
-};
+use vlie_ide_edit::transaction::{AdmitError, RefactoringTransaction, TransactionError, admit, apply};
 use vlie_vfs::{DiskReader, Vfs};
 use vlie_workspace_writes::write::{WriteError, WriteOptions};
 

@@ -155,14 +155,14 @@ pub fn file_diagnostics_from_reports(
         .and_then(|file| file.config().baseline(db));
     let reports = views.iter().flat_map(|view| {
         let file = view.unit.file_id(db);
-        vlie_service::diagnostics::report_view(db, view, None).map(move |item| (file, item))
+        vlie_ide_diagnostic_reports::report_view(db, view, None).map(move |item| (file, item))
     });
-    let mut merged = vlie_service::diagnostics::merge_reported_views(
+    let mut merged = vlie_ide_diagnostic_reports::merge_reported_views(
         db,
         reports,
         |_| ids[0],
         |_| ids.clone(),
-        |(diagnostic, severity)| vlie_service::diagnostics::FindingMetadata {
+        |(diagnostic, severity)| vlie_ide_diagnostic_reports::FindingMetadata {
             diagnostic,
             severity: *severity,
             partial,
@@ -172,7 +172,7 @@ pub fn file_diagnostics_from_reports(
         let messages: Vec<String> = merged
             .iter()
             .map(|entry| {
-                vlie_service::diagnostics::labelled_message(
+                vlie_ide_diagnostic_reports::labelled_message(
                     &entry.finding.0,
                     &entry.compilations,
                     partial,

@@ -15,6 +15,18 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-change-signature = { path = "../../ide/vlie-ide-change-signature" }
+vlie-ide-completion = { path = "../../ide/vlie-ide-completion" }
+vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-ide-parameter-edits = { path = "../../ide/vlie-ide-parameter-edits" }
+vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
 # `starlark`'s derive for a host value names this crate, which `starlark`
 # already builds.
 allocative = "0.3"
@@ -41,7 +53,6 @@ vlie-extension-abi = { path = "../vlie-extension-abi" }
 vlie-hir-queries = { path = "../../frontend/vlie-hir-queries" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-service = { path = "../../ide/vlie-service" }
 vlie-extension-starlark = { path = "../vlie-extension-starlark" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
 vlie-workspace = { path = "../../workspace/vlie-workspace" }

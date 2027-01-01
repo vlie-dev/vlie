@@ -7,8 +7,8 @@ use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::imports::ImportBlock;
-use vlie_service::transaction::{FileEdit, FileEdits, RefactoringTransaction, TextEdit, apply};
+use vlie_ide_edit::imports::ImportBlock;
+use vlie_ide_edit::transaction::{FileEdit, FileEdits, RefactoringTransaction, TextEdit, apply};
 
 use super::Primitive;
 use crate::run::Run;
@@ -147,7 +147,7 @@ pub(super) fn merge(
             }
         }
         if format.contains(&id) {
-            let formatted = vlie_service::formatting::format_text(
+            let formatted = vlie_ide_edit::formatting::format_text(
                 file.path(db),
                 &text,
                 file.language(db),
@@ -181,7 +181,7 @@ pub(super) fn merge(
     let tx = tx
         .validate_with_syntax(db, syntax)
         .map_err(|e| e.to_string())?;
-    vlie_service::transaction::admit(db, &tx).map_err(|e| e.to_string())?;
+    vlie_ide_edit::transaction::admit(db, &tx).map_err(|e| e.to_string())?;
     Ok(tx)
 }
 

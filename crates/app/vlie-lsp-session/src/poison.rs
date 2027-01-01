@@ -77,7 +77,7 @@ pub fn refusal(state: &mut ServerState, uri: &Uri) -> Option<ResponseError> {
 /// because the ones it holds are of no known text.
 struct Unfinished {
     client: Client,
-    diagnostics: std::sync::Arc<parking_lot::Mutex<vlie_service::diagnostics::DiagnosticCache>>,
+    diagnostics: std::sync::Arc<parking_lot::Mutex<vlie_ide_diagnostic_reports::DiagnosticCache>>,
     finished: bool,
 }
 

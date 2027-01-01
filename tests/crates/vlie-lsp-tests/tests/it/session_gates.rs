@@ -299,7 +299,7 @@ async fn a_gate_publishes_no_diagnostics_of_the_proposed_text() {
                     // Longer than a publish waits for edits to pause.
                     std::thread::sleep(Duration::from_millis(500));
                     let findings = reports.iter().map(|report| {
-                        vlie_service::diagnostics::report_view(
+                        vlie_ide_diagnostic_reports::report_view(
                             db,
                             report,
                             db.diagnostics_config(),

@@ -651,7 +651,7 @@ impl Run {
     }
 
     pub(crate) fn input_target(&self, target: &str) -> Result<String, TransactionHostError> {
-        match vlie_service::target::target_path(target) {
+        match vlie_ide_navigation_targets::target::target_path(target) {
             Some((path, suffix)) => Ok(format!("{}{suffix}", self.analysis.input_path(path)?)),
             None => Ok(target.to_owned()),
         }

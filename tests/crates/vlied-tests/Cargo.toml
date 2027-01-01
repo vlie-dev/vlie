@@ -26,6 +26,9 @@ vlie-lsp-session = { path = "../../../crates/app/vlie-lsp-session" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
 
 [dev-dependencies]
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
 anstream = "1"
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"
@@ -57,7 +60,6 @@ vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script = { path = "../../../crates/ext/vlie-script" }
-vlie-service = { path = "../../../crates/ide/vlie-service" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }

@@ -12,9 +12,12 @@ use vlie_core::{FileId, Language};
 use vlie_declaration_index::ClassViewKey;
 use vlie_hir_queries::MemberId;
 use vlie_salsa::{Db as _, DeclOrigin, FqName, TypeId, VlieDatabase};
-use vlie_service::symbol::SymbolId;
-use vlie_service::target::{TargetError, canonical_target};
-use vlie_service::{DefKind, Destination, NavTarget, Part, PartKind, SymbolKind};
+use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_ide_navigation_targets::target::{TargetError, canonical_target};
+use {
+    vlie_hir_queries::DefKind,
+    vlie_ide_symbol_queries::{Destination, NavTarget, Part, PartKind, SymbolKind},
+};
 
 use crate::place::{Place, Position};
 use crate::run::Run;
@@ -112,7 +115,7 @@ impl Key {
             DefKind::Constructor(m) => member(Member::Constructor, m),
             DefKind::Local { .. } | DefKind::TypeParam { .. } => {
                 let Some(Destination::Workspace(target)) =
-                    vlie_service::destination(db, None, symbol)
+                    vlie_ide_declaration_rendering::library::destination(db, None, symbol)
                 else {
                     return None;
                 };
@@ -135,7 +138,7 @@ impl Key {
     /// marks.
     fn part_at(db: &VlieDatabase, target: &NavTarget) -> Option<Key> {
         let file = db.lookup_file(target.file)?;
-        let (owner, part) = vlie_service::part_at(db, file, target.focus_range.start())?;
+        let (owner, part) = vlie_ide_symbol_queries::part_at(db, file, target.focus_range.start())?;
         Some(Key::Part {
             of: Box::new(Key::of(db, &owner)?),
             part,
@@ -173,7 +176,7 @@ impl Key {
             return None;
         };
         let (declaration, way) = self.header();
-        let target = vlie_service::declaration_part(db, &declaration.symbol(db)?, &way)?;
+        let target = vlie_ide_symbol_queries::declaration_part(db, &declaration.symbol(db)?, &way)?;
         let last = name.rsplit('.').next();
         (spelled(db, &target) == last).then_some(target)
     }
@@ -183,7 +186,7 @@ impl Key {
     pub(crate) fn destination(&self, db: &VlieDatabase) -> Option<Destination> {
         match self {
             Key::Part { .. } => self.part_target(db).map(Destination::Workspace),
-            _ => vlie_service::destination(db, None, &self.symbol(db)?),
+            _ => vlie_ide_declaration_rendering::library::destination(db, None, &self.symbol(db)?),
         }
     }
 
@@ -249,16 +252,16 @@ impl Key {
             Key::Part { part, name, .. } => match self.part_target(db) {
                 Some(target) => {
                     let file = db.lookup_file(target.file)?;
-                    vlie_service::symbol_at(db, file, target.focus_range.start())
+                    vlie_ide_symbol_queries::symbol_at(db, file, target.focus_range.start())
                 }
                 // A class file's annotation has its type's full name alone.
                 None if part.0 == PartKind::Annotation => {
-                    vlie_service::target::resolve_target(db, name).ok()
+                    vlie_ide_navigation_targets::target::resolve_target(db, name).ok()
                 }
                 None => None,
             },
             Key::Site { file, start, .. } => {
-                vlie_service::symbol_at(db, db.lookup_file(*file)?, TextSize::from(*start))
+                vlie_ide_symbol_queries::symbol_at(db, db.lookup_file(*file)?, TextSize::from(*start))
             }
         }
     }
@@ -429,20 +432,20 @@ fn symbol_starting_at(
 ) -> Option<DefKind<'_>> {
     // `new Base() {}` names its base type at the start, so an anonymous
     // class there is told by its own expression.
-    if let Some(tid) = vlie_service::anonymous_at(db, file, start)
+    if let Some(tid) = vlie_ide_symbol_queries::anonymous_at(db, file, start)
         && let Some(Destination::Workspace(found)) =
-            vlie_service::destination(db, None, &DefKind::Type(tid))
+            vlie_ide_declaration_rendering::library::destination(db, None, &DefKind::Type(tid))
         && found.focus_range.start() == start
     {
         return Some(DefKind::Type(tid));
     }
-    vlie_service::symbol_at(db, file, start)
+    vlie_ide_symbol_queries::symbol_at(db, file, start)
 }
 
 /// The declarations `target` selects, or why it selects none: a name, a
 /// position with a workspace path, or the target a declaration has.
 pub(crate) fn find(run: &Run, db: &VlieDatabase, target: &str) -> Result<Vec<Key>, &'static str> {
-    use vlie_service::target::resolve_target_in_root;
+    use vlie_ide_navigation_targets::target::resolve_target_in_root;
     let target = target.trim();
     match resolve_target_in_root(db, run.root(), target) {
         Ok(symbol) => Ok(Key::of(db, &symbol).into_iter().collect()),
@@ -475,7 +478,7 @@ fn part_at_position(run: &Run, db: &VlieDatabase, target: &str) -> Option<Key> {
         .filter_map(|id| db.lookup_file(id))
         .find(|file| run.shown_path(file.path(db)) == path)?;
     let offset = position.offset(run, db, file)?;
-    let (owner, part) = vlie_service::part_at(db, file, offset)?;
-    let marked = vlie_service::declaration_part(db, &owner, &[part])?;
+    let (owner, part) = vlie_ide_symbol_queries::part_at(db, file, offset)?;
+    let marked = vlie_ide_symbol_queries::declaration_part(db, &owner, &[part])?;
     Key::part_at(db, &marked)
 }

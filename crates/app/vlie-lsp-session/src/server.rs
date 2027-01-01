@@ -93,7 +93,7 @@ pub struct WorkspaceData {
     /// Retained per-file diagnostic reports shared across workspace pulls
     /// and connections, invalidated on database writes without holding the
     /// lock across Salsa queries.
-    pub diagnostics: Arc<parking_lot::Mutex<vlie_service::diagnostics::DiagnosticCache>>,
+    pub diagnostics: Arc<parking_lot::Mutex<vlie_ide_diagnostic_reports::DiagnosticCache>>,
     /// How many internal changes, such as a project reload, a file changed
     /// on disk or new usage counts, the database has taken. A request an
     /// edit cancelled reruns, and one an internal change cancelled answers
@@ -170,7 +170,7 @@ impl Default for WorkspaceData {
             membership: crate::disk_sync::Membership::default(),
             usages: crate::usages::Collector::default(),
             diagnostics: Arc::new(parking_lot::Mutex::new(
-                vlie_service::diagnostics::DiagnosticCache::new(),
+                vlie_ide_diagnostic_reports::DiagnosticCache::new(),
             )),
             internal_changes: 0,
             db_mutations: 0,
@@ -256,7 +256,7 @@ pub struct ServerState {
     /// The workspace folders, in the order the client gave them.
     pub roots: Vec<PathBuf>,
     /// The providers code actions come from.
-    pub fixes: vlie_service::fixes::FixRegistry,
+    pub fixes: vlie_ide_quick_fixes::fixes::FixRegistry,
     /// Daemon endpoint publishing workspace folder attachments.
     pub session_endpoint: Option<Arc<crate::session::SessionEndpoint>>,
     /// The editor settings in force (ADR-0445).
@@ -405,7 +405,7 @@ impl ServerState {
 
     /// Offer and compute code actions with `fixes` instead of the built-in
     /// providers.
-    pub fn set_fix_registry(&mut self, fixes: vlie_service::fixes::FixRegistry) {
+    pub fn set_fix_registry(&mut self, fixes: vlie_ide_quick_fixes::fixes::FixRegistry) {
         self.fixes = fixes;
     }
 

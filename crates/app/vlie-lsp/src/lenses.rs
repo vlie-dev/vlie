@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Code lenses, adapted from `vlie_service::lenses` (SPC-0268, ADR-0447).
+//! Code lenses, adapted from `vlie_ide_decorations::lenses` (SPC-0268, ADR-0447).
 //!
 //! `textDocument/codeLens` lists one lens per counted declaration with its
 //! range and a [`ResolveData`] naming the declaration, and
@@ -14,8 +14,8 @@ use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Command, Location, Uri};
 use serde_json::json;
 use vlie_salsa::VlieDatabase;
-use vlie_service::lenses::{LensKind, code_lenses, lens_targets_shared, library_code_lenses};
-use vlie_service::symbol::SymbolId;
+use vlie_ide_decorations::lenses::{LensKind, code_lenses, lens_targets_shared, library_code_lenses};
+use vlie_ide_symbol_queries::symbol::SymbolId;
 
 use crate::convert::Converter;
 use crate::document::Document;

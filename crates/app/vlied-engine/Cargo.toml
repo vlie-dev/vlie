@@ -15,6 +15,16 @@ test-tools = ["jdk"]
 workspace = true
 
 [dependencies]
+vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-ide-quick-fixes = { path = "../../ide/vlie-ide-quick-fixes" }
+vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 globset = "0.4"
@@ -46,7 +56,6 @@ vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-script = { path = "../../ext/vlie-script" }
-vlie-service = { path = "../../ide/vlie-service" }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

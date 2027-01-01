@@ -4,7 +4,7 @@
 use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use vlie_core::FileId;
-use vlie_ide_core::scope::SearchScope;
+use vlie_ide_symbol_queries::scope::SearchScope;
 use vlie_ide_text_search::text_search::{LibraryTextMatch, TextMatch, TextSearch, TextSearchError, text_search};
 use vlie_salsa::TestDb;
 use vlie_test_support as _;
@@ -194,7 +194,7 @@ fn the_dependency_scope_searches_attached_sources() {
         }]
     );
     let hit = &found.library_matches[0];
-    let doc = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
+    let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
     assert_eq!(&doc.text[hit.range], "Clock");
     let workspace = text_search(db.db(), "Clock", 10, &SearchScope::Workspace).unwrap();
     assert!(workspace.library_matches.is_empty());
@@ -260,7 +260,7 @@ fn release_scoped_library_source_match_keeps_release_in_document_path() {
         "expected release suffix in document path: {}",
         hit.document
     );
-    let doc = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
+    let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
     assert_eq!(&doc.text[hit.range], "Clock");
 }
 
@@ -296,7 +296,7 @@ fn a_library_source_in_another_encoding_is_searched() {
     assert_eq!(found.library_matches.len(), 1);
     // The match lies in the document the library serves.
     let hit = &found.library_matches[0];
-    let document = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
+    let document = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
     assert_eq!(&document.text[hit.range], "Clock");
 }
 
@@ -324,7 +324,7 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     let mut zip11 = zip::ZipWriter::new(std::fs::File::create(&jar11).unwrap());
     zip11.start_file("p/Early.class", options).unwrap();
     zip11
-        .write_all(&vlie_service_tests::library_jar::abstract_class(
+        .write_all(&vlie_ide_tests::library_jar::abstract_class(
             "p/Early",
             "Early.java",
             &[],
@@ -335,7 +335,7 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     let mut zip17 = zip::ZipWriter::new(std::fs::File::create(&jar17).unwrap());
     zip17.start_file("p/Late.class", options).unwrap();
     zip17
-        .write_all(&vlie_service_tests::library_jar::abstract_class(
+        .write_all(&vlie_ide_tests::library_jar::abstract_class(
             "p/Late",
             "Late.java",
             &[],
@@ -365,7 +365,7 @@ fn shared_source_zip_with_disjoint_classpath_views_preserves_both_prefixes() {
     assert!(docs.contains(&early.as_str()), "{docs:?}");
     assert!(docs.contains(&late.as_str()), "{docs:?}");
     for hit in &found.library_matches {
-        let doc = vlie_ide_view::library::library_document_at(db.db(), &hit.document).unwrap();
+        let doc = vlie_ide_declaration_rendering::library::library_document_at(db.db(), &hit.document).unwrap();
         assert_eq!(&doc.text[hit.range], "Needle");
     }
 }

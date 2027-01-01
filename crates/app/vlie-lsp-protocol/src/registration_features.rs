@@ -5,7 +5,10 @@
 
 use serde_json::{Value, json};
 use vlie_salsa::AvailabilityLevel;
-use vlie_service::fixes::{ActionKind, FixRegistry};
+use {
+    vlie_ide_edit::fix_api::ActionKind,
+    vlie_ide_quick_fixes::fixes::FixRegistry,
+};
 
 use crate::capabilities::Negotiated;
 

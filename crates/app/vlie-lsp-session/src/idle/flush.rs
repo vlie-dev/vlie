@@ -47,7 +47,7 @@ pub fn size_memos(state: &mut ServerState) {
 /// trees with everything else, so it passes no cap.
 pub(super) fn set_capacities(db: &mut VlieDatabase, budget: MemoBudget, diet_trees: Option<usize>) {
     vlie_analysis::set_memo_capacity(db, budget);
-    vlie_service::set_memo_capacity(db, budget);
+    vlie_ide_workspace_indexes::set_memo_capacity(db, budget);
     if let Some(trees) = diet_trees.filter(|_| budget != MemoBudget::Flush) {
         vlie_parse_queries::queries::set_diet_capacity(db, trees);
     }

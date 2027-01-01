@@ -54,7 +54,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                             .view(db)
                             .zip(symbol.resolve(db))
                             .and_then(|(view, symbol)| {
-                                vlie_service::hover::symbol_documentation(
+                                vlie_ide_declaration_rendering::hover::symbol_documentation(
                                     db,
                                     view,
                                     &symbol,
@@ -65,7 +65,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                         // A local's offset means nothing on a changed text.
                         local
                             .filter(|_| data.is_current(file.content(db)))
-                            .and_then(|offset| vlie_service::hover(db, file, offset.into()))
+                            .and_then(|offset| vlie_ide_declaration_rendering::hover(db, file, offset.into()))
                             .map(|found| found.markdown)
                     };
                     // The import is made on the text as it is now, which the
@@ -75,7 +75,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                         .filter(|_| lazy_imports)
                         .map(|fqn| {
                             let transaction =
-                                vlie_service::import_transaction(db, file, fqn, &format.options())
+                                vlie_ide_edit::import_transaction(db, file, fqn, &format.options())
                                     .map_err(crate::edits::transaction_error)?;
                             let mut convert = Converter::new(db, &uris, text.encoding);
                             transaction

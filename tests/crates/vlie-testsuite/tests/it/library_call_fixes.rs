@@ -14,9 +14,12 @@ use rowan::{TextRange, TextSize};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind, Severity};
 use vlie_salsa::{DiagnosticsConfig, SourceFile, TestDb};
-use vlie_service::fixes::{ActionKind, code_actions, compute_fix};
-use vlie_service::formatting::{FormatOptions, ImportLayout};
-use vlie_service::transaction::apply;
+use {
+    vlie_ide_edit::fix_api::ActionKind,
+    vlie_ide_quick_fixes::fixes::{code_actions, compute_fix},
+};
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_edit::transaction::apply;
 
 const STUBS: &[(&str, &str)] = &[
     (

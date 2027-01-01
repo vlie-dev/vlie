@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Document colors, adapted from `vlie_service::colors` (SPC-0286).
+//! Document colors, adapted from `vlie_ide_decorations::colors` (SPC-0286).
 //!
 //! `textDocument/documentColor` answers with the color of each Compose or
 //! Android color call with constant arguments (REQ-9844), and
@@ -27,7 +27,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let Some(file) = document.workspace() else {
                     return Vec::new();
                 };
-                vlie_service::colors::document_colors(db, file)
+                vlie_ide_decorations::colors::document_colors(db, file)
                     .into_iter()
                     .map(|color| {
                         let [red, green, blue, alpha] = color.rgba.map(|v| v as f32);
@@ -62,7 +62,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     f64::from(picked.blue),
                     f64::from(picked.alpha),
                 ];
-                vlie_service::colors::color_presentation(db, file, call, rgba)
+                vlie_ide_decorations::colors::color_presentation(db, file, call, rgba)
                     .map(|(arguments, new_text, label)| ColorPresentation {
                         label,
                         text_edit: Some(gen_lsp_types::TextEdit::new(

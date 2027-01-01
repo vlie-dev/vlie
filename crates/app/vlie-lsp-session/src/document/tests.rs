@@ -53,7 +53,7 @@ async fn empty_cache_edit_clears_report_raced_before_generation_bump() {
         partial: false,
         capped: false,
     };
-    let (prepared_id, prepared) = vlie_service::diagnostics::DiagnosticCache::prepare_report(
+    let (prepared_id, prepared) = vlie_ide_diagnostic_reports::DiagnosticCache::prepare_report(
         &state.workspace.db,
         &old_report,
     );

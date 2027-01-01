@@ -16,10 +16,8 @@ use vlie::cli::OutputFormat;
 use vlie_core::FileId;
 use vlie_diagnostics::Severity;
 use vlie_sync_dispatch::FormatConfigs;
-use vlie_service::diagnostics::reported_severity;
-use vlie_service::fixes::{
-    AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay,
-};
+use vlie_ide_diagnostic_reports::reported_severity;
+use vlie_ide_quick_fixes::fixes::{AnalyzedDiagnostics, FixpointOptions, FixpointTarget, run_fixpoint, set_overlay};
 use vlie_vfs::Vfs;
 use vlie_workspace_writes::write::{FileReplacement, WriteBatch, WriteError, WriteOptions};
 

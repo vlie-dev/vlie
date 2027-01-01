@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Code actions, adapted from `vlie_service::fixes` (SPC-0370).
+//! Code actions, adapted from `vlie_ide_quick_fixes::fixes` (SPC-0370).
 //!
 //! `textDocument/codeAction` lists the fixes the diagnostics the client was
-//! sent in the range offer, through the `vlie_service::fixes` registry and
+//! sent in the range offer, through the `vlie_ide_quick_fixes::fixes` registry and
 //! with each diagnostic as it was sent, then source actions and range
 //! refactorings. On a changed document, quick fixes follow the matching
 //! diagnostic and refactorings follow the declaration. If the target
@@ -29,10 +29,12 @@ use serde_json::{Value, json};
 use smol_str::SmolStr;
 use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::fixes::{
-    ActionAnchor, ActionKind, CodeAction as OfferedAction, FixData, FixRegistry, Listing,
+use {
+    vlie_ide_edit::fix_api::{ActionAnchor, ActionKind, FixData},
+    vlie_ide_quick_fixes::fixes::{FixRegistry, Listing},
+    vlie_ide_edit::fix_api::CodeAction as OfferedAction,
 };
-use vlie_service::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 
 use crate::bridge::Client;
 use crate::diagnostics::FileReport;
@@ -614,7 +616,7 @@ mod tests {
         };
         let layout = || FormatOptions::default().imports;
         let offer = |report: &FileReport| {
-            let actions = vlie_service::fixes::code_actions(
+            let actions = vlie_ide_quick_fixes::fixes::code_actions(
                 db.db(),
                 file,
                 None,

@@ -1037,7 +1037,7 @@ fn uri_mapper_maps_database_logical_paths_under_client_roots() {
     // both map through `UriMapper::path_uri` under the deepest client root.
     let absent_canonical = Vfs::canonical_path(&inner).join("src").join("Created.java");
     let absent_logical = vlie_core::logical_path(&absent_canonical);
-    let mut tx = vlie_service::transaction::RefactoringTransaction::new("create");
+    let mut tx = vlie_ide_edit::transaction::RefactoringTransaction::new("create");
     tx.creates
         .push((absent_logical.to_string(), "class Created {}\n".to_owned()));
     let cx = edit_context(&state);
@@ -1110,7 +1110,7 @@ async fn reload_and_teardown_retire_workspace_persisted_reader_and_library_lease
     open(&mut state, &source_path, "class A {}\n");
     let file_id = state.workspace.vfs.lookup(&source_path).unwrap();
     let source = state.workspace.db.lookup_file(file_id).unwrap();
-    let indexes = vlie_service::workspace_indexes();
+    let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let _ = vlie_item_tree::persist::persist(&state.workspace.db, &ws_store, &[source], &indexes);
     let presence = vlie_item_tree::persist::probe(&state.workspace.db, &ws_store, &[source], &indexes);
     vlie_item_tree::persist::attach(&mut state.workspace.db, &ws_store, &[source], &presence);

@@ -126,7 +126,7 @@ impl Analysis for Full {
         &self,
         db: &VlieDatabase,
         id: &str,
-    ) -> Result<vlie_service::transaction::RefactoringTransaction, TransactionHostError> {
+    ) -> Result<vlie_ide_edit::transaction::RefactoringTransaction, TransactionHostError> {
         if id != "fix-it" {
             return Err(TransactionHostError::FixNotFound(id.to_owned()));
         }
@@ -135,7 +135,7 @@ impl Analysis for Full {
             .and_then(|workspace| workspace.files(db).first())
             .copied()
             .expect("test workspace has a source file");
-        let mut tx = vlie_service::transaction::RefactoringTransaction::new("Fix it");
+        let mut tx = vlie_ide_edit::transaction::RefactoringTransaction::new("Fix it");
         tx.insert(db, file, 0.into(), "// fix\n")
             .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
         Ok(tx)

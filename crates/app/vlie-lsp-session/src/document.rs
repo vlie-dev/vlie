@@ -21,8 +21,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Durability;
 use vlie_core::{FileId, Language};
 use vlie_salsa::{Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
-use vlie_service::document::SyntaxDocument;
-use vlie_service::library::LibraryDocument;
+use vlie_ide_symbol_queries::document::SyntaxDocument;
+use vlie_ide_declaration_rendering::library::LibraryDocument;
 use vlie_vfs::{FileLanguage, Vfs};
 
 use crate::delivery;
@@ -64,7 +64,7 @@ pub fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
         .map_or(Located::Nothing, Located::File)
 }
 
-pub use vlie_service::library::extracted_document_path;
+pub use vlie_ide_declaration_rendering::library::extracted_document_path;
 
 /// The document a request answers on.
 #[derive(Clone)]
@@ -81,7 +81,7 @@ impl Document {
         match located {
             Located::File(file) => db.lookup_file(*file).map(Document::Workspace),
             Located::Library(path) => {
-                vlie_service::library::library_document_at(db, path).map(Document::Library)
+                vlie_ide_declaration_rendering::library::library_document_at(db, path).map(Document::Library)
             }
             Located::Nothing => None,
         }
@@ -226,13 +226,13 @@ impl ServerState {
         true
     }
 
-    /// Capture the pre-edit [`vlie_service::diagnostics::CrossFileSurface`] of
+    /// Capture the pre-edit [`vlie_ide_diagnostic_reports::CrossFileSurface`] of
     /// each view in `views` when the diagnostic cache holds entries, without
     /// ever holding the cache mutex across a Salsa query.
     fn capture_surfaces_for_edit(
         &self,
         views: &[FileId],
-    ) -> Option<Vec<(FileId, vlie_service::diagnostics::CrossFileSurface)>> {
+    ) -> Option<Vec<(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)>> {
         let (cached, missing): (Vec<_>, Vec<_>) = {
             let cache = self.workspace.diagnostics.lock();
             if cache.is_empty() {
@@ -254,7 +254,7 @@ impl ServerState {
             if let Some(sf) = self.workspace.db.lookup_file(id) {
                 surfaces.push((
                     id,
-                    vlie_service::diagnostics::file_cross_file_surface(&self.workspace.db, sf),
+                    vlie_ide_diagnostic_reports::file_cross_file_surface(&self.workspace.db, sf),
                 ));
             }
         }
@@ -267,7 +267,7 @@ impl ServerState {
     fn finish_diagnostic_cache_edit(
         &self,
         views: &[FileId],
-        before: Option<&[(FileId, vlie_service::diagnostics::CrossFileSurface)]>,
+        before: Option<&[(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)]>,
     ) {
         let Some(before) = before else {
             // The cache was empty when the edit began; clear any report a
@@ -282,7 +282,7 @@ impl ServerState {
                     .db
                     .lookup_file(*id)
                     .map(|sf| {
-                        vlie_service::diagnostics::file_cross_file_surface(&self.workspace.db, sf)
+                        vlie_ide_diagnostic_reports::file_cross_file_surface(&self.workspace.db, sf)
                     })
                     .as_ref()
                     != Some(prior)
@@ -527,7 +527,7 @@ impl ServerState {
         range: std::ops::Range<u32>,
         inserted: &str,
         views: &[FileId],
-        before: Option<&[(FileId, vlie_service::diagnostics::CrossFileSurface)]>,
+        before: Option<&[(FileId, vlie_ide_diagnostic_reports::CrossFileSurface)]>,
     ) {
         let edit = vlie_parse_queries::TextEdit::new(
             rowan::TextRange::new(range.start.into(), range.end.into()),

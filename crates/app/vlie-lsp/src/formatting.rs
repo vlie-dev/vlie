@@ -19,7 +19,7 @@ use gen_lsp_types::{
 use rowan::TextRange;
 use vlie_core::{IndentStyle, Language};
 use vlie_sync_dispatch::FormatOverrides;
-use vlie_service::formatting::{FormatOptions, ImportLayout};
+use vlie_ide_edit::formatting::{FormatOptions, ImportLayout};
 
 use crate::executor::on_document;
 use crate::router::Router;
@@ -124,7 +124,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 // Library documents are read-only.
                 document.workspace()?;
                 let options = request.options();
-                let edit = vlie_service::format(db, &document.syntax(), &options);
+                let edit = vlie_ide_edit::format(db, &document.syntax(), &options);
                 Some(
                     edit.map(|edit| TextEdit {
                         range: text.range(edit.range),
@@ -149,7 +149,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 document.workspace()?;
                 let options = request.options();
                 let target = byte_range(text, range);
-                let edit = vlie_service::format_range(db, &document.syntax(), target, &options);
+                let edit = vlie_ide_edit::format_range(db, &document.syntax(), target, &options);
                 Some(
                     edit.map(|edit| TextEdit {
                         range: text.range(edit.range),
@@ -177,7 +177,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     .iter()
                     .map(|&range| byte_range(text, range))
                     .collect();
-                let edits = vlie_service::formatting::format_ranges(
+                let edits = vlie_ide_edit::formatting::format_ranges(
                     db,
                     &document.syntax(),
                     &targets,
@@ -208,7 +208,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 // nothing.
                 document.workspace()?;
                 let options = request.options();
-                let edit = vlie_service::on_type::indent_edit(
+                let edit = vlie_ide_edit::on_type::indent_edit(
                     db,
                     &document.syntax(),
                     text.offset(position),
@@ -239,7 +239,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 move |db, document, text| {
                     document.workspace()?;
                     let options = request.options();
-                    let edit = vlie_service::format(db, &document.syntax(), &options)?;
+                    let edit = vlie_ide_edit::format(db, &document.syntax(), &options)?;
                     Some(vec![TextEdit {
                         range: text.range(edit.range),
                         new_text: edit.new_text,

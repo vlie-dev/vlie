@@ -15,15 +15,15 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-tests = { path = "../vlie-ide-tests" }
 regex = "1.13"
 rowan = "0.17"
 rustc-hash = { workspace = true }
 tempfile = "3"
 vlie-core = { path = "../../../crates/base/vlie-core" }
-vlie-ide-core = { path = "../../../crates/ide/vlie-ide-core" }
 vlie-ide-text-search = { path = "../../../crates/ide/vlie-ide-text-search" }
-vlie-ide-view = { path = "../../../crates/ide/vlie-ide-view" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
-vlie-service-tests = { path = "../vlie-service-tests" }
 vlie-test-support = { path = "../vlie-test-support" }
 zip = { workspace = true }

@@ -16,6 +16,12 @@ workspace = true
 test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils"]
 
 [dependencies]
+vlie-ide-declaration-rendering = { path = "../../ide/vlie-ide-declaration-rendering" }
+vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
+vlie-ide-invalidation = { path = "../../ide/vlie-ide-invalidation" }
+vlie-ide-quick-fixes = { path = "../../ide/vlie-ide-quick-fixes" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
@@ -50,7 +56,6 @@ vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../base/vlie-release-check" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-service = { path = "../../ide/vlie-service" }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
@@ -59,6 +64,9 @@ vlie-workspace-writes = { path = "../../workspace/vlie-workspace-writes" }
 xxhash-rust = { workspace = true }
 
 [dev-dependencies]
+vlie-ide-decorations = { path = "../../ide/vlie-ide-decorations" }
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-source-index = { path = "../../frontend/vlie-source-index" }
 vlie-lsp-tests = { path = "../../../tests/crates/vlie-lsp-tests" }
 vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling", features = ["test-utils"] }
 vlie-fixtures = { path = "../../tools/vlie-fixtures" }

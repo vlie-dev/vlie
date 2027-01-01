@@ -25,7 +25,7 @@ use vlie_script::{
     Arguments, Attached, Invocation, Limits, PackagedScriptInfo, PackagedScripts, RunOutput,
     Script, ScriptError, Snapshot,
 };
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace_extensions::PackagedScript;
 

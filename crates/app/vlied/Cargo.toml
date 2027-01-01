@@ -19,6 +19,12 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
+vlie-ide-navigation-targets = { path = "../../ide/vlie-ide-navigation-targets" }
+vlie-ide-rename = { path = "../../ide/vlie-ide-rename" }
+vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
+vlie-ide-symbol-search = { path = "../../ide/vlie-ide-symbol-search" }
+vlie-ide-workspace-indexes = { path = "../../ide/vlie-ide-workspace-indexes" }
 vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 anstream = "1"
 clap = { version = "4", features = ["derive"] }
@@ -59,7 +65,6 @@ vlie-release-check = { path = "../../base/vlie-release-check" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
 vlie-script = { path = "../../ext/vlie-script" }
-vlie-service = { path = "../../ide/vlie-service" }
 vlie-store = { path = "../../base/vlie-store" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

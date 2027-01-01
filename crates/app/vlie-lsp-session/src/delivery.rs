@@ -89,7 +89,7 @@ pub struct Delivery {
     /// The declaration hash of each open document the other open
     /// documents were last published against, in push mode: its hash when
     /// it opened, then at each full publication or save.
-    saved_declarations: FxHashMap<FileId, vlie_service::DeclarationHash>,
+    saved_declarations: FxHashMap<FileId, vlie_ide_invalidation::DeclarationHash>,
 }
 
 #[cfg(test)]

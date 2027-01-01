@@ -115,7 +115,7 @@ fn tag_names(tag: Option<DiagnosticTag>) -> &'static [&'static str] {
 /// The diagnostic's message, followed by ` [only in a, b]` when only some
 /// compilations of its file report it.
 pub fn labelled_message(d: &FileDiagnostic) -> String {
-    vlie_service::diagnostics::labelled_message(&d.diagnostic, &d.compilations, d.partial)
+    vlie_ide_diagnostic_reports::labelled_message(&d.diagnostic, &d.compilations, d.partial)
 }
 
 /// Resolves every diagnostic's byte range to line/character positions and
@@ -522,7 +522,7 @@ pub fn quick_fixes<'a>(
 ) -> Vec<Vec<serde_json::Value>> {
     let context = vlie_lsp_protocol::edits::EditContext::default();
     let mut converter = vlie_lsp_protocol::edits::WorkspaceEditConverter::new(db, &context);
-    vlie_service::fixes::resolve_quick_fixes(db, file, diagnostics, options, |tx| {
+    vlie_ide_quick_fixes::fixes::resolve_quick_fixes(db, file, diagnostics, options, |tx| {
         serde_json::to_value(converter.convert(tx).ok()?).ok()
     })
     .into_iter()

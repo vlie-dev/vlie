@@ -104,8 +104,8 @@ impl SemanticCache {
 pub fn options() -> Value {
     json!({
         "legend": {
-            "tokenTypes": vlie_service::TOKEN_TYPES,
-            "tokenModifiers": vlie_service::TOKEN_MODIFIERS,
+            "tokenTypes": vlie_ide_semantic_tokens::TOKEN_TYPES,
+            "tokenModifiers": vlie_ide_semantic_tokens::TOKEN_MODIFIERS,
         },
         "full": {"delta": true},
         "range": true,

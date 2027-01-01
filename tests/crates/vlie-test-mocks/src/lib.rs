@@ -391,7 +391,7 @@ impl vlie_analysis::CostLedger for MemoryCostLedger {
     }
 }
 
-/// In-memory [`vlie_ide_view::library::LibrarySourceReader`] substitute for
+/// In-memory [`vlie_ide_declaration_rendering::library::LibrarySourceReader`] substitute for
 /// deterministic library-source tests without ZIP archives on disk.
 #[cfg(feature = "ide")]
 #[derive(Default)]
@@ -428,7 +428,7 @@ struct MemorySourceArchive {
 }
 
 #[cfg(feature = "ide")]
-impl vlie_ide_view::library::SourceArchive for MemorySourceArchive {
+impl vlie_ide_declaration_rendering::library::SourceArchive for MemorySourceArchive {
     fn len(&self) -> usize {
         self.entries.len()
     }
@@ -447,11 +447,11 @@ impl vlie_ide_view::library::SourceArchive for MemorySourceArchive {
 }
 
 #[cfg(feature = "ide")]
-impl vlie_ide_view::library::LibrarySourceReader for MemoryLibrarySourceReader {
+impl vlie_ide_declaration_rendering::library::LibrarySourceReader for MemoryLibrarySourceReader {
     fn open_archive(
         &self,
         archive: &Path,
-    ) -> Option<Box<dyn vlie_ide_view::library::SourceArchive>> {
+    ) -> Option<Box<dyn vlie_ide_declaration_rendering::library::SourceArchive>> {
         if !self.archives.lock().contains(archive) {
             return None;
         }

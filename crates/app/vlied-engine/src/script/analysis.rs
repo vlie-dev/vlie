@@ -15,7 +15,7 @@ use vlie_script::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_ide_edit::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
 
@@ -187,11 +187,11 @@ impl Analysis for CheckAnalysis {
             if incomplete.contains(&self.vfs.file_of(report.unit.file_id(db))) {
                 continue;
             }
-            let diagnostics = vlie_service::diagnostics::report_view(db, report, Some(self.config))
+            let diagnostics = vlie_ide_diagnostic_reports::report_view(db, report, Some(self.config))
                 .map(|(diagnostic, _)| diagnostic)
                 .collect::<Vec<_>>();
             let options = self.format_options(db, report.unit.file_id(db));
-            let fixes = vlie_service::fixes::resolve_quick_fixes(
+            let fixes = vlie_ide_quick_fixes::fixes::resolve_quick_fixes(
                 db,
                 report.unit,
                 diagnostics.iter(),
@@ -218,9 +218,9 @@ impl Analysis for CheckAnalysis {
         &self,
         db: &VlieDatabase,
         file: FileId,
-    ) -> vlie_service::formatting::FormatOptions {
+    ) -> vlie_ide_edit::formatting::FormatOptions {
         db.lookup_file(file)
-            .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
+            .map_or_else(vlie_ide_edit::formatting::FormatOptions::default, |file| {
                 vlied_format::options_or_default(
                     &self.settings.formats,
                     &vlie_core::path_from_logical(file.path(db).as_str()),
@@ -531,7 +531,7 @@ mod tests {
         );
         let sf = revision.db.lookup_file(file).unwrap();
         assert!(
-            vlie_service::transaction::apply(sf.content(&revision.db), &tx.file_edits[0].edits)
+            vlie_ide_edit::transaction::apply(sf.content(&revision.db), &tx.file_edits[0].edits)
                 .contains("import p.Single;")
         );
     }

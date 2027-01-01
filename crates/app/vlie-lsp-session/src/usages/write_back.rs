@@ -12,7 +12,7 @@ use salsa::Database as _;
 use vlie_core::{ContentHash, FileId, Language};
 use vlie_item_tree::persist::{BATCH_FILES, Batch, CheckoutStore, StoreEntry, StoredIndex};
 use vlie_salsa::{SourceFile, UsageCounts, VlieDatabase};
-use vlie_service::DeclarationHash;
+use vlie_ide_invalidation::DeclarationHash;
 use vlie_store::StoreError;
 use vlie_vfs::{DiskRead, DiskReader};
 
@@ -77,7 +77,7 @@ impl Unsaved {
     fn declares_as_saved(&self, db: &VlieDatabase) -> bool {
         self.declarations.iter().all(|&(id, saved)| {
             db.lookup_file(id).is_some_and(|file| {
-                saved == Some(vlie_service::declarations::file_declaration_hash(db, file))
+                saved == Some(vlie_ide_invalidation::declarations::file_declaration_hash(db, file))
             })
         })
     }
@@ -181,10 +181,10 @@ impl IndexWrite {
                 })
             })
         {
-            vlie_service::hierarchy::warm_subtypes(db);
+            vlie_ide_symbol_queries::hierarchy::warm_subtypes(db);
         }
         let open = self.open_views();
-        vlie_service::usages::usage_counts_for(db, |file| open.contains(&file.file_id(db)))
+        vlie_ide_symbol_queries::usages::usage_counts_for(db, |file| open.contains(&file.file_id(db)))
     }
 
     fn open_views(&self) -> FxHashSet<FileId> {
@@ -197,7 +197,7 @@ impl IndexWrite {
     /// What `db` tells the write: the open documents' views and the folders'
     /// files.
     fn prepare(&self, db: &VlieDatabase) -> Prepared {
-        let content = vlie_service::content_indexes();
+        let content = vlie_ide_workspace_indexes::content_indexes();
         let open = self.open_views();
         let attached = |id: FileId, file: SourceFile, entry: &StoreEntry| {
             file.persisted(db).is_some_and(|handle| {
@@ -260,7 +260,7 @@ impl IndexWrite {
                     .ids
                     .insert(view.id, saved.as_ref().map(|(hash, _)| *hash));
                 let declarations = saved.as_ref().map(|(_, text)| {
-                    vlie_service::declarations::declaration_hash_of_text(
+                    vlie_ide_invalidation::declarations::declaration_hash_of_text(
                         &view.entry.path,
                         text,
                         view.language,
@@ -306,7 +306,7 @@ impl IndexWrite {
     /// or whose values the run wrote, on the job's thread, so the main loop
     /// only attaches the result (REQ-6049).
     fn refreshed(&self, prepared: Prepared, rewritten: &FxHashSet<FileId>) -> Vec<Refreshed> {
-        let indexes = vlie_service::workspace_indexes();
+        let indexes = vlie_ide_workspace_indexes::workspace_indexes();
         self.stores
             .iter()
             .zip(prepared.folders)
@@ -356,7 +356,7 @@ impl FolderWrite<'_, '_> {
             .filter(|member| !unsaved.ids.contains_key(&member.id))
             .map(|member| (member.id, member.entry.clone()))
             .collect();
-        let content = vlie_service::content_indexes();
+        let content = vlie_ide_workspace_indexes::content_indexes();
         let mut written = 0;
         for chunk in saved.chunks(BATCH_FILES) {
             match self.batch(chunk, &content, |_| true)? {
@@ -372,7 +372,7 @@ impl FolderWrite<'_, '_> {
             .filter(|view| ids.contains(&view.id))
             .map(|view| (view.id, view.entry.clone()))
             .collect();
-        let usage = [vlie_item_tree::persist::erased::<vlie_service::usages::UsageIndex>()];
+        let usage = [vlie_item_tree::persist::erased::<vlie_ide_symbol_queries::usages::UsageIndex>()];
         for chunk in listed.chunks(BATCH_FILES) {
             match self.batch(chunk, &usage, |db| unsaved.declares_as_saved(db))? {
                 Ok(values) => written += values,

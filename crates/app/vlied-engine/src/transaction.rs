@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Host-layer bridge between [`vlie_service::transaction::RefactoringTransaction`]
+//! Host-layer bridge between [`vlie_ide_edit::transaction::RefactoringTransaction`]
 //! and [`vlie_workspace_writes::write::WriteBatch`], plus the shared unified-diff
 //! preview (`REQ-8755`, `SPC-0350`).
 
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{ContentHash, FileId, path_from_logical};
 use vlie_salsa::Db;
-use vlie_service::transaction::{RefactoringTransaction, apply};
+use vlie_ide_edit::transaction::{RefactoringTransaction, apply};
 use vlie_vfs::DiskReader;
 use vlie_workspace_writes::write::{
     self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteError, WriteOptions,

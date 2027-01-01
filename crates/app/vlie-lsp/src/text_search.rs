@@ -67,14 +67,14 @@ pub enum ScopeParam {
 impl ScopeParam {
     /// The service's scope, or `None` for a source root URI that names no
     /// directory.
-    fn to_scope(&self) -> Option<vlie_service::SearchScope> {
+    fn to_scope(&self) -> Option<vlie_ide_symbol_queries::SearchScope> {
         Some(match self {
-            ScopeParam::Workspace => vlie_service::SearchScope::Workspace,
-            ScopeParam::WorkspaceAndDeps => vlie_service::SearchScope::WorkspaceAndDeps,
+            ScopeParam::Workspace => vlie_ide_symbol_queries::SearchScope::Workspace,
+            ScopeParam::WorkspaceAndDeps => vlie_ide_symbol_queries::SearchScope::WorkspaceAndDeps,
             ScopeParam::SourceRoot(uri) => {
                 let path = crate::uri::to_path(uri)?;
                 // The workspace records files by canonical path.
-                vlie_service::SearchScope::SourceRoot(path.canonicalize().unwrap_or(path))
+                vlie_ide_symbol_queries::SearchScope::SourceRoot(path.canonicalize().unwrap_or(path))
             }
         })
     }
@@ -94,7 +94,7 @@ fn search(
         )
     })?;
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT);
-    let found = vlie_service::text_search(db, &params.pattern, limit, &scope)
+    let found = vlie_ide_text_search::text_search::text_search(db, &params.pattern, limit, &scope)
         .map_err(|e| ResponseError::new(ErrorCode::INVALID_PARAMS, e.to_string()))?;
     let mut cx = Converter::new(db, uris, encoding);
     let mut locations = Vec::with_capacity(found.len());
@@ -107,7 +107,7 @@ fn search(
         // A document the classpath no longer holds is left out.
         let document = documents
             .entry(found.document.as_str())
-            .or_insert_with(|| vlie_service::library::library_document_at(db, &found.document));
+            .or_insert_with(|| vlie_ide_declaration_rendering::library::library_document_at(db, &found.document));
         if let Some(document) = document.as_ref()
             && let Some(location) = cx.library_range(document, found.range)?
         {
@@ -148,7 +148,7 @@ mod tests {
         }));
         assert_eq!(
             root.scope.to_scope(),
-            Some(vlie_service::SearchScope::SourceRoot("/w/src".into()))
+            Some(vlie_ide_symbol_queries::SearchScope::SourceRoot("/w/src".into()))
         );
         assert_eq!(root.limit, Some(3));
     }

@@ -31,6 +31,17 @@ vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils
 vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling", features = ["test-utils"] }
 
 [dev-dependencies]
+vlie-ide-completion = { path = "../../../crates/ide/vlie-ide-completion" }
+vlie-ide-declaration-rendering = { path = "../../../crates/ide/vlie-ide-declaration-rendering" }
+vlie-ide-decorations = { path = "../../../crates/ide/vlie-ide-decorations" }
+vlie-ide-diagnostic-reports = { path = "../../../crates/ide/vlie-ide-diagnostic-reports" }
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
+vlie-ide-navigation-targets = { path = "../../../crates/ide/vlie-ide-navigation-targets" }
+vlie-ide-quick-fixes = { path = "../../../crates/ide/vlie-ide-quick-fixes" }
+vlie-ide-semantic-tokens = { path = "../../../crates/ide/vlie-ide-semantic-tokens" }
+vlie-ide-signature = { path = "../../../crates/ide/vlie-ide-signature" }
+vlie-ide-symbol-queries = { path = "../../../crates/ide/vlie-ide-symbol-queries" }
+vlie-ide-workspace-indexes = { path = "../../../crates/ide/vlie-ide-workspace-indexes" }
 parking_lot = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }
@@ -51,7 +62,6 @@ vlie-lsp = { path = "../../../crates/app/vlie-lsp" }
 vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../../crates/workspace/vlie-sync-dispatch" }
 vlie-release-check = { path = "../../../crates/base/vlie-release-check" }
-vlie-service = { path = "../../../crates/ide/vlie-service" }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }

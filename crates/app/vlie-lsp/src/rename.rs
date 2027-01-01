@@ -13,7 +13,7 @@ use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;
 
-fn refused(error: &vlie_service::RenameError) -> ResponseError {
+fn refused(error: &vlie_ide_rename::RenameError) -> ResponseError {
     ResponseError::new(ErrorCode::REQUEST_FAILED, error.to_string())
 }
 
@@ -21,7 +21,7 @@ fn refused(error: &vlie_service::RenameError) -> ResponseError {
 /// declarations a rename can't change.
 fn renamed_file(document: &Document) -> Result<vlie_salsa::SourceFile, ResponseError> {
     document.workspace().ok_or_else(|| {
-        refused(&vlie_service::RenameError::NotRenamable {
+        refused(&vlie_ide_rename::RenameError::NotRenamable {
             reason: "a library declaration",
         })
     })
@@ -35,7 +35,7 @@ pub fn register(router: &mut Router<ServerState>) {
             state,
             &at.text_document.uri,
             Ok(None),
-            move |db, document, text| match vlie_service::prepare_rename(
+            move |db, document, text| match vlie_ide_rename::prepare_rename(
                 db,
                 renamed_file(document)?,
                 text.offset(at.position),
@@ -47,7 +47,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     },
                 ))),
                 // Nothing at the cursor is no rename, not a failure.
-                Err(vlie_service::RenameError::NoSymbol) => Ok(None),
+                Err(vlie_ide_rename::RenameError::NoSymbol) => Ok(None),
                 Err(error) => Err(refused(&error)),
             },
         );
@@ -68,7 +68,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 }
                 let file = renamed_file(document)?;
                 let transaction =
-                    vlie_service::rename(db, file, text.offset(at.position), &new_name)
+                    vlie_ide_rename::rename(db, file, text.offset(at.position), &new_name)
                         .map_err(|e| refused(&e))?;
                 crate::edits::to_workspace_edit(db, &transaction, &cx).map(Some)
             },

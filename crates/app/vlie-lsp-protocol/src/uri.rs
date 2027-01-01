@@ -46,7 +46,7 @@ pub fn to_client_path(uri: &Uri) -> Option<PathBuf> {
 pub const LIBRARY_SCHEME: &str = "vlie-lib";
 
 /// The `vlie-lib:` URI of the library document at `path`, as
-/// `vlie_service::library::LibraryDocument::path` spells it.
+/// `vlie_ide_declaration_rendering::library::LibraryDocument::path` spells it.
 pub fn library(path: &str) -> Uri {
     let mut uri = format!("{LIBRARY_SCHEME}://");
     if !path.starts_with('/') {

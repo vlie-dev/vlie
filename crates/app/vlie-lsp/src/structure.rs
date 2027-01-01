@@ -13,7 +13,10 @@ use gen_lsp_types::{
     FoldingRangeRequest, LinkedEditingRangeRequest, LinkedEditingRanges, Location, SelectionRange,
     SelectionRangeRequest, SymbolInformation, SymbolKind, Uri,
 };
-use vlie_service::{FoldKind, LinkTarget, Symbol};
+use {
+    vlie_ide_symbol_queries::{FoldKind, Symbol},
+    vlie_ide_navigation_targets::structure_links::LinkTarget,
+};
 
 use crate::convert::Converter;
 use crate::executor::on_document;
@@ -23,8 +26,8 @@ use crate::server::ServerState;
 
 pub use vlie_lsp_protocol::text::Text;
 
-pub(crate) fn symbol_kind(kind: vlie_service::SymbolKind) -> SymbolKind {
-    use vlie_service::SymbolKind as S;
+pub(crate) fn symbol_kind(kind: vlie_ide_symbol_queries::SymbolKind) -> SymbolKind {
+    use vlie_ide_symbol_queries::SymbolKind as S;
     match kind {
         S::Class | S::Record => SymbolKind::Class,
         S::Interface | S::Annotation => SymbolKind::Interface,
@@ -112,7 +115,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 &uri,
                 None,
                 move |db, document, text| {
-                    let symbols = vlie_service::document_symbols(db, &document.syntax());
+                    let symbols = vlie_ide_symbol_queries::document_symbols(db, &document.syntax());
                     Some(if hierarchy {
                         DocumentSymbolResponse::DocumentSymbolList(
                             symbols.iter().map(|s| hierarchical(s, text)).collect(),
@@ -140,7 +143,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     if limit == 0 {
                         return Some(Vec::new());
                     }
-                    let folds = vlie_service::folding_ranges(db, &document.syntax())
+                    let folds = vlie_ide_symbol_queries::folding_ranges(db, &document.syntax())
                         .into_iter()
                         .filter_map(|fold| {
                             let range = text.range(fold.range);
@@ -179,7 +182,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 move |db, document, text| {
                     let offsets: Vec<rowan::TextSize> =
                         positions.iter().map(|p| text.offset(*p)).collect();
-                    let chains = vlie_service::selection_ranges(db, &document.syntax(), &offsets);
+                    let chains = vlie_ide_symbol_queries::selection_ranges(db, &document.syntax(), &offsets);
                     let ranges = chains
                         .into_iter()
                         .map(|chain| {
@@ -211,7 +214,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 None,
                 move |db, document, text| {
                     let offset = text.offset(at.position);
-                    let ranges = vlie_service::highlights(db, &document.syntax(), offset);
+                    let ranges = vlie_ide_symbol_queries::highlights(db, &document.syntax(), offset);
                     Some(
                         ranges
                             .into_iter()
@@ -233,7 +236,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 None,
                 move |db, document, text| {
                     let mut hash = None;
-                    let links = vlie_service::document_links(db, &document.syntax())
+                    let links = vlie_ide_navigation_targets::structure_links::document_links(db, &document.syntax())
                         .into_iter()
                         .map(|(range, target)| {
                             let (target, data) = match target {
@@ -280,7 +283,7 @@ pub fn register(router: &mut Router<ServerState>) {
                             if start >= end {
                                 return None;
                             }
-                            let destination = vlie_service::structure::document_link_destination(
+                            let destination = vlie_ide_navigation_targets::structure_links::document_link_destination(
                                 db,
                                 file,
                                 rowan::TextRange::new(start, end),
@@ -304,7 +307,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 &at.text_document.uri,
                 None,
                 move |db, document, text| {
-                    let ranges = vlie_service::linked_label_ranges(
+                    let ranges = vlie_ide_symbol_queries::linked_label_ranges(
                         db,
                         &document.syntax(),
                         text.offset(at.position),
@@ -322,7 +325,7 @@ pub fn register(router: &mut Router<ServerState>) {
 /// a document link or a link in a hover opens.
 pub(crate) fn destination_uri(
     converter: &mut Converter<'_>,
-    destination: &vlie_service::Destination,
+    destination: &vlie_ide_symbol_queries::Destination,
 ) -> Option<String> {
     let location = converter.location(destination).ok()??;
     let start = location.range.start;

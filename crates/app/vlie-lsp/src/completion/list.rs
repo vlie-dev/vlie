@@ -7,7 +7,7 @@ use gen_lsp_types::{
     Command, CompletionItem, CompletionItemKind, CompletionItemTextEdit, CompletionList,
     CompletionRequest, CompletionResponse, InsertTextFormat, InsertTextMode, TextEdit,
 };
-use vlie_service::CompletionKind;
+use vlie_ide_completion::CompletionKind;
 
 use crate::convert::Converter;
 use crate::executor::on_document_superseding;
@@ -71,7 +71,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                 if cancel.is_cancelled() {
                     return Ok(None);
                 }
-                let mut found = vlie_service::completion(db, file, text.offset(at.position));
+                let mut found = vlie_ide_completion::completion(db, file, text.offset(at.position));
                 // Recency is applied after scoring, outside the queries.
                 boosts.apply(&mut found.items);
                 if cancel.is_cancelled() {
@@ -109,7 +109,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                     // An override stub is laid out by the file's settings.
                     let is_stub = item.stub.is_some();
                     if is_stub
-                        && let Some(stub) = vlie_service::override_insertion(
+                        && let Some(stub) = vlie_ide_completion::override_insertion(
                             db,
                             file,
                             found.replace,
@@ -141,7 +141,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
                         .map(|fqn| fqn.to_string());
                     let import = match item.import.as_ref().filter(|_| !lazy_imports) {
                         Some(fqn) => {
-                            match vlie_service::import_transaction(db, file, fqn, &options) {
+                            match vlie_ide_edit::import_transaction(db, file, fqn, &options) {
                                 Ok(transaction) => match transaction.file_edits.first() {
                                     Some(edit) => {
                                         Some(crate::edits::text_edits(&mut convert, edit)?)

@@ -52,7 +52,7 @@ pub fn compilation_reports_in(
         .map(|(_, path)| (path.clone(), Vec::new()))
         .collect();
     for found in
-        vlie_service::diagnostics::report_compilations(db, [], None, None, |module, descriptor| {
+        vlie_ide_diagnostic_reports::report_compilations(db, [], None, None, |module, descriptor| {
             working_sets.contains_module(module, descriptor)
         })
     {

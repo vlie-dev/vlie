@@ -392,7 +392,7 @@ fn run_check_skips_unbuilt_on_error_severity_and_persists_item_tree_and_types() 
         .unwrap();
     use vlie_store::Table;
     assert_eq!(
-        vlie_item_tree::persist::present_masks(&store, &[entry], &vlie_service::workspace_indexes()),
+        vlie_item_tree::persist::present_masks(&store, &[entry], &vlie_ide_workspace_indexes::workspace_indexes()),
         [Table::ItemTree.bit() | Table::TypeIndex.bit()],
         "vlie check should persist the item tree and the types alone"
     );

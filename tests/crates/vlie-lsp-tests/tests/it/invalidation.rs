@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 use rowan::{TextRange, TextSize};
 use salsa::plumbing::AsId;
 use vlie_salsa::{Language, SourceFile, TestDb};
-use vlie_service::document::SyntaxDocument;
+use vlie_ide_symbol_queries::document::SyntaxDocument;
 
 type Logs = Arc<Mutex<Option<Vec<String>>>>;
 
@@ -30,25 +30,25 @@ fn run_every_class(db: &TestDb, file: SourceFile, at: TextSize) -> [(&'static st
     let content = file.content(db);
     let whole = TextRange::up_to(TextSize::of(content.as_ref()));
     // Syntax.
-    vlie_service::document_symbols(db, &document);
-    vlie_service::folding_ranges(db, &document);
-    vlie_service::selection_ranges(db, &document, &[at]);
+    vlie_ide_symbol_queries::document_symbols(db, &document);
+    vlie_ide_symbol_queries::folding_ranges(db, &document);
+    vlie_ide_symbol_queries::selection_ranges(db, &document, &[at]);
     // One document's semantics.
-    let definition = !vlie_service::definition(db, file, at).is_empty();
-    vlie_service::type_definition(db, file, at);
-    vlie_service::highlights(db, &document, at);
-    vlie_service::inlay_hints::inlay_hints(db, file, whole, Default::default());
-    vlie_service::lenses::code_lenses(db, file);
-    vlie_service::semantic_tokens(db, &document, None);
+    let definition = !vlie_ide_navigation_targets::navigation_ext::definition(db, file, at).is_empty();
+    vlie_ide_navigation_targets::navigation_ext::type_definition(db, file, at);
+    vlie_ide_symbol_queries::highlights(db, &document, at);
+    vlie_ide_decorations::inlay_hints::inlay_hints(db, file, whole, Default::default());
+    vlie_ide_decorations::lenses::code_lenses(db, file);
+    vlie_ide_semantic_tokens::semantic_tokens(db, &document, None);
     vlie_analysis::all_diagnostics(db, file);
     // Typing.
-    vlie_service::completion(db, file, at);
-    vlie_service::signature_help(db, file, at);
-    let hover = vlie_service::hover(db, file, at).is_some();
+    vlie_ide_completion::completion(db, file, at);
+    vlie_ide_signature::signature_help(db, file, at);
+    let hover = vlie_ide_declaration_rendering::hover(db, file, at).is_some();
     // Workspace.
-    let symbol = vlie_service::symbol_at(db, file, at);
+    let symbol = vlie_ide_symbol_queries::symbol_at(db, file, at);
     if let Some(symbol) = &symbol {
-        vlie_service::find_references(db, symbol, true);
+        vlie_ide_symbol_queries::find_references(db, symbol, true);
     }
     [
         ("symbol_at", symbol.is_some()),
@@ -700,13 +700,13 @@ fn warm_completion_does_not_relex_the_whole_document() {
         let whole = vlie_parse_queries::token_cache::TokenSnapshot::lex(language, Arc::from(text.as_str()))
             .tokens()
             .len() as u64;
-        let first = vlie_service::completion(db.db(), file, at);
+        let first = vlie_ide_completion::completion(db.db(), file, at);
         assert!(
             first.items.iter().any(|item| item.label == "value"),
             "{language:?}"
         );
         let before = tokens_lexed();
-        let repeated = vlie_service::completion(db.db(), file, at);
+        let repeated = vlie_ide_completion::completion(db.db(), file, at);
         let lexed = tokens_lexed() - before;
         assert_eq!(first.items, repeated.items, "{language:?}");
         // Leave room for cursor recovery and other short, request-local
@@ -899,7 +899,7 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
                 .filter(|d| d.range.start() >= at && matches!(d.code(), "J08001" | "K08001"))
                 .cloned()
                 .collect::<Vec<_>>();
-            let hints = vlie_service::inlay_hints::inlay_hints(
+            let hints = vlie_ide_decorations::inlay_hints::inlay_hints(
                 db.db(),
                 file,
                 TextRange::new(at, TextSize::of(text)),
@@ -911,10 +911,10 @@ fn trivia_only_body_edits_leave_declaration_readers_memoized() {
             );
             assert!(!hints.is_empty(), "{language:?}: missing later-body hint");
             let use_at = warm_at(text) + TextSize::of("first(");
-            let definitions = vlie_service::definition(db.db(), file, use_at);
+            let definitions = vlie_ide_navigation_targets::navigation_ext::definition(db.db(), file, use_at);
             let name_at = TextSize::of(&text[..text.find("y = q").expect("local declaration")]);
             assert_eq!(definitions.len(), 1, "{language:?}: local definition");
-            let vlie_service::Destination::Workspace(target) = &definitions[0] else {
+            let vlie_ide_symbol_queries::Destination::Workspace(target) = &definitions[0] else {
                 panic!("{language:?}: expected workspace local definition");
             };
             assert_eq!(
@@ -1041,7 +1041,7 @@ fn shifted_cyclic_and_completing_inference_stays_memoized() {
         let key = format!("({:?})", second.as_id());
         let read = |db: &TestDb, text: &str| {
             let _ = vlie_analysis::all_diagnostics(db.db(), file);
-            let _ = vlie_service::inlay_hints::inlay_hints(
+            let _ = vlie_ide_decorations::inlay_hints::inlay_hints(
                 db.db(),
                 file,
                 TextRange::up_to(TextSize::of(text)),

@@ -438,7 +438,7 @@ mod tests {
             EditorSettings {
                 telemetry: true,
                 sync: SyncMode::Automatic,
-                inlay_hints: vlie_service::inlay_hints::HintKinds {
+                inlay_hints: vlie_ide_decorations::inlay_hints::HintKinds {
                     types: false,
                     parameter_names: false,
                     lambda_receivers: true,

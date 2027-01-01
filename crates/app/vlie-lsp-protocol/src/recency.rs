@@ -7,12 +7,12 @@
 //! session. It lives in `ServerState`, outside Salsa: accepting a completion
 //! writes nothing to the database, so no memoized query is invalidated while
 //! the user types. The boost it gives is applied after
-//! `vlie_service::completion` has scored and cut its list.
+//! `vlie_ide_completion::completion` has scored and cut its list.
 
 use std::collections::VecDeque;
 
 use rustc_hash::FxHashMap;
-use vlie_service::symbol::SymbolId;
+use vlie_ide_symbol_queries::symbol::SymbolId;
 
 /// How many accepted symbols the session remembers.
 const CAPACITY: usize = 200;
@@ -83,7 +83,7 @@ impl Boosts {
     }
 
     /// Add the boosts to the scores and put the list in rank order again.
-    pub fn apply(&self, items: &mut [vlie_service::CompletionItem]) {
+    pub fn apply(&self, items: &mut [vlie_ide_completion::CompletionItem]) {
         if self.by_symbol.is_empty() {
             return;
         }

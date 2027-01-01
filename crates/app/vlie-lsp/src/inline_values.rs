@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Inline values, adapted from `vlie_service::inline_values` (SPC-0284).
+//! Inline values, adapted from `vlie_ide_decorations::inline_values` (SPC-0284).
 //!
 //! `textDocument/inlineValue` answers with a variable lookup for each name
 //! the service finds, which the debugger evaluates in the stopped frame; the
@@ -31,7 +31,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     let (start, end) = (text.offset(r.start), text.offset(r.end));
                     rowan::TextRange::new(start.min(end), start.max(end))
                 };
-                let lookups = vlie_service::inline_values::inline_values(
+                let lookups = vlie_ide_decorations::inline_values::inline_values(
                     db,
                     file,
                     span(range),

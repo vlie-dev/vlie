@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 
 use gen_lsp_types::Uri;
 use rustc_hash::FxHashMap;
-use vlie_service::library::LibraryDocument;
+use vlie_ide_declaration_rendering::library::LibraryDocument;
 
 use crate::uri;
 
-pub use vlie_service::library::extracted_root;
+pub use vlie_ide_declaration_rendering::library::extracted_root;
 
 /// How a request names library documents, carried with it onto another
 /// thread.

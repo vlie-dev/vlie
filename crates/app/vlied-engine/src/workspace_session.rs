@@ -179,7 +179,7 @@ pub enum QueryError {
     #[error("no symbol at the offset")]
     NoSymbol,
     #[error("{0}")]
-    Rename(vlie_service::RenameError),
+    Rename(vlie_ide_rename::RenameError),
     #[error(transparent)]
     Editor(#[from] vlie_lsp::session::SessionError),
 }
@@ -659,20 +659,20 @@ fn query_count(
     };
     let count = match operation {
         vlie::cli::QueryOperation::Symbols => {
-            vlie_service::workspace_symbols(db, "", &vlie_service::SearchScope::Workspace).len()
+            vlie_ide_symbol_search::workspace_symbols::workspace_symbols(db, "", &vlie_ide_symbol_queries::SearchScope::Workspace).len()
         }
         vlie::cli::QueryOperation::References => {
             let (source, offset) = position()?;
-            let symbol = vlie_service::symbol_at(db, source, offset).ok_or(QueryError::NoSymbol)?;
-            vlie_service::find_references(db, &symbol, true).len()
+            let symbol = vlie_ide_symbol_queries::symbol_at(db, source, offset).ok_or(QueryError::NoSymbol)?;
+            vlie_ide_symbol_queries::find_references(db, &symbol, true).len()
         }
         vlie::cli::QueryOperation::Rename => {
             let (source, offset) = position()?;
             // Keep getter/setter prefixes and the original naming style.
             let (_, name) =
-                vlie_service::prepare_rename(db, source, offset).map_err(QueryError::Rename)?;
+                vlie_ide_rename::prepare_rename(db, source, offset).map_err(QueryError::Rename)?;
             let replacement = format!("{name}VlieBenchmark");
-            let transaction = vlie_service::rename(db, source, offset, &replacement)
+            let transaction = vlie_ide_rename::rename(db, source, offset, &replacement)
                 .map_err(QueryError::Rename)?;
             transaction
                 .file_edits

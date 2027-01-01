@@ -10,7 +10,10 @@ use starlark::values::Value;
 use starlark::values::structs::AllocStruct;
 use vlie_declaration_index::ClassViewKey;
 use vlie_salsa::VlieDatabase;
-use vlie_service::{DefKind, Destination, ReferenceKind};
+use {
+    vlie_hir_queries::DefKind,
+    vlie_ide_symbol_queries::{Destination, ReferenceKind},
+};
 
 use super::{Callers, DeclarationValue, optional};
 use crate::api::Me;
@@ -47,7 +50,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
             let references = this
                 .key
                 .symbol(db)
-                .map(|symbol| vlie_service::find_references(db, &symbol, false))
+                .map(|symbol| vlie_ide_symbol_queries::find_references(db, &symbol, false))
                 .unwrap_or_default();
             let places = references
                 .into_iter()
@@ -75,7 +78,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         this.related("declaration.impls", limit, eval, |db, symbol| {
-            vlie_service::implementations(db, ClassViewKey::POOL, symbol)
+            vlie_ide_symbol_queries::implementations(db, ClassViewKey::POOL, symbol)
                 .iter()
                 .filter_map(|target| Key::at(db, target))
                 .collect()
@@ -92,7 +95,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
             "declaration.callers",
             limit,
             eval,
-            vlie_service::incoming_calls,
+            vlie_ide_navigation_targets::navigation_ext::incoming_calls,
             Callers::Ends,
         )
     }
@@ -107,7 +110,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
             "declaration.callees",
             limit,
             eval,
-            vlie_service::outgoing_calls,
+            vlie_ide_navigation_targets::navigation_ext::outgoing_calls,
             Callers::Declaration,
         )
     }
@@ -123,7 +126,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
             "supertypes",
             limit,
             eval,
-            vlie_service::supertypes,
+            vlie_ide_symbol_queries::supertypes,
         )
     }
 
@@ -138,7 +141,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
             "subtypes",
             limit,
             eval,
-            vlie_service::subtypes,
+            vlie_ide_symbol_queries::subtypes,
         )
     }
 
@@ -154,13 +157,13 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
             let place = this
                 .key
                 .destination(db)
-                .or_else(|| vlie_service::destination(db, None, &this.key.symbol(db)?));
+                .or_else(|| vlie_ide_declaration_rendering::library::destination(db, None, &this.key.symbol(db)?));
             match place? {
                 Destination::Workspace(target) => {
                     let file = db.lookup_file(target.file)?;
-                    vlie_service::hover(db, file, target.focus_range.start())
+                    vlie_ide_declaration_rendering::hover(db, file, target.focus_range.start())
                 }
-                Destination::Library(library) => vlie_service::library::library_hover(
+                Destination::Library(library) => vlie_ide_declaration_rendering::library::library_hover(
                     db,
                     &library.document,
                     library.focus_range.start(),

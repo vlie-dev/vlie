@@ -19,8 +19,8 @@ use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use vlie_core::FileId;
 use vlie_salsa::VlieDatabase;
-use vlie_service::library::LibraryDocument;
-use vlie_service::{Destination, NavTarget};
+use vlie_ide_declaration_rendering::library::LibraryDocument;
+use vlie_ide_symbol_queries::{Destination, NavTarget};
 
 use crate::position::Encoding;
 use crate::text::Text;

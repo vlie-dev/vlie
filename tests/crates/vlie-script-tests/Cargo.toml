@@ -15,6 +15,7 @@ test-tools = ["jdk"]
 workspace = true
 
 [dev-dependencies]
+vlie-ide-edit = { path = "../../../crates/ide/vlie-ide-edit" }
 allocative = "0.3"
 expect-test = "1"
 globset = "0.4"
@@ -37,7 +38,6 @@ vlie-parse-queries = { path = "../../../crates/syntax/vlie-parse-queries" }
 vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-script = { path = "../../../crates/ext/vlie-script" }
-vlie-service = { path = "../../../crates/ide/vlie-service" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
 vlie-syntax-kind = { path = "../../../crates/syntax/vlie-syntax-kind" }
 vlie-test-support = { path = "../vlie-test-support" }

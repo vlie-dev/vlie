@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::FileId;
-use vlie_service::diagnostics::DiagnosticScope;
+use vlie_ide_diagnostic_reports::DiagnosticScope;
 
 use crate::diagnostics::{Descriptors, FileReport};
 use vlie_lsp_scheduling::revisions::Reruns;

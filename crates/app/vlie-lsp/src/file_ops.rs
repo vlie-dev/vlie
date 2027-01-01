@@ -19,8 +19,8 @@ use gen_lsp_types::{
 use rustc_hash::FxHashMap;
 use serde_json::json;
 use vlie_core::{JavaVersion, Language};
-use vlie_service::file_moves::{PackageName, java_class_name};
-use vlie_service::formatting::ImportLayout;
+use vlie_ide_rename::file_moves::{PackageName, java_class_name};
+use vlie_ide_edit::formatting::ImportLayout;
 use vlie_vfs::{ChangeKind, FileLanguage, Vfs};
 
 use crate::router::Router;
@@ -519,10 +519,10 @@ pub(super) fn moved_files_edit(
     cx: &crate::edits::EditContext,
     configs: &crate::formatting::WorkspaceFormats,
 ) -> Result<Option<WorkspaceEdit>, String> {
-    let moves: Option<Vec<vlie_service::file_moves::FileMove>> = moves
+    let moves: Option<Vec<vlie_ide_rename::file_moves::FileMove>> = moves
         .iter()
         .map(|(id, package, stem)| {
-            Some(vlie_service::file_moves::FileMove {
+            Some(vlie_ide_rename::file_moves::FileMove {
                 file: db.lookup_file(*id)?,
                 package: package.clone(),
                 stem: stem.as_deref().map(Into::into),
@@ -532,7 +532,7 @@ pub(super) fn moved_files_edit(
     let Some(moves) = moves.filter(|moves| !moves.is_empty()) else {
         return Ok(None);
     };
-    let transaction = vlie_service::file_moves::moved_files(db, &moves, &|file| {
+    let transaction = vlie_ide_rename::file_moves::moved_files(db, &moves, &|file| {
         db.lookup_file(file)
             .map_or_else(ImportLayout::default, |source| {
                 let path = vlie_core::path_from_logical(source.path(db).as_str());

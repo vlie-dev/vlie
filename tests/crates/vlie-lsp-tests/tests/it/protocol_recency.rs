@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_lsp_protocol::recency::{Boosts, Recency};
-use vlie_service::symbol::SymbolId;
-use vlie_service::{CompletionItem, CompletionKind};
+use vlie_ide_symbol_queries::symbol::SymbolId;
+use vlie_ide_completion::{CompletionItem, CompletionKind};
 
 fn boost_of(boosts: &Boosts, symbol: Option<&SymbolId>) -> i32 {
     let mut items = [CompletionItem {

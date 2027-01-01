@@ -57,7 +57,7 @@ impl UriMapper {
     /// when it has none.
     pub fn library_uri(
         &self,
-        document: &vlie_service::library::LibraryDocument,
+        document: &vlie_ide_declaration_rendering::library::LibraryDocument,
     ) -> Option<gen_lsp_types::Uri> {
         self.library.uri(document)
     }

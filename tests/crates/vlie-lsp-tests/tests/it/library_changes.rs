@@ -23,7 +23,7 @@ fn a_served_document_with_new_text_is_changed() {
     let classpath = vlie_salsa::ClasspathInput::new(&db, jars);
     db.set_classpath(classpath);
     let path = format!("/{}/java/lang/String.java", "09".repeat(16));
-    let now = vlie_service::library::library_document_at(&db, &path).unwrap();
+    let now = vlie_ide_declaration_rendering::library::library_document_at(&db, &path).unwrap();
     let hash = text_hash(&now.text);
     assert!(changed_library_documents(&db, &[(path.clone(), hash)]).is_empty());
     // The text a stub had before a source archive replaced it.

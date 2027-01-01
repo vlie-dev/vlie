@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::{ContentHash, FileId, Language};
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::diagnostics::{DiagnosticCache, Invalidation, file_cross_file_surface};
+use vlie_ide_diagnostic_reports::{DiagnosticCache, Invalidation, file_cross_file_surface};
 
 use crate::{
     FileDiagnostic, Loaded, Reporter, compilation_reports_with_class_files, load,

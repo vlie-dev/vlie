@@ -22,7 +22,10 @@ use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_extension_abi::FilePrecondition;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
-use vlie_service::{FoundSymbol, SearchScope};
+use {
+    vlie_ide_symbol_search::workspace_symbols::FoundSymbol,
+    vlie_ide_symbol_queries::SearchScope,
+};
 
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
@@ -105,7 +108,7 @@ impl Selection {
 
     fn admits(&self, run: &Run, db: &VlieDatabase, file: SourceFile) -> bool {
         self.paths.is_match(run.shown_path(file.path(db)))
-            || (!self.names.is_empty() && vlie_service::may_spell(db, file, &self.names))
+            || (!self.names.is_empty() && vlie_source_index::word_filter::may_spell(db, file, &self.names))
     }
 }
 
@@ -280,7 +283,7 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
         let run = &this.run;
         run.enter("workspace.symbols", eval)?;
         let page = run.read(|db| {
-            let found = vlie_service::symbol_matches(db, query, &SearchScope::Workspace);
+            let found = vlie_ide_symbol_search::workspace_symbols::symbol_matches(db, query, &SearchScope::Workspace);
             let keys: Vec<Key> = found
                 .symbols
                 .iter()
@@ -290,7 +293,7 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
                     };
                     let file = db.lookup_file(symbol.file)?;
                     let start = symbol.selection_range.start();
-                    Key::of(db, &vlie_service::symbol_at(db, file, start)?)
+                    Key::of(db, &vlie_ide_symbol_queries::symbol_at(db, file, start)?)
                 })
                 .collect();
             // One the outline lists and no query names isn't a match.
