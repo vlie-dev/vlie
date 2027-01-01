@@ -5,7 +5,7 @@
 //!
 //! A semantic check reads the CST and declarations. A rule that needs an
 //! inferred type or a body's call and name resolutions belongs to the HIR
-//! tier (`crates/analysis/vlie-analysis-hir-java/src/hir`), so a body's inference result
+//! tier (`vlie-analysis-hir-java` or `vlie-analysis-hir-kotlin`), so a body's inference result
 //! doesn't reach `semantic_diagnostics`. This test reads the sources of the
 //! semantic tier and fails on a line that names `inference`, `infer_body`,
 //! `expr_type` or `implicit_receivers_at`, the entry points to an inference
@@ -79,10 +79,17 @@ fn no_semantic_check_reads_an_inference_result() {
         &analysis_root.join("vlie-analysis-semantic-context/src/semantic"),
         |_| false,
     ));
-    files.extend(sources::rust_files(
-        &analysis_root.join("vlie-analysis-kotlin/src/semantic"),
-        |_| false,
-    ));
+    for owner in [
+        "vlie-analysis-declarations-kotlin/src/semantic",
+        "vlie-analysis-inheritance-kotlin/src/semantic",
+        "vlie-analysis-declarations-java/src",
+        "vlie-analysis-inheritance-java/src",
+        "vlie-analysis-types-java/src",
+        "vlie-analysis-annotations-java/src",
+        "vlie-analysis-documentation-java/src",
+    ] {
+        files.extend(sources::rust_files(&analysis_root.join(owner), |_| false));
+    }
     let offenders: Vec<String> = files
         .iter()
         .flat_map(|f| {
