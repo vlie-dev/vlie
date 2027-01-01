@@ -3,15 +3,17 @@
 
 //! Release command integration tests using temporary Git repositories.
 
+mod public_call;
 mod sbom_public;
 mod tools_public;
 
 use super::xtask;
+use self::public_call::{PublicOutput, public_call, public_child};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
     path::Path,
-    process::{Command, Output},
+    process::{Command, ExitCode, Output},
 };
 use tempfile::TempDir;
 
@@ -518,6 +520,11 @@ fn release_metadata_fields() {
     }
 }
 
+fn prepare_current(root: &Path, args: &[&str]) -> Result<PublicOutput> {
+    let arguments: Vec<_> = ["release-notes", "prepare"].into_iter().chain(args.iter().copied()).collect();
+    public_call(Some(root), &arguments)
+}
+
 /// Run release preparation over actual commits after a tagged fixture release.
 fn notes_for_commits(existing: &str, commits: &[(&str, &str)]) -> String {
     let dir = tempfile::tempdir().unwrap();
@@ -531,8 +538,8 @@ fn notes_for_commits(existing: &str, commits: &[(&str, &str)]) -> String {
     for &(subject, body) in commits.iter().rev() {
         git(root, &["commit", "--allow-empty", "-qm", subject, "-m", body]).unwrap();
     }
-    let result = prepare(root, &[]).unwrap();
-    assert!(result.status.success(), "{result:?}");
+    let result = prepare_current(root, &[]).unwrap();
+    assert_eq!(result.status, ExitCode::SUCCESS, "{result:?}");
     String::from_utf8(result.stdout)
         .unwrap()
         .split_once("\n\n")
@@ -544,6 +551,9 @@ fn notes_for_commits(existing: &str, commits: &[(&str, &str)]) -> String {
 
 #[test]
 fn breaking_commit_goes_under_breaking_heading() {
+    if public_child() {
+        return;
+    }
     let drafted = notes_for_commits(
         "",
         &[
@@ -558,6 +568,9 @@ fn breaking_commit_goes_under_breaking_heading() {
 
 #[test]
 fn handwritten_breaking_section_is_kept_apart() {
+    if public_child() {
+        return;
+    }
     let existing = "### Fixed\n\n- Old fix.\n\n### Breaking\n\n- Old break.";
     let drafted = notes_for_commits(existing, &[("fix(cli): new fix", "")]);
     assert!(drafted.contains("### Breaking\n\n- Old break."));
@@ -566,6 +579,9 @@ fn handwritten_breaking_section_is_kept_apart() {
 
 #[test]
 fn only_an_entry_that_names_the_same_issue_replaces_a_commit() {
+    if public_child() {
+        return;
+    }
     let commits = [("fix(cli): new fix", "Refs: #12")];
     let other = notes_for_commits("### Fixed\n\n- Old fix (#123).", &commits);
     assert!(other.contains("- New fix (#12)"), "{other}");
@@ -575,6 +591,9 @@ fn only_an_entry_that_names_the_same_issue_replaces_a_commit() {
 
 #[test]
 fn rejects_invalid_and_noncanonical_frontmatter() {
+    if public_child() {
+        return;
+    }
     for (text, error) in [
         ("# No frontmatter\n", "no YAML frontmatter"),
         ("---\nname: a\n---\n\nBody.\n", "no vlie-skill-version"),
@@ -616,18 +635,17 @@ fn rejects_invalid_and_noncanonical_frontmatter() {
         )
         .unwrap();
         write(dir.path(), "skills/a/SKILL.md", text).unwrap();
-        let result = Command::new(xtask())
-            .args(["release", "check-prepare"])
-            .current_dir(dir.path())
-            .output()
-            .unwrap();
-        assert_eq!(result.status.code(), Some(1), "{text}: {result:?}");
+        let result = public_call(Some(dir.path()), &["release", "check-prepare"]).unwrap();
+        assert_eq!(result.status, ExitCode::FAILURE, "{text}: {result:?}");
         assert!(String::from_utf8_lossy(&result.stderr).contains(error), "{text}: {result:?}");
     }
 }
 
 #[test]
 fn a_tagged_number_is_not_released_again() {
+    if public_child() {
+        return;
+    }
     for (tags, free) in [
         (&["v0.0.2"][..], false),
         (&["v0.0.2-pre-alpha"][..], false),
@@ -637,8 +655,8 @@ fn a_tagged_number_is_not_released_again() {
         (&["v0.0.1", "unrelated"][..], true),
     ] {
         let root = repo(tags, &[]).unwrap();
-        let result = prepare(root.path(), &["--version", "0.0.2-pre-alpha"]).unwrap();
-        assert_eq!(result.status.success(), free, "{tags:?}: {result:?}");
+        let result = prepare_current(root.path(), &["--version", "0.0.2-pre-alpha"]).unwrap();
+        assert_eq!(result.status == ExitCode::SUCCESS, free, "{tags:?}: {result:?}");
         if !free {
             assert!(String::from_utf8_lossy(&result.stderr).contains("reuses numeric version"));
         }
@@ -647,28 +665,27 @@ fn a_tagged_number_is_not_released_again() {
 
 #[test]
 fn the_version_comes_from_the_workspace_manifest() {
+    if public_child() {
+        return;
+    }
     let root = repo(
         &[],
         &[("Cargo.toml", "[workspace]\n[workspace.package]\nversion = \"0.1.0-alpha\"\n")],
     )
     .unwrap();
     let check = || {
-        Command::new(xtask())
-            .args(["release", "check-tag", "--event", "workflow_dispatch", "--ref-name", "main"])
-            .current_dir(root.path())
-            .env("MEASURE", "false")
-            .env("PGO", "false")
-            .env("BOLT", "false")
-            .env_remove("GITHUB_OUTPUT")
-            .output()
-            .unwrap()
+        public_call(
+            Some(root.path()),
+            &["release", "check-tag", "--event", "workflow_dispatch", "--ref-name", "main"],
+        )
+        .unwrap()
     };
     let result = check();
-    assert!(result.status.success(), "{result:?}");
+    assert_eq!(result.status, ExitCode::SUCCESS, "{result:?}");
     assert!(String::from_utf8_lossy(&result.stdout).lines().any(|line| line == "version=0.1.0-alpha"));
     write(root.path(), "Cargo.toml", "[workspace]\n").unwrap();
     let result = check();
-    assert!(!result.status.success(), "{result:?}");
+    assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
     assert!(String::from_utf8_lossy(&result.stderr).contains("has no workspace version"));
 }
 
@@ -678,26 +695,28 @@ fn training_projects(
     half: bool,
     bolt: bool,
     project: Option<&str>,
-) -> Result<Output> {
-    let mut command = Command::new(xtask());
-    command.args(["pgo-train", "list"]);
+) -> Result<PublicOutput> {
+    let mut arguments = vec!["pgo-train", "list"];
     if let Some(language) = language {
-        command.args(["--language", language]);
+        arguments.extend(["--language", language]);
     }
     if half {
-        command.arg("--half");
+        arguments.push("--half");
     }
     if bolt {
-        command.arg("--bolt");
+        arguments.push("--bolt");
     }
     if let Some(project) = project {
-        command.args(["--project", project]);
+        arguments.extend(["--project", project]);
     }
-    Ok(command.output()?)
+    public_call(None, &arguments)
 }
 
 #[test]
 fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
+    if public_child() {
+        return Ok(());
+    }
     let expected_counts = [
         (None, false, false, 30),
         (None, true, false, 15),
@@ -718,7 +737,7 @@ fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
     ];
     for (language, half, bolt, count) in expected_counts {
         let output = training_projects(language, half, bolt, None)?;
-        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.status, ExitCode::SUCCESS, "{output:?}");
         assert_eq!(
             String::from_utf8(output.stdout)?.lines().count(),
             count,
@@ -727,7 +746,7 @@ fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
     }
 
     let output = training_projects(None, true, true, None)?;
-    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.status, ExitCode::SUCCESS, "{output:?}");
     assert_eq!(
         String::from_utf8(output.stdout)?.lines().collect::<Vec<_>>(),
         vec!["vavr", "kotlin-result", "jackson-module-kotlin", "moshi"]
@@ -740,11 +759,145 @@ fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
         (None, true, false, "jsoup"),
     ] {
         let output = training_projects(language, half, bolt, Some(project))?;
-        assert!(!output.status.success(), "{output:?}");
+        assert_eq!(output.status, ExitCode::FAILURE, "{output:?}");
         assert!(
             String::from_utf8_lossy(&output.stderr)
                 .contains(&format!("{project} isn't a training project"))
         );
     }
     Ok(())
+}
+
+const RELEASE_VERSION_FILES: [&str; 5] = [
+    "Cargo.toml",
+    "editors/zed/extension.toml",
+    "editors/zed/Cargo.toml",
+    "editors/zed/Cargo.lock",
+    "editors/neovim/lua/vlie/version.lua",
+];
+
+fn check_prepare_current(root: &Path) -> PublicOutput {
+    public_call(Some(root), &["release", "check-prepare"]).unwrap()
+}
+
+/// The scratch checkout has no origin/main, so version and changelog checks
+/// must succeed for preparation to reach this Git-only guard. No GitHub
+/// request or release build can take place in the fixture.
+fn assert_reached_main_check(root: &Path) {
+    let result = check_prepare_current(root);
+    assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("a release needs a commit of main"), "{error}");
+}
+
+/// What this checkout declares is complete, so that a change to one file is
+/// the only problem of a copy.
+#[test]
+fn every_file_that_carries_the_version_is_required_to() {
+    if public_child() {
+        return;
+    }
+    let root = vlie_xtask_core::workspace::workspace_root().unwrap();
+    let manifest: toml::Value = toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).unwrap()).unwrap();
+    let v = manifest["workspace"]["package"]["version"].as_str().unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    let copy_file = |path: &Path| {
+        let target = copy.path().join(path.strip_prefix(&root).unwrap());
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(path, target).unwrap();
+    };
+    for name in MANIFESTS.into_iter().chain(RELEASE_VERSION_FILES) {
+        copy_file(&root.join(name));
+    }
+    for entry in fs::read_dir(root.join("skills")).unwrap() {
+        let path = entry.unwrap().path().join("SKILL.md");
+        if path.is_file() {
+            copy_file(&path);
+        }
+    }
+    copy_file(&root.join("Cargo.lock"));
+    let changelog = format!("## [{v}] - 2026-12-31\n\nChanges.\n");
+    fs::write(copy.path().join("CHANGELOG.md"), changelog).unwrap();
+    git(copy.path(), &["init", "-q"]).unwrap();
+    git(copy.path(), &["commit", "--allow-empty", "-qm", "chore(fixture): initial"]).unwrap();
+    assert_reached_main_check(copy.path());
+
+    let numeric = v.split('-').next().unwrap();
+    let stale = "don't carry the workspace version";
+    for (name, text, other, message) in [
+        (
+            "editors/vscode/package.json",
+            format!("\"vlieVersion\": \"{v}\","),
+            String::new(),
+            "declares no vlieVersion",
+        ),
+        (
+            "editors/vscode/package.json",
+            format!("\"vlieVersion\": \"{v}\""),
+            "\"vlieVersion\": \"0.0.1\"".to_owned(),
+            stale,
+        ),
+        (
+            "editors/vscode/package-lock.json",
+            "\"packages\": {\n    \"\": {".to_owned(),
+            "\"packages\": {\n    \"other\": {".to_owned(),
+            "declares no version of its root package",
+        ),
+        (
+            "editors/vscode/package-lock.json",
+            format!("\"version\": \"{numeric}\""),
+            "\"version\": \"0.0.1\"".to_owned(),
+            stale,
+        ),
+        (
+            "Cargo.lock",
+            format!("name = \"vlied\"\nversion = \"{v}\""),
+            "name = \"vlied\"\nversion = \"0.0.1\"".to_owned(),
+            stale,
+        ),
+    ] {
+        let path = copy.path().join(name);
+        let original = fs::read_to_string(&path).unwrap().replace("\r\n", "\n").replace('\r', "\n");
+        assert!(original.contains(&text), "{name}: {text}");
+        fs::write(&path, original.replacen(&text, &other, 1)).unwrap();
+        let result = check_prepare_current(copy.path());
+        assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(name), "{name}: {error}");
+        assert!(error.contains(message), "{message}: {error}");
+        fs::write(&path, original).unwrap();
+    }
+}
+
+#[test]
+fn a_lock_file_without_a_workspace_crate_is_refused() {
+    if public_child() {
+        return;
+    }
+    let dir = release_repo(true).unwrap();
+    let root = dir.path();
+    for name in MANIFESTS.into_iter().chain(RELEASE_VERSION_FILES).chain([
+        "skills/vlie-cli/SKILL.md", "skills/vlie-mcp/SKILL.md",
+    ]) {
+        let text = fs::read_to_string(root.join(name)).unwrap();
+        let text = text
+            .replace("0.0.1", "1.0.0")
+            .replace("vlie-skill-version: \"1.0.0\"", "vlie-skill-version: 1.0.0");
+        write(root, name, &text).unwrap();
+    }
+    write(root, "CHANGELOG.md", "## [1.0.0] - 2026-12-31\n\nChanges.\n").unwrap();
+    let local = "[[package]]\nname = \"vlie\"\nversion = \"1.0.0\"\n";
+    let registry = "[[package]]\nname = \"serde\"\nversion = \"2.0.0\"\nsource = \"registry\"\n";
+    write(root, "Cargo.lock", &format!("{local}{registry}")).unwrap();
+    assert_reached_main_check(root);
+    write(root, "Cargo.lock", &local.replace("1.0.0", "1.0.0-alpha")).unwrap();
+    let result = check_prepare_current(root);
+    assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("don't carry the workspace version 1.0.0: Cargo.lock"), "{error}");
+    write(root, "Cargo.lock", registry).unwrap();
+    let result = check_prepare_current(root);
+    assert_eq!(result.status, ExitCode::FAILURE, "{result:?}");
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("Cargo.lock names no crate of the workspace"), "{error}");
 }

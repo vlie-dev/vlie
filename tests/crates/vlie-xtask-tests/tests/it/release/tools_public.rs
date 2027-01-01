@@ -3,7 +3,9 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::ExitCode;
+
+use super::public_call::{public_call, public_child};
 
 const SETUP: &str = "./.github/actions/setup-mise";
 const WORKFLOW: &str = ".github/workflows/release-prepare.yml";
@@ -94,13 +96,7 @@ fn fixture(intel: &str) -> tempfile::TempDir {
 }
 
 fn problems(root: &Path) -> Vec<String> {
-    let output = Command::new(crate::xtask())
-        .args(["release", "check-tools"])
-        .current_dir(root)
-        .env("PGO", "false")
-        .env("BOLT", "false")
-        .output()
-        .unwrap();
+    let output = public_call(Some(root), &["release", "check-tools"]).unwrap();
     let errors: Vec<String> = String::from_utf8_lossy(&output.stderr)
         .lines()
         .filter_map(|line| line.strip_prefix("::error::"))
@@ -111,13 +107,16 @@ fn problems(root: &Path) -> Vec<String> {
                 .to_owned()
         })
         .collect();
-    assert_eq!(output.status.success(), errors.is_empty(), "{output:?}");
+    assert_eq!(output.status == ExitCode::SUCCESS, errors.is_empty(), "{output:?}");
     errors
 }
 
 /// The first run of the release of 0.0.5 stopped at this JDK after its tag.
 #[test]
 fn a_jdk_27_of_temurin_on_an_intel_mac_is_refused() {
+    if public_child() {
+        return;
+    }
     let dir = fixture("temurin");
     let found = problems(dir.path());
     assert_eq!(found.len(), 1, "{found:?}");
@@ -130,6 +129,9 @@ fn a_jdk_27_of_temurin_on_an_intel_mac_is_refused() {
 
 #[test]
 fn a_tool_that_is_not_locked_or_not_checked_is_refused() {
+    if public_child() {
+        return;
+    }
     let dir = fixture("zulu");
     let lock = dir.path().join("jdks/zulu/mise.lock");
     let text = fs::read_to_string(&lock).unwrap();
@@ -151,6 +153,9 @@ fn a_tool_that_is_not_locked_or_not_checked_is_refused() {
 
 #[test]
 fn a_job_can_name_one_of_the_pinned_versions() {
+    if public_child() {
+        return;
+    }
     let dir = fixture("zulu");
     let path = dir.path().join(WORKFLOW);
     let workflow = fs::read_to_string(&path).unwrap();
@@ -170,6 +175,9 @@ fn a_job_can_name_one_of_the_pinned_versions() {
 
 #[test]
 fn only_values_of_the_matrix_are_resolved() {
+    if public_child() {
+        return;
+    }
     let dir = fixture("zulu");
     let root = dir.path();
     let path = root.join(WORKFLOW);
