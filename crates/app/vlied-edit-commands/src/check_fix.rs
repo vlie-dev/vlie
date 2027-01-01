@@ -4,7 +4,7 @@
 //! `vlie check --fix` (`SPC-0750`, `SPC-0370`, `REQ-8881`, `REQ-8882`,
 //! `REQ-8883`): apply safe quickfix code actions to a fixpoint over in-memory overlays,
 //! preview as a unified diff under `--dry-run`, or write atomically through
-//! `vlie-workspace`.
+//! `vlie-workspace-writes`.
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use vlie::cli::OutputFormat;
@@ -113,7 +113,7 @@ pub fn render_fix_output(
     }
 }
 
-/// Errors returned by [`WorkspaceSession::check_fix`].
+/// Errors returned by `WorkspaceSession::check_fix`.
 #[derive(Debug, thiserror::Error)]
 pub enum CheckFixError {
     /// Underlying check or configuration failure.

@@ -33,7 +33,7 @@ some edits may remain. The default `read_only` mode refuses staging calls.
 /// repository's Markdown does.
 const WIDTH: usize = 72;
 
-/// `text` as lines of at most [`WIDTH`] columns, the first after `marker` and
+/// `text` as lines of at most `WIDTH` columns, the first after `marker` and
 /// the rest indented below it. A code span stays on one line.
 pub fn wrap(out: &mut String, marker: &str, text: &str) {
     let indent = marker.chars().count();
