@@ -1462,7 +1462,8 @@ baseline path MUST be relative to the workspace root.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/tools/vlie-real-project-corpus/src/check_corpus/download.rs,
-  tests/crates/vlie-corpus-tests/tests/it/cli.rs]
+  tests/crates/vlie-corpus-tests/tests/it/cli.rs,
+  tests/crates/vlie-corpus-tests/tests/it/project_catalog.rs]
 
 The check-corpus harness MUST download its real-world projects from
 GitHub into cache directories under the workspace root.

@@ -395,3 +395,17 @@ fn a_crashed_project_has_no_counts() {
     let page = report(&["hikaricp"], &[measured], usize::MAX).page;
     assert!(page.contains("| hikaricp | crashed | | | | | | | synced |"), "{page}");
 }
+
+/// A legacy artifact has no environment, which reads as unknown.
+#[test]
+fn a_legacy_artifact_loads_with_unknown_environment() {
+    let mut old = run("aaa", &[("guava", 10)]);
+    let project = old["projects"][0].as_object_mut().unwrap();
+    project.remove("environment");
+    project.remove("baseline_stale");
+    let result = report(&["guava"], &[old], usize::MAX);
+    let projects = result.json["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1);
+    assert!(projects[0].get("environment").unwrap().is_null());
+    assert!(projects[0].get("baseline_stale").unwrap().is_null());
+}

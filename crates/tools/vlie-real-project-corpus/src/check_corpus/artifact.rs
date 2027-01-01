@@ -648,18 +648,6 @@ pub(crate) mod tests {
         assert!(history.comparable_with(None).projects.is_empty());
     }
 
-    /// A legacy artifact has no environment, which reads as unknown.
-    #[test]
-    fn a_legacy_artifact_loads_with_unknown_environment() {
-        let mut old = serde_json::to_value(run("aaa", &[("guava", 10)])).unwrap();
-        let project = old["projects"][0].as_object_mut().unwrap();
-        project.remove("environment");
-        project.remove("baseline_stale");
-        let run: RunArtifact = serde_json::from_value(old).unwrap();
-        assert!(run.projects[0].environment.is_none());
-        assert!(run.projects[0].baseline_stale.is_none());
-    }
-
     /// An artifact from before projects recorded their commit reads as the
     /// run's own commit.
     #[test]

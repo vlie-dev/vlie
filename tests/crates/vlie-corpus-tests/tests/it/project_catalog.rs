@@ -94,3 +94,47 @@ fn project_names_and_repos_are_unique() {
     repos.dedup();
     assert_eq!(repos.len(), total, "duplicate GitHub repository");
 }
+
+/// REQ-8871: downloads use the workspace cache regardless of cwd.
+#[test]
+fn cache_dir_is_workspace_relative() {
+    use clap::Parser;
+    use std::io::Write as _;
+    use std::path::Path;
+    use std::process::Command;
+    use vlie_real_project_corpus::check_corpus::{CheckCorpusArgs, run};
+
+    const CHILD: &str = "VLIE_PUBLIC_PROJECT_LIST_CHILD";
+    const BEGIN: &str = "VLIE_PUBLIC_PROJECT_LIST_BEGIN";
+    const END: &str = "VLIE_PUBLIC_PROJECT_LIST_END";
+
+    #[derive(Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: CheckCorpusArgs,
+    }
+
+    let project = all().next().unwrap();
+    if std::env::var_os(CHILD).is_some() {
+        let args = Cli::parse_from(["check-corpus", "--list", "--project", project.name]);
+        writeln!(std::io::stdout(), "{BEGIN}").unwrap();
+        assert_eq!(run(&args.args).unwrap(), 0);
+        writeln!(std::io::stdout(), "{END}").unwrap();
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let name = std::thread::current().name().unwrap().to_string();
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &name, "--nocapture"])
+        .env(CHILD, "1")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    let (_, output) = stdout.split_once(&format!("{BEGIN}\n")).expect("the child ran the public list");
+    let (listed, _) = output.split_once(END).expect("the public list completed");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).unwrap();
+    assert_eq!(listed.lines().count(), 1);
+    assert_eq!(Path::new(listed.trim()), root.join("tests/.cache/check-corpus").join(project.name));
+}
