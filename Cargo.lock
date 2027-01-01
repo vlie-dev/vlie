@@ -5615,6 +5615,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-diagnostics-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "text-size",
+ "vlie-core",
+ "vlie-diagnostics",
+ "vlie-test-support",
+]
+
+[[package]]
 name = "vlie-documentation-comment"
 version = "0.0.5-pre-alpha"
 dependencies = [

@@ -226,40 +226,6 @@ fn javac_bare_key(key: &str) -> Option<&str> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_descriptor_with_a_compiler_counterpart_is_in_the_map() {
-        let map = CompilerKeyMap::from_descriptors();
-        for kind in DiagnosticKind::ALL {
-            let code = kind.code();
-            match kind.counterpart() {
-                Counterpart::VlieOnly => assert!(map.is_vlie_only(code), "{code}"),
-                Counterpart::Javac(keys) => {
-                    for key in keys {
-                        let (bare, fragment, kind) = match split_narrowing(key) {
-                            Some(Narrowing::Fragment(bare, fragment)) => {
-                                (bare, Some(fragment), None)
-                            }
-                            Some(Narrowing::Kind(bare, kind)) => (bare, None, Some(kind)),
-                            None => (*key, None, None),
-                        };
-                        for prefix in JAVAC_PREFIXES {
-                            let codes = map
-                                .codes_narrowed(&format!("{prefix}{bare}"), fragment, kind)
-                                .unwrap();
-                            assert!(codes.iter().any(|c| c == code), "{key} -> {code}");
-                        }
-                    }
-                }
-                Counterpart::Kotlinc(names) => {
-                    for name in names {
-                        let codes = map.codes(name).unwrap();
-                        assert!(codes.iter().any(|c| c == code), "{name} -> {code}");
-                    }
-                }
-            }
-        }
-    }
-
     /// ADR-0395 step 3: a fragment-narrowed descriptor key maps only the
     /// diagnostics with that fragment, and the rest fall back to the codes
     /// named without one.
@@ -290,73 +256,5 @@ mod tests {
             split_narrowing("a.b(c.d)"),
             Some(Narrowing::Fragment("a.b", "c.d"))
         );
-    }
-
-    /// ADR-0395 step 3: a descriptor key narrowed by a symbol kind maps only
-    /// the diagnostics whose first argument is of that kind, and a key only
-    /// narrowed descriptors name maps a diagnostic of another kind to all of
-    /// them.
-    #[test]
-    fn a_symbol_kind_narrows_a_shared_javac_key() {
-        assert_eq!(
-            split_narrowing("already.defined[record.component]"),
-            Some(Narrowing::Kind("already.defined", "record.component"))
-        );
-        let map = CompilerKeyMap::from_descriptors();
-        let key = "compiler.err.already.defined";
-        let method = map.codes_narrowed(key, None, Some("method")).unwrap();
-        assert!(method.iter().any(|c| c == "J05007"), "{method:?}");
-        assert!(!method.iter().any(|c| c == "J05006"), "{method:?}");
-        let component = map
-            .codes_narrowed(key, None, Some("kindname.record.component"))
-            .unwrap();
-        assert_eq!(component, &["J05014".to_string()][..]);
-        let other = map.codes_narrowed(key, None, Some("module")).unwrap();
-        assert!(other.iter().any(|c| c == "J05007"), "{other:?}");
-        assert!(other.iter().any(|c| c == "J05014"), "{other:?}");
-    }
-
-    #[test]
-    fn a_key_no_descriptor_names_is_unmapped() {
-        let map = CompilerKeyMap::from_descriptors();
-        assert_eq!(
-            map.codes("compiler.err.no.such.key.in.any.descriptor"),
-            None
-        );
-        assert_eq!(map.codes("NO_SUCH_KOTLINC_DIAGNOSTIC"), None);
-    }
-
-    /// A key about javac's own start is neither mapped nor unmapped, and no
-    /// descriptor names one.
-    #[test]
-    fn a_key_outside_the_comparison_is_not_unmapped() {
-        let map = CompilerKeyMap::from_descriptors();
-        let key = "compiler.warn.incubating.modules";
-        assert!(CompilerKeyMap::outside_comparison(key).is_some());
-        assert!(!map.is_unmapped(key));
-        assert!(map.is_unmapped("compiler.err.no.such.key.in.any.descriptor"));
-        for (bare, _) in OUTSIDE_COMPARISON {
-            assert_eq!(map.codes(&format!("compiler.warn.{bare}")), None, "{bare}");
-        }
-    }
-
-    #[test]
-    fn a_javac_key_is_found_under_either_prefix_and_keeps_every_code() {
-        let map = CompilerKeyMap::from_entries(
-            &[("prob.found.req", &["J08001", "J20004"])],
-            &[("TYPE_MISMATCH", &["K08001"])],
-            &[],
-        );
-        assert_eq!(
-            map.codes("compiler.err.prob.found.req"),
-            Some(&["J08001".to_string(), "J20004".to_string()][..])
-        );
-        assert_eq!(
-            map.codes("compiler.warn.prob.found.req")
-                .map(<[String]>::len),
-            Some(2)
-        );
-        assert_eq!(map.codes("prob.found.req"), None);
-        assert_eq!(map.codes("TYPE_MISMATCH").map(<[String]>::len), Some(1));
     }
 }

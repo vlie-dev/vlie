@@ -218,7 +218,7 @@ table in `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`
   `configurable`, `configurable_at`, `suppressed_by_lint_or_code`,
   `suppressed_by_kotlinc_or_code`, `suppressed_by_comment`,
   `suppressed_by_android_lint`, `suppressed_by_marker`).
-- Unit tests in `crates/base/vlie-diagnostics/src/diagnostics/tests.rs`
+- Unit tests in `tests/crates/vlie-diagnostics-tests/tests/it/model.rs`
   enforce that every descriptor states every field with a non-empty,
   language-appropriate counterpart, code uniqueness, theme/language
   agreement, counterpart/theme-kind agreement (with `J33058`, `J33061`,

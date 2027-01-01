@@ -140,6 +140,7 @@ members = [
     "tests/crates/vlie-core-tests",
     "tests/crates/vlie-corpus-tests",
     "tests/crates/vlie-declaration-tests",
+    "tests/crates/vlie-diagnostics-tests",
     "tests/crates/vlie-extension-abi-tests",
     "tests/crates/vlie-extension-wasm-tests",
     "tests/crates/vlie-formatter-tests",

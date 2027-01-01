@@ -765,7 +765,8 @@ from the other, and the recorded verdict then belongs to neither.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/keymap.rs,
+  crates/base/vlie-diagnostics/src/diagnostics/keymap.rs,
   tests/crates/vlie-gold/src/agreement.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs]
 

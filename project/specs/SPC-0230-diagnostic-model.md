@@ -340,7 +340,7 @@ selects).
 
 Default-level coverage across the descriptor table, which
 `default_levels_cover_the_recorded_pairs` in
-`crates/base/vlie-diagnostics/src/diagnostics/tests.rs` records exactly:
+`tests/crates/vlie-diagnostics-tests/tests/it/model.rs` records exactly:
 
 | Language | `Error`   | `Warning` | `Information`              | `Hint`                 |
 | -------- | --------- | --------- | -------------------------- | ---------------------- |

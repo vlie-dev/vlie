@@ -95,7 +95,7 @@ values map to `RuleParamValue` while rejecting unsupported value types
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/base/vlie-diagnostics/src/diagnostics/tests.rs,
+- tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
   tests/diagnostics/kotlin/50-unused-code/PathOverridesSetGroupAndRule.kt,
   tests/diagnostics/kotlin/50-unused-code/ExcludedPathKeepsErrorsDropsLints.kt,
   tests/diagnostics/java/50-unused-code/PathOverridesSetGroupAndRule.java,

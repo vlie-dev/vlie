@@ -33,7 +33,7 @@ All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`,
 (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and the internal band
 (`J90001`–`J90002`) have active descriptors in
 `crates/base/vlie-diagnostics/src/diagnostics/kind.rs`. Automated tests
-in `crates/base/vlie-diagnostics/src/diagnostics/tests.rs` and
+in `tests/crates/vlie-diagnostics-tests/tests/it/model.rs` and
 `tests/crates/vlie-testsuite/tests/it/` enforce code uniqueness,
 theme-language alignment, `javac` lint category rules, per-code
 requirements, condition coverage, and `javac` counterpart and range

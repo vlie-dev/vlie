@@ -8,10 +8,10 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Every advisory theme is in exactly one diagnostic tier, and no other theme is in one. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::every_advisory_theme_has_exactly_one_tier` |
-//! | A diagnostic tier holds exactly the codes of its decided themes, per language. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::a_tier_holds_the_codes_of_its_decided_themes` |
-//! | Every descriptor's compiler counterpart maps back to its code. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::every_descriptor_with_a_compiler_counterpart_is_in_the_map` |
-//! | Baseline matching normalizes paths, tracks per-file counts, and stabilizes volatile sync/workspace messages. | pure data structure or algorithm | — | `baseline::tests::baseline_counts_normalize_paths_and_stabilize_volatile_messages` |
+//! | Every advisory theme is in exactly one diagnostic tier, and no other theme is in one. | a pure data structure or algorithm | REQ-6227 | `tests/crates/vlie-diagnostics-tests/tests/it/groups.rs::every_advisory_theme_has_exactly_one_tier` |
+//! | A diagnostic tier holds exactly the codes of its decided themes, per language. | a pure data structure or algorithm | REQ-6227 | `tests/crates/vlie-diagnostics-tests/tests/it/groups.rs::a_tier_holds_the_codes_of_its_decided_themes` |
+//! | Every descriptor's compiler counterpart maps back to its code. | a pure data structure or algorithm | REQ-9428 | `tests/crates/vlie-diagnostics-tests/tests/it/keymap.rs::every_descriptor_with_a_compiler_counterpart_is_in_the_map` |
+//! | Baseline matching normalizes paths, tracks per-file counts, and stabilizes volatile sync/workspace messages. | pure data structure or algorithm | — | `tests/crates/vlie-diagnostics-tests/tests/it/baseline.rs::baseline_counts_normalize_paths_and_stabilize_volatile_messages` |
 
 #[cfg(test)]
 use vlie_test_support as _;
