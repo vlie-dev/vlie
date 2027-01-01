@@ -9,7 +9,7 @@ publish = false
 description = "Public client CLI, daemon relay, integration, and workspace command tests."
 
 [package.metadata.vlie]
-test-tools = ["gradle", "jdk", "kotlinc", "maven"]
+test-tools = ["gradle", "jdk", "kotlinc", "maven", "rust"]
 test-jobs = 3
 test-binaries = ["vlie", "vlied"]
 
