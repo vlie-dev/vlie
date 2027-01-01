@@ -83,6 +83,7 @@ instead of analyzing against a stale project model.
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   editors/vscode/test/lookup.test.ts,
@@ -138,6 +139,7 @@ the refusal; on the CLI, this refusal exits with code 2.
   tests/crates/vlie-project-tests/tests/it/trust_gate.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/sync_cli.rs]
 

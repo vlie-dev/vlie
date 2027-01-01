@@ -12,3 +12,7 @@ mod limits;
 mod parts;
 mod semantic;
 mod support;
+
+mod starlark_plugins;
+mod starlark_argument_schema;
+mod starlark_rules;

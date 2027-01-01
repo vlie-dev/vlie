@@ -1510,6 +1510,7 @@ from that source.
   tests/crates/vlie-service-tests/tests/it/dataframe.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/06-resolution,

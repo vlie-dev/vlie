@@ -181,6 +181,7 @@ them.
 - verification: behavioural
 - tests: [tests/crates/vlie-script-tests/tests/it/limits.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-script-tests/tests/it/cancellation.rs]
 
@@ -273,7 +274,7 @@ frames must leave the engine uncorrupted.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/ext/vlie-extension-starlark/src/args.rs,
+- tests: [tests/crates/vlie-script-tests/tests/it/starlark_argument_schema.rs,
   tests/crates/vlie-script-tests/tests/it/arguments.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-tests/tests/it/daemon/address/mcp.rs]
@@ -1023,7 +1024,8 @@ budget of 10 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ext/vlie-extension-starlark/src/tests.rs]
+- tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs]
 
 The Starlark engine MUST stop a rule execution that exceeds 10 MB of
 memory.
@@ -1035,7 +1037,9 @@ memory.
 - revised: 2026-12-26
 - verification: static
 - tests: [crates/ext/vlie-extension-starlark/src/rules.rs,
-  crates/ext/vlie-extension-starlark/src/tests.rs]
+  tests/crates/vlie-script-tests/tests/it/starlark_rules.rs,
+  crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs]
 
 A Starlark rule MUST NOT have access to the filesystem, the network, a
 clock, or a random-number source.
@@ -1068,6 +1072,7 @@ warning diagnostic on its `.star` file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/frontend/vlie-extension-declarations/src/extensions/tests.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
 
@@ -1334,6 +1339,7 @@ can.
 - tests: [crates/ext/vlie-extension-abi/src/version.rs,
   tests/crates/vlie-extension-abi-tests/tests/it/wit.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_legacy_api_method_builders_negative.java]
 
 Vlie MUST run a pack built for version N.M of the extension interface's
@@ -1351,6 +1357,7 @@ rebuild at once.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/rules.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_rules.rs,
   crates/workspace/vlie-workspace-extensions/src/rules.rs]
 
 Vlie MUST load a repository's own rules from Starlark source in the
@@ -1468,6 +1475,7 @@ to their respective languages.
 - tests: [tests/diagnostics/java/33-compilation,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
   tests/crates/vlie-analysis-tests/tests/it/extensions.rs]
 
@@ -1568,6 +1576,7 @@ edited after the lock was written can't change what runs.
 - verification: behavioural
 - tests: [crates/app/vlie-lsp-session/src/server/tests.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
@@ -2139,6 +2148,7 @@ remediation, which produces a `TextEdit`.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs]
 
@@ -2165,6 +2175,7 @@ itself pass in.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs]
 
 Extension code MUST NOT read or change any state that outlives one call:
@@ -2183,6 +2194,7 @@ workspace read another's.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs]
 
 Extension code MUST NOT load a second source file, module, or component
@@ -2195,6 +2207,7 @@ at run time, so the code the host admitted is the only code that runs.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
   tests/crates/vlie-script-tests/tests/it/limits.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs]
@@ -2215,6 +2228,7 @@ extension cannot starve the analysis of other files.
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
   crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs]
 
@@ -2232,6 +2246,7 @@ continue unchanged.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   crates/ext/vlie-extension-wasm/src/tests.rs,
   crates/ext/vlie-extension-wasm/src/imports.rs,
   tests/crates/vlie-extension-abi-tests/tests/it/wit.rs]

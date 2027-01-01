@@ -250,6 +250,7 @@ editing existing ones.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ext/vlie-extension-starlark/src/tests.rs,
+  tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-script-tests/tests/it/answers.rs,
   crates/workspace/vlie-workspace-extensions/src/scripts.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs]
