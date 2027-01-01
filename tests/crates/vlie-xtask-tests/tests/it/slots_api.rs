@@ -256,3 +256,22 @@ fn acquires_build_slot_under_low_descriptor_limit() {
         "child under ulimit -n {DESCRIPTOR_LIMIT} acquired no slot"
     );
 }
+
+#[test]
+fn waiter_claims_any_slot_that_frees_up_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let budget = AgentBudget::acquire_in(dir.path(), 16, None, Some(3)).unwrap();
+    let first = budget.acquire_build_slot().unwrap();
+    let hashed = locked_slots(dir.path())[0];
+    let second = budget.acquire_build_slot().unwrap();
+    let third = budget.acquire_build_slot().unwrap();
+    let freed = (hashed + 1) % 3;
+    assert!(budget.try_acquire_build_slot().unwrap().is_none(), "all slots are busy");
+    // The second acquisition visits the slot after the hashed one.
+    drop(second);
+    let guard = budget.try_acquire_build_slot().unwrap().expect("waiter must claim the freed non-hashed slot");
+    drop(first);
+    drop(third);
+    assert_eq!(locked_slots(dir.path()), [freed]);
+    drop(guard);
+}

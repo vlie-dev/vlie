@@ -4,9 +4,6 @@
 //! Shared workspace discovery, GitHub actions, reporting, worktree
 //! seeding, slot budgeting, and build-directory sweeping.
 
-#[cfg(test)]
-use vlie_test_support as _;
-
 pub mod actions;
 pub mod filesystem;
 pub mod github;

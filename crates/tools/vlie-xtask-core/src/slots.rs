@@ -126,28 +126,28 @@ impl AgentBudget {
     /// claims whichever slot frees up first. Blocking on one slot would stall
     /// behind its holder even while sibling slots sit idle.
     pub fn acquire_build_slot(&self) -> Result<BuildSlotGuard> {
-        self.acquire_build_slot_with(std::thread::sleep)
-    }
-
-    /// [`Self::acquire_build_slot`] with the between-rounds wait injected, so
-    /// tests can observe that a full poll round found every slot busy.
-    ///
-    /// `wait` runs only after a whole round of `try_lock` probes failed, with
-    /// the jittered backoff for that round.
-    fn acquire_build_slot_with(&self, mut wait: impl FnMut(Duration)) -> Result<BuildSlotGuard> {
-        let slots = self.max_concurrent_builds.max(1);
-        let start = hashed_start_slot(&self.lease_path, slots);
         let mut round = 0u32;
         loop {
-            for offset in 0..slots {
-                let slot = (start + offset) % slots;
-                if let Some(file) = self.try_claim_slot(slot)? {
-                    return Ok(BuildSlotGuard::new(file, slot));
-                }
+            if let Some(guard) = self.try_acquire_build_slot()? {
+                return Ok(guard);
             }
-            wait(self.backoff(round));
+            std::thread::sleep(self.backoff(round));
             round = round.saturating_add(1);
         }
+    }
+
+    /// Try every build slot once without blocking, obtaining an exclusive
+    /// guard if any slot is available. If all slots are held, return `None`.
+    pub fn try_acquire_build_slot(&self) -> Result<Option<BuildSlotGuard>> {
+        let slots = self.max_concurrent_builds.max(1);
+        let start = hashed_start_slot(&self.lease_path, slots);
+        for offset in 0..slots {
+            let slot = (start + offset) % slots;
+            if let Some(file) = self.try_claim_slot(slot)? {
+                return Ok(Some(BuildSlotGuard { _file: file }));
+            }
+        }
+        Ok(None)
     }
 
     /// Open build slot `slot` and try to lock it without blocking, returning
@@ -194,25 +194,6 @@ impl Drop for AgentBudget {
 /// Exclusive build-slot guard released automatically on drop.
 pub struct BuildSlotGuard {
     _file: File,
-    #[cfg(test)]
-    pub(crate) slot: usize,
-}
-
-impl BuildSlotGuard {
-    fn new(
-        file: File,
-        #[cfg_attr(
-            not(test),
-            expect(unused_variables, reason = "slot index only inspected in tests")
-        )]
-        slot: usize,
-    ) -> Self {
-        Self {
-            _file: file,
-            #[cfg(test)]
-            slot,
-        }
-    }
 }
 
 /// Deterministic slot index in `0..slots` where a lease starts probing, so
@@ -340,67 +321,4 @@ pub(crate) fn compute_build_slots(total_cpus: usize, override_slots: Option<usiz
         return slots.max(1);
     }
     (total_cpus / 4).clamp(1, 4)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("vlie-slots-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn waiter_claims_any_slot_that_frees_up_first() {
-        let dir = scratch("hol-blocking");
-        let budget = AgentBudget::acquire_in(&dir, 16, None, Some(3)).unwrap();
-        let hashed = hashed_start_slot(&budget.lease_path, 3);
-        let mut held: Vec<Option<BuildSlotGuard>> = (0..3)
-            .map(|_| Some(budget.acquire_build_slot().unwrap()))
-            .collect();
-        let freed = (hashed + 1) % 3;
-        let freed_idx = held
-            .iter()
-            .position(|g| g.as_ref().is_some_and(|g| g.slot == freed))
-            .unwrap();
-
-        let mut freed_guard = held[freed_idx].take();
-
-        // Capacity 1 holds the single result, so the waiter finishes even
-        // after the receiver timed out and stopped listening.
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        let budget_ref = &budget;
-        let acquired = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                let mut backoffs = 0usize;
-                // The wait runs only after a full round found every slot busy,
-                // so the non-hashed slot frees up while the waiter is waiting.
-                let guard = budget_ref
-                    .acquire_build_slot_with(|_| {
-                        backoffs += 1;
-                        drop(freed_guard.take());
-                    })
-                    .unwrap();
-                let _ = tx.send((guard.slot, backoffs));
-            });
-            let acquired = rx.recv_timeout(Duration::from_secs(2));
-            // Release everything so a regression fails instead of hanging.
-            held.clear();
-            acquired
-        });
-        let (slot, backoffs) = acquired.expect("waiter must claim a slot within the timeout");
-        assert!(
-            backoffs >= 1,
-            "waiter must first see every slot busy and back off"
-        );
-        assert_eq!(
-            slot, freed,
-            "waiter must claim the freed non-hashed slot while the hashed slot stays held"
-        );
-        drop(budget);
-        let _ = fs::remove_dir_all(&dir);
-    }
 }

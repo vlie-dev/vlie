@@ -38,6 +38,8 @@ mod test_jobs_workflow;
 mod verification_scope;
 mod workflow_rules;
 mod workspace_api;
+mod sweep_api;
+mod worktree_api;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner
 /// names it at run time, where the compile-time path doesn't exist.

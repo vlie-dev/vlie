@@ -62,13 +62,35 @@ impl SweepArgs {
 }
 
 /// One build variant or incremental cache and when it was last used.
-struct Unit {
+pub struct BuildUnit {
     path: PathBuf,
     /// The kind of unit of one crate in one profile whose newest member is
     /// always kept, or `None` for an incremental cache, which is swept by age
     /// alone.
     group: Option<String>,
     last_used: SystemTime,
+}
+
+impl BuildUnit {
+    /// Location of this Cargo build variant or incremental cache.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Most recent use of the fingerprint, or modification of incremental data.
+    pub fn last_used(&self) -> SystemTime {
+        self.last_used
+    }
+
+    /// Bytes occupied by the files below this unit.
+    pub fn size(&self) -> u64 {
+        size(&self.path)
+    }
+
+    /// Remove this unit, discarding the fingerprint before its outputs.
+    pub fn remove(&self) -> std::io::Result<()> {
+        remove_unit(&self.path)
+    }
 }
 
 /// Sweep `CARGO_TARGET_DIR` when set, the active worktree's `target/`
@@ -84,7 +106,7 @@ pub fn run(args: &SweepArgs) -> Result<()> {
 /// Remove, or list under `--dry-run`, every stale unit in the profiles of
 /// `target`. A profile a running build holds is skipped, because a unit
 /// removed during a build fails that build.
-fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
+pub fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
     let age = Duration::from_secs(args.days.saturating_mul(24 * 60 * 60));
     let cutoff = SystemTime::now()
         .checked_sub(age)
@@ -110,16 +132,16 @@ fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
         let units = units(&profile);
         considered += units.len();
         for unit in stale(&units, cutoff) {
-            let bytes = size(&unit.path);
+            let bytes = unit.size();
             if args.dry_run {
                 let _ = writeln!(
                     std::io::stdout(),
                     "{:>9}  {}",
                     gib(bytes),
-                    unit.path.display()
+                    unit.path().display()
                 );
-            } else if let Err(e) = remove(&unit.path) {
-                failures.push(format!("{}: {e}", unit.path.display()));
+            } else if let Err(e) = unit.remove() {
+                failures.push(format!("{}: {e}", unit.path().display()));
                 continue;
             }
             removed += 1;
@@ -152,7 +174,7 @@ fn sweep(target: &Path, args: &SweepArgs) -> Result<()> {
 /// Remove a unit's fingerprint before its outputs, so a removal cut short
 /// leaves a unit Cargo rebuilds, not a fingerprint naming outputs that are
 /// gone.
-fn remove(unit: &Path) -> std::io::Result<()> {
+fn remove_unit(unit: &Path) -> std::io::Result<()> {
     match std::fs::remove_dir_all(unit.join("fingerprint")) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -163,7 +185,7 @@ fn remove(unit: &Path) -> std::io::Result<()> {
 
 /// Every unit last used before `cutoff`, except the newest of each group,
 /// which the next build of that kind of unit would reuse.
-fn stale(units: &[Unit], cutoff: SystemTime) -> Vec<&Unit> {
+pub fn stale(units: &[BuildUnit], cutoff: SystemTime) -> Vec<&BuildUnit> {
     let mut newest: BTreeMap<&str, SystemTime> = BTreeMap::new();
     for unit in units {
         if let Some(group) = &unit.group {
@@ -173,17 +195,17 @@ fn stale(units: &[Unit], cutoff: SystemTime) -> Vec<&Unit> {
     }
     units
         .iter()
-        .filter(|u| u.last_used < cutoff)
+        .filter(|u| u.last_used() < cutoff)
         .filter(|u| {
             u.group
                 .as_deref()
-                .is_none_or(|group| newest.get(group) != Some(&u.last_used))
+                .is_none_or(|group| newest.get(group) != Some(&u.last_used()))
         })
         .collect()
 }
 
 /// Every build variant and incremental cache in one profile directory.
-fn units(profile: &Path) -> Vec<Unit> {
+pub fn units(profile: &Path) -> Vec<BuildUnit> {
     let mut units = Vec::new();
     for krate in subdirectories(&profile.join("build")) {
         for variant in subdirectories(&krate) {
@@ -192,7 +214,7 @@ fn units(profile: &Path) -> Vec<Unit> {
                 .or_else(|| newest(&variant, |m| m.modified()))
                 .unwrap_or(SystemTime::UNIX_EPOCH);
             let group = format!("{}/{}", krate.display(), kind(&variant));
-            units.push(Unit {
+            units.push(BuildUnit {
                 path: variant,
                 group: Some(group),
                 last_used,
@@ -201,7 +223,7 @@ fn units(profile: &Path) -> Vec<Unit> {
     }
     for cache in subdirectories(&profile.join("incremental")) {
         let last_used = newest(&cache, |m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-        units.push(Unit {
+        units.push(BuildUnit {
             path: cache,
             group: None,
             last_used,
@@ -283,182 +305,4 @@ fn size(path: &Path) -> u64 {
 
 fn gib(bytes: u64) -> String {
     format!("{:.2} GiB", bytes as f64 / f64::from(1u32 << 30))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::fs::{File, FileTimes};
-
-    use super::*;
-
-    /// A scratch directory removed when the test ends.
-    struct Scratch(PathBuf);
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn scratch(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("vlie-sweep-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Scratch(dir)
-    }
-
-    fn days_ago(n: u64) -> SystemTime {
-        SystemTime::now() - Duration::from_secs(n * 24 * 60 * 60)
-    }
-
-    /// A variant `hash` of `krate` in `profile` whose fingerprint `kind` was
-    /// last read at `accessed`, with an output named `output`.
-    fn variant(
-        profile: &Path,
-        krate: &str,
-        hash: &str,
-        kind: &str,
-        output: &str,
-        accessed: SystemTime,
-    ) -> PathBuf {
-        let dir = profile.join("build").join(krate).join(hash);
-        std::fs::create_dir_all(dir.join("fingerprint")).unwrap();
-        std::fs::create_dir_all(dir.join("out")).unwrap();
-        std::fs::write(dir.join("out").join(output), [0u8; 64]).unwrap();
-        let file = dir.join("fingerprint").join(kind);
-        std::fs::write(&file, "hash").unwrap();
-        File::options()
-            .write(true)
-            .open(&file)
-            .unwrap()
-            .set_times(FileTimes::new().set_accessed(accessed))
-            .unwrap();
-        dir
-    }
-
-    fn swept(units: &[Unit], cutoff: SystemTime) -> Vec<&Path> {
-        stale(units, cutoff)
-            .iter()
-            .map(|u| u.path.as_path())
-            .collect()
-    }
-
-    /// A variant whose fingerprint was read recently counts as used, and one
-    /// read long ago as stale, whatever their modification times say.
-    #[test]
-    fn a_variants_last_use_is_its_fingerprints_newest_access() {
-        let target = scratch("access");
-        let debug = target.0.join("debug");
-        let used = variant(&debug, "a", "1", "lib-a", "liba.rlib", SystemTime::now());
-        let units = units(&debug);
-        assert_eq!(units.len(), 1);
-        assert_eq!(units[0].path, used);
-        assert!(units[0].last_used > days_ago(1));
-        assert!(size(&used) >= 64);
-    }
-
-    /// Of a crate's old variants of one kind the newest stays, and each kind
-    /// keeps its own newest: the library and the test harness both survive.
-    #[test]
-    fn the_newest_variant_of_each_kind_stays_however_old() {
-        let target = scratch("kinds");
-        let debug = target.0.join("debug");
-        let old_lib = variant(&debug, "syn", "1", "lib-syn", "libsyn.rlib", days_ago(40));
-        let new_lib = variant(&debug, "syn", "2", "lib-syn", "libsyn.rlib", days_ago(20));
-        let old_test = variant(&debug, "syn", "3", "test-lib-syn", "syn-3", days_ago(40));
-        let new_test = variant(&debug, "syn", "4", "test-lib-syn", "syn-4", days_ago(30));
-        let check = variant(&debug, "syn", "5", "lib-syn", "libsyn.rmeta", days_ago(40));
-        let fresh = variant(
-            &debug,
-            "quote",
-            "6",
-            "lib-quote",
-            "libquote.rlib",
-            SystemTime::now(),
-        );
-        let units = units(&debug);
-        let swept = swept(&units, days_ago(7));
-        assert_eq!(swept, [old_lib.as_path(), old_test.as_path()]);
-        for kept in [&new_lib, &new_test, &check, &fresh] {
-            assert!(
-                !swept.contains(&kept.as_path()),
-                "{} was swept",
-                kept.display()
-            );
-        }
-    }
-
-    /// An incremental cache goes by age alone, since every crate's build
-    /// script and integration tests share a cache name.
-    #[test]
-    fn an_old_incremental_cache_is_swept_by_age() {
-        let target = scratch("incremental");
-        let debug = target.0.join("debug");
-        let cache = debug.join("incremental").join("it-0123");
-        std::fs::create_dir_all(cache.join("s-session")).unwrap();
-        let units = units(&debug);
-        assert_eq!(
-            swept(&units, SystemTime::now() + Duration::from_secs(60)),
-            [cache.as_path()]
-        );
-        assert!(swept(&units, days_ago(1)).is_empty());
-    }
-
-    /// Removing a unit removes its fingerprint, and a missing fingerprint
-    /// doesn't stop the removal.
-    #[test]
-    fn a_removed_unit_leaves_nothing_behind() {
-        let target = scratch("remove");
-        let debug = target.0.join("debug");
-        let unit = variant(&debug, "a", "1", "lib-a", "liba.rlib", days_ago(40));
-        remove(&unit).unwrap();
-        assert!(!unit.exists());
-        let bare = debug.join("build").join("b").join("2");
-        std::fs::create_dir_all(&bare).unwrap();
-        remove(&bare).unwrap();
-        assert!(!bare.exists());
-    }
-
-    /// Two old variants of one kind, of which a sweep removes the first.
-    fn two_old_variants(profile: &Path) -> [PathBuf; 2] {
-        [("1", 40), ("2", 20)]
-            .map(|(hash, age)| variant(profile, "a", hash, "lib-a", "liba.rlib", days_ago(age)))
-    }
-
-    /// A build in progress reads the variants a sweep would remove.
-    #[test]
-    fn only_a_profile_without_a_running_build_is_swept() {
-        let target = scratch("lock");
-        let debug = target.0.join("debug");
-        let [old, new] = two_old_variants(&debug);
-        let lock = File::create(debug.join(".cargo-lock")).unwrap();
-        lock.lock().unwrap();
-        let args = SweepArgs::default_auto();
-        sweep(&target.0, &args).unwrap();
-        assert!(old.exists());
-        lock.unlock().unwrap();
-        sweep(&target.0, &args).unwrap();
-        assert!(!old.exists());
-        assert!(new.exists());
-    }
-
-    /// `CARGO_TARGET_DIR` can name any directory, and a project in it can have
-    /// a `build/` of its own. Cargo leaves its lock in each profile.
-    #[test]
-    fn a_directory_cargo_never_built_in_is_left_alone() {
-        let target = scratch("foreign");
-        let foreign = two_old_variants(&target.0.join("project"));
-        sweep(&target.0, &SweepArgs::default_auto()).unwrap();
-        for kept in foreign {
-            assert!(kept.exists(), "{} was removed", kept.display());
-        }
-    }
-
-    /// A target directory with nothing built yet has nothing to sweep.
-    #[test]
-    fn a_missing_target_directory_has_no_units() {
-        let target = scratch("missing");
-        assert!(units(&target.0.join("target").join("debug")).is_empty());
-        assert!(subdirectories(&target.0.join("target")).is_empty());
-    }
 }
