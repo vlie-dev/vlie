@@ -181,6 +181,30 @@ pub fn fixtures(root: &Path, suite: Suite, language: &str) -> Result<Vec<String>
         .collect())
 }
 
+/// Exact fixture identities owed by the gold report of a full checkout.
+pub fn gold_inventory(root: &Path) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let mut inventory = BTreeMap::<String, BTreeSet<String>>::new();
+    for suite in Suite::ALL {
+        for language in LANGUAGES {
+            let ids: BTreeSet<_> = fixtures(root, suite, language)?
+                .into_iter()
+                .map(|fixture| format!("{}:{language}:{fixture}", suite.name()))
+                .collect();
+            if ids.is_empty() {
+                continue;
+            }
+            for division in [
+                "all".to_owned(),
+                format!("kind:{}", suite.name()),
+                format!("language:{language}"),
+            ] {
+                inventory.entry(division).or_default().extend(ids.iter().cloned());
+            }
+        }
+    }
+    Ok(inventory)
+}
+
 fn sources(root: &Path, folder: &Path, found: &mut Vec<String>) -> Result<()> {
     for entry in std::fs::read_dir(folder)? {
         let path = entry?.path();

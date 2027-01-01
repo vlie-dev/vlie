@@ -5,7 +5,7 @@
 //! measures the commit that lands on `main`, and `main` uses its reports.
 
 use std::io::Write as _;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -148,7 +148,12 @@ fn list(github: &GitHub, name: &str) -> Result<Vec<Value>> {
 
 /// Refuses the reports in `directory` unless they are whole for the content
 /// of `plan`: both reports of every crate with code, and every file.
-pub fn ensure_restorable(directory: &Path, plan: &Plan, counted: &Counted) -> Result<()> {
+pub fn ensure_restorable(
+    directory: &Path,
+    plan: &Plan,
+    counted: &Counted,
+    gold_inventory: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<()> {
     let report = read_report(directory)?.context("there is no report")?;
     ensure!(report.tree == plan.tree, "the report is of other content");
     ensure!(
@@ -156,6 +161,21 @@ pub fn ensure_restorable(directory: &Path, plan: &Plan, counted: &Counted) -> Re
         "the report is of a part"
     );
     report.ensure_whole(plan, counted)?;
+    ensure!(
+        &report.gold_inputs == gold_inventory,
+        "the report does not cover the full gold fixture inventory"
+    );
+    let gold = report.gold.as_ref().context("the gold report is missing")?;
+    for (prefix, actual) in [
+        ("kind:", gold.kinds.keys().map(String::as_str).collect::<BTreeSet<_>>()),
+        ("language:", gold.languages.keys().map(String::as_str).collect()),
+    ] {
+        let expected: BTreeSet<_> = gold_inventory
+            .keys()
+            .filter_map(|key| key.strip_prefix(prefix))
+            .collect();
+        ensure!(actual == expected, "the report lacks gold divisions for {prefix}");
+    }
     ensure_files(directory, &report)
 }
 
@@ -221,7 +241,8 @@ fn expected() -> Result<(Plan, Counted)> {
 
 pub fn restore(args: &RestoreArgs) -> Result<()> {
     let (plan, counted) = expected()?;
-    let restored = ensure_restorable(&args.directory, &plan, &counted)
+    let gold_inventory = coverage_plan::gold_inventory(&workspace_root()?)?;
+    let restored = ensure_restorable(&args.directory, &plan, &counted, &gold_inventory)
         .and_then(|()| render::page(&args.directory));
     match &restored {
         // The job that would have written the summary is skipped.
