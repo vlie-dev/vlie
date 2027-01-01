@@ -69,7 +69,7 @@ the reader to code that is fine.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/tools/vlie-fixtures/src/verdict.rs,
+- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs,
   tests/crates/vlie-testsuite/tests/it/counterparts.rs]
 
 For a Java diagnostic whose code names a javac counterpart, the position
@@ -151,7 +151,7 @@ breaking resolution of unrelated classes in the same archive.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/tools/vlie-fixtures/src/kotlin_testdata.rs,
+- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs]
 
 `vlie-oracle oracle --kotlin-testdata` MUST parse Kotlin compiler
@@ -358,7 +358,7 @@ agrees with Vlie by construction.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/tools/vlie-fixtures/src/kotlin_testdata.rs,
+- tests: [tests/crates/vlie-oracle-tests/tests/it/fixture_kotlin_testdata.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/tests.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
   crates/tools/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,

@@ -11,3 +11,11 @@ mod out_flag;
 #[cfg(unix)]
 mod stand_in;
 mod verdicts;
+
+mod fixture_fixture;
+mod fixture_inferred_types;
+mod fixture_inferred_types_compact;
+mod fixture_kotlin_testdata;
+mod fixture_reference;
+mod fixture_testing;
+mod fixture_verdict;

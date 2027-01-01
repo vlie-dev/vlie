@@ -8,11 +8,8 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Every compiler-input header line is part of a verdict's hash. | a pure data structure or algorithm | REQ-9425 | `verdict::tests::the_source_hash_covers_the_compiler_input_header_lines` |
-//! | A comment in a fixture's file declares no module. | a pure data structure or algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
-
-#[cfg(test)]
-use vlie_test_support as _;
+//! | Every compiler-input header line is part of a verdict's hash. | a pure data structure or algorithm | REQ-9425 | `tests/crates/vlie-oracle-tests/tests/it/fixture_verdict.rs::the_source_hash_covers_the_compiler_input_header_lines` |
+//! | A comment in a fixture's file declares no module. | a pure data structure or algorithm | REQ-9424 | `tests/crates/vlie-oracle-tests/tests/it/fixture_fixture.rs::a_comment_names_no_module` |
 
 mod fixture;
 /// Semantic compiler type records and comparison.
