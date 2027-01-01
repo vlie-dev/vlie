@@ -1063,7 +1063,7 @@ pub fn standalone_primitive_result<'db>(
 /// and `is(Class<T>)` as `is(Class<Class<?>>)`. Each language's rule for a
 /// candidate the arguments don't fit is its own
 /// (`vlie_inference_functional::java_poly_arguments::with_explicit_type_args`,
-/// `vlie_inference_refinement_kotlin::kotlin_candidate_members::with_explicit_type_args`).
+/// `vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::with_explicit_type_args`).
 pub fn with_type_args_applied<'db>(
     ctx: &InferenceContext<'db>,
     sig: &Candidate<'db>,

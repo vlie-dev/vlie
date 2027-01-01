@@ -43,9 +43,9 @@ use vlie_inference_invocation_java::member_access_and_type_resolution::record_co
 use vlie_inference_invocation_java::member_access_and_type_resolution::report_bare_name_inaccessible;
 use vlie_inference_invocation_java::member_access_and_type_resolution::report_inaccessible_type;
 use vlie_inference_invocation_java::member_access_and_type_resolution::resolve_read_name_as_type_id;
-use vlie_inference_refinement_kotlin::smart_cast_application::apply_local_smartcast;
-use vlie_inference_refinement_kotlin::smart_cast_application::field_smartcast;
-use vlie_inference_refinement_kotlin::smart_cast_application::member_smartcast;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::apply_local_smartcast;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::member_smartcast;
 use vlie_inference_type_attribution::member_type_projection::ClassifierValue;
 use vlie_inference_type_attribution::member_type_projection::KtQualifier;
 use vlie_inference_type_attribution::member_type_projection::PackageProperty;
@@ -491,7 +491,7 @@ pub fn infer_path<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if ctx.is_assignment_target(expr_id) {
                 return InferTy::Resolved(declared);
             }
-            let target = vlie_inference_refinements::NarrowTarget::Captured { owner, binding };
+            let target = vlie_inference_flow_facts::NarrowTarget::Captured { owner, binding };
             let narrowed = ctx
                 .refinements
                 .narrowed_type_target(&target, declared, ctx.db);
@@ -681,7 +681,7 @@ pub fn names_a_value_or_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     .into_iter()
                     .any(|receiver| {
                         !kotlin_property_hidden(ctx, receiver, head, FieldScope::InstanceOnly)
-                            && vlie_inference_refinement_kotlin::extension_member_lookup::member_property(
+                            && vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
                                 ctx,
                                 receiver,
                                 head,
@@ -728,7 +728,7 @@ pub fn record_selected_field<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         ctx.in_progress
             .dispatch_receiver_types
             .insert(expr, receiver);
-        vlie_inference_refinement_kotlin::contract_returns::apply_getter_contracts::<Walk>(
+        vlie_inference_flow_attribution_kotlin::contract_returns::apply_getter_contracts::<Walk>(
             ctx,
             expr,
             receiver_expr,

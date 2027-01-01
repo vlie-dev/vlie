@@ -1,12 +1,12 @@
 [package]
-name = "vlie-inference-refinements"
+name = "vlie-inference-flow-facts"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Persistent flow refinement facts, aliases, graph, loop edges and joins"
+description = "Persistent control-flow narrowing facts, aliases, graph, loop edges, and joins"
 
 [lints]
 workspace = true

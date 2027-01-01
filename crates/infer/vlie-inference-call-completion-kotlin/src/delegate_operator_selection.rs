@@ -31,7 +31,7 @@ pub fn operator_member<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<(vlie_salsa::TypeId<'db>, u32)> {
-    vlie_inference_refinement_kotlin::operator_extension_lookup::is_operator(ctx, name)
+    vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(ctx, name)
         .then(|| vlie_inference_context::utils::called_member(ctx, name))
         .flatten()
 }
@@ -174,7 +174,7 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let arity = args.len();
     let classes = vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver);
     let members: Vec<_> =
-        vlie_inference_refinement_kotlin::kotlin_candidate_members::members_of_classes(
+        vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::members_of_classes(
             ctx, &classes, name, false,
         )
         .into_iter()
@@ -189,7 +189,7 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .iter()
         .copied()
         .filter(|candidate| {
-            vlie_inference_refinement_kotlin::operator_extension_lookup::is_operator(
+            vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(
                 ctx,
                 &candidate.name,
             )
@@ -231,7 +231,7 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         }
         // An extension's receiver is its first parameter here.
         let Some(extension) =
-            vlie_inference_refinement_kotlin::operator_extension_lookup::operator_extension(
+            vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::operator_extension(
                 ctx, &name,
             )
         else {
@@ -249,7 +249,7 @@ pub fn lookup_operator<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             continue;
         };
         if extension.takes_arity(arity + 1) {
-            let operator = vlie_inference_refinement_kotlin::operator_extension_lookup::is_operator(
+            let operator = vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(
                 ctx, &name,
             );
             extensions.push(Extension {
@@ -304,7 +304,7 @@ pub fn member_outcome<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         .filter_map(|candidate| operator_member::<Walk>(ctx, &candidate.name))
         .collect();
     let unmarked =
-        !vlie_inference_refinement_kotlin::operator_extension_lookup::is_operator(ctx, &first.name);
+        !vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(ctx, &first.name);
     let pairs = if let [candidate] = selected.as_slice()
         && !unmarked
         && candidate.accessible

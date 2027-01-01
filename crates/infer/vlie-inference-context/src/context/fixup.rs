@@ -4,7 +4,7 @@
 //! Finalization, type grounding, and ordering helpers for [`InferenceContext`].
 
 use super::*;
-use vlie_inference_refinements::cmp_narrow_target;
+use vlie_inference_flow_facts::cmp_narrow_target;
 
 impl<'db> InferenceContext<'db> {
     /// Consume the context, run fixup, and produce the final `InferenceResult`
@@ -569,7 +569,7 @@ impl<'db> InferenceContext<'db> {
                             return None;
                         };
                         let null_only = ty_of(*lhs)
-                            .is_some_and(|ty| vlie_inference_refinements::is_null_only_type(db, ty));
+                            .is_some_and(|ty| vlie_inference_flow_facts::is_null_only_type(db, ty));
                         let completed_bottom = ty_of(id).is_some_and(|ty| ty.is_nothing(db));
                         (null_only
                             && (completed_bottom

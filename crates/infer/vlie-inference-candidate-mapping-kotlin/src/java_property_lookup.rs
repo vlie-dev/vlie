@@ -299,7 +299,7 @@ pub fn paired_above<'db>(
 
 /// The type of the read of `property` at `expr`, which resolves to a call of
 /// the getter. A write to the same expression pairs the setter with it
-/// (`vlie_inference_refinement_kotlin::setter_access::check`).
+/// (`crate::setter_access::check`).
 pub fn read<'db>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,

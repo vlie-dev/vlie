@@ -12,10 +12,9 @@ use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn;
 
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::ReceiverRecovery;
-use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type;
+use crate::candidate_preparation::ReceiverRecovery;
+use crate::candidate_preparation::value_callee_type;
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
 /// name (`declared_bounds::type_param_bound_classes`).
 use vlie_inference_context::utils::substitute_type_params;
@@ -62,7 +61,7 @@ impl<'db> ReceiverMiss<'db> {
         let result = match self {
             Self::WrongReceiver(Some(ReceiverRecovery::Extension(reached))) => {
                 let candidate =
-                    vlie_inference_candidate_mapping_kotlin::extension_candidate::candidate(
+                    crate::extension_candidate::candidate(
                         ctx,
                         call.expr_id,
                         reached,
@@ -209,25 +208,6 @@ pub fn body_class_call_candidates<'db>(
         }
     }
     met.into_iter().map(|(name, _)| name).collect()
-}
-
-/// The type at which `call` calls the value `best`, under the smart casts of
-/// the call site. [`value_callee_type`] leaves a property at its declared type,
-/// for the selection that checks whether its smart cast is stable.
-pub fn called_value_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    best: &ResolvedName<'db>,
-) -> Option<InferTy<'db>> {
-    let ty = value_callee_type(ctx, call, best)?;
-    Some(match (CalledOn::found_in_scope(ctx, best), ty) {
-        (Some(on), InferTy::Resolved(declared)) if !vlie_inference_context::utils::is_java(ctx) => {
-            InferTy::Resolved(crate::smart_cast_application::member_callee_type::<Walk>(
-                ctx, call, on, declared,
-            ))
-        }
-        (_, ty) => ty,
-    })
 }
 
 /// The methods named `method_name` the member closure of `owner`, a class
@@ -437,21 +417,4 @@ pub fn record_value_callee<'db>(
             ctx, expr_id, declared, narrowed,
         );
     }
-}
-
-/// Register lambda arguments for loop analysis and inline contracts before
-/// the Kotlin candidate attributes any of their bodies.
-pub fn register_kotlin_lambda_args<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    args: &[ExprId<'db>],
-    receiver_ty: Option<&InferTy<'db>>,
-) {
-    crate::loop_control_facts::register_lambda_args(ctx, args);
-    vlie_inference_candidate_mapping_kotlin::contracts::record_in_place_lambda_args(
-        ctx,
-        expr_id,
-        receiver_ty,
-    );
-    vlie_inference_candidate_mapping_kotlin::contracts::complete_lambda_classification(ctx, args);
 }

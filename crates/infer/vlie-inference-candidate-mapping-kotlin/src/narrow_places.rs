@@ -10,7 +10,7 @@ use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_refinements::{NarrowTarget, place_read};
+use vlie_inference_flow_facts::{NarrowTarget, place_read};
 
 use vlie_inference_functional::body_scope_type_lookup::{
     implicit_receiver_candidates, value_candidate,

@@ -7,13 +7,13 @@ use vlie_hir_queries::ExprId;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::InferTy;
 
-use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use crate::java_property_lookup::JavaPropertyOps as _;
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_candidate_mapping_kotlin::extension_property_lookup::ImplicitProperty;
+use crate::extension_property_lookup::ImplicitProperty;
 
 /// The property whose value or accessor the body under inference is.
-use vlie_inference_candidate_mapping_kotlin::explicit_property_fields::has_explicit_field;
+use crate::explicit_property_fields::has_explicit_field;
 
 /// The declared type of the variable or property a Kotlin assignment to
 /// `target` writes, whatever a smart cast makes of it when read; an unknown
@@ -30,7 +30,7 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         vlie_hir_queries::Expr::Path(path) if path.segments.len() == 1 => {
             let name = &path.segments[0];
             let found =
-                vlie_inference_candidate_mapping_kotlin::value_member_lookup::resolve_value_path(
+                crate::value_member_lookup::resolve_value_path(
                     ctx, target, name,
                 );
             let nearer = match &found {
@@ -42,14 +42,14 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                     None
                 }
                 ResolvedName::Error => {
-                    vlie_inference_candidate_mapping_kotlin::extension_property_lookup::before::<Walk>(
+                    crate::extension_property_lookup::before::<Walk>(
                         ctx,
                         target,
                         name,
                         &[],
                     )
                 }
-                _ => vlie_inference_candidate_mapping_kotlin::extension_property_lookup::before::<
+                _ => crate::extension_property_lookup::before::<
                     Walk,
                 >(ctx, target, name, std::slice::from_ref(&found)),
             };
@@ -74,7 +74,7 @@ pub fn assigned_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                         owner,
                         member_index,
                     } if !has_explicit_field(ctx, *owner, *member_index) => Some(
-                        vlie_inference_candidate_mapping_kotlin::value_member_lookup::member_type_from_index_via_receiver(
+                        crate::value_member_lookup::member_type_from_index_via_receiver(
                             ctx,
                             *owner,
                             *member_index,

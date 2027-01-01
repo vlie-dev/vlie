@@ -112,7 +112,7 @@ pub struct ResolveHooksProvider {
         &InferenceContext<'db>,
         ExprId<'db>,
     )
-        -> Option<vlie_inference_refinements::NarrowTarget<'db>>,
+        -> Option<vlie_inference_flow_facts::NarrowTarget<'db>>,
 }
 
 inventory::collect!(ResolveHooksProvider);
@@ -127,7 +127,7 @@ fn resolve_hooks() -> Option<&'static ResolveHooksProvider> {
 pub fn resolve_narrow_target<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-) -> Option<vlie_inference_refinements::NarrowTarget<'db>> {
+) -> Option<vlie_inference_flow_facts::NarrowTarget<'db>> {
     let p = resolve_hooks()?;
     (p.resolve_narrow_target)(ctx, expr)
 }

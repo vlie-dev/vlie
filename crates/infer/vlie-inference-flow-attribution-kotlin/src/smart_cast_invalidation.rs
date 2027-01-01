@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `flow` in `vlie-inference-refinement-kotlin`.
+//! Slice of `flow` in `vlie-inference-flow-attribution-kotlin`.
 
-use vlie_hir_queries::{Expr, ExprId};
+use vlie_hir_queries::{Expr, ExprId, ReturnScope};
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_type_model::{InferTy, Nullability, Type, TypeKind};
 
-use vlie_inference_context::context::InferenceContext;
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_context::context::{Expected, InferenceContext, LambdaReturnFrame};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 
 /// The narrowings `condition` makes when it holds and when it doesn't, each
 /// type test narrowing to the type the walk resolved for it where it is
@@ -81,7 +81,7 @@ pub fn check_unsafe_implicit_invoke<'db>(
         };
         (
             *base,
-            vlie_inference_refinements::NarrowTarget::Local(binding),
+            vlie_inference_flow_facts::NarrowTarget::Local(binding),
         )
     } else {
         let Some(base) = vlie_inference_type_attribution::class_facts::captured_declared_type(
@@ -91,7 +91,7 @@ pub fn check_unsafe_implicit_invoke<'db>(
         };
         (
             base,
-            vlie_inference_refinements::NarrowTarget::Captured { owner, binding },
+            vlie_inference_flow_facts::NarrowTarget::Captured { owner, binding },
         )
     };
     let narrowed = ctx.callee_type(call_expr, &target, base);
@@ -293,7 +293,7 @@ pub fn record_local_implications<'db, Walk: vlie_inference_context::ExprWalk<'db
     is_mutable: bool,
 ) {
     let self_target = NarrowTarget::Local(binding);
-    let mut imp = vlie_inference_refinements::VariableImplications::default();
+    let mut imp = vlie_inference_flow_facts::VariableImplications::default();
     let keep_other = |facts: &mut Vec<(NarrowTarget<'db>, Narrowing<'db>)>| {
         facts.retain(|(t, _)| *t != self_target);
     };
@@ -406,4 +406,38 @@ pub fn record_ruled_out<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     ctx.ruled_out
         .insert(when_expr, exclusions.into_boxed_slice());
+}
+
+/// Save the facts available on entry and collect local returns for this body.
+pub fn begin_lambda_body<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    body: ExprId<'db>,
+    in_place: Option<vlie_binary_declarations::InvocationKind>,
+    target: Expected<'db>,
+) {
+    if in_place == Some(vlie_binary_declarations::InvocationKind::AtLeastOnce)
+        || (ctx.in_place_closures.contains(&lambda) && in_place.is_none())
+    {
+        clear_assigned_narrowings(ctx, body);
+    }
+    if ctx.in_place_closures.contains(&lambda) {
+        ctx.refinements.record_invocation(lambda);
+    }
+    ctx.refinements.defer_continuation();
+    ctx.refinements.enter_callable();
+    let scope = if vlie_inference_context::utils::is_java(ctx) {
+        ReturnScope::JavaLambda
+    } else {
+        ctx.bwsm
+            .kotlin_return_scope(lambda, ctx.implicit_lambda_labels.get(&lambda))
+    };
+    ctx.lambda_return_frames.push(LambdaReturnFrame {
+        lambda,
+        scope,
+        target,
+        invocation: in_place,
+        return_exits: Vec::new(),
+        returns: Vec::new(),
+    });
 }

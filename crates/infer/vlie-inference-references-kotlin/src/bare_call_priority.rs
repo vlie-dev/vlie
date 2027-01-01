@@ -21,9 +21,9 @@ use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::fits_
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::in_scope;
 /// Declarations of one name in one layer.
 use vlie_inference_invocation_java::bare_call_receiver_scope::receivers_before;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::candidates_for_bare;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::map_candidate_for_shape;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::unmapped_value_can_invoke;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::map_candidate_for_shape;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::unmapped_value_can_invoke;
 
 /// Of `found`, one layer's declarations, what the call `expr` of `name`
 /// reads, or the extensions of a nearer implicit receiver. A declaration
@@ -95,7 +95,7 @@ pub fn mapped_candidates_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'d
     if candidates.is_empty()
         && !vlie_inference_context::utils::is_java(ctx)
         && let Some(InferTy::Resolved(value)) =
-            vlie_inference_refinement_kotlin::receiver_call_candidates::called_value_type::<Walk>(
+            vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type::<Walk>(
                 ctx, expr, declared,
             )
     {

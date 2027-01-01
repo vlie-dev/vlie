@@ -44,7 +44,7 @@ use vlie_inference_references_kotlin::qualified_call_candidates::argument_types;
 use vlie_inference_references_kotlin::qualified_call_candidates::diagnose_receiver_call;
 use vlie_inference_references_kotlin::qualified_call_candidates::record_builder_bounds;
 use vlie_inference_references_kotlin::qualified_call_candidates::record_kotlin_invocation_facts;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::has_static_property;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::has_static_property;
 use vlie_inference_type_attribution::invocation_types::Pass;
 use vlie_inference_type_attribution::invocation_types::classifier_invoke_receiver;
 use vlie_inference_type_attribution::invocation_types::is_unchecked_invocation;
@@ -1299,7 +1299,7 @@ pub fn static_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     if !has_static_property(ctx, class, call.method_name) {
         return None;
     }
-    let (_, ty) = vlie_inference_refinement_kotlin::extension_member_lookup::member_property(
+    let (_, ty) = vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
         ctx,
         class,
         call.method_name,

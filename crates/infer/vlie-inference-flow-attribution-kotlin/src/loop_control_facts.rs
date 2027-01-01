@@ -8,7 +8,8 @@ use smallvec::SmallVec;
 use vlie_hir_queries::{Body, Expr, ExprId, HirNode, LiteralKind, UnaryOp, each_child};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_refinements::LoopJump;
+use vlie_inference_flow_facts::LoopJump;
+use vlie_type_model::InferTy;
 
 /// A conditional loop has a synthetic break. An explicit break exits the
 /// innermost loop or Java switch statement unless it names a label.
@@ -144,4 +145,21 @@ pub fn record_jump<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>, jump
     }
     ctx.refinements
         .record_loop_jump(target, expr, crossed, jump);
+}
+
+/// Register lambda arguments for loop analysis and inline contracts before
+/// the Kotlin candidate attributes any of their bodies.
+pub fn register_kotlin_lambda_args<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    receiver_ty: Option<&InferTy<'db>>,
+) {
+    register_lambda_args(ctx, args);
+    vlie_inference_candidate_mapping_kotlin::contracts::record_in_place_lambda_args(
+        ctx,
+        expr_id,
+        receiver_ty,
+    );
+    vlie_inference_candidate_mapping_kotlin::contracts::complete_lambda_classification(ctx, args);
 }

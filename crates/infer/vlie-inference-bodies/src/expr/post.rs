@@ -24,7 +24,7 @@ pub fn post_expr<'db>(
                 ctx,
                 receiver,
                 |ctx, declared| {
-                    vlie_inference_refinement_kotlin::extension_property_receiver_fit::takes_receiver::<
+                    vlie_inference_candidate_mapping_kotlin::extension_property_receiver_fit::takes_receiver::<
                         crate::worklist_walk::WorklistWalk,
                     >(ctx, expr_id, name, declared)
                 },
@@ -187,7 +187,7 @@ pub fn post_expr<'db>(
             // variable's type (JLS 15.26), so `var v = x = 1;` declares an
             // `int`; a Kotlin assignment is a statement with no value.
             let java = vlie_inference_context::utils::is_java(ctx);
-            if vlie_inference_refinement_kotlin::assignment_plugin_receiver_fit::takes(ctx, target)
+            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(ctx, target)
             {
                 vlie_inference_expressions::assignment_plugin_attribution::infer_call::<
                     crate::worklist_walk::WorklistWalk,
@@ -197,7 +197,7 @@ pub fn post_expr<'db>(
                 return;
             }
             maybe_emit_assign_platform_coercion(ctx, target, value);
-            vlie_inference_refinement_kotlin::setter_access::check(ctx, target, Write::Assign);
+            vlie_inference_candidate_mapping_kotlin::setter_access::check(ctx, target, Write::Assign);
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
             if java {
                 let target_ty = ctx.expr_ty(target);
@@ -276,7 +276,7 @@ pub fn post_expr<'db>(
                         crate::worklist_walk::WorklistWalk,
                     >(ctx, target)
                 {
-                    vlie_inference_refinement_kotlin::smart_cast_invalidation::alias_assigned::<
+                    vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::alias_assigned::<
                         crate::worklist_walk::WorklistWalk,
                     >(ctx, &place, value);
                 }
@@ -316,7 +316,7 @@ pub fn post_expr<'db>(
                         Some(_) => Write::Update,
                         None => Write::Undecided,
                     };
-                    vlie_inference_refinement_kotlin::setter_access::check(ctx, target, write);
+                    vlie_inference_candidate_mapping_kotlin::setter_access::check(ctx, target, write);
                     ctx.record_assignment_value(expr_id, stored.clone());
                     let _ = vlie_inference_expressions::statement_attribution::narrow_to_assigned::<
                         crate::worklist_walk::WorklistWalk,
@@ -363,7 +363,7 @@ pub fn post_expr<'db>(
                     &[&ty],
                 );
             }
-            vlie_inference_refinement_kotlin::setter_access::check(ctx, target, Write::Update);
+            vlie_inference_candidate_mapping_kotlin::setter_access::check(ctx, target, Write::Update);
             let ty = if vlie_inference_context::utils::is_java(ctx) {
                 clear_narrowings_for_target::<crate::worklist_walk::WorklistWalk>(ctx, target);
                 ty
@@ -408,7 +408,7 @@ pub fn post_expr<'db>(
                 ctx.refinements
                     .finish_loop(expr_id, &ctx.inline_loop_lambdas);
             }
-            let ty = if vlie_inference_refinement_kotlin::loop_control_facts::can_exit(ctx, expr_id)
+            let ty = if vlie_inference_flow_attribution_kotlin::loop_control_facts::can_exit(ctx, expr_id)
             {
                 ctx.unit_type()
             } else {
@@ -418,10 +418,10 @@ pub fn post_expr<'db>(
         }
         Expr::Break { .. } | Expr::Yield { .. } => {
             if let Expr::Break { .. } = &hir.body.exprs[expr_id] {
-                vlie_inference_refinement_kotlin::loop_control_facts::record_jump(
+                vlie_inference_flow_attribution_kotlin::loop_control_facts::record_jump(
                     ctx,
                     expr_id,
-                    vlie_inference_refinements::LoopJump::Break,
+                    vlie_inference_flow_facts::LoopJump::Break,
                 );
             }
             ctx.in_progress.record_expr(
@@ -932,7 +932,7 @@ pub fn post_expr<'db>(
                 ctx.refinements.follow_continuation();
                 if !vlie_inference_context::utils::is_java(ctx) {
                     for (target, fact) in
-                        vlie_inference_refinement_kotlin::refinements_facts::elvis_non_null_facts::<
+                        vlie_inference_flow_attribution_kotlin::refinements_facts::elvis_non_null_facts::<
                             crate::worklist_walk::WorklistWalk,
                         >(ctx, *lhs_e)
                     {
@@ -1127,7 +1127,7 @@ pub fn post_expr<'db>(
             // code that follows it, as `x!!` proves it non-null.
             if !*safe && !vlie_inference_context::utils::is_java(ctx) && !ty.has_error(ctx.db) {
                 for (target, fact) in
-                    vlie_inference_refinement_kotlin::refinements_facts::type_facts::<
+                    vlie_inference_flow_attribution_kotlin::refinements_facts::type_facts::<
                         crate::worklist_walk::WorklistWalk,
                     >(ctx, *operand, ty)
                 {
@@ -1641,10 +1641,10 @@ pub(super) fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'d
             vlie_inference_invocation_java::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
         }
         Expr::Continue { .. } => {
-            vlie_inference_refinement_kotlin::loop_control_facts::record_jump(
+            vlie_inference_flow_attribution_kotlin::loop_control_facts::record_jump(
                 ctx,
                 expr_id,
-                vlie_inference_refinements::LoopJump::Continue,
+                vlie_inference_flow_facts::LoopJump::Continue,
             );
             let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
             ctx.in_progress.record_expr(expr_id, ty);

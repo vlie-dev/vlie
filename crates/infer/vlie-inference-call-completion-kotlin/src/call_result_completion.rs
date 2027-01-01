@@ -62,10 +62,10 @@ use vlie_inference_references_kotlin::qualified_call_candidates::record_builder_
 use vlie_inference_references_kotlin::qualified_call_candidates::record_kotlin_invocation_facts;
 use vlie_inference_references_kotlin::qualified_call_candidates::return_position_lambda_args_for;
 use vlie_inference_references_kotlin::qualified_call_candidates::type_literals_by_references;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::ReceiverMiss;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::called_value_type;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::has_static_property;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::receiver_function_value_type;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::has_static_property;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_function_value_type;
 use vlie_inference_type_attribution::invocation_types::classifier_invoke_receiver;
 use vlie_inference_type_attribution::invocation_types::is_extension_function;
 use vlie_inference_type_attribution::invocation_types::is_lexical_function_value;
@@ -88,7 +88,7 @@ pub fn additional_function_values<'db, Walk: vlie_inference_context::ExprWalk<'d
     name: &str,
 ) -> (usize, Option<Type<'db>>) {
     let properties =
-        vlie_inference_refinement_kotlin::property_invoke_candidates::refused_receiver_function_properties(ctx, expr, name);
+        vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::refused_receiver_function_properties(ctx, expr, name);
     let mut lexical_values = Vec::new();
     let mut outer_values = Vec::new();
     let mut visited: FxHashSet<_> = properties
@@ -219,7 +219,7 @@ pub fn called_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>
             return None;
         }
         if has_static_property(ctx, site, name) {
-            return vlie_inference_refinement_kotlin::extension_member_lookup::member_property(
+            return vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
                 ctx,
                 site,
                 name,
@@ -262,7 +262,7 @@ pub fn called_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>
         let Some(property) = property else {
             return false;
         };
-        let called = vlie_inference_refinement_kotlin::smart_cast_application::member_callee_type::<Walk>(
+        let called = vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_type::<Walk>(
             ctx,
             expr_id,
             CalledOn::Written,
@@ -280,7 +280,7 @@ pub fn called_through_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>
         takes_receiver: true,
     };
     let matches_shape = |signature: vlie_inference_context::state::Candidate<'db>| {
-        vlie_inference_refinement_kotlin::lambda_candidate_mapping::candidate_by_shape(ctx, expr_id, args, signature).is_some_and(
+        vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::candidate_by_shape(ctx, expr_id, args, signature).is_some_and(
             |signature| {
                 vlie_inference_references_kotlin::callback_candidate_filtering::candidate_fits_known_args(
                     ctx,
@@ -764,7 +764,7 @@ pub fn receiver_miss<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             .copied()
             .unwrap_or(scopes.root),
     };
-    let given = vlie_inference_refinement_kotlin::extension_member_lookup::all_member_extensions(
+    let given = vlie_inference_candidate_mapping_kotlin::extension_member_lookup::all_member_extensions(
         ctx, expr, name, access,
     );
     // Only a call can invoke a value; a property access reads no such one.
@@ -1892,7 +1892,7 @@ pub fn value_in_scope<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // the member directly would leave its own type parameters unbound.
     let receivers =
         vlie_inference_receiver_lookup::receiver_scope::implicit_receivers(ctx, expr_id);
-    vlie_inference_refinement_kotlin::property_invoke_candidates::competing_extension_property::<Walk>(
+    vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::competing_extension_property::<Walk>(
         ctx,
         expr_id,
         name,

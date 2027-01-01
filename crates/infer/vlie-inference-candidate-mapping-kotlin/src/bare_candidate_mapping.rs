@@ -4,24 +4,24 @@
 //! Bare candidate mapping.
 
 use vlie_hir_queries::ExprId;
-use vlie_inference_candidate_mapping_kotlin::function_value_candidate::CandidateFunctionValueOps as _;
+use crate::function_value_candidate::CandidateFunctionValueOps as _;
 use vlie_inference_overload_applicability::candidate_constraints::CandidateOps as _;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{InferTy, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
 
-use vlie_inference_candidate_mapping_kotlin::kotlin_call_priority::has_low_priority;
+use crate::kotlin_call_priority::has_low_priority;
 use vlie_inference_context::state::{Candidate, Site};
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 use vlie_inference_receiver_lookup::lexical_receiver_tower::ScopedReceiver;
 
 /// Declarations of one name in one layer.
-use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::Names;
-use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::candidate;
-use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::fits_receiver;
-use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::in_scope;
-use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::is_receiver_supplied;
+use crate::bare_call_receiver_selection::Names;
+use crate::bare_call_receiver_selection::candidate;
+use crate::bare_call_receiver_selection::fits_receiver;
+use crate::bare_call_receiver_selection::in_scope;
+use crate::bare_call_receiver_selection::is_receiver_supplied;
 
 /// The shapes a bare call can invoke at a single declaration's level. An
 /// extension-function value takes its receiver either from the implicit tower
@@ -33,7 +33,7 @@ pub fn candidates_for_bare<'db>(
     name: &Reached<'db>,
 ) -> Vec<Candidate<'db>> {
     let Some(InferTy::Resolved(ty)) =
-        vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type(
+        crate::candidate_preparation::value_callee_type(
             ctx, expr, name,
         )
     else {
@@ -139,7 +139,7 @@ pub fn functions_first<'db>(
 ) -> Names<'db> {
     let is_function = |name: &Reached<'db>| {
         vlie_inference_receiver_lookup::call_site::is_local_function_declaration(ctx, name)
-            || vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type(
+            || crate::candidate_preparation::value_callee_type(
                 ctx, expr, name,
             )
             .is_none()
@@ -168,7 +168,7 @@ pub fn has_low_priority_callee<'db>(
                 _ => None,
             })
             .any(|owner| {
-                vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_methods_named(ctx, owner, name)
+                crate::candidate_preparation::declared_methods_named(ctx, owner, name)
                     .into_iter()
                     .any(|member_index| {
                         let name = ResolvedName::Member {
@@ -199,7 +199,7 @@ pub fn map_candidate_for_shape<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !vlie_inference_context::utils::is_java(ctx) {
-        if !vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::apply_expected_argument_mapping(
+        if !crate::kotlin_call_mapping::apply_expected_argument_mapping(
             ctx,
             &mut candidate,
             call,
@@ -212,24 +212,4 @@ pub fn map_candidate_for_shape<'db>(
         }
     }
     candidate.takes_arity(args.len()).then_some(candidate)
-}
-
-/// A name with no structural candidate can still denote a nominal value
-/// whose invoke operator is resolved by the value-call path. An `invoke` of
-/// its own that doesn't take the call is no such operator: only one that isn't
-/// known is.
-///
-/// An incomplete member closure cannot establish applicability in the
-/// Kotlin scope tower. The value remains available in the recovery search.
-pub fn unmapped_value_can_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
-) -> bool {
-    crate::receiver_call_candidates::called_value_type::<Walk>(ctx, expr, name).is_none_or(|ty| match ty {
-        InferTy::Resolved(value) => {
-            vlie_inference_functional::function_value_checks::may_have_unknown_invoke(ctx, value)
-        }
-        literal => !vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_not_invokable(ctx, expr, &literal),
-    })
 }

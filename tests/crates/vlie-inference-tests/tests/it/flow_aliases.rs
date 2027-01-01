@@ -3,7 +3,7 @@
 
 //! Public flow alias operations.
 
-use vlie_inference_refinements::{aliases::Aliases, NarrowTarget};
+use vlie_inference_flow_facts::{aliases::Aliases, NarrowTarget};
 
 #[test]
 fn rekey_property_alias_when_receiver_becomes_a_copy() {

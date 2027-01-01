@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Slice of `resolve` in `vlie-inference-refinement-kotlin`.
+//! Slice of `resolve` in `vlie-inference-flow-attribution-kotlin`.
 
 use smol_str::SmolStr;
 use vlie_hir_queries::{Expr, ExprId, FunctionLoc};
 use vlie_salsa::TypeId;
 use vlie_type_model::{InferTy, Nullability, Type};
+use vlie_name_resolution::ResolvedName;
+use vlie_inference_candidate_mapping_kotlin::narrow_places::CalledOn;
+use vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type;
 
 use vlie_inference_context::context::InferenceContext;
 
@@ -93,7 +96,7 @@ pub fn apply_member_smartcast<
         return base;
     };
     if ctx.refinements.narrows_receivers()
-        && let vlie_inference_refinements::NarrowTarget::Property { receiver, .. } = &target
+        && let vlie_inference_flow_facts::NarrowTarget::Property { receiver, .. } = &target
     {
         ctx.property_receivers.insert(expr_id, *receiver);
     }
@@ -355,5 +358,44 @@ pub fn member_smartcast<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 }
             }
         }
+    })
+}
+
+/// The type at which `call` calls the value `best`, under the smart casts of
+/// the call site. [`value_callee_type`] leaves a property at its declared type,
+/// for the selection that checks whether its smart cast is stable.
+pub fn called_value_type<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    best: &ResolvedName<'db>,
+) -> Option<InferTy<'db>> {
+    let ty = value_callee_type(ctx, call, best)?;
+    Some(match (CalledOn::found_in_scope(ctx, best), ty) {
+        (Some(on), InferTy::Resolved(declared)) if !vlie_inference_context::utils::is_java(ctx) => {
+            InferTy::Resolved(member_callee_type::<Walk>(
+                ctx, call, on, declared,
+            ))
+        }
+        (_, ty) => ty,
+    })
+}
+
+/// A name with no structural candidate can still denote a nominal value
+/// whose invoke operator is resolved by the value-call path. An `invoke` of
+/// its own that doesn't take the call is no such operator: only one that isn't
+/// known is.
+///
+/// An incomplete member closure cannot establish applicability in the
+/// Kotlin scope tower. The value remains available in the recovery search.
+pub fn unmapped_value_can_invoke<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    called_value_type::<Walk>(ctx, expr, name).is_none_or(|ty| match ty {
+        InferTy::Resolved(value) => {
+            vlie_inference_functional::function_value_checks::may_have_unknown_invoke(ctx, value)
+        }
+        literal => !vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_not_invokable(ctx, expr, &literal),
     })
 }

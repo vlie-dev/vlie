@@ -30,8 +30,8 @@ use vlie_inference_context::state::Candidate;
 use vlie_inference_context::state::NestedCall;
 use vlie_inference_context::utils::type_contains_any_postponed;
 use vlie_inference_receiver_lookup::call_site::is_callback_argument;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::register_kotlin_lambda_args;
-use vlie_inference_refinements::{FlowNodeId, RefinementCheckpoint};
+use vlie_inference_flow_attribution_kotlin::loop_control_facts::register_kotlin_lambda_args;
+use vlie_inference_flow_facts::{FlowNodeId, RefinementCheckpoint};
 
 use crate::kotlin_call_callee::{CallSite, callee};
 
@@ -1853,7 +1853,7 @@ pub trait KotlinCandidatePostponedOps<'db>: Sized {
 }
 
 impl<'db> KotlinCandidatePostponedOps<'db>
-    for vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate<'db>
+    for vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::KotlinCandidate<'db>
 {
     /// Instantiate the targets of this candidate with its currently known
     /// arguments, retaining the atoms that have not yet been attributed.

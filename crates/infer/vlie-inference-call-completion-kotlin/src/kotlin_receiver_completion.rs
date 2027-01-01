@@ -46,7 +46,7 @@ pub fn type_receiver_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 /// [`type_receiver_call`] through every class in `lookups`, one call's
 /// lookups through a type parameter's bounds or an intersection's parts:
 /// selected once among the members of all of them
-/// ([`vlie_inference_refinement_kotlin::kotlin_candidate_members::members_of_classes`]).
+/// ([`vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::members_of_classes`]).
 /// The result comes with the index of the lookup that reaches the selected
 /// member.
 pub fn type_receiver_call_among<'db, Walk: vlie_inference_context::ExprWalk<'db>>(

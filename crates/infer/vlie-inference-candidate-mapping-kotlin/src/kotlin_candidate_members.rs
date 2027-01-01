@@ -13,18 +13,18 @@ use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::{Candidate, Receiver, Site, TypeArgFit};
 
-use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::candidate_is_java;
+use crate::kotlin_call_mapping::candidate_is_java;
 /// One method of a Kotlin call through a receiver, as a member of the
 /// receiver's type, with the enclosing type the supertype clause that
 /// reaches its declaring class gives, which a result naming an enclosing
 /// class's type parameter reads.
-use vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::inherited_members;
-use vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::same_override_parameters;
+use crate::kotlin_receiver_members::inherited_members;
+use crate::kotlin_receiver_members::same_override_parameters;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::MemberRoot;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::ReceiverMember;
 use vlie_inference_receiver_lookup::kotlin_member_signatures::explicit_type_arg_count_fits;
 
-/// [`receiver_members`](vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::receiver_members)
+/// [`receiver_members`](crate::kotlin_receiver_members::receiver_members)
 /// of a receiver whose members come from several classes, a type
 /// parameter's bounds or an intersection's parts, with
 /// inheritance applied across all of them: a method two of them inherit is

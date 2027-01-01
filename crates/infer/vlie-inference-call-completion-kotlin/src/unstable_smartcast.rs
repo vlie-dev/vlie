@@ -767,7 +767,7 @@ fn takes_types<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let witnesses =
         vlie_inference_invocation_java::invocation_checks::explicit_type_args_at(ctx, call);
     let Some(mut candidate) =
-        vlie_inference_refinement_kotlin::kotlin_candidate_members::with_explicit_type_args(
+        vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::with_explicit_type_args(
             ctx,
             vec![candidate.clone()],
             call,

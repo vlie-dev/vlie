@@ -17,7 +17,7 @@ use vlie_inference_overload_applicability::receiver_reachability::Reached;
 use vlie_inference_candidate_mapping_kotlin::extension_candidate::candidate;
 use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 use vlie_inference_receiver_lookup::extension_declarations::top_level_property_type;
-use vlie_inference_refinement_kotlin::extension_overload_mapping::extensions_accepting;
+use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::extensions_accepting;
 
 /// Callable applicable.
 pub fn callable_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(

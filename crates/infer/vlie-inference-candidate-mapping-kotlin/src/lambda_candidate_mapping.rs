@@ -3,50 +3,16 @@
 
 //! Lambda candidate mapping.
 
-use vlie_hir_queries::{ExprId, ReturnScope};
+use vlie_hir_queries::ExprId;
 use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{Type, TypeKind};
 
-use vlie_inference_context::context::{Expected, InferenceContext, LambdaReturnFrame};
+use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_context::state::Candidate;
 
 /// The codes a lambda body that misses its target's result is reported under.
-use vlie_inference_candidate_mapping_kotlin::method_reference_attribution::potentially_applicable;
-
-/// Save the facts available on entry and collect local returns for this body.
-pub fn begin_lambda_body<'db>(
-    ctx: &mut InferenceContext<'db>,
-    lambda: ExprId<'db>,
-    body: ExprId<'db>,
-    in_place: Option<vlie_binary_declarations::InvocationKind>,
-    target: Expected<'db>,
-) {
-    if in_place == Some(vlie_binary_declarations::InvocationKind::AtLeastOnce)
-        || (ctx.in_place_closures.contains(&lambda) && in_place.is_none())
-    {
-        crate::smart_cast_invalidation::clear_assigned_narrowings(ctx, body);
-    }
-    if ctx.in_place_closures.contains(&lambda) {
-        ctx.refinements.record_invocation(lambda);
-    }
-    ctx.refinements.defer_continuation();
-    ctx.refinements.enter_callable();
-    let scope = if vlie_inference_context::utils::is_java(ctx) {
-        ReturnScope::JavaLambda
-    } else {
-        ctx.bwsm
-            .kotlin_return_scope(lambda, ctx.implicit_lambda_labels.get(&lambda))
-    };
-    ctx.lambda_return_frames.push(LambdaReturnFrame {
-        lambda,
-        scope,
-        target,
-        invocation: in_place,
-        return_exits: Vec::new(),
-        returns: Vec::new(),
-    });
-}
+use crate::method_reference_attribution::potentially_applicable;
 
 /// `candidate` with its parameters in the order of `args`, when the shape of
 /// `args` can call it.
@@ -80,7 +46,7 @@ pub fn explicit_witnesses<'db>(
         return Vec::new();
     }
     let callee_is_java =
-        vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::candidate_is_java(
+        crate::kotlin_call_mapping::candidate_is_java(
             ctx,
             &candidate.name,
         );
@@ -110,7 +76,7 @@ pub fn map_kotlin_candidate<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !vlie_inference_context::utils::is_java(ctx)
-        && !vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::apply_expected_argument_mapping(
+        && !crate::kotlin_call_mapping::apply_expected_argument_mapping(
             ctx,
             &mut candidate,
             expr_id,

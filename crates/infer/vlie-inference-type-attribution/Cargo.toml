@@ -12,7 +12,7 @@ description = "Inference problem solving, constraint assembly, refinements join/
 workspace = true
 
 [dependencies]
-vlie-inference-refinements = { path = "../vlie-inference-refinements" }
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }

@@ -7,7 +7,7 @@ use vlie_hir_queries::{Expr, ExprId, PatId};
 use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 use vlie_type_relations::SubtypeChecker;
 
 /// The narrowings `condition` makes when it holds and when it doesn't, each

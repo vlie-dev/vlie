@@ -7,7 +7,7 @@ use vlie_hir_queries::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, Stmt, StmtI
 use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_inference_context::context::{Expected, InferenceContext};
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 use vlie_type_relations::SubtypeChecker;
 
 use vlie_inference_context::expression_walk::{
@@ -43,10 +43,10 @@ use vlie_inference_receiver_lookup::operand_types::var_initializer_reads_itself;
 use vlie_inference_references_kotlin::callable_values::can_call;
 use vlie_inference_references_kotlin::callable_values::extension_function_takes;
 use vlie_inference_references_kotlin::patterns::infer_pat;
-use vlie_inference_refinement_kotlin::smart_cast_invalidation::alias_assigned;
-use vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_assigned_narrowings;
-use vlie_inference_refinement_kotlin::smart_cast_invalidation::record_local_implications;
-use vlie_inference_refinement_kotlin::smart_cast_invalidation::record_ruled_out;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::alias_assigned;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_assigned_narrowings;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::record_local_implications;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::record_ruled_out;
 use vlie_inference_type_attribution::operand_attribution::is_member_body;
 use vlie_inference_type_attribution::operand_attribution::narrowings_of;
 use vlie_inference_type_attribution::operand_attribution::nullable_access;
@@ -257,7 +257,7 @@ pub fn extension_function_value_takes<'db, Walk: vlie_inference_context::ExprWal
         _ => None,
     })
     .any(accepts)
-        || vlie_inference_refinement_kotlin::property_invoke_candidates::member_value_before(
+        || vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_value_before(
             ctx,
             expr,
             name,
@@ -714,7 +714,7 @@ pub fn narrow_to_assigned<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(stored, declared)
     {
         Narrowing::IsType(stored)
-    } else if vlie_inference_refinement_kotlin::refinements_facts::excludes_null(
+    } else if vlie_inference_flow_attribution_kotlin::refinements_facts::excludes_null(
         ctx.db, ctx.view, stored,
     ) {
         Narrowing::NotNull
@@ -756,7 +756,7 @@ pub fn nullable_receiver_extension_in_scope<'db, Walk: vlie_inference_context::E
     };
     let function = || extension_function_takes(ctx, access_expr, name, *actual);
     let property = |accepts: &dyn Fn(Type<'db>) -> bool| {
-        vlie_inference_refinement_kotlin::extension_property_receiver_fit::taking_receiver::<Walk>(
+        vlie_inference_candidate_mapping_kotlin::extension_property_receiver_fit::taking_receiver::<Walk>(
             ctx,
             access_expr,
             name,
@@ -895,7 +895,7 @@ pub fn post_if_condition<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     }
     if ctx.refinements.has_active_loop()
         && ctx.bwsm.body.loop_condition_tests.contains(&expr_id)
-        && vlie_inference_refinement_kotlin::loop_control_facts::constant_true_test(
+        && vlie_inference_flow_attribution_kotlin::loop_control_facts::constant_true_test(
             &ctx.bwsm.body,
             condition,
         )
@@ -1127,7 +1127,7 @@ pub fn post_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             if matches!(hir.body.pats[typed.pat], Pat::Wild) {
                 ctx.refinements.end_normal_flow();
             }
-            let facts = vlie_inference_refinement_kotlin::when_facts::of_entry::<Walk>(
+            let facts = vlie_inference_flow_attribution_kotlin::when_facts::of_entry::<Walk>(
                 ctx, expr_id, *scrutinee, typed.pat,
             );
             for (target, fact) in facts.failed {
@@ -1135,7 +1135,7 @@ pub fn post_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             }
         }
         if !is_java(ctx) {
-            vlie_inference_refinement_kotlin::when_facts::record_writes(
+            vlie_inference_flow_attribution_kotlin::when_facts::record_writes(
                 ctx,
                 expr_id,
                 typed.pat,
@@ -1228,7 +1228,7 @@ pub fn post_narrowing_rhs<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // Restore the left operand's exit before applying that outcome,
         // since writes on the non-completing right path cannot reach here.
         ctx.refinements.follow_continuation();
-        if vlie_inference_refinement_kotlin::refinements_facts::bool_literal(
+        if vlie_inference_flow_attribution_kotlin::refinements_facts::bool_literal(
             lhs,
             &ctx.bwsm.body.exprs,
         ) == Some(op == BinaryOp::And)
@@ -1271,7 +1271,7 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     // `PostStep` small; an arm past that has no step, so the switch ends.
     let (Some(arm), Ok(arm_index)) = (arms.get(idx), u32::try_from(idx)) else {
         if !is_java(ctx)
-            && vlie_inference_refinement_kotlin::flow_match::in_progress_when_coverage(ctx, expr_id)
+            && vlie_inference_flow_attribution_kotlin::flow_match::in_progress_when_coverage(ctx, expr_id)
                 == Some(vlie_hir_queries::flow::WhenCoverage::Exhaustive)
         {
             ctx.refinements.end_normal_flow();
@@ -1304,7 +1304,7 @@ pub fn schedule_match_arm<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let scrutinee_ty = ctx.expr_ty(scrutinee);
     infer_pat::<Walk>(ctx, arm.pat, scrutinee_ty);
     if !is_java(ctx) {
-        let facts = vlie_inference_refinement_kotlin::when_facts::of_entry::<Walk>(
+        let facts = vlie_inference_flow_attribution_kotlin::when_facts::of_entry::<Walk>(
             ctx, expr_id, scrutinee, arm.pat,
         );
         for (target, fact) in facts.matched {

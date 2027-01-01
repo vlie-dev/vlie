@@ -61,7 +61,7 @@ pub fn report<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         Selection::Ambiguous => (DiagnosticKind::KOverloadResolutionAmbiguity, at.operator),
         Selection::Absent(miss) => {
             if !vlie_inference_type_attribution::invocation_types::members_are_known(ctx, receiver)
-                || vlie_inference_refinement_kotlin::extension_member_lookup::member_property(
+                || vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
                     ctx,
                     receiver,
                     call.method_name,
@@ -124,6 +124,6 @@ pub fn is_unresolved<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 receiver,
                 vlie_inference_receiver_lookup::call_site::ReceiverAccess::Call,
             ),
-            vlie_inference_refinement_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved
+            vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved
         )
 }

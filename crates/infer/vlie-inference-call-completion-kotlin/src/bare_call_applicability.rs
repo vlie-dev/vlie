@@ -31,10 +31,10 @@ use vlie_inference_references_kotlin::bare_call_priority::choose_by_priority;
 use vlie_inference_references_kotlin::bare_call_priority::invoke_candidates;
 use vlie_inference_references_kotlin::bare_call_priority::mapped_candidates_by_shape;
 use vlie_inference_references_kotlin::bare_call_priority::nominal_value_can_invoke;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::candidates_for_bare;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::function_value_forms;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::functions_first;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::map_candidate_for_shape;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::function_value_forms;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::functions_first;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::map_candidate_for_shape;
 
 /// Any takes arguments.
 pub fn any_takes_arguments<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
@@ -77,7 +77,7 @@ pub fn callees<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         // function that takes the arguments.
         let extended = |name: &Reached<'db>| {
             matches!(
-                vlie_inference_refinement_kotlin::receiver_call_candidates::called_value_type::<Walk>(ctx, call.expr_id, name),
+                vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type::<Walk>(ctx, call.expr_id, name),
                 Some(InferTy::Resolved(value))
                     if crate::function_value_dispatch::invoked_by_extension::<Walk>(ctx, call, value)
             )
@@ -230,7 +230,7 @@ pub fn is_applicable<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         let candidates = candidates_for_bare(ctx, call.expr_id, name);
         if candidates.is_empty() {
             return matches!(
-                vlie_inference_refinement_kotlin::receiver_call_candidates::called_value_type::<Walk>(ctx, call.expr_id, name),
+                vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type::<Walk>(ctx, call.expr_id, name),
                 Some(InferTy::Resolved(value))
                     if crate::function_value_dispatch::invokes_itself::<Walk>(ctx, call, value)
                         || crate::function_value_dispatch::invoked_by_scoped_extension::<Walk>(ctx, call, value)
@@ -271,7 +271,7 @@ pub fn property_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         return PropertyCandidates::default();
     }
     let Some((property, value)) =
-        vlie_inference_refinement_kotlin::extension_member_lookup::member_property(
+        vlie_inference_candidate_mapping_kotlin::extension_member_lookup::member_property(
             ctx, class, name, scope,
         )
     else {
@@ -280,7 +280,7 @@ pub fn property_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let on = CalledOn::Implicit(receiver.id);
     let value = vlie_inference_receiver_lookup::callable_type::unwrap_callable_type(
         ctx.db,
-        vlie_inference_refinement_kotlin::smart_cast_application::member_callee_type::<Walk>(
+        vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_type::<Walk>(
             ctx, expr, on, value,
         ),
     );
@@ -343,7 +343,7 @@ pub fn shape_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             return false;
         }
         if let Some(InferTy::Resolved(value)) =
-            vlie_inference_refinement_kotlin::receiver_call_candidates::called_value_type::<Walk>(ctx, expr, name)
+            vlie_inference_flow_attribution_kotlin::smart_cast_application::called_value_type::<Walk>(ctx, expr, name)
             && crate::function_value_dispatch::scoped_extension_so_far::<Walk>(ctx, expr, value, known_arg_tys)
         {
             return true;

@@ -15,10 +15,10 @@ use vlie_inference_context::state::{Candidate, OwnTypeParams};
 use vlie_inference_overload_applicability::call_constraints::{self, Problem};
 use vlie_type_relations::SubtypeChecker;
 
-use vlie_inference_candidate_mapping_kotlin::kotlin_call_mapping::{
+use crate::kotlin_call_mapping::{
     CandidateMapping, effective_kotlin_parameters, map_candidate_arguments,
 };
-use vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::ConvertedParameters;
+use crate::kotlin_receiver_members::ConvertedParameters;
 
 /// The declaration and its call-site view in a Kotlin overload set. The
 /// signature retains the chosen result's implicit-return dependency and the
@@ -358,8 +358,8 @@ pub fn extension_receiver<'db>(
         signature.name,
         ResolvedName::Local(_) | ResolvedName::Captured { .. }
     ) && let Some(InferTy::Resolved(ty)) = match call {
-        Some(call) => vlie_inference_candidate_mapping_kotlin::candidate_preparation::value_callee_type(ctx, call, &signature.name),
-        None => vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_value_callee_type(ctx, &signature.name),
+        Some(call) => crate::candidate_preparation::value_callee_type(ctx, call, &signature.name),
+        None => crate::candidate_preparation::declared_value_callee_type(ctx, &signature.name),
     } && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
     {
         (*receiver)?

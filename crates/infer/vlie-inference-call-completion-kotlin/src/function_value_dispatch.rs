@@ -26,8 +26,8 @@ use vlie_inference_invocation_java::function_receiver_calls::function_invocation
 use vlie_inference_invocation_java::function_receiver_calls::receiver_function_params;
 use vlie_inference_receiver_lookup::callable_type::unwrap_callable_type;
 use vlie_inference_references_kotlin::function_value_applicability::holds_so_far;
-use vlie_inference_refinement_kotlin::property_invoke_candidates::member_invokes;
-use vlie_inference_refinement_kotlin::property_invoke_candidates::takes_callback_shapes;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_invokes;
+use vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::takes_callback_shapes;
 use vlie_inference_type_attribution::function_value_shapes::extension_function_of;
 use vlie_inference_type_attribution::function_value_shapes::function_value_params;
 
@@ -199,7 +199,7 @@ pub fn extension_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
             vlie_inference_receiver_lookup::call_site::ReceiverAccess::Call,
         );
         let kind = match &miss {
-            vlie_inference_refinement_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved => {
+            vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved => {
                 vlie_diagnostics::DiagnosticKind::KUnresolvedReferenceWrongReceiver
             }
             other => other.diagnostic(),
@@ -212,7 +212,7 @@ pub fn extension_value_call<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 [smol_str::SmolStr::new(call.method_name)],
             ));
         return Some(miss.recovered_result(ctx, call).unwrap_or_else(|| {
-            if matches!(miss, vlie_inference_refinement_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved) {
+            if matches!(miss, vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::ReceiverMiss::Unresolved) {
                 InferTy::Resolved(*ret)
             } else {
                 ctx.error_ty()

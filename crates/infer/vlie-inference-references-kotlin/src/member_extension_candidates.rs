@@ -11,7 +11,7 @@ use vlie_inference_overload_applicability::receiver_reachability::Reached;
 /// An extension binds bare `this` and `this@name` to its receiver, in its
 /// body or, for a property, in its accessors'. In a member of a class the
 /// extension's body declares, only the label reaches the receiver.
-use vlie_inference_refinement_kotlin::extension_member_lookup::extension_functions_of;
+use vlie_inference_candidate_mapping_kotlin::extension_member_lookup::extension_functions_of;
 
 /// The extension functions named `name` that a receiver a function literal,
 /// an extension, or a smart cast gives at `expr` has as members, as a DSL's

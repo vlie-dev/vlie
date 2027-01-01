@@ -102,7 +102,7 @@ fn type_tests_record_both_polarities() {
         let ty = nullable_object(db);
         let ctx = InferenceContext::new(db, func, hir, imports);
         let (yes, no) =
-            vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
+            vlie_inference_flow_attribution_kotlin::refinements_conditions::extract_narrowings::<
                 vlie_inference_bodies::worklist_walk::WorklistWalk,
             >(&ctx, ctx.bwsm.body.body_expr.unwrap(), |_| Some(ty));
         let (included, excluded) = if negated { (no, yes) } else { (yes, no) };
@@ -1083,16 +1083,16 @@ fn typealias_nullable_nothing_comparison_narrows_subject() {
         &imports,
         &vlie_item_tree::TypeRef::named([], vlie_item_tree::Name::new("N")),
     );
-    assert!(vlie_inference_refinements::is_null_only_type(
+    assert!(vlie_inference_flow_facts::is_null_only_type(
         db,
         alias_nullable_nothing
     ));
     let nothing = Type::new(db, TypeKind::Never, Nullability::NotNull);
-    assert!(vlie_inference_refinements::is_null_only_type(
+    assert!(vlie_inference_flow_facts::is_null_only_type(
         db,
         nothing.or_null(db)
     ));
-    assert!(!vlie_inference_refinements::is_null_only_type(db, nothing));
+    assert!(!vlie_inference_flow_facts::is_null_only_type(db, nothing));
 
     let func = vlie_hir_queries::FunctionLoc::of_member(
         db,
@@ -1110,7 +1110,7 @@ fn typealias_nullable_nothing_comparison_narrows_subject() {
         .record_expr(rhs, InferTy::Resolved(alias_nullable_nothing));
 
     let (positive, negative) =
-        vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
+        vlie_inference_flow_attribution_kotlin::refinements_conditions::extract_narrowings::<
             vlie_inference_bodies::worklist_walk::WorklistWalk,
         >(&ctx, body_expr, |_| None);
     let x = NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(0)));
@@ -1154,7 +1154,7 @@ fn true_or_rhs_does_not_leak_rhs_negative_narrowings() {
         }
         let body_expr = ctx.bwsm.body.body_expr.expect("body expr");
         let (positive, negative) =
-            vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<
+            vlie_inference_flow_attribution_kotlin::refinements_conditions::extract_narrowings::<
                 vlie_inference_bodies::worklist_walk::WorklistWalk,
             >(&ctx, body_expr, |e| kotlin_string(&ctx, e));
         assert!(

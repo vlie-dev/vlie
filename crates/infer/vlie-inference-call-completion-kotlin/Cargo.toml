@@ -15,7 +15,7 @@ workspace = true
 test-utils = ["vlie-inference-context/test-utils"]
 
 [dependencies]
-vlie-inference-refinements = { path = "../vlie-inference-refinements" }
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
 vlie-inference-nullability-kotlin = { path = "../vlie-inference-nullability-kotlin" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-type-nullability-java = { path = "../vlie-type-nullability-java" }
@@ -45,7 +45,7 @@ salsa = "0.28"
 vlie-inference-invocation-java = { path = "../vlie-inference-invocation-java" }
 vlie-inference-functional = { path = "../vlie-inference-functional" }
 vlie-inference-candidate-mapping-kotlin = { path = "../vlie-inference-candidate-mapping-kotlin" }
-vlie-inference-refinement-kotlin = { path = "../vlie-inference-refinement-kotlin" }
+vlie-inference-flow-attribution-kotlin = { path = "../vlie-inference-flow-attribution-kotlin" }
 vlie-inference-overload-applicability = { path = "../vlie-inference-overload-applicability" }
 vlie-inference-references-kotlin = { path = "../vlie-inference-references-kotlin" }
 vlie-inference-receiver-lookup = { path = "../vlie-inference-receiver-lookup" }

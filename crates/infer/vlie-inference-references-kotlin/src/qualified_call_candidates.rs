@@ -35,7 +35,7 @@ use vlie_inference_receiver_lookup::call_site::is_callback_argument;
 use vlie_inference_receiver_lookup::call_site::is_infix_call_expr;
 use vlie_inference_receiver_lookup::call_site::package_segments;
 use vlie_inference_receiver_lookup::call_site::record_kotlin_argument_facts;
-use vlie_inference_refinement_kotlin::receiver_call_candidates::receiver_call_candidates;
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates;
 use vlie_inference_type_attribution::invocation_types::is_extension_function;
 use vlie_inference_type_attribution::invocation_types::is_lexical_function_value;
 use vlie_inference_type_attribution::invocation_types::nested_class_of_name;
@@ -229,7 +229,7 @@ pub fn implicit_value_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>
         );
     let takes = |value: Type<'db>, params: Vec<Type<'db>>, ret| {
         params.len() == args.len()
-            && vlie_inference_refinement_kotlin::lambda_candidate_mapping::candidate_by_shape(
+            && vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::candidate_by_shape(
                 ctx,
                 expr_id,
                 args,
@@ -238,7 +238,7 @@ pub fn implicit_value_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>
             .is_some_and(|candidate| fits(&candidate))
     };
     let extension =
-        vlie_inference_refinement_kotlin::property_invoke_candidates::competing_extension_property::<
+        vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::competing_extension_property::<
             Walk,
         >(
             ctx,
@@ -266,7 +266,7 @@ pub fn implicit_value_by_shape<'db, Walk: vlie_inference_context::ExprWalk<'db>>
             .is_some_and(|(params, ret)| takes(value, params.to_vec(), ret))
     };
     if let Some((_, value)) =
-        vlie_inference_refinement_kotlin::property_invoke_candidates::member_value_before(
+        vlie_inference_candidate_mapping_kotlin::property_invoke_candidates::member_value_before(
             ctx, expr_id, name, &competing, dispatch, &applies,
         )
     {

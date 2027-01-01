@@ -14,7 +14,7 @@ use vlie_inference_context::state::{Candidate, Site};
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 
 /// The function a source file declares as `name`, with that file.
-use vlie_inference_candidate_mapping_kotlin::extension_candidate::declared_candidate;
+use crate::extension_candidate::declared_candidate;
 use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 
 /// An extension a call through a receiver can select, with what the receiver

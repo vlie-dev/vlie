@@ -12,7 +12,7 @@ description = "Core expression/member/type resolution, capture projection, and s
 workspace = true
 
 [dependencies]
-vlie-inference-refinements = { path = "../vlie-inference-refinements" }
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-syntax-kind = { path = "../../syntax/vlie-syntax-kind" }

@@ -18,7 +18,7 @@ use vlie_inference_context::state::{Candidate, KotlinArgumentMapping, Receiver, 
 
 use vlie_inference_receiver_lookup::kotlin_member_signatures::classpath_parameters;
 
-/// How a call's arguments mapped onto a `vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate`'s
+/// How a call's arguments mapped onto a `crate::kotlin_call_candidate::KotlinCandidate`'s
 /// parameters.
 #[derive(Clone, Debug)]
 pub enum CandidateMapping {
@@ -309,7 +309,7 @@ pub fn map_arguments<'db>(
 }
 
 /// Map a call's arguments onto `signature`'s parameters once during
-/// `vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate` construction, recording the exact
+/// `crate::kotlin_call_candidate::KotlinCandidate` construction, recording the exact
 /// [`CandidateMapping`] outcome and effective call-site-ordered formal types.
 pub fn map_candidate_arguments<'db>(
     ctx: &InferenceContext<'db>,

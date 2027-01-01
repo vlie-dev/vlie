@@ -14,7 +14,7 @@ use vlie_hir_queries::{
 };
 use vlie_salsa::Db;
 
-use vlie_inference_refinements::resolve_local;
+use vlie_inference_flow_facts::resolve_local;
 use super::{
     Capture, CapturedLocals, CapturingClosure, InitializerPlacement, LaterWrite, Stored, in_lambda,
     lambdas_within, unwrapped_target, written_target,

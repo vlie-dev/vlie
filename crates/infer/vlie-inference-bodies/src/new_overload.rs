@@ -245,7 +245,7 @@ impl<'a, 'db> Call<'a, 'db> {
         }
         // The written call maps its own arguments, and `args` aren't those.
         let candidates =
-            vlie_inference_refinement_kotlin::kotlin_candidate_members::with_explicit_type_args(
+            vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::with_explicit_type_args(
                 ctx, candidates, self.id, &types,
             );
         let arguments: Vec<_> = arguments

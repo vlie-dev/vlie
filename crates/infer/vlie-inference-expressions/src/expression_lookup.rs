@@ -37,7 +37,7 @@ use vlie_inference_references_kotlin::path_and_field_attribution::package_qualif
 use vlie_inference_references_kotlin::path_and_field_attribution::record_selected_field;
 use vlie_inference_references_kotlin::path_and_field_attribution::report_missing_package_member;
 use vlie_inference_references_kotlin::path_and_field_attribution::resolve_field_on_narrowed;
-use vlie_inference_refinement_kotlin::smart_cast_application::field_smartcast;
+use vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast;
 use vlie_inference_type_attribution::member_type_projection::PackageProperty;
 use vlie_inference_type_attribution::member_type_projection::enum_constant_member;
 use vlie_inference_type_attribution::member_type_projection::every_class_is_declared;

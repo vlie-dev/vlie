@@ -14,7 +14,7 @@ use vlie_inference_context::context::InferenceContext;
 use vlie_declaration_types::FieldScope;
 use vlie_inference_context::state::Candidate;
 
-use vlie_inference_candidate_mapping_kotlin::member_property_receiver::member_property_for_use;
+use crate::member_property_receiver::member_property_for_use;
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 /// An extension binds bare `this` and `this@name` to its receiver, in its
 /// body or, for a property, in its accessors'. In a member of a class the
@@ -116,7 +116,7 @@ pub fn declared_extension_functions<'db>(
         return Vec::new();
     };
     let (site, owner) = (*site, *owner);
-    vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_methods_named(
+    crate::candidate_preparation::declared_methods_named(
         ctx, owner, name,
     )
     .into_iter()
@@ -214,7 +214,7 @@ pub fn one_per_signature<'db>(
                 })
                 .collect();
             let repeated = met.iter().any(|(other, params)| {
-                vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::same_override_parameters(
+                crate::kotlin_receiver_members::same_override_parameters(
                     ctx,
                     (other, params),
                     (&candidate, &erased),

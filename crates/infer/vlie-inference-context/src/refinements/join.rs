@@ -3,8 +3,8 @@
 
 //! Join flow facts using the current body view.
 
-use vlie_inference_refinements::join::common_facts_with;
-use vlie_inference_refinements::{NarrowTarget, Narrowing, NarrowingVec};
+use vlie_inference_flow_facts::join::common_facts_with;
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec};
 
 use crate::context::InferenceContext;
 

@@ -13,7 +13,7 @@ use crate::refinements_conditions::{equality_non_null_subject, null_comparison_s
 use crate::refinements_facts::non_null_facts;
 use vlie_inference_context::context::InferenceContext;
 use vlie_inference_context::refinements::{collect_assigned_targets, common_facts};
-use vlie_inference_refinements::{
+use vlie_inference_flow_facts::{
     NarrowTarget, Narrowing, NarrowingVec, excludes_null, place_read,
 };
 

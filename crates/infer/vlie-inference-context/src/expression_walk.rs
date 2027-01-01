@@ -8,7 +8,7 @@ use vlie_hir_queries::{BinaryOp, ExprId, StmtId};
 use vlie_type_model::{InferTy, Type};
 
 use crate::context::{Expected, InferenceContext};
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 
 /// Zero-sized, statically monomorphized expression walk driver.
 ///
@@ -69,8 +69,8 @@ pub trait ExprWalk<'db>: Copy {
         ctx: &InferenceContext<'db>,
         condition: ExprId<'db>,
     ) -> (
-        vlie_inference_refinements::NarrowingVec<'db>,
-        vlie_inference_refinements::NarrowingVec<'db>,
+        vlie_inference_flow_facts::NarrowingVec<'db>,
+        vlie_inference_flow_facts::NarrowingVec<'db>,
     );
 }
 

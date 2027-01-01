@@ -20,7 +20,7 @@ use vlie_inference_call_completion_kotlin::bare_call_applicability::is_applicabl
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::declarations;
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::in_call_scope;
 use vlie_inference_candidate_mapping_kotlin::bare_call_receiver_selection::literal_receivers;
-use vlie_inference_refinement_kotlin::bare_candidate_mapping::has_low_priority_callee;
+use vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::has_low_priority_callee;
 
 /// [`on_literal_receiver`] among `receivers`, the first that answers.
 pub fn first_literal_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(

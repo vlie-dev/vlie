@@ -103,7 +103,7 @@ pub use vlie_inference_interface::counters;
 /// Compiler-independent semantic type observations.
 pub use vlie_inference_lowering_facts::type_records;
 /// Match and switch exhaustiveness flow facts.
-pub use vlie_inference_refinement_kotlin::flow_match;
+pub use vlie_inference_flow_attribution_kotlin::flow_match;
 /// Value-based and identity-requiring type predicates.
 pub use vlie_type_hierarchy::identity;
 
@@ -192,7 +192,7 @@ pub use vlie_inference_candidate_mapping_kotlin::function_throws::function_type_
 pub use vlie_inference_expressions::named_arguments::kotlin_value_parameters;
 pub use vlie_inference_receiver_lookup::extension_declarations::ExtensionKind;
 pub use vlie_inference_references_kotlin::extension_overload_candidates::extension_overloads;
-pub use vlie_inference_refinement_kotlin::extension_overload_mapping::{
+pub use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::{
     ExtensionOverload, extensions_accepting,
 };
 
@@ -1559,7 +1559,7 @@ fn inference_inner<'db>(
         vlie_inference_lowering_facts::extract_lowering_facts,
     );
     let result = if kotlin {
-        let coverage = vlie_inference_refinement_kotlin::flow_match::kotlin_when_coverage(
+        let coverage = vlie_inference_flow_attribution_kotlin::flow_match::kotlin_when_coverage(
             db,
             file_id,
             &bwsm_for_match,
@@ -1567,7 +1567,7 @@ fn inference_inner<'db>(
         );
         result.with_match_flow(coverage, Vec::new())
     } else {
-        let switches = vlie_inference_refinement_kotlin::flow_match::expected_exhaustive_switches(
+        let switches = vlie_inference_flow_attribution_kotlin::flow_match::expected_exhaustive_switches(
             db,
             view,
             &bwsm_for_match.body,

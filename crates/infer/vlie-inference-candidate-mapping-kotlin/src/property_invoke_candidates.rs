@@ -27,7 +27,7 @@ pub fn accessible_property<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> Option<JavaProperty<'db>> {
-    vlie_inference_candidate_mapping_kotlin::java_property_lookup::find(
+    crate::java_property_lookup::find(
         ctx,
         call.expr_id,
         receiver,
@@ -125,7 +125,7 @@ pub fn member_invokes<'db>(
         .into_iter()
         .filter_map(|class| SelectionLookup::at_site(ctx, call, class))
         .flat_map(|lookup| {
-            vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::receiver_members(
+            crate::kotlin_receiver_members::receiver_members(
                 ctx,
                 lookup.tid,
                 &lookup.receiver_args,
@@ -231,6 +231,6 @@ pub fn takes_callback_shapes<'db>(
     candidate: Candidate<'db>,
 ) -> bool {
     crate::lambda_candidate_mapping::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate).is_some_and(
-        |candidate| vlie_inference_candidate_mapping_kotlin::method_reference_attribution::potentially_applicable(ctx, &candidate, call.args),
+        |candidate| crate::method_reference_attribution::potentially_applicable(ctx, &candidate, call.args),
     )
 }

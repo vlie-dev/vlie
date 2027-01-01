@@ -46,10 +46,10 @@ use vlie_inference_references_kotlin::callback_candidate_filtering::narrow_by_kn
 use vlie_inference_references_kotlin::callback_candidate_filtering::partial_instantiation;
 use vlie_inference_references_kotlin::callback_candidate_filtering::receiver_call_candidates;
 use vlie_inference_references_kotlin::callback_candidate_filtering::shape_priority;
-use vlie_inference_refinement_kotlin::lambda_candidate_mapping::begin_lambda_body;
-use vlie_inference_refinement_kotlin::lambda_candidate_mapping::explicit_witnesses;
-use vlie_inference_refinement_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
-use vlie_inference_refinement_kotlin::lambda_candidate_mapping::receiver_member_candidates;
+use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::begin_lambda_body;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::explicit_witnesses;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::map_kotlin_candidate;
+use vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::receiver_member_candidates;
 use vlie_inference_type_attribution::functional_targets::PartialInstantiation;
 use vlie_inference_type_attribution::functional_targets::TargetInstantiation;
 use vlie_inference_type_attribution::functional_targets::expected_per_argument;
@@ -221,7 +221,7 @@ pub fn call_candidates<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 .iter()
                 .flat_map(|name| {
                     let name = vlie_inference_overload_applicability::receiver_reachability::Reached::declared(name.clone());
-                    vlie_inference_refinement_kotlin::bare_candidate_mapping::candidates_for_bare(ctx, expr_id, &name)
+                    vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare(ctx, expr_id, &name)
                 })
                 .collect();
             return classifier_call_candidates(ctx, expr_id, class, functions, args, known_arg_tys);
@@ -612,7 +612,7 @@ pub fn expected_from_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>
     let all_generic = candidates.iter().all(|candidate| candidate.is_generic());
     for (candidate_idx, candidate) in candidates.iter().enumerate() {
         let mut targets = cached_targets[candidate_idx].take().unwrap_or_else(|| {
-            vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate::completion_targets::<Walk>(
+            vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::KotlinCandidate::completion_targets::<Walk>(
                 ctx,
                 candidate,
                 expr_id,
@@ -648,7 +648,7 @@ pub fn expected_from_overloads<'db, Walk: vlie_inference_context::ExprWalk<'db>>
                         continue;
                     }
                     if summaries[other_idx].is_none() {
-                        let other_targets = vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate::completion_targets::<Walk>(
+                        let other_targets = vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::KotlinCandidate::completion_targets::<Walk>(
                             ctx,
                             other,
                             expr_id,

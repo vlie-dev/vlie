@@ -10,7 +10,7 @@ pub use vlie_inference_context::expression_walk::{
     sched_safe_chain, sched_stmt,
 };
 use vlie_inference_context::refinements::collect_assigned_targets;
-use vlie_inference_refinements::Narrowing;
+use vlie_inference_flow_facts::Narrowing;
 use vlie_type_model::InferTy;
 
 /// Zero-sized worklist driver implementing [`vlie_inference_context::ExprWalk`] with
@@ -98,10 +98,10 @@ impl<'db> vlie_inference_context::ExprWalk<'db> for WorklistWalk {
         ctx: &InferenceContext<'db>,
         condition: ExprId<'db>,
     ) -> (
-        vlie_inference_refinements::NarrowingVec<'db>,
-        vlie_inference_refinements::NarrowingVec<'db>,
+        vlie_inference_flow_facts::NarrowingVec<'db>,
+        vlie_inference_flow_facts::NarrowingVec<'db>,
     ) {
-        vlie_inference_refinement_kotlin::refinements_conditions::extract_narrowings::<Self>(
+        vlie_inference_flow_attribution_kotlin::refinements_conditions::extract_narrowings::<Self>(
             ctx,
             condition,
             |e| vlie_inference_type_attribution::operand_attribution::checked_type(ctx, e),
@@ -137,7 +137,7 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::ForkElvis(expr) => {
                 let entry = ctx.refinements.freeze_point();
                 let null_only =
-                    vlie_inference_refinement_kotlin::refinements_conditions::is_null_value(
+                    vlie_inference_flow_attribution_kotlin::refinements_conditions::is_null_value(
                         ctx, expr,
                     ) && !vlie_inference_context::context::branch_result_is_postponed(
                         &ctx.bwsm.body,
@@ -175,7 +175,7 @@ pub fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'db>) {
             Step::CheckFlowReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
             Step::CheckFlowReachability(id) => {
                 if ctx.refinements.has_active_loop() {
-                    vlie_inference_refinement_kotlin::loop_control_facts::resolve_lambda_args(
+                    vlie_inference_flow_attribution_kotlin::loop_control_facts::resolve_lambda_args(
                         ctx, id,
                     );
                 }
@@ -319,7 +319,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
                     _ => None,
                 }
             } else {
-                match vlie_inference_refinement_kotlin::property_assignment_types::assigned_type::<
+                match vlie_inference_candidate_mapping_kotlin::property_assignment_types::assigned_type::<
                     crate::worklist_walk::WorklistWalk,
                 >(ctx, target)
                 {
@@ -337,7 +337,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             value,
             expected,
         } => {
-            if vlie_inference_refinement_kotlin::assignment_plugin_receiver_fit::takes(ctx, target)
+            if vlie_inference_candidate_mapping_kotlin::assignment_plugin_receiver_fit::takes(ctx, target)
             {
                 sched_child(stack, value);
             } else {
@@ -431,9 +431,9 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
 }
 
 /// Record that `expr` evaluated to a non-null value, with every fact this
-/// proves ([`vlie_inference_refinement_kotlin::refinements_facts::non_null_facts`]).
+/// proves ([`vlie_inference_flow_attribution_kotlin::refinements_facts::non_null_facts`]).
 pub fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    for (target, fact) in vlie_inference_refinement_kotlin::refinements_facts::non_null_facts::<
+    for (target, fact) in vlie_inference_flow_attribution_kotlin::refinements_facts::non_null_facts::<
         crate::worklist_walk::WorklistWalk,
     >(ctx, expr)
     {

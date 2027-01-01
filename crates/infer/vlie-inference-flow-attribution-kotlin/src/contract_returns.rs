@@ -24,7 +24,7 @@ use vlie_type_model::{InferTy, Type, TypeKind};
 use vlie_inference_context::context::{
     CallContractNarrowings, InferenceContext, substitute_owner_type_params,
 };
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 
 use vlie_inference_candidate_mapping_kotlin::contracts::{ContractSource, contract_effects};
 

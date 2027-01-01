@@ -7,7 +7,7 @@ use vlie_hir_queries::{BinaryOp, Expr, ExprId, Pat, PatId};
 use vlie_type_model::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use vlie_inference_context::context::{Expected, InferenceContext};
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 use vlie_type_relations::SubtypeChecker;
 
 use vlie_inference_context::expression_walk::{PostStep, Step, push_post};

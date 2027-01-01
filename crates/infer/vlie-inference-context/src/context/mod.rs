@@ -36,7 +36,7 @@ use crate::table::InferenceTable;
 use vlie_type_model::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::pcla::Pcla;
-use vlie_inference_refinements::InferenceFlow;
+use vlie_inference_flow_facts::InferenceFlow;
 use crate::state::{
     ChangedSignatures, DiamondSelection, ImplicitIt, InferenceStage, JavaProperty, NestedCall,
     ReceiverSelection, ReferenceSite, ReferencedMethod,
@@ -137,13 +137,13 @@ pub struct DeferredLambda<'db> {
     pub visit_count: u8,
     /// Smart-cast facts active where the lambda was written, so Phase 2 does
     /// not inherit guards established later in the enclosing body.
-    pub entry: vlie_inference_refinements::FlowNodeId,
+    pub entry: vlie_inference_flow_facts::FlowNodeId,
 }
 
 /// A local return's edge, which may have to pass through an active finally.
 pub struct LambdaReturnExit {
     pub try_depth: usize,
-    pub node: vlie_inference_refinements::FlowNodeId,
+    pub node: vlie_inference_flow_facts::FlowNodeId,
     pub through_finally: bool,
 }
 
@@ -672,7 +672,7 @@ pub struct InferenceContext<'db> {
     pub captured_results: FxHashMap<ExprId<'db>, Type<'db>>,
     /// The places that the conditions of the entries typed so far wrote, by
     /// the `when` whose subject they test.
-    pub condition_writes: FxHashMap<ExprId<'db>, FxHashSet<vlie_inference_refinements::NarrowTarget<'db>>>,
+    pub condition_writes: FxHashMap<ExprId<'db>, FxHashSet<vlie_inference_flow_facts::NarrowTarget<'db>>>,
     /// See [`vlie_hir_queries::InferenceExtras::ruled_out`].
     pub ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir_queries::Narrowing<'db>]>>,
     /// The `when`s of `ruled_out` whose subject is a local that a closure
@@ -892,7 +892,7 @@ pub struct InferenceContext<'db> {
     /// The smart-cast facts in force where each Kotlin call with arguments
     /// reads its callee: after its receiver, before its arguments, whose own
     /// casts and writes don't reach the callee.
-    pub callee_facts: FxHashMap<ExprId<'db>, vlie_inference_refinements::FlowNodeId>,
+    pub callee_facts: FxHashMap<ExprId<'db>, vlie_inference_flow_facts::FlowNodeId>,
     /// The implicit receiver that supplied the property each bare name reads,
     /// where a smart cast of a receiver was in force and so may have given the
     /// receiver that property. A condition is analyzed for its facts after the
@@ -921,7 +921,7 @@ pub struct InferenceContext<'db> {
     /// Resolved kind and adaptation state of Kotlin callable references.
     pub kotlin_callable_refs: FxHashMap<ExprId<'db>, CallableRefMeta>,
     /// Pending Kotlin nested calls and the facts at their argument site.
-    pub kotlin_suspended: FxHashMap<ExprId<'db>, vlie_inference_refinements::FlowNodeId>,
+    pub kotlin_suspended: FxHashMap<ExprId<'db>, vlie_inference_flow_facts::FlowNodeId>,
     /// Result expressions of Kotlin SAM arguments and lambdas with an open nested call.
     pub kotlin_joined_lambda_results: FxHashMap<ExprId<'db>, Vec<Option<ExprId<'db>>>>,
     /// Each Java method reference in argument position that elides its type

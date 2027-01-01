@@ -57,7 +57,7 @@ pub fn infer_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 .dispatch_receiver_types
                 .insert(expr, dispatch);
         }
-        vlie_inference_refinement_kotlin::contract_returns::apply_getter_contracts::<Walk>(
+        vlie_inference_flow_attribution_kotlin::contract_returns::apply_getter_contracts::<Walk>(
             ctx,
             expr,
             receiver_expr,
@@ -68,7 +68,7 @@ pub fn infer_access<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
                 dispatch: property.dispatch,
             },
         );
-        ty = vlie_inference_refinement_kotlin::smart_cast_application::field_smartcast::<Walk>(
+        ty = vlie_inference_flow_attribution_kotlin::smart_cast_application::field_smartcast::<Walk>(
             ctx,
             expr,
             receiver_expr,

@@ -4,7 +4,7 @@
 //! Flow facts read from the current body inference context.
 
 use vlie_hir_queries::ExprId;
-use vlie_inference_refinements::facts::{is_null_expr, is_null_only_type, place_read};
+use vlie_inference_flow_facts::facts::{is_null_expr, is_null_only_type, place_read};
 
 use crate::context::InferenceContext;
 

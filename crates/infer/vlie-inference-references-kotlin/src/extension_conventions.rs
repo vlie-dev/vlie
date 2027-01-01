@@ -9,7 +9,7 @@ use vlie_type_model::Type;
 use vlie_inference_context::context::InferenceContext;
 
 use vlie_inference_candidate_mapping_kotlin::delegate_extension_probe::extension_result;
-use vlie_inference_refinement_kotlin::operator_extension_lookup::{
+use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::{
     is_operator, operator_extension,
 };
 

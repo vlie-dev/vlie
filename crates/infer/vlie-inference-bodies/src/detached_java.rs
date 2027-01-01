@@ -12,7 +12,7 @@ use vlie_salsa::Db;
 use vlie_type_model::Type;
 
 use vlie_inference_context::InferenceContext;
-use vlie_inference_refinements::InferenceFlow;
+use vlie_inference_flow_facts::InferenceFlow;
 
 /// A Java argument typed for its parameter.
 pub struct DetachedArgument<'db> {

@@ -11,8 +11,8 @@ use vlie_type_model::Type;
 use vlie_inference_context::context::InferenceContext;
 
 /// The function a source file declares as `name`, with that file.
-use vlie_inference_refinement_kotlin::extension_overload_mapping::ExtensionOverload;
-use vlie_inference_refinement_kotlin::extension_overload_mapping::overload;
+use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::ExtensionOverload;
+use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::overload;
 
 /// The extensions named `name` that the Kotlin call `expr` of the body of
 /// `func` can select through a receiver of type `receiver`, whatever the

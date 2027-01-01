@@ -93,7 +93,7 @@ pub fn overrides_operator<'db>(
             _ => None,
         })
         .any(|(sup_ty, base)| {
-            vlie_inference_candidate_mapping_kotlin::candidate_preparation::declared_methods_named(ctx, base, &name)
+            crate::candidate_preparation::declared_methods_named(ctx, base, &name)
                 .into_iter()
                 .any(|index| {
                     let is_direct_operator = ctx.method_modifiers(base, index).is_some_and(|m| {
@@ -125,7 +125,7 @@ pub fn overrides_operator<'db>(
                         .iter()
                         .map(|&param| vlie_inference_type_attribution::application_diagnostics::erasure(ctx, param))
                         .collect();
-                    vlie_inference_candidate_mapping_kotlin::kotlin_receiver_members::same_override_parameters(
+                    crate::kotlin_receiver_members::same_override_parameters(
                         ctx,
                         (sub, sub_params),
                         (&sup, &sup_params),

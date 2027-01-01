@@ -614,7 +614,7 @@ fn at_least_as_specific<'db>(
         .candidate
         .extension_receiver
         .zip(b.candidate.extension_receiver);
-    vlie_inference_refinement_kotlin::kotlin_call_candidate::signature_types_at_least_as_specific(
+    vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::signature_types_at_least_as_specific(
         ctx,
         &mut checker,
         b.candidate.type_params.as_ref(),

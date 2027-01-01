@@ -265,7 +265,7 @@ fn implied_parts<'db>(
             false => *part,
         })
         .collect();
-    let mut checker = vlie_inference_refinements::checker_for(db, view, parts.iter().copied());
+    let mut checker = vlie_inference_flow_facts::checker_for(db, view, parts.iter().copied());
     let mut implied = Vec::with_capacity(parts.len());
     for (index, &part) in parts.iter().enumerate() {
         implied.push(parts.iter().enumerate().any(|(other, &sub)| {

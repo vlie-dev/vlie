@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2027 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin contracts, DataFrame schema refinement, and Java nullability checks.
+//! Kotlin callable-reference matching, name and member attribution, invocation candidate selection, and pattern and argument attribution.
 
 #[cfg(test)]
 use vlie_test_support as _;

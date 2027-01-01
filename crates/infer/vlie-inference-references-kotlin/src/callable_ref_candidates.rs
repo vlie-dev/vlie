@@ -768,7 +768,7 @@ pub fn from_function_candidate<'db>(
     let suspend = (kind == CallableKind::Function)
         && crate::callable_ref_mod::is_suspend(ctx, &candidate.name).unwrap_or(false);
     let extension_receiver = if is_extension {
-        vlie_inference_refinement_kotlin::kotlin_call_candidate::extension_receiver(
+        vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::extension_receiver(
             ctx, None, &candidate,
         )
     } else {

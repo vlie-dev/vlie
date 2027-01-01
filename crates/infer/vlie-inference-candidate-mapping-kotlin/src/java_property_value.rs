@@ -4,7 +4,7 @@
 //! Java property value.
 
 use vlie_hir_queries::ExprId;
-use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use crate::java_property_lookup::JavaPropertyOps as _;
 
 use vlie_inference_context::context::InferenceContext;
 

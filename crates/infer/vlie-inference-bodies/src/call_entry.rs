@@ -48,7 +48,7 @@ use vlie_inference_receiver_lookup::call_site::{
 use vlie_inference_references_kotlin::qualified_call_candidates::{
     argument_types, package_qualified_class, package_qualified_functions,
 };
-use vlie_inference_refinement_kotlin::receiver_call_candidates::{
+use vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::{
     has_static_property, record_value_callee,
 };
 use vlie_inference_type_attribution::application_diagnostics::maybe_emit_platform_coercion;
@@ -160,11 +160,11 @@ pub fn infer_call_combine<'db>(
                 && !ctx.in_place_closures.contains(&lambda)
                 && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda]
             {
-                vlie_inference_refinement_kotlin::smart_cast_invalidation::invalidate_callback_writes(ctx, expr_id, body);
+                vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::invalidate_callback_writes(ctx, expr_id, body);
             }
         }
     }
-    vlie_inference_refinement_kotlin::contract_returns::apply_return_contracts::<
+    vlie_inference_flow_attribution_kotlin::contract_returns::apply_return_contracts::<
         crate::worklist_walk::WorklistWalk,
     >(ctx, expr_id, receiver, args, type_args);
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
@@ -180,7 +180,7 @@ pub fn infer_call_combine<'db>(
             if ctx.type_decl(*owner).member(ctx.db, *member_index)
                 .is_some_and(|member| matches!(member.kind, vlie_declaration_types::MemberDeclKind::Constructor { .. }))))
         {
-            vlie_inference_refinement_kotlin::bare_candidate_mapping::extend_navigation_candidates(
+            vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::extend_navigation_candidates(
                 ctx, expr_id, receiver, method_name, &mut candidates,
             );
         }
@@ -1746,7 +1746,7 @@ fn infer_call_at<'db>(
                 property.member_index,
                 expr_id,
             );
-            let cast = vlie_inference_refinement_kotlin::smart_cast_application::member_callee_cast::<
+            let cast = vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<
                 crate::worklist_walk::WorklistWalk,
             >(
                 ctx,
@@ -1859,7 +1859,7 @@ fn infer_call_at<'db>(
                         .into_iter()
                         .collect()
                     }
-                    _ => vlie_inference_refinement_kotlin::bare_candidate_mapping::candidates_for_bare(
+                    _ => vlie_inference_candidate_mapping_kotlin::bare_candidate_mapping::candidates_for_bare(
                         ctx,
                         expr_id,
                         &Reached::among(&reached, name),
@@ -2111,12 +2111,12 @@ fn infer_call_at<'db>(
     if receiver.is_none() {
         match best {
             ResolvedName::Local(b) => {
-                vlie_inference_refinement_kotlin::smart_cast_invalidation::check_unsafe_implicit_invoke(
+                vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::check_unsafe_implicit_invoke(
                     ctx, expr_id, ctx.func, b,
                 );
             }
             ResolvedName::Captured { owner, binding } => {
-                vlie_inference_refinement_kotlin::smart_cast_invalidation::check_unsafe_implicit_invoke(
+                vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::check_unsafe_implicit_invoke(
                     ctx, expr_id, owner, binding,
                 );
             }
@@ -2146,7 +2146,7 @@ fn infer_call_at<'db>(
             && let Some(on) = CalledOn::found_in_scope(ctx, &best)
             && let Some(InferTy::Resolved(declared)) = callee_ty
         {
-            let cast = vlie_inference_refinement_kotlin::smart_cast_application::member_callee_cast::<
+            let cast = vlie_inference_flow_attribution_kotlin::smart_cast_application::member_callee_cast::<
                 crate::worklist_walk::WorklistWalk,
             >(ctx, expr_id, on, (owner, member_index), declared);
             if let Some(result) =

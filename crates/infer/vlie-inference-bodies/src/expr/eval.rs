@@ -29,8 +29,8 @@ pub(super) use vlie_inference_invocation_java::member_access_and_type_resolution
 pub(super) use vlie_inference_receiver_lookup::call_site::AnonymousDiamond;
 pub(super) use vlie_inference_receiver_lookup::operand_types::strip_nullable_infer;
 pub(super) use vlie_inference_references_kotlin::path_and_field_attribution::infer_path;
-pub(super) use vlie_inference_refinement_kotlin::setter_access::Write;
-pub(super) use vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_narrowings_for_target;
+pub(super) use vlie_inference_candidate_mapping_kotlin::setter_access::Write;
+pub(super) use vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_narrowings_for_target;
 pub(super) use vlie_inference_type_attribution::member_type_projection::enclosing_owner_type_id;
 
 // ── Expressions ──────────────────────────────────────────────────────────
@@ -177,7 +177,7 @@ fn eval_one_counted<'db>(
                 ctx,
             ) {
                 let expected =
-                    vlie_inference_refinement_kotlin::property_assignment_types::assigned_type::<
+                    vlie_inference_candidate_mapping_kotlin::property_assignment_types::assigned_type::<
                         crate::worklist_walk::WorklistWalk,
                     >(ctx, *target);
                 push_post(
@@ -254,11 +254,11 @@ fn eval_one_counted<'db>(
         }
 
         Expr::Loop { body, step, .. } => {
-            vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_loop_narrowings(
+            vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_loop_narrowings(
                 ctx, *body,
             );
             if let Some(step) = *step {
-                vlie_inference_refinement_kotlin::smart_cast_invalidation::clear_loop_narrowings(
+                vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::clear_loop_narrowings(
                     ctx, step,
                 );
             }

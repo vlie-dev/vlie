@@ -30,7 +30,7 @@ use vlie_inference_receiver_lookup::operator_candidate_shapes::ExtensionCacheKey
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Inapplicable;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::Missed;
 use vlie_inference_receiver_lookup::operator_candidate_shapes::is_kotlin_function;
-use vlie_inference_refinement_kotlin::operator_extension_lookup::is_operator;
+use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator;
 use vlie_inference_type_attribution::operator_lookup_result::Miss;
 use vlie_inference_type_attribution::operator_lookup_result::SiteMembers;
 
@@ -221,7 +221,7 @@ impl<'a, 'db> Search<'a, 'db> {
         let ctx = self.ctx;
         let classes = vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver);
         let mut members =
-            vlie_inference_refinement_kotlin::kotlin_candidate_members::members_of_classes(
+            vlie_inference_candidate_mapping_kotlin::kotlin_candidate_members::members_of_classes(
                 ctx,
                 &classes,
                 self.call.method_name,
@@ -426,7 +426,7 @@ impl<'a, 'db> Search<'a, 'db> {
                     ResolvedName::Captured { .. } => true,
                     _ => {
                         vlie_inference_type_attribution::invocation_types::is_extension_function(ctx, name)
-                            && vlie_inference_refinement_kotlin::extension_overload_mapping::takes_value(ctx, name, receiver)
+                            && vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::takes_value(ctx, name, receiver)
                     }
                 }) && accepts(name)
             },

@@ -39,7 +39,7 @@ vlie-inference-invocation-java = { path = "../../../crates/infer/vlie-inference-
 vlie-inference-functional = { path = "../../../crates/infer/vlie-inference-functional" }
 vlie-inference-candidate-mapping-kotlin = { path = "../../../crates/infer/vlie-inference-candidate-mapping-kotlin" }
 vlie-inference-call-completion-kotlin = { path = "../../../crates/infer/vlie-inference-call-completion-kotlin", features = ["test-utils"] }
-vlie-inference-refinement-kotlin = { path = "../../../crates/infer/vlie-inference-refinement-kotlin" }
+vlie-inference-flow-attribution-kotlin = { path = "../../../crates/infer/vlie-inference-flow-attribution-kotlin" }
 vlie-inference-overload-applicability = { path = "../../../crates/infer/vlie-inference-overload-applicability" }
 vlie-inference-references-kotlin = { path = "../../../crates/infer/vlie-inference-references-kotlin" }
 vlie-inference-lowering-facts = { path = "../../../crates/infer/vlie-inference-lowering-facts" }
@@ -65,6 +65,6 @@ vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-inference-constraints-java = { path = "../../../crates/infer/vlie-inference-constraints-java" }
 vlie-type-nullability-java = { path = "../../../crates/infer/vlie-type-nullability-java" }
 vlie-inference-dataframe-kotlin = { path = "../../../crates/infer/vlie-inference-dataframe-kotlin" }
-vlie-inference-refinements = { path = "../../../crates/infer/vlie-inference-refinements" }
+vlie-inference-flow-facts = { path = "../../../crates/infer/vlie-inference-flow-facts" }
 vlie-inference-interface = { path = "../../../crates/infer/vlie-inference-interface" }
 vlie-type-display = { path = "../../../crates/infer/vlie-type-display" }

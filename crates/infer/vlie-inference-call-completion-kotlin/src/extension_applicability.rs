@@ -20,7 +20,7 @@ use vlie_type_relations::SubtypeChecker;
 
 /// The function a source file declares as `name`, with that file.
 use vlie_inference_candidate_mapping_kotlin::extension_candidate::candidate;
-use vlie_inference_refinement_kotlin::extension_overload_mapping::takes_value;
+use vlie_inference_candidate_mapping_kotlin::extension_overload_mapping::takes_value;
 
 /// The first extension level with a function that accepts the supplied arguments,
 /// or, if recovery is allowed, the nearest level with a compatible receiver.
@@ -159,7 +159,7 @@ pub fn name_applies<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
         });
     }
     if receiver.nullability(ctx.db) == Nullability::Nullable
-        && !vlie_inference_refinement_kotlin::smart_cast_invalidation::extension_accepts_nullable_receiver(
+        && !vlie_inference_flow_attribution_kotlin::smart_cast_invalidation::extension_accepts_nullable_receiver(
             ctx,
             call.expr_id,
             name,
@@ -199,7 +199,7 @@ pub fn takes_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
 ) -> bool {
     let member = || {
         receiver.nullability(ctx.db) == Nullability::NotNull
-            && vlie_inference_refinement_kotlin::lambda_candidate_mapping::receiver_member_candidates(
+            && vlie_inference_candidate_mapping_kotlin::lambda_candidate_mapping::receiver_member_candidates(
                 ctx,
                 call.expr_id,
                 receiver,

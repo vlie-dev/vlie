@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Argument applicability checks for a single
-//! [`vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate`],
+//! [`vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::KotlinCandidate`],
 //! including callable-reference probing (direct vs. adapted) and
 //! nested-call solving.
 
@@ -17,7 +17,7 @@ use vlie_inference_references_kotlin::callable_ref_mod::CallableRefFit;
 use vlie_inference_type_attribution::application_diagnostics::lambda_arity_fits;
 use vlie_type_relations::SubtypeChecker;
 
-use vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate;
+use vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::KotlinCandidate;
 
 /// Applicability operations on [`KotlinCandidate`].
 pub trait KotlinCandidateApplicabilityOps<'db>: Sized {

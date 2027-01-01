@@ -12,7 +12,7 @@ use vlie_salsa::Db;
 use vlie_type_model::{InferTy, Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_refinements::{NarrowTarget, Narrowing};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
 use vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target;
 
 /// Facts established by one outcome of a boolean condition.

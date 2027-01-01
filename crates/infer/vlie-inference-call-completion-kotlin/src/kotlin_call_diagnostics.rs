@@ -669,7 +669,7 @@ pub fn diagnose_kt_mapping_errors<'db, Walk: vlie_inference_context::ExprWalk<'d
 /// but {2} supplied`) from a `TooManyArguments` or `NoValueForParameter`
 /// mapping failure.
 fn format_argument_count_parts(
-    entry: &vlie_inference_refinement_kotlin::kotlin_call_candidate::KotlinCandidate<'_>,
+    entry: &vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate::KotlinCandidate<'_>,
     supplied: usize,
 ) -> (SmolStr, SmolStr) {
     let was_were = if supplied == 1 { "was" } else { "were" };

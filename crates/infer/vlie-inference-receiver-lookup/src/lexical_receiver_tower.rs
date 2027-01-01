@@ -9,7 +9,7 @@ use vlie_name_resolution::ResolvedName;
 use vlie_type_model::{Type, TypeKind};
 
 use vlie_inference_context::context::InferenceContext;
-use vlie_inference_refinements::NarrowTarget;
+use vlie_inference_flow_facts::NarrowTarget;
 
 use crate::receiver_scope::{
     class_with_members_of, companions_of, declared_extension, declared_kotlin_enclosing_receivers,

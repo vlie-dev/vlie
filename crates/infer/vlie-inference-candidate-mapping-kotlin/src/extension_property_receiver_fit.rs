@@ -9,8 +9,8 @@ use vlie_type_model::{Nullability, Type};
 use vlie_inference_context::context::InferenceContext;
 
 /// A selected extension property and its type through both receivers.
-use vlie_inference_candidate_mapping_kotlin::extension_property_lookup::on_receiver_matching_for_use;
-use vlie_inference_candidate_mapping_kotlin::extension_property_lookup::taking_receiver_for_use;
+use crate::extension_property_lookup::on_receiver_matching_for_use;
+use crate::extension_property_lookup::taking_receiver_for_use;
 use vlie_inference_overload_applicability::source_extension_property::Property;
 
 /// Search the property tower with the invocation's applicability predicate.
@@ -41,7 +41,7 @@ pub fn takes_receiver<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     receiver: Type<'db>,
 ) -> bool {
     use vlie_declaration_types::FieldScope;
-    use vlie_inference_candidate_mapping_kotlin::value_member_lookup::select_field;
+    use crate::value_member_lookup::select_field;
     let member = receiver.nullability(ctx.db) == Nullability::NotNull
         && vlie_inference_receiver_lookup::receiver_scope::member_classes(ctx, receiver)
             .into_iter()

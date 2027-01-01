@@ -984,7 +984,7 @@ impl<'db> InferenceContext<'db> {
     pub fn callee_type(
         &self,
         call: ExprId<'db>,
-        target: &vlie_inference_refinements::NarrowTarget<'db>,
+        target: &vlie_inference_flow_facts::NarrowTarget<'db>,
         declared: Type<'db>,
     ) -> Type<'db> {
         let facts = self

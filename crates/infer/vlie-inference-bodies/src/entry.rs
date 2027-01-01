@@ -21,7 +21,7 @@ use vlie_inference_context::ChangedSignatures;
 use vlie_inference_context::context::{
     Expected, InferenceContext, ReturnExpectation, resolve_type_ref_with_owner,
 };
-use vlie_inference_refinements::InferenceFlow;
+use vlie_inference_flow_facts::InferenceFlow;
 
 use crate::expr::infer_expr;
 use vlie_inference_expressions::lambda_and_constructor_scheduling::infer_lambda_deferred;

@@ -21,7 +21,7 @@ mod prelude {
     pub use vlie_inference_context::context::InferenceContext;
     pub use vlie_inference_context::state::{KotlinArgumentMapping, OwnTypeParams};
     pub use vlie_inference_references_kotlin::callable_ref_candidates::CallableKind;
-    pub use vlie_inference_refinements::{NarrowTarget, Narrowing};
+    pub use vlie_inference_flow_facts::{NarrowTarget, Narrowing};
     pub use vlie_item_tree::Variance;
     pub use vlie_salsa::{Db, DeclOrigin, TypeId, WellKnownType};
     pub use vlie_type_hierarchy::kotlin_nullability::{definitely_non_null, non_null};
@@ -46,7 +46,7 @@ mod infer_compat {
         first_stage_inference, inference_cyclic,
     };
     pub use vlie_inference_lowering_facts::lowering_facts;
-    pub use vlie_inference_refinement_kotlin::flow_match;
+    pub use vlie_inference_flow_attribution_kotlin::flow_match;
     pub use vlie_type_hierarchy::declared_bounds;
     pub use vlie_type_relations::subtype_checker;
     pub use vlie_type_views::capture_fixtures;
@@ -70,10 +70,10 @@ mod infer_compat {
 
     pub mod refinements {
         pub use vlie_inference_context::refinements::*;
-        pub use vlie_inference_refinements::facts::*;
-        pub use vlie_inference_refinements::*;
+        pub use vlie_inference_flow_facts::facts::*;
+        pub use vlie_inference_flow_facts::*;
         pub mod join {
-            pub use vlie_inference_refinements::join::*;
+            pub use vlie_inference_flow_facts::join::*;
         }
     }
 
@@ -97,8 +97,8 @@ mod infer_compat {
         pub use vlie_inference_receiver_lookup::receiver_scope as receivers;
         pub use vlie_inference_references_kotlin::branches;
         pub use vlie_inference_references_kotlin::integer_literal;
-        pub use vlie_inference_refinement_kotlin::operator_extension_lookup as operator_selection;
-        pub use vlie_inference_refinement_kotlin::when_facts;
+        pub use vlie_inference_candidate_mapping_kotlin::operator_extension_lookup as operator_selection;
+        pub use vlie_inference_flow_attribution_kotlin::when_facts;
 
         pub mod assign_plugin {
             pub use vlie_inference_context::utils::binary_annotation_matches_in_view;
@@ -162,7 +162,7 @@ mod infer_compat {
 
         pub mod kotlin_call {
             pub use vlie_inference_call_completion_kotlin::kotlin_call_postponed as postponed;
-            pub use vlie_inference_refinement_kotlin::kotlin_call_candidate as candidate;
+            pub use vlie_inference_candidate_mapping_kotlin::kotlin_call_candidate as candidate;
         }
     }
 }

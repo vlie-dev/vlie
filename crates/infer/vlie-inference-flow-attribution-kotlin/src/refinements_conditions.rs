@@ -11,9 +11,9 @@ use vlie_type_model::{Nullability, Type, TypeKind};
 use crate::equality::Equality;
 use crate::refinements_facts::{non_null_facts, type_facts};
 use vlie_inference_context::context::{InferenceContext, resolve_type_ref_impl};
-use vlie_inference_refinements::facts::is_null_expr;
+use vlie_inference_flow_facts::facts::is_null_expr;
 use vlie_inference_context::refinements::{collect_assigned_targets, common_facts, is_non_null_bool};
-use vlie_inference_refinements::{NarrowTarget, Narrowing, NarrowingVec, bool_literal, place_read};
+use vlie_inference_flow_facts::{NarrowTarget, Narrowing, NarrowingVec, bool_literal, place_read};
 use vlie_inference_candidate_mapping_kotlin::narrow_places::resolve_fact_target;
 
 #[derive(Default)]

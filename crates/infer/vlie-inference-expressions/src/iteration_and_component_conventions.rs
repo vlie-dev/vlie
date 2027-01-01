@@ -43,7 +43,7 @@ pub fn operator_functions<'db>(
                 owner: member.owner,
                 member_index: member.index,
             };
-            vlie_inference_refinement_kotlin::operator_extension_lookup::is_operator(&ctx, &name)
+            vlie_inference_candidate_mapping_kotlin::operator_extension_lookup::is_operator(&ctx, &name)
         })
         .collect()
 }

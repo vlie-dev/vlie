@@ -142,7 +142,7 @@ impl<'db> CallCandidate<'db> {
                     receiver,
                     fallback,
                 )?;
-                vlie_inference_refinement_kotlin::receiver_call_candidates::record_value_callee(
+                vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::record_value_callee(
                     ctx,
                     call.expr_id,
                     name,

@@ -12,7 +12,7 @@ description = "Per-body inference context, worklist steps, ExprWalk trait, PCLA 
 workspace = true
 
 [dependencies]
-vlie-inference-refinements = { path = "../vlie-inference-refinements" }
+vlie-inference-flow-facts = { path = "../vlie-inference-flow-facts" }
 vlie-type-display = { path = "../vlie-type-display" }
 vlie-inference-interface = { path = "../vlie-inference-interface" }
 vlie-type-nullability-java = { path = "../vlie-type-nullability-java" }
@@ -43,7 +43,7 @@ salsa = "0.28"
 
 [features]
 default = []
-test-utils = ["vlie-inference-refinements/test-utils"]
+test-utils = ["vlie-inference-flow-facts/test-utils"]
 
 [dev-dependencies]
 vlie-salsa = { path = "../../base/vlie-salsa", features = ["test-utils"] }

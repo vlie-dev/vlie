@@ -39,7 +39,7 @@ smallvec = "1"
 smol_str = { workspace = true }
 salsa = "0.28"
 vlie-inference-functional = { path = "../vlie-inference-functional" }
-vlie-inference-refinement-kotlin = { path = "../vlie-inference-refinement-kotlin" }
+vlie-inference-flow-attribution-kotlin = { path = "../vlie-inference-flow-attribution-kotlin" }
 
 [dev-dependencies]
 vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

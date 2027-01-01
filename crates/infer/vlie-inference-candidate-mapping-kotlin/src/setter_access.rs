@@ -9,7 +9,7 @@
 use smol_str::SmolStr;
 use vlie_declaration_types::{MemberDecl, MemberDeclKind};
 use vlie_hir_queries::{BodyOwner, Expr, ExprId, InnerMember};
-use vlie_inference_candidate_mapping_kotlin::java_property_lookup::JavaPropertyOps as _;
+use crate::java_property_lookup::JavaPropertyOps as _;
 use vlie_item_tree::{Modifiers, Visibility, queries::item_tree};
 use vlie_name_resolution::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};

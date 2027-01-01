@@ -13,7 +13,7 @@ use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_type_model::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use vlie_inference_context::context::{InferenceContext, resolve_type_ref_with_type_params};
-use vlie_inference_refinements::NarrowTarget;
+use vlie_inference_flow_facts::NarrowTarget;
 
 use vlie_inference_overload_applicability::receiver_reachability::Reached;
 use vlie_inference_type_attribution::application_diagnostics::maybe_emit_platform_coercion;

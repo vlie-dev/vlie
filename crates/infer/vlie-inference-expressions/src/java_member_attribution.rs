@@ -175,7 +175,7 @@ pub fn type_receiver_selection<'db, Walk: vlie_inference_context::ExprWalk<'db>>
 ) -> Option<InferTy<'db>> {
     let call = lookup.call;
     let candidates =
-        vlie_inference_refinement_kotlin::receiver_call_candidates::receiver_call_candidates(
+        vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates(
             ctx,
             lookup.tid,
             call.method_name,
@@ -242,7 +242,7 @@ pub fn type_selection_among<'db, Walk: vlie_inference_context::ExprWalk<'db>>(
     let mut met: Vec<(usize, Candidate<'db>)> = Vec::new();
     for (i, lookup) in lookups.iter().enumerate() {
         for name in
-            vlie_inference_refinement_kotlin::receiver_call_candidates::receiver_call_candidates(
+            vlie_inference_candidate_mapping_kotlin::receiver_call_candidates::receiver_call_candidates(
                 ctx,
                 lookup.tid,
                 call.method_name,
