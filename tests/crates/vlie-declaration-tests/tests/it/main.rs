@@ -16,3 +16,5 @@ mod kotlin_type_projection;
 mod mapped_types;
 mod kotlin_contracts;
 mod item_tree_api;
+mod kotlin_expanded_type;
+mod kotlin_type_aliases;
