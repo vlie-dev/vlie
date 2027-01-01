@@ -5,8 +5,6 @@
 //! and verified Dependabot updates.
 
 mod dependabot;
-#[cfg(test)]
-mod tests;
 
 use std::io::Write as _;
 use std::path::Path;

@@ -37,6 +37,7 @@ fn run() -> Result<ExitCode> {
         "server-mcp-echo" => run_server_mcp_echo(),
         "server-mcp-cancel" => run_server_mcp_cancel(),
         "server-notices-cargo" => run_server_notices_cargo(),
+        "contribution-gh" => run_contribution_gh(),
         other => bail!("unknown VLIE_TEST_STUB_MODE: {other}"),
     }
 }
@@ -798,5 +799,36 @@ fn run_server_notices_cargo() -> Result<ExitCode> {
         _ => bail!("unexpected notice Cargo arguments: {args:?}"),
     };
     write!(io::stdout(), "{output}")?;
+    Ok(ExitCode::SUCCESS)
+}
+
+
+/// Only the fixture API calls used by the contribution tests. A PATCH writes
+/// its payload locally, and never reaches a network service.
+fn run_contribution_gh() -> Result<ExitCode> {
+    use std::io::Read as _;
+    let root = env::current_dir()?;
+    if root.join("gh-error").is_file() {
+        write!(io::stderr(), "{}", fs::read_to_string(root.join("gh-error"))?)?;
+        return Ok(ExitCode::FAILURE);
+    }
+    let args: Vec<String> = env::args().skip(1).collect();
+    let method = args.iter().position(|arg| arg == "--method").and_then(|i| args.get(i + 1)).context("missing method")?;
+    let endpoint = args.iter().find(|arg| arg.starts_with("repos/vlie-dev/vlie/pulls/241")).context("unexpected fixture endpoint")?;
+    if method == "PATCH" && endpoint == "repos/vlie-dev/vlie/pulls/241" {
+        let mut payload = String::new();
+        io::stdin().read_to_string(&mut payload)?;
+        fs::write(root.join("patch.json"), payload)?;
+        write!(io::stdout(), "{{}}")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    ensure!(method == "GET", "unexpected fixture method: {method}");
+    let path = match endpoint.as_str() {
+        "repos/vlie-dev/vlie/pulls/241" => "pr.json",
+        "repos/vlie-dev/vlie/pulls/241/commits?per_page=100" => "commits.json",
+        "repos/vlie-dev/vlie/pulls/241/files?per_page=100" => "files.json",
+        _ => bail!("unexpected fixture endpoint: {endpoint}"),
+    };
+    write!(io::stdout(), "{}", fs::read_to_string(root.join(path))?)?;
     Ok(ExitCode::SUCCESS)
 }
