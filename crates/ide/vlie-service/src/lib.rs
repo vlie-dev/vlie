@@ -271,14 +271,14 @@ pub use structure::{
     FoldKind, FoldingRange, LinkTarget, Symbol, SymbolKind, document_links, document_symbols,
     folding_ranges, highlights, linked_label_ranges, selection_ranges,
 };
-pub use text_search::{TextMatch, TextSearch, TextSearchError};
+pub use text_search::{TextMatch, TextSearch, TextSearchError, text_search};
 /// The symbol a name declares or names, which the request families start
 /// from.
 pub use vlie_hir_queries::DefKind;
 pub use vlie_source_index::word_filter::{WordFilter, file_word_filter, may_spell};
 pub use workspace_symbols::{
     FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, all_symbol_matches,
-    file_symbols, symbol_matches,
+    file_symbols, symbol_matches, workspace_symbols,
 };
 
 #[cfg(test)]
