@@ -6,7 +6,7 @@ use std::sync::Arc;
 use vlie_analysis::{Jobs, Schedule, all_diagnostics, compute_file_diagnostics, diagnostics_for};
 use vlie_core::Language;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
-use vlie_salsa::{AvailabilityLevel, Db, SourceFile, TestDb};
+use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 
 #[test]
 fn primitive_preview_gates_follow_compiling_jdk() {

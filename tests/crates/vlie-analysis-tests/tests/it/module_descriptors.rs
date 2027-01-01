@@ -1,19 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which descriptor each file is compiled against, and which descriptors
-//! other modules read, where several declare one module (REQ-2856).
-
-use std::collections::{BTreeMap, BTreeSet};
-
 use smol_str::SmolStr;
+use std::collections::{BTreeMap, BTreeSet};
+use vlie_analysis_modules::module_graph::{Deprecation, module_diagnostics, module_graph};
 use vlie_core::Language;
 use vlie_diagnostics::DiagnosticKind;
 use vlie_salsa::{
     Compilation, CompilationId, FileCompilations, ModulePlacement, ModulePlacements, SourceFile,
 };
-
-use super::{Deprecation, module_diagnostics, module_graph};
 
 /// Module `a` with a main descriptor in compilation `main` and a second
 /// descriptor in compilation `second`, which the project model marks as
@@ -91,7 +86,11 @@ fn a_test_descriptor_adds_nothing_to_what_other_modules_read() {
         for second_first in [false, true] {
             let (db, dependent) = two_descriptor_workspace(second, true, second_first);
             let graph = module_graph(db.db());
-            let node = graph.by_name("a").unwrap();
+            let node = graph
+                .modules
+                .iter()
+                .find(|module| module.name == "a")
+                .unwrap();
             assert!(node.requires.is_empty(), "{:?}", node.requires);
             assert!(node.provides.is_empty(), "{:?}", node.provides);
             assert_eq!(node.deprecation, None);
@@ -119,7 +118,11 @@ fn a_test_descriptor_adds_nothing_to_what_other_modules_read() {
 fn an_unmarked_compilations_descriptor_is_part_of_the_module() {
     let (db, dependent) = two_descriptor_workspace("test", false, false);
     let graph = module_graph(db.db());
-    let node = graph.by_name("a").unwrap();
+    let node = graph
+        .modules
+        .iter()
+        .find(|module| module.name == "a")
+        .unwrap();
     assert_eq!(node.requires[0].name, "b");
     assert_eq!(node.exports.len(), 2);
     assert_eq!(node.provides.len(), 1);
@@ -147,7 +150,11 @@ fn a_module_only_tests_declare_keeps_their_directives() {
     .new(db.db());
     db.db_mut().set_file_compilations(table);
     let graph = module_graph(db.db());
-    let node = graph.by_name("t").unwrap();
+    let node = graph
+        .modules
+        .iter()
+        .find(|module| module.name == "t")
+        .unwrap();
     assert_eq!(node.requires[0].name, "java.sql");
     assert_eq!(node.exports[0].package, "t.kit");
     assert!(node.descriptors[0].test);
@@ -200,13 +207,6 @@ fn kinds(db: &vlie_salsa::TestDb, file: SourceFile) -> Vec<DiagnosticKind> {
         .map(|d| d.kind)
         .collect()
 }
-
-const HIDDEN: &str = "package a.internal;\npublic class Hidden {}\n";
-const KIT_MODULE: &str = "module kit { exports kit; }\n";
-const KIT: &str = "package kit;\npublic class Kit {}\n";
-/// Uses a main package no descriptor needs to export to it and a module only
-/// the test descriptor requires.
-const TEST_SOURCE: &str = "package a;\nimport a.internal.Hidden;\nimport kit.Kit;\nclass T {}\n";
 
 /// REQ-2856: a main package only the test descriptor exports isn't visible to
 /// an import in another module, and is to a test source of the module itself,
@@ -419,7 +419,8 @@ fn a_changed_test_marking_answers_as_a_fresh_database_does() {
             .map(|&file| module_diagnostics(db.db(), file))
             .collect();
         let use_file = files[1].file_id(db.db());
-        let packages = vlie_declaration_index::module_import_packages(db.db(), use_file, "a").unwrap();
+        let packages =
+            vlie_declaration_index::module_import_packages(db.db(), use_file, "a").unwrap();
         let test_sources: Vec<_> = files
             .iter()
             .map(|&file| vlie_analysis_symbols::is_test_source(db.db(), file))

@@ -21,8 +21,6 @@ use vlie_salsa::{Db, FileId, SourceFile};
 mod availability;
 mod build;
 mod descriptor_diagnostics;
-#[cfg(test)]
-mod descriptor_tests;
 mod diagnostics;
 mod exports_leaks;
 #[cfg(test)]

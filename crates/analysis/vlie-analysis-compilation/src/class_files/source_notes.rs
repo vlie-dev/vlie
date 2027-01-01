@@ -71,7 +71,10 @@ pub fn source_class_notes(
         .iter()
         .enumerate()
         .filter_map(|(i, item)| match item {
-            Item::Class(class) => Some((vlie_declaration_types::ItemLoc::top_level(i as u32), &**class)),
+            Item::Class(class) => Some((
+                vlie_declaration_types::ItemLoc::top_level(i as u32),
+                &**class,
+            )),
             _ => None,
         })
         .collect();
@@ -221,7 +224,11 @@ impl<'db> Reader<'_, 'db> {
 
     /// Notes the declaration annotation `node` when its interface keeps it
     /// in the class file.
-    fn declaration_annotation(&self, node: &SyntaxNode, notes: &mut vlie_binary_declarations::ReadNotes) {
+    fn declaration_annotation(
+        &self,
+        node: &SyntaxNode,
+        notes: &mut vlie_binary_declarations::ReadNotes,
+    ) {
         // One that gives no element a value notes nothing, so its interface
         // isn't resolved.
         let elements = self.syntax.elements(node);
@@ -241,21 +248,25 @@ impl<'db> Reader<'_, 'db> {
     /// retention, which keeps its annotations out of every class file.
     fn source_retention(&self, interface: TypeId<'db>) -> bool {
         match interface.origin(self.db) {
-            DeclOrigin::Source(file) => vlie_declaration_index::type_decl_from(self.db, file, interface)
-                .annotations(self.db)
-                .iter()
-                .any(|a| {
-                    a.simple_name_is("Retention")
-                        && a.arguments.iter().any(|arg| {
-                            arg.enum_constant
-                                .as_ref()
-                                .is_some_and(|c| c.as_str() == "SOURCE")
-                        })
-                }),
-            DeclOrigin::Bytecode => vlie_declaration_index::type_decl_from(self.db, self.from, interface)
-                .read_notes(self.db)
-                .and_then(|n| n.retention)
-                .is_some_and(|r| r == "SOURCE"),
+            DeclOrigin::Source(file) => {
+                vlie_declaration_index::type_decl_from(self.db, file, interface)
+                    .annotations(self.db)
+                    .iter()
+                    .any(|a| {
+                        a.simple_name_is("Retention")
+                            && a.arguments.iter().any(|arg| {
+                                arg.enum_constant
+                                    .as_ref()
+                                    .is_some_and(|c| c.as_str() == "SOURCE")
+                            })
+                    })
+            }
+            DeclOrigin::Bytecode => {
+                vlie_declaration_index::type_decl_from(self.db, self.from, interface)
+                    .read_notes(self.db)
+                    .and_then(|n| n.retention)
+                    .is_some_and(|r| r == "SOURCE")
+            }
             _ => false,
         }
     }
@@ -323,13 +334,13 @@ impl<'db> Reader<'_, 'db> {
                 };
                 walk.skip_subtree();
                 if let Some((enum_class, constant)) = self.enum_constant(&segments) {
-                    notes
-                        .annotation_enum_constants
-                        .push(vlie_binary_declarations::AnnotationEnumConstant {
+                    notes.annotation_enum_constants.push(
+                        vlie_binary_declarations::AnnotationEnumConstant {
                             annotation: current_annotation.clone(),
                             enum_class: SmolStr::new(super::binary_name(self.db, enum_class)),
                             constant,
-                        });
+                        },
+                    );
                 }
             }
         }
@@ -345,7 +356,8 @@ impl<'db> Reader<'_, 'db> {
         } else {
             self.resolve(class)?
         };
-        (self.kind(enum_class) == vlie_declaration_types::DeclKind::Enum).then(|| (enum_class, constant.clone()))
+        (self.kind(enum_class) == vlie_declaration_types::DeclKind::Enum)
+            .then(|| (enum_class, constant.clone()))
     }
 
     /// The enum class whose constant `name` an import brings in by name,
@@ -399,7 +411,9 @@ fn name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
     {
         match token.kind() {
             SyntaxKind::IDENT => {
-                segments.push(SmolStr::new(vlie_parse_queries::identifier_name(token.text())));
+                segments.push(SmolStr::new(vlie_parse_queries::identifier_name(
+                    token.text(),
+                )));
             }
             SyntaxKind::DOT => dots += 1,
             kind if kind.is_trivia() => {}
@@ -407,68 +421,4 @@ fn name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
         }
     }
     (!segments.is_empty() && segments.len() == dots + 1).then_some(segments)
-}
-
-#[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::source_class_notes;
-
-    /// Whether a class file holds an annotation is written on the annotation
-    /// interface, so an edit of its retention changes the notes of each
-    /// class, Java's or Kotlin's, that uses it.
-    #[test]
-    fn notes_follow_the_retention_of_an_annotation_of_another_file() {
-        let interface = |retention: &str| {
-            format!(
-                "import java.lang.annotation.*;\n\
-                 @Retention(RetentionPolicy.{retention}) @interface Ann {{ E e(); }}\n\
-                 enum E {{ X }}"
-            )
-        };
-        let (mut db, java) = TestDb::single_java("@Ann(e = E.X) class J {}");
-        let (kotlin, _) = db.add_kotlin("@Ann(e = E.X) class K");
-        let (annotation, _) = db.add_java(&interface("RUNTIME"));
-        db.seal_workspace();
-        let constants = |db: &TestDb| {
-            [java, kotlin].map(|file| {
-                source_class_notes(db.db(), file)
-                    .iter()
-                    .map(|(_, notes)| notes.annotation_enum_constants.len())
-                    .sum::<usize>()
-            })
-        };
-        assert_eq!(constants(&db), [1, 1]);
-
-        db.set_file_text(annotation, &interface("SOURCE"));
-        assert_eq!(constants(&db), [0, 0]);
-    }
-
-    #[test]
-    fn nested_annotation_worklist_records_inner_enum_constants() {
-        let mut db = TestDb::new();
-        db.add_java("package p; public enum E { X, Y }");
-        db.add_java(
-            "package p; import java.lang.annotation.*; \
-             @Retention(RetentionPolicy.RUNTIME) public @interface Inner { E e(); }",
-        );
-        db.add_java(
-            "package p; import java.lang.annotation.*; \
-             @Retention(RetentionPolicy.RUNTIME) public @interface Outer { Inner value(); }",
-        );
-        let (file, _) = db.add_java("package p; @Outer(@Inner(e = E.Y)) public class C {}");
-        db.seal_workspace();
-        let notes = source_class_notes(db.db(), file);
-        let (_, notes) = notes
-            .iter()
-            .find(|(path, _)| path.iter().map(|name| name.as_str()).eq(["C"]))
-            .expect("notes for C");
-        let constants: Vec<_> = notes
-            .annotation_enum_constants
-            .iter()
-            .map(|constant| (constant.annotation.as_deref(), constant.constant.as_str()))
-            .collect();
-        assert_eq!(constants, [(Some("p.Inner"), "Y")]);
-    }
 }

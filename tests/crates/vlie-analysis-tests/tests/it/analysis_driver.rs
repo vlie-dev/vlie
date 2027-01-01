@@ -6,7 +6,7 @@ use vlie_analysis::{
     DriverError, Jobs, Schedule, UnitReport, diagnostics_for, diagnostics_for_costed,
     diagnostics_for_streaming, diagnostics_resuming, forcing_totals,
 };
-use vlie_salsa::{AvailabilityLevel, Db, SourceFile, TestDb};
+use vlie_salsa::{AvailabilityLevel, SourceFile, TestDb};
 use vlie_test_mocks::MemoryCostLedger as MemoryCosts;
 
 fn files(sources: &[&str]) -> (TestDb, Vec<SourceFile>) {
