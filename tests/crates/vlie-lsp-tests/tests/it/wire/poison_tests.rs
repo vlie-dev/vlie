@@ -10,7 +10,7 @@ use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
 use serde_json::{Value, json};
 
-use crate::wire_tests::Wire;
+use super::Wire;
 use vlie_lsp_session::poison::DocumentChange;
 
 const URI: &str = "file:///poison/A.java";
@@ -63,7 +63,7 @@ struct Client {
 
 impl Client {
     async fn start(capabilities: Value) -> Client {
-        let mut wire = Wire::serve(|router| {
+        let mut wire = super::serve(|router| {
             router.state_mut().change_fault = Some(fault);
             router.request::<IsOpen, _>(|state, params| {
                 let open = params["uri"]
@@ -78,7 +78,7 @@ impl Client {
                 if settled {
                     let client = state.client.clone();
                     tokio::spawn(async move {
-                        crate::window::log_info(&client, "refreshes drained");
+                        vlie_lsp_session::window::log_info(&client, "refreshes drained");
                     });
                 }
                 std::future::ready(Ok(settled))
@@ -349,8 +349,8 @@ async fn every_path_to_a_poisoned_file_is_poisoned() {
     std::fs::write(&real, source(URI, "value")).unwrap();
     let link = dir.path().join("Link.java");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let real = crate::uri::from_path(&real).0;
-    let link = crate::uri::from_path(&link).0;
+    let real = vlie_lsp_protocol::uri::from_path(&real).0;
+    let link = vlie_lsp_protocol::uri::from_path(&link).0;
 
     let mut client = Client::start(json!({})).await;
     client.open(&link, &source(URI, "value")).await;
@@ -452,16 +452,16 @@ struct Ended {
 /// cancelled is not, and the server keeps running after both.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unwinding_job_completion_event_keeps_the_server_alive() {
-    let mut wire = Wire::serve(|router| {
-        crate::executor::on_each_job::<Ended>(router, |state, Ended { cancel }| {
-            crate::window::log_info(&state.client, "completion handled");
+    let mut wire = super::serve(|router| {
+        vlie_lsp_session::executor::on_each_job::<Ended>(router, |state, Ended { cancel }| {
+            vlie_lsp_session::window::log_info(&state.client, "completion handled");
             if cancel {
                 std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite));
             }
             panic!("completion handler exploded");
         });
         router.request::<StartJob, _>(|state, cancel| {
-            crate::executor::spawn_disk_job(
+            vlie_lsp_session::executor::spawn_disk_job(
                 state,
                 "test",
                 move || Ended { cancel },

@@ -19,14 +19,14 @@ use tokio::sync::OwnedSemaphorePermit;
 use vlie_analysis::DriverEvent;
 use vlie_service::diagnostics::Demand;
 
-use crate::delivery::{Batch, Target, delivered_views};
+use vlie_lsp_session::delivery::{Batch, Target, delivered_views};
 use vlie_lsp_scheduling::revisions::Reruns;
-use crate::executor::{on_job, spawn_resuming_job};
-use crate::idle::test_utils::{Logs, log_queries};
+use vlie_lsp_session::executor::{on_job, spawn_resuming_job};
+use vlie_lsp_session::idle::test_utils::{Logs, log_queries};
 use vlie_lsp_scheduling::priority::Budget;
-use crate::router::Router;
-use crate::uri;
-use crate::wire_tests::Wire;
+use vlie_lsp_protocol::router::Router;
+use vlie_lsp_protocol::uri;
+use super::Wire;
 use vlie_lsp_tests::wire::hold_until_cancelled;
 
 const PUBLISH: &str = "textDocument/publishDiagnostics";
@@ -124,7 +124,7 @@ impl Workspace {
         let (started, holding) = mpsc::channel();
         let logs: Arc<Mutex<Option<Logs>>> = Arc::default();
         let held: Arc<Mutex<Option<OwnedSemaphorePermit>>> = Arc::default();
-        let wire = Wire::serve(move |router| routes(router, logs, held, started));
+        let wire = super::serve(move |router| routes(router, logs, held, started));
         let mut workspace = Workspace {
             directory,
             language,
@@ -255,7 +255,7 @@ impl Workspace {
 
 /// The handlers the tests drive the server with.
 fn routes(
-    router: &mut Router<crate::server::ServerState>,
+    router: &mut Router<vlie_lsp_session::server::ServerState>,
     logs: Arc<Mutex<Option<Logs>>>,
     held: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
     started: mpsc::Sender<()>,
@@ -315,12 +315,12 @@ fn routes(
         let uri = gen_lsp_types::Uri::from(uri.as_str().unwrap());
         let path = uri::to_path(&uri).unwrap();
         let file = state.workspace.vfs.lookup(&path).unwrap();
-        let shown = crate::server::shown_of(state, &uri).report(&state.workspace.db);
+        let shown = vlie_lsp_session::server::shown_of(state, &uri).report(&state.workspace.db);
         let found = json!([delivered_views(state, file).len(), shown.items.len()]);
         std::future::ready(Ok(found))
     });
     on_job::<Delivered>(router, |state, Delivered| {
-        crate::window::log_info(&state.client, "held batch delivered".to_owned());
+        vlie_lsp_session::window::log_info(&state.client, "held batch delivered".to_owned());
     });
     router.request::<HeldBatch, _>(move |state, _| {
         let mapper = state.uri_mapper();
@@ -355,7 +355,7 @@ fn routes(
     });
     router.request::<QueueTick, _>(|state, _| {
         state.delivery.queue_prior_diagnostics_for_test();
-        crate::delivery::push::tick(state);
+        vlie_lsp_session::delivery::push::tick(state);
         std::future::ready(Ok(Value::Null))
     });
     router.request::<Reload, _>(|state, _| {

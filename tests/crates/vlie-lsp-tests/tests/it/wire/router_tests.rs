@@ -6,8 +6,6 @@ use std::future::ready;
 use gen_lsp_types::{HoverRequest, LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
 
-use crate::wire_tests::Wire;
-
 enum Echo {}
 
 impl Request for Echo {
@@ -22,7 +20,7 @@ impl Request for Echo {
 /// method's own shape and ignoring unknown notifications.
 #[tokio::test]
 async fn review_envelopes_preserve_fields_and_validate_named_params() {
-    let mut wire = Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router
             .request::<Echo, _>(|_, params| ready(Ok(params)))
             .request::<HoverRequest, _>(|_, _| ready(Ok(None)));

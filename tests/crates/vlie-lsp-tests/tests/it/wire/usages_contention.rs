@@ -16,9 +16,9 @@ use vlie_core::ContentHash;
 use vlie_item_tree::persist::{CheckoutStore, StoreEntry};
 use vlie_vfs::ChangeKind;
 
-use crate::bridge::Client;
-use crate::server::ServerState;
-use crate::wire_tests::Wire;
+use vlie_lsp_protocol::bridge::Client;
+use vlie_lsp_session::server::ServerState;
+use super::Wire;
 
 /// How long one state of the server may take to come.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -138,7 +138,7 @@ impl Session {
         std::fs::write(name("B"), b).unwrap();
         std::fs::write(name("C"), CLASS_C).unwrap();
         let (sender, client) = oneshot::channel();
-        let mut wire = Wire::serve(move |router| {
+        let mut wire = super::serve(move |router| {
             let _ = sender.send(router.state().client.clone());
             router.event::<OnLoop>(|state, work| {
                 (work.0)(state);
@@ -147,7 +147,7 @@ impl Session {
         });
         wire.initialize_ready(json!({
             "processId": null,
-            "rootUri": crate::uri::from_path(root.path()).0,
+            "rootUri": vlie_lsp_protocol::uri::from_path(root.path()).0,
             "capabilities": {"textDocument": {"diagnostic": {}}},
             "trace": "messages"
         }))
@@ -171,7 +171,7 @@ impl Session {
     }
 
     fn uri(&self, name: &str) -> String {
-        crate::uri::from_path(&self.path(name)).0
+        vlie_lsp_protocol::uri::from_path(&self.path(name)).0
     }
 
     /// What `work` gives on the main loop.

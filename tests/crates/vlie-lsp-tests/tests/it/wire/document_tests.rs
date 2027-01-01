@@ -14,10 +14,10 @@ use vlie_lsp_protocol::document_edits::{ContentUpdate, coalesce_changes};
 use vlie_salsa::{Db, VfsChange, apply_vfs_changes};
 use vlie_vfs::Vfs;
 
-use crate::document::extracted_document_path;
-use crate::position::Encoding;
-use crate::server::ServerState;
-use crate::uri;
+use vlie_lsp_session::document::extracted_document_path;
+use vlie_lsp_protocol::position::Encoding;
+use vlie_lsp_session::server::ServerState;
+use vlie_lsp_protocol::uri;
 
 fn close(state: &mut ServerState, uri: gen_lsp_types::Uri) {
     state.did_close(DidCloseTextDocumentParams {
@@ -90,7 +90,7 @@ async fn document_open_and_close_collect_usages() {
         .workspace
         .db
         .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-    crate::usages::collect(&mut state);
+    vlie_lsp_session::usages::collect(&mut state);
     let started = state.workspace.jobs.started(KIND);
 
     open(&mut state, "/w/New.java", "class New {}\n");
@@ -583,10 +583,9 @@ fn partial(start: u32, end: u32, text: &str) -> TextDocumentContentChangeEvent {
 /// its valid prefix or its invalid suffix. A full open resynchronizes it.
 #[tokio::test]
 async fn review_sync_reversed_range_rejects_the_whole_notification() {
-    use crate::wire_tests::Wire;
     use serde_json::json;
 
-    let mut wire = Wire::serve(|_| {});
+    let mut wire = super::serve(|_| {});
     wire.initialize_full(json!({"textDocument": {"diagnostic": {}}}))
         .await;
     for (uri, language, text) in [
@@ -818,7 +817,7 @@ async fn stale_document_changes_do_not_replace_newer_text() {
         let before = state.workspace.db_mutations;
         // The capture wire has no job-result handlers. Install it after
         // the accepted edit so only the stale-change errors reach it.
-        let (client, mut wire) = crate::wire_tests::Wire::capture();
+        let (client, mut wire) = super::Wire::capture();
         state.client = client;
         change(&mut state, 2, vec![whole("class Old {}")]);
         change(&mut state, 3, vec![partial(6, 12, "Duplicate")]);
@@ -1061,7 +1060,7 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
 /// checking declarations for refresh requests that the client cannot receive.
 #[tokio::test]
 async fn keystroke_without_refresh_support_skips_declaration_hash() {
-    use crate::idle::test_utils::log_queries;
+    use vlie_lsp_session::idle::test_utils::log_queries;
     use vlie_service::document::SyntaxDocument;
 
     let cases = [
@@ -1281,13 +1280,14 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "document::tests::keystroke_syntax_answer_does_not_purge_or_reparse_whole_file",
+                "wire::document_tests::keystroke_syntax_answer_does_not_purge_or_reparse_whole_file",
             ])
             .env(CHILD, "1")
             .output()
             .unwrap();
         assert!(
-            output.status.success(),
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
             "child failed:\nstdout:\n{}\nstderr:\n{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -1316,7 +1316,7 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
             .sum()
     };
 
-    let mut wire = crate::wire_tests::Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router.request::<Settled, _>(|state, _| {
             let idle = state.workspace.db.outstanding_snapshots() == 0
                 && !state.workspace.usages.is_running();
@@ -1401,7 +1401,7 @@ async fn keystroke_syntax_answer_does_not_purge_or_reparse_whole_file() {
             }
             assert_eq!(
                 answer["error"]["code"],
-                json!(crate::cancellation::SERVER_CANCELLED.0),
+                json!(vlie_lsp_protocol::cancellation::SERVER_CANCELLED.0),
                 "{language}: {answer}"
             );
         }
@@ -1534,7 +1534,7 @@ async fn did_close_overlay_switch_bumps_internal_change() {
         state.connection_id + 1,
         canonical,
         other_text.clone(),
-        crate::session::overlays::Document {
+        vlie_lsp_session::session::overlays::Document {
             uri: doc_uri.clone(),
             version: 1,
             encoding: state.encoding,

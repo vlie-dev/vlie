@@ -14,12 +14,12 @@ use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 use vlie_service::diagnostics::Demand;
 
-use crate::delivery::*;
+use vlie_lsp_session::delivery::*;
 use vlie_lsp_scheduling::revisions::Reruns;
-use crate::executor::{Snapshots, on_job, spawn_resuming_job};
+use vlie_lsp_session::executor::{Snapshots, on_job, spawn_resuming_job};
 use vlie_lsp_scheduling::priority::Budget;
-use crate::uri;
-use crate::wire_tests::Wire;
+use vlie_lsp_protocol::uri;
+use super::Wire;
 use vlie_lsp_tests::wire::hold_until_cancelled;
 
 /// The jobs the scenario's client asks for, as a 16-CPU host has.
@@ -103,7 +103,7 @@ struct Converged {
 /// its snapshot. The next run must prepare a new plan for the storage.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
-    use crate::executor::{Resuming, run_on_snapshot};
+    use vlie_lsp_session::executor::{Resuming, run_on_snapshot};
     use vlie_lsp_session::guard::Update;
     use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
 
@@ -114,7 +114,7 @@ async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
     std::fs::write(workspace.path().join("A.java"), "class A {}").unwrap();
     std::fs::write(workspace.path().join("B.kt"), "class B").unwrap();
     let root = workspace.path().to_path_buf();
-    let mut wire = Wire::serve(move |router| {
+    let mut wire = super::serve(move |router| {
         router.event::<Edit>(|state, Edit(file)| {
             state.internal_change();
             state.before_db_mutation(Update::Disk);
@@ -133,7 +133,7 @@ async fn a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan() {
                 assert!(std::time::Instant::now() < deadline);
                 std::thread::yield_now();
             }
-            crate::idle::rebuild(state);
+            vlie_lsp_session::idle::rebuild(state);
             std::ops::ControlFlow::Continue(())
         });
         router.request::<HeldBatch, _>(move |state, _| {
@@ -252,7 +252,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
     let hold_again = Arc::new(AtomicBool::new(true));
     let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
     let first = edited.clone();
-    let mut wire = Wire::serve_with_priority(&priority, move |router| {
+    let mut wire = super::serve_with_priority(&priority, move |router| {
         router.request::<HeldBatch, _>(move |state, _| {
             let mapper = state.uri_mapper();
             let mut targets: Vec<Target> = state
@@ -383,7 +383,7 @@ async fn parallel_batch_across_edit(unsaved_on_open: bool) {
                 "rounds": rounds, "syntax_reused": syntax_reused,
                 "semantic_reused": semantic_reused,
             });
-            crate::window::log_info(&state.client, format!("held batch converged: {report}"));
+            vlie_lsp_session::window::log_info(&state.client, format!("held batch converged: {report}"));
         });
     });
     // A pull client, so the open warms one file serially and no
@@ -548,7 +548,7 @@ async fn a_workspace_pull_leaves_document_requests_room() {
     }
     let edited = uri::from_path(&workspace.path().join(EDITED)).0;
     let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
-    let mut wire = Wire::serve_with_priority(&priority, |router| {
+    let mut wire = super::serve_with_priority(&priority, |router| {
         router.request::<Live, _>(|state, _| {
             let budget = state.background.as_ref();
             std::future::ready(Ok(json!({
@@ -619,7 +619,7 @@ async fn workspace_pull_after_body_edit_reuses_untouched_files_past_lru_cap() {
     }
     let edited = uri::from_path(&workspace.path().join(EDITED)).0;
     let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::Serial);
-    let mut wire = Wire::serve_with_priority(&priority, |router| {
+    let mut wire = super::serve_with_priority(&priority, |router| {
         router.request::<Live, _>(|state, _| {
             std::future::ready(Ok(json!({
                 "snapshots": state.workspace.db.outstanding_snapshots(),
@@ -759,7 +759,7 @@ async fn workspace_pull_preserves_delivery_order_across_cached_and_uncached_targ
     }
     let u = |name: &str| uri::from_path(&workspace.path().join(name)).0;
     let priority = vlie_lsp_scheduling::priority::PriorityLayer::for_jobs(Jobs::Serial);
-    let mut wire = Wire::serve_with_priority(&priority, |router| {
+    let mut wire = super::serve_with_priority(&priority, |router| {
         router.request::<Live, _>(|state, _| {
             std::future::ready(Ok(json!({
                 "snapshots": state.workspace.db.outstanding_snapshots(),

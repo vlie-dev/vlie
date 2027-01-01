@@ -4,7 +4,7 @@
 use gen_lsp_types::{ProgressNotification, ProgressParams, ProgressToken, WorkspaceFoldersRequest};
 use serde_json::json;
 
-use crate::wire_tests::Wire;
+use super::Wire;
 
 /// Outgoing standard messages serialize the same JSON-RPC envelope as
 /// incoming replies. The bridge preserves the typed response, the

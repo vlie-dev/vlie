@@ -109,7 +109,11 @@ fn failed_client_deliveries_use_json_stderr() {
         .env(CHILD, "1")
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+            "{output:?}"
+        );
     let stderr = String::from_utf8(output.stderr).unwrap();
     let records: Vec<serde_json::Value> = stderr
         .lines()
@@ -162,7 +166,11 @@ fn a_warning_of_an_analysis_worker_is_its_sessions() {
             .env(OWN_PROCESS, "1")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+            "{output:?}"
+        );
         return;
     }
     use tracing_subscriber::layer::SubscriberExt;

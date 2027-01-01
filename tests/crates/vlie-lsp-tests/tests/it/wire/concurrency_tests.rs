@@ -8,8 +8,6 @@ use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 
-use crate::wire_tests::Wire;
-
 enum WaitRequest {}
 
 impl Request for WaitRequest {
@@ -34,7 +32,7 @@ impl Request for PingRequest {
 async fn duplicate_request_id_leaves_the_original_cancellable() {
     let (entered, waiting) = tokio::sync::oneshot::channel();
     let entered = parking_lot::Mutex::new(Some(entered));
-    let mut wire = Wire::serve(move |router| {
+    let mut wire = super::serve(move |router| {
         router
             .request::<WaitRequest, _>(move |_, _| {
                 if let Some(entered) = entered.lock().take() {
@@ -71,7 +69,7 @@ async fn duplicate_request_id_leaves_the_original_cancellable() {
 /// and the string is distinct from a numeric ID with the same spelling.
 #[tokio::test]
 async fn review_cancellation_requires_object_params_and_preserves_id_type() {
-    let mut wire = Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router
             .request::<WaitRequest, _>(|_, _| {
                 std::future::pending::<Result<Value, async_lsp::ResponseError>>()
@@ -107,7 +105,7 @@ async fn review_cancellation_requires_object_params_and_preserves_id_type() {
 async fn many_concurrent_requests_never_deadlock_main_loop() {
     let release = Arc::new(Notify::new());
     let wait_release = release.clone();
-    let mut wire = Wire::serve(move |router| {
+    let mut wire = super::serve(move |router| {
         router
             .request::<WaitRequest, _>(move |_, params| {
                 let wait_release = wait_release.clone();

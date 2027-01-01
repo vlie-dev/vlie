@@ -4,8 +4,8 @@
 use async_lsp::{ErrorCode, ResponseError};
 use serde_json::json;
 
-use crate::cancellation::*;
-use crate::capabilities::CapabilityFilter;
+use vlie_lsp_protocol::cancellation::*;
+use vlie_lsp_protocol::capabilities::CapabilityFilter;
 
 #[test]
 fn a_diagnostic_pull_is_server_cancelled() {
@@ -51,7 +51,6 @@ fn semantic_tokens_follow_server_cancel_support() {
 /// semantic token forms with and without the client's permission.
 #[tokio::test]
 async fn review_server_cancellation_wire_codes_and_retrigger_data() {
-    use crate::wire_tests::Wire;
     use gen_lsp_types::{
         DocumentDiagnosticRequest, HoverRequest, SemanticTokensDeltaRequest,
         SemanticTokensRangeRequest, SemanticTokensRequest, WorkspaceDiagnosticRequest,
@@ -62,7 +61,7 @@ async fn review_server_cancellation_wire_codes_and_retrigger_data() {
     }
 
     for support in [false, true] {
-        let mut wire = Wire::serve(|router| {
+        let mut wire = super::serve(|router| {
             router
                 .request::<DocumentDiagnosticRequest, _>(|_, _| canceled())
                 .request::<WorkspaceDiagnosticRequest, _>(|_, _| canceled())
@@ -171,13 +170,13 @@ async fn panicking_request_handler_answers_internal_error_and_server_keeps_servi
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
 
-    let mut wire = crate::wire_tests::Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router
             .request::<SyncPanic, _>(|_, _| -> std::future::Ready<Result<Value, ResponseError>> {
                 panic!("sync handler exploded");
             })
             .request::<SnapshotPanic, _>(|state, _| {
-                crate::executor::request_snapshot::<SnapshotPanic, Value, _>(state, |_| {
+                vlie_lsp_session::executor::request_snapshot::<SnapshotPanic, Value, _>(state, |_| {
                     panic!("snapshot worker exploded");
                 })
             });
@@ -261,13 +260,17 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
     if std::env::var_os(CHILD).is_none() {
         // The hook and the subscriber belong to a process.
         let name =
-            "cancellation::tests::a_handler_panic_is_recorded_with_method_and_current_folders";
+            "wire::cancellation_tests::a_handler_panic_is_recorded_with_method_and_current_folders";
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", name])
             .env(CHILD, "1")
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
+        assert!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("running 1 test"),
+            "{output:?}"
+        );
         return;
     }
     use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
@@ -282,7 +285,7 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
             event: &tracing::Event<'_>,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
-            if event.metadata().target() != crate::logging::RECORD_TARGET {
+            if event.metadata().target() != vlie_lsp_protocol::logging::RECORD_TARGET {
                 return;
             }
             let mut text = String::new();
@@ -297,9 +300,9 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
     let records = Records::default();
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(records.clone()))
         .unwrap();
-    crate::logging::log_panics();
-    crate::logging::record_panics();
-    crate::logging::set_process_origin("lsp", "/start".into());
+    vlie_lsp_protocol::logging::log_panics();
+    vlie_lsp_protocol::logging::record_panics();
+    vlie_lsp_protocol::logging::set_process_origin("lsp", "/start".into());
 
     enum Panics {}
     impl Request for Panics {
@@ -308,7 +311,7 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
         const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/panics");
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
-    let mut wire = crate::wire_tests::Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router.request::<Panics, _>(|_, _| -> std::future::Ready<Result<Value, ResponseError>> {
             panic!("SecretSource");
         });

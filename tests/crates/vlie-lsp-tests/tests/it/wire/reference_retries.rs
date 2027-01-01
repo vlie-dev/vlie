@@ -19,8 +19,8 @@ use vlie_salsa::{AvailabilityLevel, Db, VfsChange, VlieDatabase, Workspace, appl
 use vlie_vfs::{FileLanguage, Vfs};
 
 use super::Wire;
-use crate::router::Router;
-use crate::server::{OpenDocument, ServerState};
+use vlie_lsp_protocol::router::Router;
+use vlie_lsp_session::server::{OpenDocument, ServerState};
 use vlie_lsp_session::guard::Update;
 
 /// The first Salsa cancellation checkpoint of an armed request waits until
@@ -161,7 +161,7 @@ fn replace(state: &mut ServerState, Replace { change, root }: Replace) {
             state.workspace.vfs = Vfs::new();
             state.open.clear();
             if matches!(change, Change::CancelledReload) {
-                crate::executor::indexing_failed(
+                vlie_lsp_session::executor::indexing_failed(
                     state,
                     async_lsp::ErrorCode::REQUEST_FAILED,
                     "workspace indexing was cancelled".to_owned(),
@@ -173,7 +173,7 @@ fn replace(state: &mut ServerState, Replace { change, root }: Replace) {
                 state.workspace.vfs.lookup(&root.join("Target.java")),
                 Some(old)
             );
-            crate::executor::indexed(state);
+            vlie_lsp_session::executor::indexed(state);
         }
     }
 }
@@ -191,15 +191,15 @@ async fn document_requests_retry_across_model_changes() {
         ] {
             let root = tempfile::tempdir().unwrap();
             let canonical_root = Vfs::canonical_path(root.path());
-            let target = crate::uri::from_path(&canonical_root.join("Target.java"));
-            let user = crate::uri::from_path(&canonical_root.join("User.java"));
+            let target = vlie_lsp_protocol::uri::from_path(&canonical_root.join("Target.java"));
+            let user = vlie_lsp_protocol::uri::from_path(&canonical_root.join("User.java"));
             let initial_root = canonical_root.clone();
             let resolves = method == "codeLens/resolve";
             let gate = Arc::new(Gate::default());
             let observed = gate.clone();
             let (client_io, server_io) = tokio::io::duplex(1 << 16);
             let (server_read, server_write) = tokio::io::split(server_io);
-            let (session, client) = crate::transport::Session::new(move |client| {
+            let (session, client) = vlie_lsp_protocol::transport::Session::new(move |client| {
                 let filter = client.filter().clone();
                 if resolves {
                     filter.set_client(json!({"textDocument": {"codeLens": {
@@ -211,9 +211,9 @@ async fn document_requests_retry_across_model_changes() {
                     VlieDatabase::with_event_hook(move |event| observed.event(&event));
                 install(&mut state, &initial_root, false);
                 let mut router = Router::new(state, filter);
-                crate::executor::register(&mut router);
-                crate::navigation::register(&mut router);
-                crate::lenses::register(&mut router);
+                vlie_lsp_session::executor::register(&mut router);
+                vlie_lsp::navigation::register(&mut router);
+                vlie_lsp::lenses::register(&mut router);
                 router.event::<Replace>(|state, change| {
                     replace(state, change);
                     ControlFlow::Continue(())

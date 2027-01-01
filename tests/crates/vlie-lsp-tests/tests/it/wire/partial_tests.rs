@@ -4,8 +4,6 @@
 use async_lsp::ErrorCode;
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
 use serde_json::{Value, json};
-
-use crate::wire_tests::Wire;
 use async_lsp::ResponseError;
 
 enum StreamRequest {}
@@ -33,13 +31,13 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
         uri: Uri(format!("file:///{name}.java")),
         range: Range::default(),
     };
-    let mut wire = Wire::serve(move |router| {
+    let mut wire = super::serve(move |router| {
         router
             .request::<ReferencesRequest, _>(move |state, params| {
                 let token = params.partial_result_params.partial_result_token.unwrap();
                 let stream = state.client().partial_sender(token).unwrap();
                 let first = params.text_document_position_params.position.line == 0;
-                crate::delivery::stream_partial(
+                vlie_lsp_session::delivery::stream_partial(
                     &stream,
                     &[location(if first { "first" } else { "second" })],
                 )
@@ -49,7 +47,7 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
                     let attempted = worker_attempted.clone();
                     tokio::spawn(async move {
                         release.notified().await;
-                        crate::delivery::stream_partial(&stream, &[location("late")]).unwrap();
+                        vlie_lsp_session::delivery::stream_partial(&stream, &[location("late")]).unwrap();
                         attempted.notify_one();
                     });
                 }
@@ -110,7 +108,7 @@ async fn review_cancelled_partial_stream_cannot_send_on_reused_token() {
 #[tokio::test]
 async fn a_response_follows_the_partial_results_it_stands_for() {
     use gen_lsp_types::{Location, Range, ReferencesRequest, Uri};
-    let mut wire = Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router.request::<ReferencesRequest, _>(|state, params| {
             let stream = state
                 .client()
@@ -118,7 +116,7 @@ async fn a_response_follows_the_partial_results_it_stands_for() {
                 .unwrap();
             async move {
                 for n in 0..3 {
-                    crate::delivery::stream_partial(
+                    vlie_lsp_session::delivery::stream_partial(
                         &stream,
                         &[Location {
                             uri: Uri(format!("file:///F{n}.java")),
@@ -173,7 +171,7 @@ async fn a_response_follows_the_partial_results_it_stands_for() {
 async fn review_partial_token_validation_and_optional_streaming() {
     use gen_lsp_types::{HoverRequest, Location, Range, ReferencesRequest, Uri};
 
-    let mut wire = Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router
             .request::<ReferencesRequest, _>(|_, _| {
                 std::future::ready(Ok(Some(vec![Location {

@@ -9,9 +9,9 @@ use async_lsp::{AnyRequest, ErrorCode, LspService, ResponseError};
 use parking_lot::Mutex;
 use tower::{Layer, Service};
 
-use crate::capabilities::CapabilityFilter;
-use crate::lifecycle::*;
-use crate::router::Router;
+use vlie_lsp_protocol::capabilities::CapabilityFilter;
+use vlie_lsp_protocol::lifecycle::*;
+use vlie_lsp_protocol::router::Router;
 use gen_lsp_types::{InitializeRequest, ShutdownRequest};
 use serde_json::{Value, json};
 
@@ -35,7 +35,7 @@ async fn review_initialized_is_accepted_only_once_after_the_response() {
         const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
     }
     let count = Arc::new(AtomicUsize::new(0));
-    let mut wire = crate::wire_tests::Wire::serve(move |router| {
+    let mut wire = super::serve(move |router| {
         let read = count.clone();
         router
             .notification::<InitializedNotification>(move |_, _| {
@@ -150,7 +150,7 @@ async fn review_initialize_accepts_nullable_and_optional_fields() {
     use gen_lsp_types::{InitializeResult, ServerInfo};
     let accepted = Arc::new(Mutex::new(None));
     let captured = accepted.clone();
-    let mut wire = crate::wire_tests::Wire::serve(move |router| {
+    let mut wire = super::serve(move |router| {
         router.request::<InitializeRequest, _>(move |_, params| {
             *captured.lock() = Some(serde_json::to_value(params).unwrap());
             ready(Ok(InitializeResult {
@@ -215,7 +215,7 @@ async fn review_initialize_accepts_nullable_and_optional_fields() {
 
     // Omitting the nullable historical fields remains accepted by a
     // separate connection. The real server supplies its own identity.
-    let mut wire = crate::wire_tests::Wire::serve(|_| {});
+    let mut wire = super::serve(|_| {});
     wire.send_request(1, "initialize", json!({"capabilities": {}}))
         .await;
     let initialized = wire.response(1).await;
@@ -257,7 +257,7 @@ async fn review_initialize_accepts_nullable_and_optional_fields() {
 /// and never starts the normal request or notification handlers.
 #[tokio::test]
 async fn review_failed_initialization_reports_retry_and_refuses_work() {
-    let mut wire = crate::wire_tests::Wire::serve(|router| {
+    let mut wire = super::serve(|router| {
         router.request::<InitializeRequest, _>(|_, _| {
             ready(Err(ResponseError::new(
                 ErrorCode::REQUEST_FAILED,
