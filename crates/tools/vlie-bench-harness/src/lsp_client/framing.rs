@@ -171,7 +171,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::lsp_client::tests::frame;
+    use crate::lsp_client::test_support::frame;
 
     fn fed(framer: &mut Framer, chunk: &[u8], at: Instant) -> Vec<Frame> {
         let mut frames = Vec::new();

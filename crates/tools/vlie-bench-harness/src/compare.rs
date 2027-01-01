@@ -426,65 +426,6 @@ mod tests {
         }
     }
 
-    /// Two records with nothing in common can't show that nothing regressed.
-    #[test]
-    fn records_that_share_no_figure_are_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let saved = |name: &str, project: &str, figure: &str| {
-            let mut record = record(
-                "4",
-                vec![Figure::new(figure, Unit::Seconds, vec![1.0, 1.1])],
-            );
-            record.label = name.to_string();
-            record.projects[0].name = project.to_string();
-            record.save(root.path()).unwrap().display().to_string()
-        };
-        let base = saved("base", "vavr", "total");
-        let compared = |change: String| {
-            run(&CompareArgs {
-                base: base.clone(),
-                change,
-            })
-        };
-        assert!(compared(saved("same", "vavr", "total")).is_ok());
-        for change in [
-            saved("project", "pmd", "total"),
-            saved("figure", "vavr", "other"),
-        ] {
-            let error = compared(change).unwrap_err();
-            assert!(error.to_string().contains("no timing or memory"), "{error}");
-        }
-    }
-
-    #[test]
-    fn invalid_cold_records_cannot_be_compared() {
-        let valid = record("4", vec![]);
-        let mut invalid = valid.clone();
-        invalid.projects[0].invalid_reason = Some("cold condition failed".to_string());
-        assert!(validate_records(&invalid, &valid).is_err());
-        assert!(validate_records(&valid, &invalid).is_err());
-    }
-
-    #[test]
-    fn nightly_records_compare_only_on_the_same_runner_class() {
-        let mut base = record("4", vec![]);
-        base.kind = "lsp-gate".into();
-        base.conditions.runner_class = Some("hosted".into());
-        let mut change = base.clone();
-        assert!(validate_records(&base, &change).is_ok());
-        // Records of two runs compare whatever the load of each was.
-        change.conditions.load = Some("3.10, 2.00, 1.00".into());
-        assert!(validate_records(&base, &change).is_ok());
-        change.conditions.cpu_model = Some("new CPU".into());
-        assert!(validate_records(&base, &change).is_ok());
-        change.conditions.runner_class = Some("another runner class".into());
-        assert!(validate_records(&base, &change).is_err());
-        change.conditions.runner_class = None;
-        assert!(validate_records(&base, &change).is_err());
-        change.kind = "lsp".into();
-        assert!(validate_records(&base, &change).is_err());
-    }
-
     /// A runner class compares across its processors and names them; without
     /// one, another processor is another machine.
     #[test]

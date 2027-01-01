@@ -728,6 +728,3 @@ impl<'a> Answer<'a> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

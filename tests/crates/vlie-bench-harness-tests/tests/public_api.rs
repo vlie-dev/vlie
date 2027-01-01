@@ -5,6 +5,8 @@
 
 use vlie_test_support as _;
 
+#[path = "public_api/comparison_api.rs"]
+mod comparison_api;
 #[path = "public_api/facts_checks_api.rs"]
 mod facts_checks_api;
 #[path = "public_api/facts_documents_api.rs"]
@@ -21,5 +23,7 @@ mod facts_rename_api;
 mod lsp_client_api;
 #[path = "public_api/lsp_in_flight_api.rs"]
 mod lsp_in_flight_api;
+#[path = "public_api/lsp_process_api.rs"]
+mod lsp_process_api;
 #[path = "public_api/sampler_api.rs"]
 mod sampler_api;

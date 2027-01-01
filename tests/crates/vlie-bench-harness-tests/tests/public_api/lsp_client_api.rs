@@ -290,3 +290,52 @@ fn a_change_sends_the_next_version_of_an_open_document() {
     assert_eq!(open["params"]["textDocument"]["version"], 1);
     assert_eq!(change["params"]["textDocument"]["version"], 2);
 }
+
+/// The reader is back for the next bytes before it parses the answer it
+/// has, so the time to parse a large answer isn't in the first byte of
+/// the message behind it (REQ-3930).
+#[test]
+fn a_large_answer_is_not_parsed_before_the_next_read() {
+    struct Chunks {
+        chunks: std::vec::IntoIter<Vec<u8>>,
+        calls: Sender<Instant>,
+    }
+
+    impl Read for Chunks {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let _ = self.calls.send(Instant::now());
+            let Some(chunk) = self.chunks.next() else {
+                return Ok(0);
+            };
+            buf[..chunk.len()].copy_from_slice(&chunk);
+            Ok(chunk.len())
+        }
+    }
+
+    let numbers: Vec<u32> = (0..1_000_000).collect();
+    let bytes = frame(&json!({"id": 1, "result": numbers}));
+    let started = Instant::now();
+    let parsed: Value =
+        serde_json::from_slice(&bytes[bytes.iter().position(|b| *b == b'{').unwrap()..])
+            .unwrap();
+    let parsing = started.elapsed();
+    assert_eq!(parsed["id"], 1);
+    let chunks: Vec<Vec<u8>> = bytes.chunks(32 * 1024).map(<[u8]>::to_vec).collect();
+    let (calls, called) = channel();
+    let reader = Chunks {
+        chunks: chunks.into_iter(),
+        calls,
+    };
+    let mut client = Client::over(reader, std::io::sink(), Box::new(|_| Value::Null));
+    let id = client.send_request("test", json!({})).unwrap();
+    assert_eq!(id, 1);
+    client.wait_response(id, Duration::from_secs(60)).unwrap();
+    // The last call finds the end of the output; the one before it
+    // returned the last bytes of the answer.
+    let calls: Vec<Instant> = called.iter().collect();
+    let gap = calls[calls.len() - 1] - calls[calls.len() - 2];
+    assert!(
+        gap < parsing / 2,
+        "the reader was away for {gap:?}; parsing the answer takes {parsing:?}"
+    );
+}
