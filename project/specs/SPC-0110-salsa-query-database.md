@@ -330,14 +330,15 @@ or CLI main thread holds `&mut VlieDatabase`.
 
 Because a Salsa write waits until every other handle on the same
 database drops, a writer thread never holds a cloned `VlieDatabase`
-handle across a `&mut VlieDatabase` mutation. In `vlie-lsp`, every
-cloned snapshot is either moved immediately into a `SnapshotGuard`
-`Claim` for an analysis worker thread (which drops its handle on
-cancellation) or sent to an off-main-loop command thread; when
-`command_snapshot` temporarily switches to disk text or a severity
-floor, it rebuilds an isolated database via `rebuild_into` so the
-post-closure restore write never shares storage with the returned
-snapshot. Parallel query drivers (`vlie-analysis`) clone one handle per
+handle across a `&mut VlieDatabase` mutation. In `vlie-lsp`, ordinary read requests share a warm snapshot. A command
+that selects different disk or editor text, a different file list, or a
+diagnostic severity floor builds independent Salsa storage from stable
+file IDs and owned workspace inputs through `rebuild_into`. Read handles
+of the editor remain valid and its revision and memos are untouched.
+The private database has an input table and singleton data proportional
+to the files and configuration inputs. Text and immutable classpath data
+retain their shared allocations. Its query memos start cold and are
+released with the private state; it copies no workspace memo. Parallel query drivers (`vlie-analysis`) clone one handle per
 worker inside a scoped thread pool and join all workers before
 returning.
 

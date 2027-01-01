@@ -572,35 +572,20 @@ impl ServerState {
         isolation: Isolation,
     ) -> Result<CommandSnapshot, SessionError> {
         crate::idle::command_activity(self);
-        let private =
-            isolation == Isolation::Private || source == TextSource::Disk || floor.is_some();
-        let layout = private.then(|| self.workspace.layout.clone());
-        // Selecting the text can change the revision, so both are read again
-        // once it stands.
-        let mut snapshot = self.with_workspace(source, floor, |view| {
-            let db = if private {
-                view.db.rebuild_into(VlieDatabase::new())
-            } else {
-                view.db.clone()
-            };
-            CommandSnapshot {
-                db,
-                vfs: view.vfs.clone(),
-                layout: vlie_workspace::SourceLayout::default(),
-                unsaved: view.unsaved.to_vec(),
-                open_buffers: Vec::new(),
-                single_root: view.single_root,
-                warnings: view.warnings.to_vec(),
-                revision: 0,
-                private: layout,
-                gate: GateMark::default(),
-            }
-        })?;
-        snapshot.layout = self.workspace.layout.clone();
-        snapshot.revision = self.workspace.db_mutations;
-        snapshot.gate = self.workspace.gates.mark();
-        snapshot.open_buffers = self.workspace.commit_buffers();
-        Ok(snapshot)
+        let selected = self.select_workspace(source, floor, isolation)?;
+        let layout = self.workspace.layout.clone();
+        Ok(CommandSnapshot {
+            db: selected.db,
+            vfs: selected.vfs,
+            layout: layout.clone(),
+            unsaved: selected.unsaved,
+            open_buffers: self.workspace.commit_buffers(),
+            single_root: self.roots.len() == 1,
+            warnings: self.workspace.workspace_warnings.clone(),
+            revision: self.workspace.db_mutations,
+            private: selected.private.then_some(layout),
+            gate: self.workspace.gates.mark(),
+        })
     }
 
     /// Reclaim a finished wave and take the next snapshot of the same revision,
@@ -698,43 +683,69 @@ impl ServerState {
         })
     }
 
-    /// Read the chosen revision on the main loop, restoring the editor's
-    /// inputs before another message can take a snapshot.
+    /// Read the chosen revision without changing the editor's inputs.
+    /// A disk selection, severity floor, or a different selected buffer uses
+    /// independent Salsa storage; an ordinary overlay selection retains the
+    /// workspace's warm query answers.
     ///
     /// # Errors
     /// Returns an error when disk text is inaccessible or analysis unwinds.
     pub fn with_workspace<T>(
-        &mut self,
+        &self,
         source: TextSource,
         min_severity: Option<vlie_diagnostics::Severity>,
         work: impl FnOnce(WorkspaceView<'_>) -> T,
     ) -> Result<T, SessionError> {
+        let selected = self.select_workspace(source, min_severity, Isolation::Shared)?;
+        vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
+            work(WorkspaceView {
+                db: &selected.db,
+                vfs: &selected.vfs,
+                unsaved: &selected.unsaved,
+                single_root: self.roots.len() == 1,
+                warnings: &self.workspace.workspace_warnings,
+            })
+        }))
+        .map_err(|panic| SessionError::of_unwind(panic.as_ref()))
+    }
+
+    /// Select input values before constructing a private read revision.
+    fn select_workspace(
+        &self,
+        source: TextSource,
+        min_severity: Option<vlie_diagnostics::Severity>,
+        isolation: Isolation,
+    ) -> Result<SelectedWorkspace, SessionError> {
+        vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
+            self.build_selected_workspace(source, min_severity, isolation)
+        }))
+        .map_err(|panic| SessionError::of_unwind(panic.as_ref()))?
+    }
+
+    fn build_selected_workspace(
+        &self,
+        source: TextSource,
+        min_severity: Option<vlie_diagnostics::Severity>,
+        isolation: Isolation,
+    ) -> Result<SelectedWorkspace, SessionError> {
+        let owner = &self.workspace.db;
+        let mut vfs = self.workspace.vfs.clone();
         let mut unsaved = Vec::new();
-        let mut restore = Vec::new();
-        let mut disk = Vec::new();
+        let mut changes = Vec::new();
         let mut missing = rustc_hash::FxHashSet::default();
-        let open: Vec<_> = self.workspace.vfs.overlay_files().collect();
-        for file in open {
+        for file in self.workspace.vfs.overlay_files() {
             let path = self.workspace.vfs.file_path(file).to_path_buf();
-            let Some(input) = self.workspace.db.lookup_file(file) else {
+            let Some(input) = owner.lookup_file(file) else {
                 continue;
             };
             let saved = self.workspace.vfs.disk_reader().read(&path);
             let (content, undecodable, exists) = match saved {
-                Ok(DiskRead::Loaded {
-                    content,
-                    undecodable,
-                    ..
-                }) => (content, undecodable, true),
+                Ok(DiskRead::Loaded { content, undecodable, .. }) => (content, undecodable, true),
                 Ok(DiskRead::TooLarge) => (Arc::from(""), None, true),
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                    ) =>
-                {
-                    (Arc::from(""), None, false)
-                }
+                Err(error) if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => (Arc::from(""), None, false),
                 Err(error) => {
                     if source == TextSource::Disk {
                         return Err(SessionError::Disk { path, error });
@@ -743,104 +754,73 @@ impl ServerState {
                     continue;
                 }
             };
-            // Disk might now match the previously selected editor's buffer
-            // while another connection still has unsaved text. Select against
-            // the actual saved content before naming the analyzed revision.
             let disk_hash = if exists && undecodable.is_none() {
                 vlie_core::ContentHash::of(&content)
             } else {
                 vlie_core::ContentHash::UNKNOWN
             };
-            if let Some(selected) = self.workspace.overlays.selected(&path, disk_hash)
-                && input.content(&self.workspace.db) != &selected
-            {
-                self.internal_change();
-                self.workspace.vfs.set_overlay(file, selected.clone());
-                self.set_text(file, &selected, Durability::LOW);
-                crate::delivery::files_changed(self);
-                crate::usages::collect(self);
+            let selected = self.workspace.overlays.selected(&path, disk_hash)
+                .unwrap_or_else(|| input.content(owner).clone());
+            let reselected = input.content(owner) != &selected;
+            if reselected {
+                vfs.set_overlay(file, selected.clone());
             }
-            if exists && input.content(&self.workspace.db) == &content && undecodable.is_none() {
-                continue;
+            let differs_from_disk = !exists || selected != content || undecodable.is_some();
+            if differs_from_disk {
+                unsaved.push(path);
             }
-            unsaved.push(path);
-            if source == TextSource::Disk {
-                for id in self.workspace.vfs.ids_of(file) {
-                    let Some(input) = self.workspace.db.lookup_file(id) else {
-                        continue;
-                    };
-                    restore.push(VfsChange::modify(
-                        id,
-                        input.content(&self.workspace.db).clone(),
-                        Durability::LOW,
-                    ));
-                    disk.push(
-                        VfsChange::modify(id, content.clone(), Durability::LOW)
-                            .decoded_from_disk(undecodable.clone()),
-                    );
+            for id in self.workspace.vfs.ids_of(file) {
+                if owner.lookup_file(id).is_none() {
+                    continue;
+                }
+                if source == TextSource::Disk && (differs_from_disk || reselected) {
+                    changes.push(VfsChange::modify(id, content.clone(), Durability::LOW)
+                        .decoded_from_disk(undecodable.clone()));
                     if !exists {
                         missing.insert(id);
                     }
+                } else if reselected {
+                    changes.push(VfsChange::modify(id, selected.clone(), Durability::LOW));
                 }
             }
         }
-        let floors: Vec<_> = min_severity.map_or_else(Vec::new, |floor| {
-            self.workspace
-                .db
-                .diagnostics_configs()
-                .iter()
-                .filter_map(|(_, config)| {
-                    let previous = config.min_severity(&self.workspace.db);
-                    (previous != Some(floor)).then_some((*config, previous, floor))
-                })
-                .collect()
-        });
-        let workspace = self.workspace.db.workspace();
-        let files = workspace.map(|workspace| workspace.files(&self.workspace.db).clone());
-        if !disk.is_empty() || !floors.is_empty() {
-            self.internal_change();
-            self.before_db_mutation(Update::Document);
-            apply_vfs_changes(&mut self.workspace.db, &disk);
-            for &(config, _, floor) in &floors {
-                config
-                    .set_min_severity(&mut self.workspace.db)
-                    .to(Some(floor));
+        let private = isolation == Isolation::Private
+            || source == TextSource::Disk
+            || min_severity.is_some()
+            || !changes.is_empty();
+        let db = if private {
+            // Recreate input handles in independent storage before writing any
+            // selection. Text and large immutable values are Arc-shared, but
+            // the new input table and cold query cache belong to this call.
+            let mut db = owner.rebuild_into(VlieDatabase::new());
+            apply_vfs_changes(&mut db, &changes);
+            if let Some(floor) = min_severity {
+                let configs: Vec<_> = db.diagnostics_configs().iter()
+                    .filter_map(|(_, config)| (config.min_severity(&db) != Some(floor)).then_some(*config))
+                    .collect();
+                for config in configs {
+                    config.set_min_severity(&mut db).to(Some(floor));
+                }
             }
-            if let (Some(workspace), Some(files)) = (workspace, &files)
+            if let Some(workspace) = db.workspace()
                 && !missing.is_empty()
             {
-                workspace.set_files(&mut self.workspace.db).to(files
-                    .iter()
-                    .copied()
-                    .filter(|id| !missing.contains(id))
-                    .collect());
+                let files = workspace.files(&db).iter().copied()
+                    .filter(|id| !missing.contains(id)).collect();
+                workspace.set_files(&mut db).to(files);
             }
-        }
-        // The work only reads a snapshot. The owner is restored below before
-        // a cancellation or panic is reported, and no captured result is read.
-        // A command cannot poison the owner handle by registering its stop token.
-        let result = vlie_runtime::isolation::catch(std::panic::AssertUnwindSafe(|| {
-            let snapshot = self.workspace.db.clone();
-            work(WorkspaceView {
-                db: &snapshot,
-                vfs: &self.workspace.vfs,
-                unsaved: &unsaved,
-                single_root: self.roots.len() == 1,
-                warnings: &self.workspace.workspace_warnings,
-            })
-        }));
-        if !restore.is_empty() || !floors.is_empty() {
-            self.before_db_mutation(Update::Document);
-            apply_vfs_changes(&mut self.workspace.db, &restore);
-            for (config, previous, _) in floors {
-                config.set_min_severity(&mut self.workspace.db).to(previous);
-            }
-            if let (Some(workspace), Some(files)) = (workspace, files)
-                && !missing.is_empty()
-            {
-                workspace.set_files(&mut self.workspace.db).to(files);
-            }
-        }
-        result.map_err(|panic| SessionError::of_unwind(panic.as_ref()))
+            db
+        } else {
+            owner.clone()
+        };
+        Ok(SelectedWorkspace { db, vfs, unsaved, private })
     }
+}
+
+/// The owned file table and input revision prepared for one finite read.
+struct SelectedWorkspace {
+    db: VlieDatabase,
+    vfs: Vfs,
+    unsaved: Vec<PathBuf>,
+    private: bool,
 }

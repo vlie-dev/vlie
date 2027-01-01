@@ -101,6 +101,7 @@ async fn a_saved_buffer_does_not_hide_another_editors_unsaved_text() {
         &[VfsChange::modify(file, second.clone(), Durability::LOW)],
     );
     std::fs::write(&path, second.as_bytes()).unwrap();
+    let revision = state.snapshot_version();
     for (source, expected) in [(TextSource::Overlay, &first), (TextSource::Disk, &second)] {
         state
             .with_workspace(source, None, |view| {
@@ -112,10 +113,17 @@ async fn a_saved_buffer_does_not_hide_another_editors_unsaved_text() {
             })
             .unwrap();
     }
-    assert_eq!(state.workspace.vfs.content(file), first);
+    assert_eq!(state.workspace.vfs.content(file), second);
+    assert_eq!(state.workspace.db.lookup_file(file).unwrap().content(&state.workspace.db), &second);
+    assert_eq!(state.snapshot_version(), revision);
+    let selected = state.command_snapshot(TextSource::Overlay, None, Isolation::Shared).unwrap();
+    assert!(selected.private.is_some());
+    assert_eq!(selected.db.lookup_file(file).unwrap().content(&selected.db), &first);
+    assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
 
-/// REQ-0767: disk turns preserve the overlay even when a command unwinds.
+/// REQ-0767: a private disk read leaves the overlay and revision untouched
+/// even when a command unwinds.
 #[tokio::test]
 async fn disk_turn_restores_unsaved_inputs_after_failure() {
     let root = tempfile::tempdir().unwrap();
@@ -137,6 +145,7 @@ async fn disk_turn_restores_unsaved_inputs_after_failure() {
         &mut state.workspace.db,
         &[VfsChange::modify(file, Arc::from(buffer), Durability::LOW)],
     );
+    let revision = state.snapshot_version();
     let result: Result<(), SessionError> = state.with_workspace(TextSource::Disk, None, |view| {
         assert_eq!(view.unsaved, &[Vfs::canonical_path(&path)]);
         assert_eq!(
@@ -146,6 +155,7 @@ async fn disk_turn_restores_unsaved_inputs_after_failure() {
         panic!("command analysis failed");
     });
     assert!(matches!(result, Err(SessionError::Failed)));
+    assert_eq!(state.snapshot_version(), revision);
     assert!(state.workspace.vfs.has_overlay(file));
     assert_eq!(
         state
@@ -168,9 +178,8 @@ async fn disk_turn_restores_unsaved_inputs_after_failure() {
 }
 
 /// REQ-1031: `command_snapshot` with `TextSource::Disk` or a severity floor
-/// must rebuild into an isolated database so the post-closure restore write
-/// and subsequent main-loop writes never hold a live clone on the writer's
-/// own thread.
+/// must build independent inputs without writing the editor revision or
+/// invalidating its warm queries.
 #[tokio::test]
 async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() {
     let root = tempfile::tempdir().unwrap();
@@ -193,13 +202,26 @@ async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() 
         &[VfsChange::modify(file, Arc::from(buffer), Durability::LOW)],
     );
 
+    assert!(state.reload_project_configs(|_| true));
+    let logs = vlie_lsp_session::idle::test_utils::log_queries(&mut state);
+    let source = state.workspace.db.lookup_file(file).unwrap();
+    let expected = vlie_parse_queries::queries::full_cst(&state.workspace.db, source);
+    vlie_lsp_tests::state::full_parses(&logs);
+    let revision = state.snapshot_version();
+    let owner_floor = state.workspace.db.diagnostics_configs()[0].1.min_severity(&state.workspace.db);
+
     let snapshot = state
         .command_snapshot(
             TextSource::Disk,
             Some(vlie_diagnostics::Severity::Error),
             Isolation::Shared,
         )
-        .expect("isolated snapshot completes restore write without deadlocking");
+        .expect("disk and severity selection creates a private revision");
+    assert_eq!(state.snapshot_version(), revision);
+    assert_eq!(state.workspace.db.diagnostics_configs()[0].1.min_severity(&state.workspace.db), owner_floor);
+    assert_eq!(snapshot.db.diagnostics_configs()[0].1.min_severity(&snapshot.db), Some(vlie_diagnostics::Severity::Error));
+    assert_eq!(vlie_parse_queries::queries::full_cst(&state.workspace.db, source), expected);
+    assert_eq!(vlie_lsp_tests::state::full_parses(&logs), 0);
     assert_eq!(
         state.workspace.db.outstanding_snapshots(),
         0,
@@ -214,6 +236,13 @@ async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() 
             .as_ref(),
         saved
     );
+    let editor_snapshot = state.workspace.db.clone();
+    state.with_workspace(TextSource::Disk, Some(vlie_diagnostics::Severity::Warning), |view| {
+        assert_eq!(view.db.lookup_file(file).unwrap().content(view.db).as_ref(), saved);
+    }).unwrap();
+    assert_eq!(editor_snapshot.lookup_file(file).unwrap().content(&editor_snapshot).as_ref(), buffer);
+    drop(editor_snapshot);
+
     // Subsequent main-loop write succeeds even while `snapshot` is held on the same thread.
     state.before_db_mutation(Update::Document);
     apply_vfs_changes(

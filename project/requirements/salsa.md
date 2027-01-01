@@ -28,8 +28,10 @@ Every tracked function MUST take the one `Db` trait defined in
 - verification: judgement
 - verifier: person
 
-A component other than the LSP main loop or the CLI main thread MUST NOT
-mutate database inputs; request handlers read from snapshots.
+Only the LSP main loop or CLI main thread MUST mutate shared workspace
+inputs. A read request MUST leave those inputs and their revision intact;
+commands that select alternate source or diagnostic settings use an
+independent database.
 
 ## REQ-1032
 
@@ -373,8 +375,9 @@ clause.
 - tests: [tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
   tests/crates/vlie-salsa-tests/tests/it/partial_eq_guard.rs]
 
-LSP request handlers MUST read from `Clone` snapshots of the database
-rather than `Snapshot<T>`.
+LSP request handlers MUST read warm `Clone` snapshots when the workspace
+inputs suffice. A request that needs alternate inputs MUST rebuild a
+private database, whose writes cannot cancel a shared snapshot.
 
 ## REQ-8303
 
