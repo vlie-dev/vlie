@@ -166,7 +166,6 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 41.
     ("vlie-analysis-semantic-context", 41),
     ("vlie-analysis-suppression", 41),
-    ("vlie-ide-invalidation", 41),
     // Layer 42.
     ("vlie-analysis-declarations-kotlin", 42),
     ("vlie-analysis-hir-context", 42),
@@ -185,6 +184,7 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 45.
     ("vlie-analysis-hir-java", 45),
     ("vlie-analysis-types-java", 45),
+    ("vlie-ide-invalidation", 45),
     // Layer 47.
     ("vlie-analysis", 47),
     // Layer 48.
