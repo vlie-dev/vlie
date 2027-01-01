@@ -38,6 +38,7 @@ vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-store = { path = "../../../crates/base/vlie-store" }
 vlie-binary-archives = { path = "../../../crates/frontend/vlie-binary-archives" }
+vlie-library-index = { path = "../../../crates/frontend/vlie-library-index" }
 vlie-test-support = { path = "../vlie-test-support" }
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 zip = { workspace = true }

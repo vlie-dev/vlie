@@ -3,7 +3,12 @@
 
 mod classpath;
 
-use super::*;
+use std::sync::Arc;
+
+use smol_str::SmolStr;
+use vlie_declaration_index::*;
+use vlie_declaration_types::ItemLoc;
+use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_item_tree::queries::item_tree;
 use vlie_salsa::TestDb;
 
@@ -18,7 +23,7 @@ fn an_edit_to_another_class_leaves_a_facade_and_method_type_params_equal() {
     let mut db = TestDb::new();
     let (sf, file) = db.add_kotlin(before);
     let decls = |db: &TestDb| {
-        let tree = crate::source_declarations(db.db(), sf);
+        let tree = vlie_declaration_index::source_declarations(db.db(), sf);
         let header = vlie_item_tree::queries::file_header(db.db(), sf);
         let facade = TypeDecl::source_facade(file, tree, FqName::from_segments("", &["TestKt"]));
         let loc = ItemLoc {
@@ -478,7 +483,7 @@ fn kotlin_annotation_lookup_uses_raw_source_visibility() {
     // Looking up Marker while augmenting its own file must never require
     // that file's augmented tree.
     let raw = item_tree(db, source);
-    let declared = crate::source_declarations(db, source);
+    let declared = vlie_declaration_index::source_declarations(db, source);
     assert!(Arc::ptr_eq(raw, declared));
     let index = ScopedTypeIndex::new(db, from);
     assert!(index.lookup("p", "FacadeKt").is_empty());
@@ -765,7 +770,7 @@ fn multifile_part_in_own_output_is_shadowed_by_source_facade() {
     use std::collections::BTreeMap;
 
     let jar_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
-        "../../../tests/crates/vlie-binary-library-tests/tests/fixtures/kotlin-multifile-assertions.jar",
+        "../vlie-binary-library-tests/tests/fixtures/kotlin-multifile-assertions.jar",
     );
     let hash = *vlie_runtime::hash_archive(&jar_path)
         .expect("fixture jar hash")

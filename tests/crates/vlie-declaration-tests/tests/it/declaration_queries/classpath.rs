@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use vlie_salsa::FileId;
 
 /// ADR-0862 step 4: the per-package facade-member table answers a Kotlin
 /// top-level import with a public static member of a file facade, here
@@ -534,7 +535,7 @@ fn resolve_type_id_in_view_isolates_unrelated_module_source() {
 
 #[test]
 fn classpath_package_members_obey_binary_kotlin_api_availability() {
-    use crate::{KotlinApiUseSite, SinceKotlinVersion};
+    use vlie_declaration_index::{KotlinApiUseSite, SinceKotlinVersion};
     use vlie_core::KotlinVersion;
     use vlie_binary_declarations::kotlin_model::KotlinClassifier;
 

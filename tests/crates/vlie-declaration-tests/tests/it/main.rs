@@ -22,3 +22,9 @@ mod kotlin_type_aliases;
 mod declaration_visibility;
 
 mod workspace_type_index;
+
+mod declaration_queries;
+mod source_nullability;
+mod kotlin_internal_annotations;
+mod canonical_views;
+mod actual_views;

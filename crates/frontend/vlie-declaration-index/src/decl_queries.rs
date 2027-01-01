@@ -9,8 +9,6 @@ mod facades;
 mod method_owners;
 mod nested_types;
 mod source_index;
-#[cfg(test)]
-mod tests;
 mod visibility;
 
 use std::sync::Arc;
