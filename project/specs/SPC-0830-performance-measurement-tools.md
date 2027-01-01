@@ -1059,7 +1059,7 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 
 - **`bench lsp`:** Drives `vlie lsp` over stdio
   (`crates/tools/vlie-bench-interactive/src/lsp.rs`) rather than calling
-  `vlie-service` in-process so measurements include protocol conversion
+  the IDE owner crates in-process so measurements include protocol conversion
   and scheduling overhead. Runs on the probe set, `--project`, `--dir`,
   and optional `--workspace`, opens the largest `.java` and `.kt` files
   up to 5,000 lines, and times cold-start `textDocument/foldingRange`

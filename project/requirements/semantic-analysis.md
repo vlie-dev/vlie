@@ -670,9 +670,9 @@ available.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/completion_types.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/completion_types.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-service-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
 
 When a completion item for a type that is not imported is committed,
 completion MUST insert the import.
@@ -683,8 +683,8 @@ completion MUST insert the import.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
-  tests/crates/vlie-service-tests/tests/scale.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-ide-tests/tests/scale.rs]
 
 A `workspace/symbol` query SHOULD answer in under 10 ms on a 50,000-file
 project.
@@ -711,9 +711,9 @@ the changed file.
 - verifier: person
 - tests: [tests/crates/vlie-parser-tests/tests/it/java_make.rs,
   tests/crates/vlie-parser-tests/tests/it/kotlin_make.rs,
-  tests/crates/vlie-service-tests/tests/it/splice.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_types.rs,
-  tests/crates/vlie-service-tests/tests/it/extract_local.rs]
+  tests/crates/vlie-ide-tests/tests/it/splice.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_types.rs,
+  tests/crates/vlie-ide-tests/tests/it/extract_local.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
 and spliced into the tree, with the formatter normalizing the result.
@@ -1100,9 +1100,9 @@ existing name by fuzzy match.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/quick_fix_imports.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/quick_fix_imports.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs,
   tests/crates/vlie-testsuite/tests/layers.rs]
 
@@ -1348,9 +1348,9 @@ and be in scope only in the then-branch.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/inlay_hints.rs,
-  tests/crates/vlie-service-tests/tests/it/kotlin_declaration_hints.rs,
-  tests/crates/vlie-service-tests/tests/it/kotlin_property_types.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
+  tests/crates/vlie-ide-tests/tests/it/kotlin_declaration_hints.rs,
+  tests/crates/vlie-ide-tests/tests/it/kotlin_property_types.rs]
 
 For a Java `var` or Kotlin `val` or `var` declaration without a written
 type, the server MUST return an inlay hint with the inferred type, such
@@ -1364,7 +1364,7 @@ hint with the inferred return type after the parameter list.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/inlay_hints.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
 
 For a lambda parameter without a written type, the server MUST return an
 inlay hint with the inferred parameter type.
@@ -1375,7 +1375,7 @@ inlay hint with the inferred parameter type.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/inlay_hints.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a Kotlin lambda literal whose function type has a receiver, the
@@ -1391,7 +1391,7 @@ the source saying so.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/inlay_hints.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 For a Kotlin lambda literal written over several lines that has a label
@@ -1409,7 +1409,7 @@ it.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Inlay hint display MUST be togglable through the standard LSP
 capability.
@@ -1492,8 +1492,8 @@ with the component's name, no parameters, and the component's type, so
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/view_library_signature_docs.rs,
-  crates/ide/vlie-ide-view/src/library/tests.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/view_library_signature_docs.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs]
 
 When hovering a JDK or library symbol whose sources JAR (or the JDK
 `src.zip`) is available, hover MUST show the Javadoc or KDoc extracted
@@ -1509,11 +1509,11 @@ from that source.
   crates/frontend/vlie-extension-declarations/src/extensions/tests.rs,
   crates/infer/vlie-inference-dataframe-kotlin/src/schema_properties.rs,
   tests/crates/vlie-inference-tests/tests/it/dataframe_refinement.rs,
-  tests/crates/vlie-service-tests/tests/it/dataframe.rs,
+  tests/crates/vlie-ide-tests/tests/it/dataframe.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
   crates/ext/vlie-extension-starlark/src/tests.rs,
   tests/crates/vlie-script-tests/tests/it/starlark_plugins.rs,
-  tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
   tests/crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/06-resolution,
   tests/diagnostics/kotlin/06-resolution/DataFrameSchemaPluginInactive.kt,
@@ -1917,7 +1917,7 @@ and every member call on that parameter.
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of
   the correctness pass
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs]
+  tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
 
 A range semantic tokens request MUST return every line of a multi-line
 token that overlaps the requested range, including tokens that start

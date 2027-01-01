@@ -1013,7 +1013,7 @@ declarations (SPC-0500).
 - Override checking (`vlie-analysis/src/semantic/java/inheritance.rs`,
   `vlie-inference-bodies/src/abstract_members.rs`), field access
   (`vlie-inference-bodies/src/walk/resolve.rs`), deprecation, name resolution, and
-  `vlie-service::implementation` route through
+  `vlie_ide_symbol_queries::implementation` route through
   `vlie_hir_queries::local_or_anon_members` and `local_or_anon_methods`; IDE
   callers that consult only `type_decl` see zero declared members on
   local and anonymous classes. Navigation, references, implementation,

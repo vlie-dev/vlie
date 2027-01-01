@@ -67,7 +67,7 @@ and performs one-way dehydration from full Rowan CSTs (`full_cst`) and
 rather than running semantic consumers directly on per-language CSTs
 avoids duplicating desugaring, name resolution, type inference, CFG
 construction, and analysis across Java and Kotlin in `vlie-name-resolution`,
-`vlie-inference-bodies`, `vlie-cfg-queries`, `vlie-analysis`, and `vlie-service`. The
+`vlie-inference-bodies`, `vlie-cfg-queries`, `vlie-analysis`, and the IDE owner crates. The
 shared `Body` carries single-language constructs where needed (such as
 Kotlin `SafeCall`/`Elvis`/`NotNullAssert`/`when` subjects and Java
 `Synchronized`/`Yield` and loop/statement metadata tables), while
@@ -885,7 +885,7 @@ empty block statement, so flow analysis can report it unreachable.
   values (including array elements, recursive nested-annotation values,
   and annotation-interface `default` values) as `Stmt::Expr` inside a
   synthetic `Expr::Block`, omitting annotation names and `key = value`
-  element keys (which stay on `vlie-service::navigation::in_annotation`
+  element keys (which stay on `vlie_ide_symbol_queries::navigation::in_annotation`
   header-path resolution). Multi-declarator fields attach annotations
   only to the first declarator's body. The annotations on what a body
   itself declares (locals, lambda parameters, local classes, the members

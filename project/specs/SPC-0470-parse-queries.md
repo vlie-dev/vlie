@@ -141,7 +141,7 @@ indexing mitigate the memory footprint of Vlie's lossless CST
 - **Diet vs. full consumers (`REQ-1831`, `REQ-1832`)**: `ItemTree`
   (`vlie_def::queries::item_tree`) reads only `diet_cst` (`REQ-1832`).
   The declaration hash and the subtype edges, declaration links included
-  (`SPC-0270`), in `vlie-service` and `module_graph` pass 1 in
+  (`SPC-0270`), in the IDE owner crates and `module_graph` pass 1 in
   `vlie-analysis` for `module-info.java` read `diet_cst`. The word
   filter lexes source text directly. These background index builders
   execute no `full_cst` queries. Post-index `usages::collect` in
@@ -286,7 +286,7 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   `KDuplicateSuspendModifier` and `KNullableTypeMultiple` still re-run
   it when they change.
 - **Caller-side open-file gating and consumer contract (`REQ-1837`,
-  `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`),
+  `REQ-1838`)**: Diagnostics live outside the IDE owner crates (`SPC-0220`),
   and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks
   an open-file set inside Salsa. Instead, callers enforce open-file and
   explicit-request gating outside the parse queries: `vlie-lsp` tracks
@@ -301,7 +301,7 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
   0 syntax feedback call `syntax_diagnostics` directly, whereas
   `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for
   unified cross-stage aggregation and suppression. Every `vlie-lsp`
-  diagnostic target carries a `vlie_service::diagnostics::Demand`
+  diagnostic target carries a `vlie_ide_diagnostic_reports::Demand`
   (`Open`, `Requested`, or `PriorReport`). A file that no request names
   gets it from a `DiagnosticScope`, and one the scope does not admit is
   no target (`SPC-0220`). Unopened files receive no full-CST structural

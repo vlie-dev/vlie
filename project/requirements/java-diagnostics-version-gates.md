@@ -203,7 +203,7 @@ report J27016.
   tests/diagnostics/java/19-control-flow-jumps/YieldCallRelease17.java,
   tests/layers/items/java/YieldCallRelease11.java,
   tests/crates/vlie-hir-tests/tests/it/lower_java_misc_tests.rs,
-  tests/crates/vlie-service-tests/tests/core/spelling_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs]
 
 When the target release is below 14 and a statement is `yield` followed
 by a parenthesized expression, the CST validator MUST report the warning

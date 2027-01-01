@@ -32,12 +32,12 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning modules | `crates/ide/vlie-ide-core/src/{callables,scope,declarations,portable,dependencies,dependents,symbol,usages}.rs`, `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs`, `crates/ide/vlie-ide-text-search/src/text_search.rs`, `crates/frontend/vlie-source-index/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-library-index/src/{library_symbols,library_callables,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`, `crates/frontend/vlie-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-declaration-index/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
+| Owning modules | `crates/ide/vlie-ide-symbol-queries/src/{callables,scope,symbol,usages}.rs`, `crates/ide/vlie-ide-invalidation/src/{declarations,portable,dependencies,dependents}.rs`, `crates/ide/vlie-ide-symbol-search/src/workspace_symbols.rs`, `crates/ide/vlie-ide-text-search/src/text_search.rs`, `crates/frontend/vlie-source-index/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/frontend/vlie-library-index/src/{library_symbols,library_callables,symbol_cache,disk_cache,cache_writer}.rs`, `crates/frontend/vlie-metadata-kotlin/src/kotlin_names.rs`, `crates/frontend/vlie-item-tree/src/{persist,module_units}.rs`, `crates/frontend/vlie-declaration-index/src/source_callables.rs`, `crates/base/vlie-store/src/lib.rs`, `crates/app/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
 fingerprinting, the Bloom-filter word index, trigram regex text search,
-and unified `SymbolId` identity are implemented in `vlie-service`. The
+and unified `SymbolId` identity are implemented in the symbol-query, invalidation, symbol-search and text-search crates. The
 service accepts a `SearchScope` for both searches. `Workspace` includes
 all workspace files, `SourceRoot(PathBuf)` restricts them to a
 directory, and `WorkspaceAndDeps` adds the types and members of every
@@ -58,7 +58,7 @@ lists, the per-file Bloom word filter that narrows reference search, the
 trigram index behind workspace regex text search, the search for the
 files a changed declaration reaches, and the cross-request `SymbolId`
 identity. There is no separate `vlie-index` crate; the index queries
-live in `vlie-service`, except the module partition and the workspace's
+live in the symbol-query, invalidation, symbol-search and text-search crates, except the module partition and the workspace's
 Kotlin tables, which name resolution reads in `vlie-declaration-index`, and persist
 through `vlie_def::persist` into `vlie-store` (`SPC-0175`). Reference
 verification and usage-index consumers live in `SPC-0290`, completion
@@ -146,7 +146,7 @@ pub fn kotlin_callables<'db>(
  lookup: CallableLookup<'_, 'db>,
 ) -> Vec<KotlinCallable<'db>>;
 
-// crates/ide/vlie-ide-core/src/declarations.rs
+// crates/ide/vlie-ide-invalidation/src/declarations.rs
 #[salsa::tracked(returns(clone))]
 pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash;
 
@@ -156,7 +156,7 @@ pub(crate) fn declaration_hashes(db: &dyn Db, file: SourceFile) -> HashedDeclara
 #[salsa::tracked(returns(clone))]
 pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64;
 
-// crates/ide/vlie-ide-core/src/dependents.rs
+// crates/ide/vlie-ide-invalidation/src/dependents.rs
 pub struct ChangedFile {
  pub path: SmolStr,
  pub before: Option<Arc<str>>,
@@ -190,7 +190,7 @@ pub fn text_search(
  scope: &SearchScope,
 ) -> Result<TextSearch, TextSearchError>;
 
-// crates/ide/vlie-ide-core/src/symbol.rs
+// crates/ide/vlie-ide-symbol-queries/src/symbol.rs
 pub struct SymbolId {
  pub key: SmolStr,
  pub archive: Option<SmolStr>,
@@ -479,7 +479,7 @@ start from.
   the import names. Alias declarations have a `TypeAliasLoc` identity,
   distinct from the classes their types expand to.
 
-### Declaration fingerprints (`crates/ide/vlie-ide-core/src/declarations.rs`)
+### Declaration fingerprints (`crates/ide/vlie-ide-invalidation/src/declarations.rs`)
 
 - **`file_declaration_hash`**: Walks `diet_cst` for Java, Kotlin, and
   Kotlin scripts and hashes non-trivia tokens with xxHash3, replacing
@@ -578,7 +578,7 @@ from the file's content alone:
 compute it from the item tree and declaration tokens without reading a
 body. `SPC-0280` describes how subtype requests read the edges.
 
-### Closure fingerprint (`crates/ide/vlie-ide-core/src/dependencies.rs`)
+### Closure fingerprint (`crates/ide/vlie-ide-invalidation/src/dependencies.rs`)
 
 `declaration_graph` has a node for each file's declarations and one for
 each declared name, nested type names included. A file leads to each
@@ -694,7 +694,7 @@ file's own text (`SPC-0290`).
   itself a result (`REQ-7433`, `SPC-0290`). As a per-file tracked query,
   editing one file recomputes only that file's filter (`REQ-1319`).
 
-### Dependent search (`crates/ide/vlie-ide-core/src/dependents.rs`)
+### Dependent search (`crates/ide/vlie-ide-invalidation/src/dependents.rs`)
 
 `dependent_files` answers which workspace files a set of changed files
 can affect through declaration names and subtype relationships
@@ -862,7 +862,7 @@ classpath, one whose class has another file, as in `META-INF/versions`,
 and one of an archive whose content an earlier classpath entry has. The
 scan probes for cancellation at each archive entry.
 
-### Symbol identity (`crates/ide/vlie-ide-core/src/symbol.rs`)
+### Symbol identity (`crates/ide/vlie-ide-symbol-queries/src/symbol.rs`)
 
 - **In-process identity (`REQ-1323`)**: Navigation, reference search,
   and semantic queries identify declarations by typed handles
@@ -916,7 +916,7 @@ scan probes for cancellation at each archive entry.
 
 ### Persistence (`vlie-declaration-index::persist`, `vlie-store`)
 
-`vlie_service::content_indexes` and `workspace_indexes` register
+`vlie_ide_workspace_indexes::content_indexes` and `workspace_indexes` register
 per-file indexes with the shared LMDB workspace store (`SPC-0175`),
 using build-scoped format versions. Item trees, declaration hashes, word
 filters and trigram sets are keyed by content hash and language. The
@@ -975,7 +975,7 @@ and `cargo xtask bench workspace` provide the measurement harness;
 reports the cold first search, the hot first and later searches, the
 warm start (time to `FullyParsed` plus the first search) and the indexes
 built on a hot run (`SPC-0830`).
-`tests/crates/vlie-service-tests/tests/scale.rs` checks bounded results
+`tests/crates/vlie-ide-tests/tests/scale.rs` checks bounded results
 and edits across 50,000 files and reuse of persisted workspace indexes
 across 10,000 files. The scale test uses the same mimalloc allocator as
 the server and sweeps transient parse trees after indexing. Its debug

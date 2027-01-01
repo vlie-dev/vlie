@@ -487,7 +487,7 @@ dialogs or re-entrant `CreateFile` loops on file creation:
 - **`workspace/willRenameFiles` (`REQ-9865`, `REQ-9866`)**: Runs via
   `executor::on_snapshot_to_completion` (`Reruns::TO_COMPLETION`) after
   `FullSemantic` is reached, over
-  `vlie_service::file_moves::moved_files`: each run resolves the moved
+  `vlie_ide_rename::file_moves::moved_files`: each run resolves the moved
   paths and the edit context against the server state when it starts,
   reruns after any change, a reload included, and waits while the
   workspace indexes, running only once a usable workspace index is
@@ -565,7 +565,7 @@ dialogs or re-entrant `CreateFile` loops on file creation:
 
 - Renaming a `.java` or `.kt` file whose top-level type matches the old
   file stem renames that type and all references via
-  `vlie_service::rename`. Renaming a `.kt` file without `@file:JvmName`
+  `vlie_ide_rename::rename`. Renaming a `.kt` file without `@file:JvmName`
   also updates Java references to its `*Kt` facade class.
 - Moving a file or directory across packages updates each moved file's
   `package` declaration (preserving file annotations/headers), rewrites
@@ -576,7 +576,7 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   between its imports in place), adds imports when same-package or
   package-wildcard access no longer brings a declaration into scope, and
   rewrites old-package qualifiers at references to moved declarations
-  (`vlie_service::file_moves`). A wildcard import of a package that the
+  (`vlie_ide_rename::file_moves`). A wildcard import of a package that the
   move leaves without a file in it or below it, in the workspace and on
   the classpath, is removed. A Kotlin use qualified by the old package
   gains an import when its declaration moves to the default package. The

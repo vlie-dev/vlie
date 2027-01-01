@@ -1502,9 +1502,9 @@ same file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/dataframe.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/dataframe.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
-  tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs]
 
 Go to definition on a use of a member added by a plugin MUST navigate to
 the source declaration the plugin names as its cause: the field or

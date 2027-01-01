@@ -27,7 +27,7 @@ states:
 | Field          | Value                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------ |
 | Implementation | Implemented                                                                                      |
-| Owning modules | `crates/ide/vlie-ide-view/src/lenses.rs`, `crates/app/vlie-lsp/src/{lenses,commands,actions}.rs` |
+| Owning modules | `crates/ide/vlie-ide-decorations/src/lenses.rs`, `crates/app/vlie-lsp/src/{lenses,commands,actions}.rs` |
 
 Reference and implementation code lenses (Java and Kotlin), lazy
 `codeLens/resolve`, `workspace/codeLens/refresh`, the single command
@@ -61,7 +61,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
-### Code lenses (`vlie_service::lenses`, `vlie_lsp::lenses`)
+### Code lenses (`vlie_ide_decorations::lenses`, `vlie_lsp::lenses`)
 
 - **Registration**: `textDocument/codeLens` (with
   `resolveProvider: true`) registers at `FullSemantic`
@@ -87,7 +87,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
   non-`private` interface members, because `0` is informative when an
   implementation is required.
 - Shown only when at least one implementation/override exists
-  (`vlie_service::implementation::is_implemented`) on optionally
+  (`vlie_ide_symbol_queries::implementation::is_implemented`) on optionally
   overridable declarations: non-`final` Java classes/methods, Kotlin
   `open` classes/methods/properties, non-`final` Kotlin `override`
   methods/properties inside extendable classes, and enums, which the
@@ -119,7 +119,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
   mapper on the current snapshot. When the content hash matches the
   payload, it computes the current count directly. After an edit, the
   `SymbolId` must resolve and the current list from
-  `vlie_service::lenses::code_lenses` or `library_code_lenses` must
+  `vlie_ide_decorations::lenses::code_lenses` or `library_code_lenses` must
   contain that symbol with the same lens kind at the lens's range in the
   negotiated position encoding. Otherwise the server returns
   `-32801 ContentModified` and the client requests a fresh lens list.

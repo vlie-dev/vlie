@@ -414,8 +414,8 @@ Two independent parses of the same source text MUST produce equal
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-core/src/declarations.rs,
-  tests/crates/vlie-service-tests/tests/it/core_declaration_hashes.rs,
+- tests: [crates/ide/vlie-ide-invalidation/src/declarations.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
   crates/frontend/vlie-source-index/src/subtype_edges.rs,
   crates/app/vlie-lsp-session/src/idle.rs,
   crates/syntax/vlie-parser-kotlin/src/stubs.rs]
@@ -468,7 +468,7 @@ diagnostics of a file sorted by `(range.start(), code)`.
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs]
+  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs]
 
 `syntax_diagnostics` MUST run only for open or explicitly requested
 files, never for every file during background indexing.
@@ -482,7 +482,7 @@ files, never for every file during background indexing.
 - tests: [crates/syntax/vlie-parse-queries/src/queries.rs,
   tests/crates/vlie-parser-tests/tests/it/query_api/queries.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs]
+  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs]
 
 `syntax_check_diagnostics` MUST run only for open or explicitly
 requested files.
@@ -2194,8 +2194,8 @@ undefined behavior.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [tests/crates/vlie-parser-tests/tests/it/query_api/reparse.rs,
-  tests/crates/vlie-service-tests/tests/it/view_hover.rs,
-  tests/crates/vlie-service-tests/tests/it/core_structure.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_structure.rs,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
   tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/collector.rs,

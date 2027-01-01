@@ -24,7 +24,7 @@ states:
 | Property          | Value                                                                                                                                                                                                               |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                          |
-| Owning crates     | `vlie-service` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-symbols/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-protocol` (`edits.rs`) |
+| Owning crates     | `vlie-ide-rename` (`crates/ide/vlie-ide-rename/src/rename.rs`, `crates/ide/vlie-ide-rename/src/rename/`, `crates/analysis/vlie-analysis-symbols/src/spelling.rs`), `vlie-lsp` (`rename.rs`), `vlie-lsp-protocol` (`edits.rs`) |
 | Related consumers | `crates/ide/vlie-ide-rename/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
 
 ## Scope
@@ -73,7 +73,7 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
-### Service API (`vlie_service::rename`)
+### Service API (`vlie_ide_rename::rename`)
 
 `rename_declaration` verifies that the name at the declaration's source
 location belongs to the selected declaration before preparing and
@@ -116,7 +116,7 @@ pub enum RenameError {
 ```
 
 Rename is intentionally a standalone service entry point with its own
-`RenameError`, not a `FixProvider` in `vlie_service::fixes`
+`RenameError`, not a `FixProvider` in `vlie_ide_quick_fixes::fixes`
 (`SPC-0370`), because it takes a user-supplied target name, serves a
 dedicated LSP request pair (`prepareRename`/`rename`), and reports
 domain-specific conflicts; code-action dispatch concerns such as lazy
@@ -425,14 +425,14 @@ flowchart LR
   (library/decompiled) document fail immediately with
   `ErrorCode::REQUEST_FAILED` (`"can't rename a library declaration"`).
 - **`textDocument/prepareRename`** (`REQ-9861`): Calls
-  `vlie_service::prepare_rename`, which refuses what `rename` refuses
+  `vlie_ide_rename::prepare_rename`, which refuses what `rename` refuses
   for the symbol itself, through the same `renamable`.
 - Returns `PrepareRenamePlaceholder { range, placeholder }` using the
   identifier token's range at the cursor and the symbol's declaration
   name (`def_name`).
 - Maps `RenameError::NoSymbol` to `Ok(None)`.
 - Maps all other `RenameError` variants to `ErrorCode::REQUEST_FAILED`.
-- **`textDocument/rename`**: Calls `vlie_service::rename` and encodes
+- **`textDocument/rename`**: Calls `vlie_ide_rename::rename` and encodes
   the validated `RefactoringTransaction` via
   `crate::edits::to_workspace_edit`:
 - Emits `documentChanges` (with open document versions, and trailing

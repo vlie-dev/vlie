@@ -35,7 +35,7 @@ states:
 | Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates / modules | `crates/analysis/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/analysis/vlie-analysis-suppression/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/analysis/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/base/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/base/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`), `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/ide/vlie-service/src/diagnostics.rs` (reporting) |
+| Owning crates / modules | `crates/analysis/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/analysis/vlie-analysis-suppression/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/analysis/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/base/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/base/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/base/vlie-diagnostics/src/baseline.rs` (`Baseline`), `crates/app/vlie-lsp-protocol/src/diagnostics.rs`, `crates/app/vlie-lsp-session/src/delivery.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/ide/vlie-ide-diagnostic-reports/src/lib.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
@@ -89,7 +89,7 @@ level.
 ### Per-file composition pipeline
 
 The steps that decide what a user sees run in one order, the first six
-in `vlie-analysis` for each view and the rest in `vlie-service` for each
+in `vlie-analysis` for each view and the rest in `vlie-ide-diagnostic-reports` for each
 file:
 
 1. The language's own passes: for Java, javac's syntax-error rules, one
@@ -129,7 +129,7 @@ flowchart TD
 ```
 
 The caller decides which files reach composition: only files a
-`DiagnosticScope` (`vlie_service::diagnostics`, `SPC-0220`) admits, as
+`DiagnosticScope` (`vlie_ide_diagnostic_reports`, `SPC-0220`) admits, as
 open, explicitly requested, or closed with a prior report, are composed,
 and `syntax_diagnostics` is never computed for any other file.
 
@@ -419,7 +419,7 @@ compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
 ### Multi-compilation merging, availability gating, and consumer filtering
 
 - **Multi-compilation views**: When one file belongs to multiple
-  compilations, `vlie_service::diagnostics` resolves each view's base
+  compilations, `vlie_ide_diagnostic_reports` resolves each view's base
   level (`vlie_salsa::diagnostic_level`) and configured severity with
   `vlie_salsa::source_origin` before deduplicating identical findings.
   The most severe view supplies the reported diagnostic and its fixes. A

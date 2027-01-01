@@ -322,7 +322,7 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   diagnostic.
 - Inside a query or a pass, re-raise every `salsa::Cancelled` payload,
   `PropagatedPanic` included, with `resume_unwind` before you treat the
-  payload as a panic, as `crates/vlie-service/src/inlay_hints.rs` does,
+  payload as a panic, as `crates/ide/vlie-ide-decorations/src/inlay_hints.rs` does,
   because a caught cancellation becomes a stale answer memoized for a
   revision that no longer exists. Only the outermost boundary decides
   whether a `PropagatedPanic` echoed a cancellation, through

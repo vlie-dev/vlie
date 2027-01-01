@@ -917,7 +917,7 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   selector types already recorded in lexical order in
   `in_progress.expr_tys` (and for enclosing creating bodies via
   `inference_cyclic`), avoiding any Salsa query cycle. Callers above
-  inference (`vlie-cfg-queries`, `vlie-analysis`, and `vlie-service`) supply
+  inference (`vlie-cfg-queries`, `vlie-analysis`, and the IDE owner crates) supply
   either `vlie_inference_bodies::InferredFacts` or `SwitchFacts` over
   `InferenceResult::java_exhaustive_switches` (read by
   `vlie_cfg_queries::SwitchCoverage`), so resolution, constant folding,
@@ -1969,7 +1969,7 @@ inside it:
 9. In a Kotlin or Kotlin script file and outside `Namespace::Value`, the
    other modeled builtins (`vlie_def::kotlin_builtin_names`).
 
-`vlie-service` completion enumerates the locals and Kotlin
+the IDE owner crates completion enumerates the locals and Kotlin
 extension-receiver members at the cursor through `visible_names_at` at
 the scope in force there. `visible_names_in_scope` and the per-scope
 lookups are exercised by the incremental property tests

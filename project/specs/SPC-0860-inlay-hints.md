@@ -24,7 +24,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                 |
-| Owning crates / modules | `crates/ide/vlie-ide-view/src/inlay_hints.rs`, `crates/ide/vlie-ide-view/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-decorations/src/inlay_hints.rs`, `crates/ide/vlie-ide-decorations/src/inlay_hints/lambda.rs`, `crates/app/vlie-lsp/src/inlay.rs`, `crates/app/vlie-lsp-session/src/workspace.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 ## Scope
 
@@ -46,7 +46,7 @@ and `SPC-0262`.
 
 ## Boundary
 
-`crates/ide/vlie-ide-view/src/inlay_hints.rs` provides the
+`crates/ide/vlie-ide-decorations/src/inlay_hints.rs` provides the
 protocol-agnostic API:
 
 - `inlay_hints(db: &VlieDatabase, file: SourceFile, range: TextRange, kinds: HintKinds) -> Vec<InlayHint>`

@@ -178,7 +178,7 @@ flowchart TD
  T --> LV["vlie_salsa::LanguageVersions (BTreeMap<FileId, TargetVersions> + default)"]
  LV --> R["vlie_salsa::resolve_target_versions(db, file_id)"]
  R --> S["vlie-parse-queries::syntax_check_diagnostics / vlie-analysis semantic & module checks"]
- R --> A["vlie-service::fixes language level bounds (SPC-0370)"]
+ R --> A["vlie_ide_quick_fixes::fixes language level bounds (SPC-0370)"]
 ```
 
 - **Default to `LATEST`**: When no version is detected for a file

@@ -89,7 +89,7 @@ registered in `kind.rs` without an emission site.
   (`K06004`, inference walk), unifying callee, bare name, qualifier
   segment, and property/field under `K06004` while keeping extension and
   annotation categories out of this pass. This split drives distinct
-  messages and per-code quick-fix candidates: `vlie-service` `AddImport`
+  messages and per-code quick-fix candidates: `vlie-ide-quick-fixes` `AddImport`
   offers types and typealiases only for `K06001`, and also offers
   top-level functions, properties, and receiver-compatible extensions
   for `K06004` (`SPC-0370`). If extension or annotation resolution needs

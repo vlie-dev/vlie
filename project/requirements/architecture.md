@@ -101,7 +101,7 @@ only the already-materialized `SyntaxNode`.
   crates/app/vlie-lsp-session/src/usages/tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/frontend/vlie-source-index/src/subtype_edges.rs,
-  tests/crates/vlie-service-tests/tests/core/usages_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
 
 Background indexing of files that are not open MUST NOT trigger a full
 parse.

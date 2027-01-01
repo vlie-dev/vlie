@@ -12,7 +12,7 @@ states: [REQ-9844, REQ-9845]
 
 | Aspect            | State                                                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/ide/vlie-ide-view/src/colors.rs`, `crates/app/vlie-lsp/src/colors.rs`, `crates/app/vlie-lsp-session/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-decorations/src/colors.rs`, `crates/app/vlie-lsp/src/colors.rs`, `crates/app/vlie-lsp-session/src/registration.rs` |
 | Provided requests | `textDocument/documentColor` (`REQ-9844`), `textDocument/colorPresentation` (`REQ-9845`)                                         |
 
 ## Scope
@@ -30,7 +30,7 @@ cancellation, position encoding, and latency budgets are specified by
 
 ## Boundary
 
-`vlie_service::colors` exposes the protocol-agnostic color detection and
+`vlie_ide_decorations::colors` exposes the protocol-agnostic color detection and
 presentation API:
 
 ```rust
@@ -81,7 +81,7 @@ In `crates/app/vlie-lsp`:
 
 ### Color detection (`textDocument/documentColor`)
 
-`vlie_service::colors::document_colors` matches only resolved Compose
+`vlie_ide_decorations::colors::document_colors` matches only resolved Compose
 and Android color calls and never bare hexadecimal literals, because
 most hex literals in JVM code are not colors, so matching raw literals
 would produce false swatches. It scans executable declarations,
@@ -126,7 +126,7 @@ sorted by `call.start` (`REQ-9844`):
 
 ### Color presentation (`textDocument/colorPresentation`)
 
-`vlie_service::colors::color_presentation` narrows declarations by the
+`vlie_ide_decorations::colors::color_presentation` narrows declarations by the
 requested range, evaluates only the call with that exact span, and
 formats replacement arguments in the call's original `ColorForm`
 (`REQ-9845`):

@@ -49,7 +49,7 @@ states:
 
 | Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owning crates     | `crates/ide/vlie-ide-completion/src/completion.rs`, `crates/ide/vlie-ide-completion/src/completion/`, `crates/ide/vlie-ide-edit/src/member_stub.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-core/src/usages.rs`, `crates/app/vlie-lsp/src/completion.rs`, `crates/app/vlie-lsp/src/completion/`, `crates/app/vlie-lsp-protocol/src/recency.rs`, `crates/app/vlie-lsp-scheduling/src/superseding.rs`, `crates/app/vlie-lsp-session/src/usages.rs`, `crates/app/vlie-lsp-session/src/usages/`, `crates/app/vlie-lsp-session/src/registration.rs` |
+| Owning crates     | `crates/ide/vlie-ide-completion/src/completion.rs`, `crates/ide/vlie-ide-completion/src/completion/`, `crates/ide/vlie-ide-edit/src/member_stub.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-symbol-queries/src/usages.rs`, `crates/app/vlie-lsp/src/completion.rs`, `crates/app/vlie-lsp/src/completion/`, `crates/app/vlie-lsp-protocol/src/recency.rs`, `crates/app/vlie-lsp-scheduling/src/superseding.rs`, `crates/app/vlie-lsp-session/src/usages.rs`, `crates/app/vlie-lsp-session/src/usages/`, `crates/app/vlie-lsp-session/src/registration.rs` |
 | Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Scope
@@ -65,7 +65,7 @@ completion, and the LSP handlers for `textDocument/completion`,
 `completionItem/resolve`, and `textDocument/inlineCompletion`.
 
 LSP framing and client-capability downgrading belong to `SPC-0260` and
-`SPC-0262`, documentation rendering belongs to `vlie_service::hover`,
+`SPC-0262`, documentation rendering belongs to `vlie_ide_declaration_rendering::hover`,
 declaration type spelling uses the shared renderer (`SPC-0310`), with
 platform markers omitted from snippet placeholders and nullability
 ignored when comparing unresolved written override parameter types,
@@ -76,7 +76,7 @@ script-contributed completions belong to `SPC-0330`.
 
 ```mermaid
 flowchart TD
- LSP["vlie-lsp: textDocument/completion"] --> SVC["vlie_service::completion (untracked)"]
+ LSP["vlie-lsp: textDocument/completion"] --> SVC["vlie_ide_completion::completion (untracked)"]
  SVC --> CST["vlie_parse_queries::queries::full_cst (tracked)"]
  SVC --> HIR["item_tree / owner_ranges / function_body / workspace_types (tracked)"]
  SVC --> CP["classpath_types / classpath_member_types (tracked)"]
@@ -86,7 +86,7 @@ flowchart TD
  ENC -. "lazy resolve" .-> RES["vlie-lsp: completionItem/resolve (docs + import_transaction)"]
 ```
 
-`vlie_service::completion` exposes three plain (non-Salsa) entry points:
+`vlie_ide_completion::completion` exposes three plain (non-Salsa) entry points:
 
 - `completion(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Completions`
 - `inline_suggestion(found: Completions) -> Option<InlineSuggestion>`
@@ -95,7 +95,7 @@ flowchart TD
 Its public data types are `Completions`, `CompletionItem`,
 `CompletionKind`, `InlineSuggestion`, `OverrideInsertion`, and
 `MemberStub`. Context filtering, candidate gathering, and ranking live
-in protocol-agnostic `vlie-service` rather than `vlie-lsp` (`REQ-8751`),
+in protocol-agnostic `vlie-ide-completion` rather than `vlie-lsp` (`REQ-8751`),
 so CLI and agent callers receive the same service ranking; the language
 server adds session recency on top (see Session recency). Salsa
 memoization happens at the underlying inputs and indexes (`full_cst`,
@@ -378,7 +378,7 @@ Each `Context` gathers candidates from the database:
    (`cursor_scope::unclosed_around`). The body in force is found without
    lowering unrelated bodies: `cursor_scope::bodies_at` reads the file's
    declaration ranges from the tracked `owner_ranges(db, file)`
-   (`lru = 128`, sized by `vlie_service::set_memo_capacity`), whose
+   (`lru = 128`, sized by `vlie_ide_workspace_indexes::set_memo_capacity`), whose
    entries are the top-level functions, members, Kotlin class
    initialization steps (each initializer and `init` block, addressed by
    `FunctionLoc::class_init`), annotation bodies of the file, and the
@@ -827,7 +827,7 @@ collecting external telemetry:
   `usage` table under its path in the worktree, compilation identity if
   present, and content hash. Each archived `FileUsages` carries the
   stamp of the declarations it was resolved under (`SPC-0270`).
-- `vlie_service::usages::usage_counts_for` reads matching archives in
+- `vlie_ide_symbol_queries::usages::usage_counts_for` reads matching archives in
   place and calls `file_usages` for missing or stale lists only for
   files admitted by its caller. Background collection admits open
   document views; counts from unopened files with missing or stale
@@ -876,7 +876,7 @@ collecting external telemetry:
   universally supported by LSP clients and adds significant complexity;
   the 50 ms p95 budget (`REQ-1345`) applies to the full response.
 - **Import placement and clashes (`Imports::offer`,
-  `vlie_service::imports::ImportBlock`)**:
+  `vlie_ide_edit::imports::ImportBlock`)**:
 - If another named import already binds the same simple name,
   `Imports::offer` emits no import and sets `insert` to the fully
   qualified name at the call site (`REQ-1349`). Kotlin writes a segment
@@ -956,7 +956,7 @@ is invalidated (`REQ-1348`). The list is not persisted across server
 restarts.
 
 Each `textDocument/completion` request copies the list's boosts before
-it runs. After `vlie_service::completion` has scored and capped its
+it runs. After `vlie_ide_completion::completion` has scored and capped its
 list, the handler adds `ceil(25 * (200 - rank) / 200)` (rank 0 the most
 recent, so every listed symbol gains at least 1) to the score of each
 item whose `symbol` is listed, and sorts the items again by score, then
@@ -972,8 +972,8 @@ boost.
 
 `textDocument/inlineCompletion` registers at
 `AvailabilityLevel::FullSemantic`. The handler re-ranks
-`vlie_service::completion` with the session recency boosts and picks its
-suggestion through `vlie_service::inline_suggestion`, so after an accept
+`vlie_ide_completion::completion` with the session recency boosts and picks its
+suggestion through `vlie_ide_completion::inline_suggestion`, so after an accept
 it suggests the candidate `textDocument/completion` ranks first
 (`REQ-9836`). Inline completion reuses completion's top-ranked candidate
 rather than a statistical multi-token model because guessed suggestions

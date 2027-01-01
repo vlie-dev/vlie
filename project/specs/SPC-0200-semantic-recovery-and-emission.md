@@ -163,7 +163,7 @@ rules apply to the stages that remain available.
   `visible_names_in_scope`) and type inference (`inference`,
   `type_diagnostics`) are independent cached Salsa queries rather than
   one monolithic HIR stage (`REQ-1207`). Keeping them separate lets
-  `vlie-service` features (hover, completion, go-to-definition) reuse
+  the IDE query and rendering crates features (hover, completion, go-to-definition) reuse
   `file_import_map` and scope resolution without running inference
   diagnostics, trading extra Salsa query edges and separate walks;
   reverse only if profiling shows that boundary dominates `vlie check`

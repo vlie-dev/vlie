@@ -235,7 +235,7 @@ fn core_crates_do_not_call_os_process_or_http_directly() {
     );
 }
 
-/// `vlie-ide-view::library::Sources` must read library source archives through
+/// `vlie-ide-declaration-rendering::library::Sources` must read library source archives through
 /// `LibrarySourceReader` / `SourceArchive` rather than holding a raw
 /// `zip::ZipArchive`, and `vlie-sync-core::environment` must execute login-shell
 /// probes through `vlie_core::ProcessRunner`.
@@ -243,9 +243,9 @@ fn core_crates_do_not_call_os_process_or_http_directly() {
 fn library_sources_and_sync_env_honor_their_ports() {
     let root = workspace_root();
 
-    let sources_rs = sources::read(&root.join("crates/ide/vlie-ide-view/src/library/sources.rs"));
+    let sources_rs = sources::read(&root.join("crates/ide/vlie-ide-declaration-rendering/src/library/sources.rs"));
     let sources_prod = production_slice(
-        Path::new("crates/ide/vlie-ide-view/src/library/sources.rs"),
+        Path::new("crates/ide/vlie-ide-declaration-rendering/src/library/sources.rs"),
         &sources_rs,
     )
     .expect("production slice of sources.rs");

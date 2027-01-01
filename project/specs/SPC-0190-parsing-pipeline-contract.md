@@ -116,7 +116,7 @@ exposes the pipeline to the rest of the workspace through `ParseResult`
 `parser_diagnostics`, `full_parser_diagnostics`,
 `syntax_check_diagnostics`, and `syntax_diagnostics`. Full-CST
 diagnostics (`syntax_check_diagnostics`, `syntax_diagnostics`) are
-computed only for files a `DiagnosticScope` (`vlie-service`, `SPC-0220`)
+computed only for files a `DiagnosticScope` (the IDE owner crates, `SPC-0220`)
 admits. `SyntaxNode` values are never stored across Salsa query
 boundaries.
 

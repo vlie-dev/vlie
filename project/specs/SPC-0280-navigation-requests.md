@@ -33,13 +33,13 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning modules | `crates/ide/vlie-ide-core/src/{navigation,implementation,hierarchy,moniker,structure}.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/analysis/vlie-analysis-symbols/src/navigation/`, `crates/analysis/vlie-analysis-symbols/src/{body_classes,symbol,spelling}.rs`, `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/infer/vlie-type-hierarchy/src/subtypes.rs`, `crates/infer/vlie-type-hierarchy/src/subtypes/workspace.rs`, `crates/app/vlie-lsp/src/{navigation,hierarchy,library}.rs`, `crates/app/vlie-lsp-session/src/document.rs`, `crates/app/vlie-lsp-protocol/src/convert.rs` |
+| Owning modules | `crates/ide/vlie-ide-symbol-queries/src/{navigation,implementation,hierarchy,moniker,structure}.rs`, `crates/ide/vlie-ide-declaration-rendering/src/library.rs`, `crates/analysis/vlie-analysis-symbols/src/navigation/`, `crates/analysis/vlie-analysis-symbols/src/{body_classes,symbol,spelling}.rs`, `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/infer/vlie-type-hierarchy/src/subtypes.rs`, `crates/infer/vlie-type-hierarchy/src/subtypes/workspace.rs`, `crates/app/vlie-lsp/src/{navigation,hierarchy,library}.rs`, `crates/app/vlie-lsp-session/src/document.rs`, `crates/app/vlie-lsp-protocol/src/convert.rs` |
 
 All ten navigation feature families — go to definition, declaration,
 type definition, and implementation, document and workspace symbols,
 call and type hierarchy, monikers, and read-only library content
 (`vlie-lib:` and cache-extracted fallback) — are implemented across
-`vlie-service` and `vlie-lsp`.
+the IDE navigation and rendering crates and `vlie-lsp`.
 
 ## Scope
 
@@ -97,18 +97,18 @@ or item-tree AST ID.
 
 | Feature               | LSP method(s)                                                                                     | Registration level | Backing service entry point(s)                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------- |
-| Go to definition      | `textDocument/definition`                                                                         | `FullyParsed`      | `vlie_service::definition`, `library::library_definition`           |
-| Go to declaration     | `textDocument/declaration`                                                                        | `FullyParsed`      | `vlie_service::declaration`, `library::library_definition`          |
-| Go to type definition | `textDocument/typeDefinition`                                                                     | `FullSemantic`     | `vlie_service::type_definition`, `library_type_definition`          |
-| Go to implementation  | `textDocument/implementation`                                                                     | `FullyParsed`      | `vlie_service::implementation`, `library::library_implementations`  |
-| Document symbols      | `textDocument/documentSymbol`                                                                     | `FullyParsed`      | `vlie_service::document_symbols` (`SPC-0282`)                       |
-| Workspace symbols     | `workspace/symbol`, `workspaceSymbol/resolve`                                                     | `FullyParsed`      | `vlie_service::workspace_symbols` (`SPC-0270`)                      |
+| Go to definition      | `textDocument/definition`                                                                         | `FullyParsed`      | `vlie_ide_navigation_targets::navigation_ext::definition`, `library::library_definition`           |
+| Go to declaration     | `textDocument/declaration`                                                                        | `FullyParsed`      | `vlie_ide_navigation_targets::navigation_ext::declaration`, `library::library_definition`          |
+| Go to type definition | `textDocument/typeDefinition`                                                                     | `FullSemantic`     | `vlie_ide_navigation_targets::navigation_ext::type_definition`, `library_type_definition`          |
+| Go to implementation  | `textDocument/implementation`                                                                     | `FullyParsed`      | `vlie_ide_symbol_queries::implementation`, `library::library_implementations`  |
+| Document symbols      | `textDocument/documentSymbol`                                                                     | `FullyParsed`      | `vlie_ide_symbol_queries::document_symbols` (`SPC-0282`)                       |
+| Workspace symbols     | `workspace/symbol`, `workspaceSymbol/resolve`                                                     | `FullyParsed`      | `vlie_ide_symbol_search::workspace_symbols` (`SPC-0270`)                      |
 | Type hierarchy        | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `typeHierarchy/subtypes`         | `FullyParsed`      | `type_at`, `type_item`, `supertypes`, `subtypes`                    |
 | Call hierarchy        | `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `callHierarchy/outgoingCalls` | `FullSemantic`     | `callables_at`, `callable_item`, `incoming_calls`, `outgoing_calls` |
-| Monikers              | `textDocument/moniker`                                                                            | `FullyParsed`      | `vlie_service::moniker`, `moniker::library_moniker`                 |
-| Library content       | `workspace/textDocumentContent`, `workspace/textDocumentContent/refresh`                          | `initialize` opt   | `vlie_service::library::library_document_at`, `vlie_lsp::library`   |
+| Monikers              | `textDocument/moniker`                                                                            | `FullyParsed`      | `vlie_ide_symbol_queries::moniker`, `moniker::library_moniker`                 |
+| Library content       | `workspace/textDocumentContent`, `workspace/textDocumentContent/refresh`                          | `initialize` opt   | `vlie_ide_declaration_rendering::library::library_document_at`, `vlie_lsp::library`   |
 
-### Shared resolution (`vlie_service::navigation::symbols_at`)
+### Shared resolution (`vlie_ide_symbol_queries::navigation::symbols_at`)
 
 `symbols_at` returns no symbol below `FullyParsed`. At `FullyParsed` it
 handles declarations, imports and headers. Body expression lookup
@@ -218,7 +218,7 @@ one symbol and read `symbol_at`, its first:
   resolve to typed `vlie_hir_queries::DefKind<'db>` handles (normalized through
   `symbol::declared_symbol` from JVM projections back to Kotlin source
   declarations), never bare names. Across requests and edits, hierarchy
-  and follow-up payloads carry `vlie_service::symbol::SymbolId`
+  and follow-up payloads carry `vlie_ide_symbol_queries::symbol::SymbolId`
   (`SPC-0270`), which stays valid while the declaration exists.
 - **Destinations (`Destination`)**: `destination(db, from, &symbol)`
   returns either `Destination::Workspace(NavTarget)` or
@@ -434,7 +434,7 @@ diagnostics.
   reads `known_subtypes` only from a check that `check_enabled` let
   through, so a run with no such check enabled builds no index for it.
 
-### Call and type hierarchy (`vlie_service::hierarchy`, `vlie_lsp::hierarchy`)
+### Call and type hierarchy (`vlie_ide_navigation_targets::navigation_ext`, `vlie_lsp::hierarchy`)
 
 - **Payload handling**: `TypeHierarchyItem.data` and
   `CallHierarchyItem.data` carry `ResolveData` containing
@@ -492,7 +492,7 @@ diagnostics.
   Top-level Kotlin properties retain `SymbolKind::Property`. A library
   caller has no analyzed body and returns an empty list.
 
-### Monikers (`vlie_service::moniker`, `REQ-9852`)
+### Monikers (`vlie_ide_symbol_queries::moniker`, `REQ-9852`)
 
 - Emits monikers under scheme `jvm` with identifier
   `<internal-binary-name>` for types or
@@ -530,7 +530,7 @@ diagnostics.
   workspace declaration's own name and `Import` at workspace references
   and inside library documents (`library_moniker`).
 
-### Library content (`vlie_service::library`, `vlie_lsp::library`, `REQ-8609`, `REQ-9874`, `REQ-9875`)
+### Library content (`vlie_ide_declaration_rendering::library`, `vlie_lsp::library`, `REQ-8609`, `REQ-9874`, `REQ-9875`)
 
 - **URI scheme and fallback**: The server emits library locations as
   `vlie-lib:///<archive-hash>[-<release>][.<source-set>]/<binary-name>.<java|kt>`.
@@ -659,7 +659,7 @@ diagnostics.
   request was made on (`name_at` or `library_symbol_at`). Every `file:`
   and `vlie-lib:` URI is constructed through `vlie_lsp::uri` alone
   (never by string concatenation in handlers), and location conversion
-  lives in `vlie-lsp` rather than `vlie-service` because `vlie-service`
+  lives in `vlie-lsp` rather than the IDE navigation and rendering crates because the IDE navigation and rendering crates
   is unaware of URIs and the negotiated position encoding. Unconvertible
   targets return an LSP error. When a confined client lacks library
   content support, the converter omits library locations while retaining

@@ -91,7 +91,7 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   semantic visitors because the inference walk already holds the scope
   chain, expression types, and enclosing return expectation, avoiding
   recomputing types outside the walk.
-- `vlie-service` (`navigation.rs`, hover, completion, inlay hints)
+- the IDE owner crates (`navigation.rs`, hover, completion, inlay hints)
   consumes `InferenceResult`'s expression types and resolution maps
   directly.
 

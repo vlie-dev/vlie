@@ -13,7 +13,7 @@ states: [REQ-9833, REQ-9908, REQ-9807, REQ-5627]
 | Field                   | Value                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                                               |
-| Owning crates / modules | `vlie-core` (`language.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-formatter`, `vlie-sync-gradle` (`model.rs`), `vlie-lsp` (`notebooks.rs`), `vlie-lsp-session` (`workspace.rs`), `vlie-analysis`, `vlie-hir-queries`, `vlie-inference-bodies`, `vlie-service` |
+| Owning crates / modules | `vlie-core` (`language.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-formatter`, `vlie-sync-gradle` (`model.rs`), `vlie-lsp` (`notebooks.rs`), `vlie-lsp-session` (`workspace.rs`), `vlie-analysis`, `vlie-hir-queries`, `vlie-inference-bodies`, the IDE query crates |
 
 ## Scope
 

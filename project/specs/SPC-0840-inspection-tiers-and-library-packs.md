@@ -168,9 +168,9 @@ the work each phase re-ran between the single-file refresh
 (`<edit>:project:rerun:<phase>:<counter>`).
 
 - `vlied::Session`, `vlied` watch mode, and `vlie-lsp` workspace pulls
-  share `vlie_service::diagnostics::DiagnosticCache`, which retains
+  share `vlie_ide_diagnostic_reports::DiagnosticCache`, which retains
   complete (`!report.partial`) per-file reports and each file's
-  `CrossFileSurface` (`vlie_service::file_declaration_hash` plus Kotlin
+  `CrossFileSurface` (`vlie_ide_invalidation::file_declaration_hash` plus Kotlin
   `function_contract` effects), cross-file `related` file targets, and
   pre-deduplication `J06010` source-path miss status. `vlied::Session`
   also retains `CompletedClassFiles` per analyzed file. A body-only edit

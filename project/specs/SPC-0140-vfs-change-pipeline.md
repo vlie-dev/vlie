@@ -800,20 +800,20 @@ excluded files do not leak into Salsa as false diagnostics:
   when neither starts, it fails with `WatchError::NoChangeSource`. Each
   batch is applied with `apply_watch_changes`. With no scope option,
   each batch recomputes the working-tree change set and its dependents
-  via `vlie_workspace::GitScope` and `vlie_service::dependent_files`,
+  via `vlie_workspace::GitScope` and `vlie_ide_invalidation::dependent_files`,
   dropping findings and completed class-file records for files that
   leave the scope and emitting a fresh report when all changes are
   reverted to `HEAD`; on a transition from a scoped batch into a
   whole-workspace fallback, it checks the whole working set rather than
   only modified files. With `--all`, `[PATHS...]`, `--file`, or a
   continuing whole-workspace fallback,
-  `vlie_service::diagnostics::file_cross_file_surface` (covering
-  `vlie_service::file_declaration_hash` — every significant token
+  `vlie_ide_diagnostic_reports::file_cross_file_surface` (covering
+  `vlie_ide_invalidation::file_declaration_hash` — every significant token
   outside bodies, Kotlin expression bodies, and each Javadoc
   `@deprecated` tag outside bodies — plus Kotlin `contract { ... }`
   effects declared inside function and property getter bodies) is
   compared before and after for every modified file via the shared
-  `vlie_service::diagnostics::DiagnosticCache`: a batch that only
+  `vlie_ide_diagnostic_reports::DiagnosticCache`: a batch that only
   modifies files, leaves the membership, its order, the active
   `working_set`, and every file's metadata as they were
   (`ChangeSummary::changed_membership`), and keeps every cross-file

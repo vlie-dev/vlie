@@ -14,7 +14,7 @@ revised: 2026-12-27
 - verification: behavioural
 - tests:
   [crates/ide/vlie-ide-parameter-edits/src/change_signature/tests/defaults.rs,
-  tests/crates/vlie-service-tests/tests/it/parameter_edits/defaults.rs,
+  tests/crates/vlie-ide-tests/tests/it/parameter_edits/defaults.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs]
 
 Vlie MUST provide Kotlin quick fixes for core compiler errors,

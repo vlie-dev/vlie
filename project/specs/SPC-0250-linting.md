@@ -39,13 +39,13 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates / modules | `vlie-diagnostics::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-sync-dispatch::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`), `vlie-compiler-options` (`javac_options.rs`), `vlie-syntax` (`analysis/mod.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`), `vlie-analysis-annotations-java` (`unused_imports.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie-service::fixes`, `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`diagnostics.rs`) |
+| Owning crates / modules | `vlie-diagnostics::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-sync-dispatch::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`), `vlie-compiler-options` (`javac_options.rs`), `vlie-syntax` (`analysis/mod.rs`), `vlie-parse-queries` (`queries.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`), `vlie-analysis-annotations-java` (`unused_imports.rs`), `vlie-analysis-symbols` (`suppression.rs`), `vlie_ide_quick_fixes::fixes`, `vlie-lsp-session` (`server.rs`), `vlie-lsp-protocol` (`diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
 / `-Werror` / `-Xdoclint` / `-XD*` warning parity (`REQ-8910`), inline
 suppression (`SPC-0240`), and code-keyed quick fixes
-(`vlie-service::fixes`) are implemented across the crates listed above.
+(`vlie_ide_quick_fixes::fixes`) are implemented across the crates listed above.
 
 ## Scope
 
@@ -80,7 +80,7 @@ flowchart TD
  STAGE --> SUPP["Suppression & composition (vlie-analysis::all_diagnostics)"]
  SUPP --> SEV["SeverityOverrides::resolve at diagnostic_level (vlie-diagnostics, vlie-salsa)"]
  DC --> SEV
- SEV --> OUT["CLI / LSP output & code-keyed fixes (vlie-service::fixes)"]
+ SEV --> OUT["CLI / LSP output & code-keyed fixes (vlie_ide_quick_fixes::fixes)"]
 ```
 
 ### Configurable diagnostics vs. compiler errors
@@ -704,7 +704,7 @@ precedence:
   Vlie-only diagnostics, with foreign markers restricted to the declared
   names of their respective tools (`SPC-0240`).
 - Detection stages emit only diagnostics. The service registry in
-  `vlie_service::fixes` offers import or qualification actions and
+  `vlie_ide_quick_fixes::fixes` offers import or qualification actions and
   unused-import removal by diagnostic kind, plus organize imports and
   Fix All for the file. The Java `AddOverride` rewrite uses the
   selection independently of lint settings (`REQ-1287`, `SPC-0370`). The

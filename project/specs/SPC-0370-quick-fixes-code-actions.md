@@ -52,7 +52,7 @@ states:
 | Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates | `vlie-service` (`crates/ide/vlie-ide-quick-fixes/src/fixes.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/import.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/quick.rs`, `crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
+| Owning crates | `vlie-ide-quick-fixes` (`crates/ide/vlie-ide-quick-fixes/src/fixes.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/batch.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/correspond.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/import.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/qualify.rs`, `crates/ide/vlie-ide-quick-fixes/src/fixes/quick.rs`, `crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`, `crates/ide/vlie-ide-edit/src/add_override.rs`, `crates/ide/vlie-ide-edit/src/imports.rs`, `crates/ide/vlie-ide-edit/src/imports/organize.rs`, `crates/ide/vlie-ide-edit/src/imports/resolution.rs`, `crates/ide/vlie-ide-edit/src/imports/expand.rs`, `crates/ide/vlie-ide-edit/src/importable.rs`, `crates/analysis/vlie-analysis-symbols/src/callables.rs`, `crates/ide/vlie-ide-edit/src/types.rs`, `crates/ide/vlie-ide-extract-local/src/refactor/extract.rs`, `crates/ide/vlie-ide-parameter-edits/src/change_signature.rs`, `crates/ide/vlie-ide-signature/src/lib.rs`), `vlie-lsp` (`actions.rs`, `commands.rs`), `vlie-lsp-protocol` (`resolve.rs`, `capabilities.rs`) |
 
 ## Scope
 
@@ -62,7 +62,7 @@ LSP 3.18 wire definitions:
 [workspace edit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.18/specification/#workspaceEdit).
 
 This specification defines the code-action and quick-fix engine: the
-`FixProvider` registry in `vlie-service`, the shared `ImportBlock` model
+`FixProvider` registry in `vlie-ide-quick-fixes`, the shared `ImportBlock` model
 for Java and Kotlin import edits, the writing of semantic types as Java
 and Kotlin type nodes, built-in quick fixes and source actions, the
 options a refactoring declares, and LSP `textDocument/codeAction`,
@@ -82,9 +82,9 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
-### Service API (`vlie_service::fixes`)
+### Service API (`vlie_ide_quick_fixes::fixes`)
 
-Analysis emits diagnostics. Providers in `vlie_service::fixes` own the
+Analysis emits diagnostics. Providers in `vlie_ide_quick_fixes::fixes` own the
 edits. The LSP adapter reads the same `file_diagnostics` report as push
 and pull delivery, so configured severity, suppression and range agree
 across requests.
@@ -347,7 +347,7 @@ provider gives through `FixProvider::id` and `CodeAction::id` holds. It
 is `<provider>` for a provider that offers one fix per diagnostic, and
 `<provider>:<variant>` otherwise. The identifier names the kind of fix,
 and the diagnostic's position says where it applies. A variant names its
-edit in full. `vlie-service` owns the identifiers. `vlie check` reports
+edit in full. `vlie-ide-quick-fixes` owns the identifiers. `vlie check` reports
 them (`SPC-0760`), `vlie fix` selects and previews or applies an action
 by its identifier (`SPC-0750`), and renaming one breaks its callers.
 
@@ -406,7 +406,7 @@ no Java import names (JLS 7.5.1), and types available only through
 `.kotlin_builtins` (`REQ-1465`, `REQ-8770`, `REQ-9334`, `REQ-9336`).
 
 In Kotlin and Kotlin script files, `AddImport` also queries the Kotlin
-callable index (`vlie_service::callables::kotlin_callables`) by simple
+callable index (`vlie_ide_symbol_queries::callables::kotlin_callables`) by simple
 name, excluding the file's own package. A declaration of the unnamed
 package is imported by its simple name and never written qualified. The
 candidates are chosen by diagnostic code (`REQ-8411`, `REQ-9807`):
@@ -462,7 +462,7 @@ backticks. It offers no qualification:
   scope too, also in the declaration's modifiers and in a static member,
   which can't use it. In Kotlin a type parameter obscures no package.
 
-`NamePlace` (`crates/ide/vlie-ide-core/src/cursor_scope/meaning.rs`)
+`NamePlace` (`crates/ide/vlie-ide-symbol-queries/src/cursor_scope/meaning.rs`)
 answers what a name means at a place for this fix, `ExpandStaticImport`
 and `ReplaceText`.
 
@@ -702,7 +702,7 @@ session checks in
 | gate        | An anonymous Java type uses `var` only at a release that supports it with that option enabled.                                |
 | keeps       | An action whose expression changes before resolve is refused, and a command-applied edit carries refactoring metadata.        |
 
-### Change signature (`vlie_service::refactor::change_signature`)
+### Change signature (`vlie_ide_parameter_edits::change_signature`)
 
 `RemoveParameter` and `MoveParameter` edit the parameter list of a Java
 method or a Kotlin function and every call of it in Java and Kotlin
@@ -922,7 +922,7 @@ session checks in
 | keeps       | Named Kotlin arguments and omitted defaults keep their bindings when parameters move or are removed. Java calls use the corresponding generated overload.                                |
 | gate        | Both actions are offered at every language level and need no import.                                                                                                                     |
 
-### Java change signature (`vlie_service::refactor::signature`)
+### Java change signature (`vlie_ide_change_signature::refactor_signature`)
 
 `ChangeSignature` (`refactor.rewrite`, identifier `change-signature`)
 edits a Java method or constructor across its workspace override family
@@ -1103,7 +1103,7 @@ malformed parameter lists):
   both class and method type parameters in scope, adapted across generic
   subtypes and method type-parameter renamings via
   `vlie_inference_bodies::adapt_member_type`, and printed strictly through
-  `vlie_service::refactor::types::TypeWriter` (refusing with
+  `vlie_ide_edit::types::TypeWriter` (refusing with
   `Refusal::UnrepresentableType` if out of scope rather than pasting raw
   text), adding required imports per file via `import_edit`. The
   `@param` tags of Javadoc and KDoc comments are removed or renamed to
@@ -1237,7 +1237,7 @@ provider fixtures in
 | keeps       | Untouched code, comments, and leading annotations remain byte-identical (`REQ-1442`).                                                                                   |
 | gate        | Interface delegating overloads require Java 8+; private interface methods require Java 9+.                                                                              |
 
-### Writing types (`vlie_service::refactor::types`)
+### Writing types (`vlie_ide_edit::types`)
 
 A refactoring starts from semantic types and writes source (`REQ-8359`).
 `type_node(db, file, Scope { at, slot }, ty)` gives the type node of the
@@ -1325,7 +1325,7 @@ classifier of its lower bound. Arguments are written plain, `out`, `in`
 or `*`, and a raw Java class takes `*` for each parameter. Function
 types keep their receiver, parameters and `suspend`.
 
-### Import block model (`vlie_service::imports::ImportBlock`)
+### Import block model (`vlie_ide_edit::imports::ImportBlock`)
 
 `crates/ide/vlie-ide-edit/src/imports.rs` parses a file's import block
 directly from its CST (`PACKAGE_DECL`/`KT_PACKAGE_DIRECTIVE`,
@@ -1418,7 +1418,7 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
 flowchart LR
  Req["textDocument/codeAction"] --> Shown["Shown::report (server-side diagnostics)"]
  Shown --> Filter["Filter by range, context.only, Automatic trigger"]
- Filter --> Svc["vlie_service::fixes::code_actions"]
+ Filter --> Svc["vlie_ide_quick_fixes::fixes::code_actions"]
  Svc --> D1["Delivery::Resolve (data only -> codeAction/resolve)"]
  Svc --> D2["Delivery::Command (vlie.applyCodeAction -> workspace/applyEdit)"]
  Svc --> D3["Delivery::Eager (inline WorkspaceEdit)"]
@@ -1545,7 +1545,7 @@ entered is always plain text.
 
 ### Verification contract
 
-The apply-and-reanalyze harness in the `vlie-service` tests
+The apply-and-reanalyze harness in the `vlie-ide-quick-fixes` tests
 (`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`) checks every
 registered provider. For each fixture it offers the provider's actions,
 computes each transaction through the offering provider (using the full

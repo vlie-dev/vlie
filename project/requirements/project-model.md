@@ -824,7 +824,7 @@ fall back gracefully when no convention matches.
   tests/crates/vlie-compiler-options-tests/tests/javac_options.rs,
   crates/workspace/vlie-workspace/src/bootstrap/model/tests.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model.rs,
-  crates/ide/vlie-ide-core/src/portable.rs]
+  crates/ide/vlie-ide-invalidation/src/portable.rs]
 
 `vlie sync` MUST extract the resolved project model from Gradle or Maven
 and write its classpath, dependencies, source sets, class output

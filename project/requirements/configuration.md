@@ -222,12 +222,12 @@ displayed at its resolved severity.
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_formatting.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_imports.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_file_moves.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fix_layout.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_imports.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fix_layout.rs,
   crates/syntax/vlie-formatter/src/imports.rs,
-  tests/crates/vlie-service-tests/tests/core/imports_rewrite_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs,
   crates/app/vlied-engine/src/script/analysis.rs]
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`

@@ -391,8 +391,8 @@ Resolution is unchanged: the reference binds the same declaration.
   all header positions.
 - `K04002`: the resolved symbol binding is preserved without poisoning,
   so navigation and hover continue working at rejected sites. The
-  `vlie-service` tests in
-  `tests/crates/vlie-service-tests/tests/it/invisible_reference.rs`
+  `vlie-ide-tests` tests in
+  `tests/crates/vlie-ide-tests/tests/it/invisible_reference.rs`
   cover hover and go to definition on a `K04002`-flagged call to a
   `private` member of another class and on an `internal` member from
   another module, each answering with the declaration. They cover member

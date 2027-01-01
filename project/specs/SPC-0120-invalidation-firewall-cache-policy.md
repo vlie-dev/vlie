@@ -367,7 +367,7 @@ and a shared capture-relation query:
   pass without duplicate walks.
 
 `vlie_analysis::set_memo_capacity(db, budget)` and
-`vlie_service::set_memo_capacity(db, budget)` size every registered
+`vlie_ide_workspace_indexes::set_memo_capacity(db, budget)` size every registered
 LRU-bounded query via `MemoBudget`: `Pool { threads, scale }` scales
 caps with the configured jobs ceiling for the session (`4` per worker
 for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap queries, `64`
@@ -388,14 +388,14 @@ Cross-file query cache policies:
 | `classpath_facade_members` | `vlie-declaration-index`      | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                                        |
 | `file_references`          | `vlie-analysis` | LRU 128             | Shared per-file semantic reference index                                                                                                       |
 | `doc_reference_targets`    | `vlie-analysis` | LRU 128             | What each documentation reference of a Java file names                                                                                         |
-| `declaration_hashes`       | `vlie-service`  | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
-| `doc_comment`              | `vlie-service`  | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |
-| `source_docs`              | `vlie-service`  | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
-| `body_hints`               | `vlie-service`  | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
-| `owner_ranges`             | `vlie-service`  | LRU 128             | Declaration ranges of one file with the bodies they own, read again when the file changes, for lookups by position                             |
-| `file_usages`              | `vlie-service`  | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
-| `confirmed_references`     | `vlie-service`  | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
-| `ranked_symbols`           | `vlie-service`  | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
+| `declaration_hashes`       | the IDE owner crates  | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
+| `doc_comment`              | the IDE owner crates  | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |
+| `source_docs`              | the IDE owner crates  | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
+| `body_hints`               | the IDE owner crates  | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
+| `owner_ranges`             | the IDE owner crates  | LRU 128             | Declaration ranges of one file with the bodies they own, read again when the file changes, for lookups by position                             |
+| `file_usages`              | the IDE owner crates  | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
+| `confirmed_references`     | the IDE owner crates  | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
+| `ranked_symbols`           | the IDE owner crates  | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
 
 The `inherited_methods` query uses `max(512, 32 * workers) * scale` for
 pool sizing and restoration. Its callers share a result across files in

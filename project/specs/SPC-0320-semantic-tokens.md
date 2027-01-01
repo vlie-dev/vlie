@@ -28,7 +28,7 @@ states:
 | Field                   | Value                                                                                                                                                                                    |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                          |
-| Owning crates / modules | `crates/ide/vlie-service/src/semantic_tokens.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-semantic-tokens/src/lib.rs`, `crates/app/vlie-lsp/src/semantic.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/refresh.rs` |
 
 The service returns no tokens at `Lexical`. Full, delta and range
 requests receive lexical classification at `OpenFilesParsed`, outline
@@ -43,7 +43,7 @@ LSP 3.18 wire definitions:
 
 This specification defines Java and Kotlin semantic highlighting: the
 LSP legend (`tokenTypes` and `tokenModifiers`), lexical and semantic
-classification in `vlie_service::semantic_tokens`, and relative 5-tuple
+classification in `vlie_ide_semantic_tokens::semantic_tokens`, and relative 5-tuple
 encoding, `full/delta` diffing, `range` filtering, and refresh triggers
 in `vlie_lsp::semantic`.
 
@@ -64,8 +64,8 @@ by `tests/crates/vlie-testsuite/tests/it/crate_graph.rs`.
 ### Legend and LSP options
 
 `vlie_lsp::semantic::options` advertises `"full": {"delta": true}`,
-`"range": true`, and the legend from `vlie_service::TOKEN_TYPES` and
-`vlie_service::TOKEN_MODIFIERS`:
+`"range": true`, and the legend from `vlie_ide_semantic_tokens::TOKEN_TYPES` and
+`vlie_ide_semantic_tokens::TOKEN_MODIFIERS`:
 
 | Index | Token type      | Current use                                                                 | Source fact                                           |
 | ----- | --------------- | --------------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -123,7 +123,7 @@ flowchart TD
  SORT --> ENC["vlie-lsp: encode 5-tuples / range split / SemanticCache delta"]
 ```
 
-`vlie_service::semantic_tokens(db, document, within)` is a plain
+`vlie_ide_semantic_tokens::semantic_tokens(db, document, within)` is a plain
 (non-Salsa) function returning non-overlapping `Vec<SemanticToken>` in
 source order: those that overlap `within`, or all of them. A token
 overlaps when it shares text with `within`, and it is returned whole, so

@@ -2643,7 +2643,7 @@ builds are chosen and merged as follows:
   ones). `vlie-workspace` creates primary and `Vfs::add_view` secondary
   views so files belonging to multiple compilations are analyzed against
   each compilation's classpath and options (REQ-9906). The shared
-  `vlie-service` reporting path merges identical diagnostics across
+  `vlie-ide-diagnostic-reports` reporting path merges identical diagnostics across
   views and labels view-specific ones for CLI and LSP.
 - **Test sources**: A source file belongs to tests when its compilation
   compiles tests. `CompilationConfig::compiles_tests` marks compilations

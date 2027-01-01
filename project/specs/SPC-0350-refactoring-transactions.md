@@ -41,7 +41,7 @@ states:
   ]
 ---
 
-# Refactoring transactions (`vlie_service::transaction`)
+# Refactoring transactions (`vlie_ide_edit::transaction`)
 
 ## Status
 
@@ -96,7 +96,7 @@ flowchart LR
  Host -->|"Staging (parse_ok / none): selected verification and admission"| Preview
  Gate -->|"Admitted physical transaction / zero introduced errors"| Preview["CLI diff or atomic writer"]
  Gate -->|"New error"| Err
- Val -->|"Ok(validated)"| Admit["vlie_service::transaction::admit(db, tx)"]
+ Val -->|"Ok(validated)"| Admit["vlie_ide_edit::transaction::admit(db, tx)"]
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
  Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
  Admit -->|"Ok(())"| Cli["vlied::transaction::write_batch (rename, refactor and fix --apply)"]
@@ -451,7 +451,7 @@ validation and performs these checks in order:
 The evaluation mode `verify = none` omits the parse error comparison for
 changed and created source, while retaining structural and freshness
 checks. Keeping transaction validation syntax-only keeps
-`vlie_service::transaction` simple and decoupled from semantic queries
+`vlie_ide_edit::transaction` simple and decoupled from semantic queries
 while guaranteeing edits never regress syntax. The trade-off is that a
 validated transaction can still introduce semantic errors unless
 prevented by the refactoring producer, so semantic conflict detection
@@ -476,7 +476,7 @@ the workspace, not about syntax, so `validate` stays syntax-only.
 file, or a create targets a path, that is:
 
 - a copy of a library document under the extracted-library root
-  (`vlie_service::library::extracted_root`, shared with the language
+  (`vlie_ide_declaration_rendering::library::extracted_root`, shared with the language
   server), refused as `Library` for a library class's source or
   `Decompiled` for a stub rendered from bytecode; or
 - generated, as `vlie_salsa::is_generated_path` decides it: under a
@@ -548,7 +548,7 @@ other edit is a plain `TextEdit`.
 ### Atomic disk writer (`crates/workspace/vlie-workspace-writes/src/write.rs`)
 
 `vlie_workspace::write` provides the shared atomic disk writer API.
-Because `vlie-workspace` does not depend on `vlie-service`, the writer
+Because `vlie-workspace` does not depend on the IDE owner crates, the writer
 accepts owned filesystem operations in a `WriteBatch`:
 
 - `replacements: Vec<FileReplacement>` —

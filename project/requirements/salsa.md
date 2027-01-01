@@ -413,12 +413,12 @@ persisted index.
 - verification: behavioural
 - tests: [crates/frontend/vlie-item-tree/src/persist/tests.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/persist.rs,
-  tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/usage_freshness.rs,
-  tests/crates/vlie-service-tests/tests/scale.rs,
-  crates/ide/vlie-ide-core/src/declarations.rs,
-  tests/crates/vlie-service-tests/tests/it/core_declaration_hashes.rs,
-  crates/ide/vlie-ide-core/src/dependencies/graph.rs,
+  tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/usage_freshness.rs,
+  tests/crates/vlie-ide-tests/tests/scale.rs,
+  crates/ide/vlie-ide-invalidation/src/declarations.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_declaration_hashes.rs,
+  crates/ide/vlie-ide-invalidation/src/dependencies/graph.rs,
   crates/frontend/vlie-class-file/src/class_references.rs,
   crates/frontend/vlie-source-index/src/subtype_edges.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]

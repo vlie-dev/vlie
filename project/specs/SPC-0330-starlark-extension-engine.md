@@ -151,7 +151,7 @@ flowchart LR
  Disk --> Scripts["vlie-workspace::scripts"]
  Scripts --> Host["vlie-script (script host)"]
  Host --> Star
- Host --> Svc["vlie-service, vlie-declaration-index, vlie-analysis (through the caller)"]
+ Host --> Svc["IDE owner crates, vlie-declaration-index, vlie-analysis (through the caller)"]
  Def --> HirCfg["vlie-hir-queries / vlie-cfg-queries (field_init, default ctor)"]
  Def --> Res["vlie-name-resolution (field constants, WrittenNames)"]
  Def --> Inf["vlie-inference-bodies (processor_facts, delegates)"]
@@ -177,7 +177,7 @@ declaration and its checks (`args.rs`), the Starlark prelude
 (`prelude.star`), conversion between Starlark values and the data model
 (`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
 `sandbox`). `vlie-script` runs a script over a Salsa snapshot; it sits
-above `vlie-service` and below the binaries that call it.
+above the IDE owner crates and below the binaries that call it.
 `vlie-declaration-index/src/extensions.rs` adapts `ItemTree` declarations to and from
 the `vlie_extension_abi` types inside tracked Salsa queries, and
 `vlie-workspace/src/extensions.rs` loads extension sources and
@@ -530,7 +530,7 @@ API range, trust, discovery, and invocation rules.
 
 The host selects candidates before analysis (`REQ-0653`) for
 `workspace.files`, `workspace.file`, and `workspace.diagnostics`. A path
-match or a positive `vlie_service::may_spell` probe of the word filter
+match or a positive `vlie_ide_symbol_queries::may_spell` probe of the word filter
 admits a file. The probe uses the last segment of the qualified name,
 including the filter's implicit Kotlin call mappings such as
 `componentN` for destructuring. References through Java `var`, chained
@@ -866,7 +866,7 @@ those fields too (`REQ-0781`):
 | `annotation_use`   | `annotations`               | that of the annotation type it names        |
 | `import`           | `imports` of a source class | that of the declaration it names, or `None` |
 
-`vlie_service::declaration_part` finds where a part is written, and
+`vlie_ide_symbol_queries::declaration_part` finds where a part is written, and
 `part_at` finds the part at a position. A parameter answers the calls of
 a declaration about itself, and an annotation or an import about what it
 names. A class file writes no header, so a library declaration's parts
@@ -875,7 +875,7 @@ read-only syntax node with `kind`, `text`, `text_range`, `location`,
 `is_token`, `parent`, and `children`.
 
 Each answer comes from the function that serves the same question on the
-other surfaces: `vlie-service` for navigation, references, hierarchies,
+other surfaces: the IDE owner crates for navigation, references, hierarchies,
 hover, completion, symbols, and rename, and the caller's `Analysis` for
 diagnostics and fixes, which `vlied` implements with the code behind
 `vlie check` (`REQ-0782`). A diagnostic is the object `SPC-0760`

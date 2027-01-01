@@ -143,7 +143,7 @@ LSP 3.18 sections:
 An LSP-layer protocol cache MUST NOT hold semantic facts; it stores only
 ranges, versions, and delta tokens. Retained per-file diagnostic reports
 used by workspace pulls live in the shared
-`vlie_service::diagnostics::DiagnosticCache` store below the LSP layer,
+`vlie_ide_diagnostic_reports::DiagnosticCache` store below the LSP layer,
 keyed by `FileId`, generation, and `AvailabilityLevel`, and are cleared
 on cross-file writes and memory reclamation.
 
@@ -210,7 +210,7 @@ resolves simple name `x` to `a.x`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 When the server proposes an edit—such as a rename, a code action fix, or
 a completion import—it MUST either include every change required across
@@ -232,7 +232,7 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [crates/app/vlie-lsp/src/completion.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/sweep.rs]
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
 
 Before sending a proposed edit to the client, the server MUST validate
 it and refuse the edit with an error if any of its text changes overlap,
@@ -304,7 +304,7 @@ currency overwrites newer analysis state with stale data.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
 Every location or symbol record the server sends for a
@@ -329,7 +329,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs]
 
 Whenever the server returns a `LocationLink`, it MUST set
@@ -351,13 +351,13 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/library/copy_tests.rs,
+- tests: [crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
-  tests/crates/vlie-service-tests/tests/core/references_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
-  tests/crates/vlie-service-tests/tests/it/completion_public.rs]
+  tests/crates/vlie-ide-tests/tests/it/completion_public.rs]
 
 The service and LSP layers MUST scope symbol resolution, navigation,
 hover, completion, and references strictly to the enclosing
@@ -503,8 +503,8 @@ LSP 3.18 sections:
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/core_folding.rs,
-  tests/crates/vlie-service-tests/tests/it/core_structure.rs]
+  tests/crates/vlie-ide-tests/tests/it/core_folding.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_structure.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -602,7 +602,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs]
 
 `textDocument/semanticTokens/full` MUST classify class names as `class`,
 methods as `method`, and locals as `variable` in Java and Kotlin files,
@@ -1102,7 +1102,7 @@ LSP 3.18 sections:
   crates/app/vlie-lsp/src/navigation.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/partial_tests.rs,
   crates/app/vlie-lsp-protocol/src/partial.rs,
-  tests/crates/vlie-service-tests/tests/core/references_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs]
 
 When a references, workspace symbol, call hierarchy or workspace
 diagnostic request carries a `partialResultToken`, the LSP server MUST
@@ -1247,7 +1247,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/hierarchy_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-declaration-tests/tests/it/item_tree_api/expect_actual.rs]
 
@@ -1304,9 +1304,9 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/view_lenses.rs,
-  crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/library/copy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_lenses.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
 
 The LSP server MUST return a code lens above each type, method,
 constructor, field and Kotlin property declaration, showing how many
@@ -1390,8 +1390,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-view/src/structure_links.rs,
-  tests/crates/vlie-service-tests/tests/it/view_document_links.rs]
+- tests: [crates/ide/vlie-ide-navigation-targets/src/structure_links.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_document_links.rs]
 
 `textDocument/documentLink` MUST return a link for every `http` or
 `https` URL that appears in a comment or a string literal.
@@ -1407,13 +1407,13 @@ LSP 3.18 sections:
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/documentation_references.rs,
-  crates/ide/vlie-ide-view/src/structure_links.rs,
-  tests/crates/vlie-service-tests/tests/it/view_document_links.rs,
+  crates/ide/vlie-ide-navigation-targets/src/structure_links.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_document_links.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
-  tests/crates/vlie-service-tests/tests/it/multiplatform_contract.rs,
-  tests/crates/vlie-service-tests/tests/it/view_hover.rs,
-  crates/ide/vlie-ide-view/src/hover/documentation/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/view_documentation.rs,
+  tests/crates/vlie-ide-tests/tests/it/multiplatform_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/hover/documentation/tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/view_documentation.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration
@@ -1431,7 +1431,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/view_colors.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/view_colors.rs,
   crates/frontend/vlie-name-resolution/src/constant/kotlin.rs]
 
 `textDocument/documentColor` MUST return the color of every Jetpack
@@ -1452,7 +1452,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/view_colors.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/view_colors.rs]
 
 `textDocument/colorPresentation` MUST return an edit that rewrites the
 color call in its original form, keeping the same function and argument
@@ -1467,8 +1467,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-core/src/structure/selection.rs,
-  tests/crates/vlie-service-tests/tests/it/core_selection.rs]
+- tests: [crates/ide/vlie-ide-symbol-queries/src/structure/selection.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_selection.rs]
 
 `textDocument/selectionRange` MUST return, for each requested position,
 the ranges of the syntax nodes that enclose it, from the innermost token
@@ -1483,10 +1483,10 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/hierarchy_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/library/copy_tests.rs]
+  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
 
 `callHierarchy/incomingCalls` MUST list every method, constructor,
 initializer and Kotlin property accessor in the workspace that calls the
@@ -1503,7 +1503,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/hierarchy_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `callHierarchy/outgoingCalls` MUST list every method, constructor and
@@ -1520,7 +1520,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/hierarchy_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `typeHierarchy/supertypes` MUST list every direct supertype of the item,
@@ -1536,8 +1536,8 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/core/hierarchy_tests.rs,
-  tests/crates/vlie-service-tests/tests/core/implementation_tests.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/implementation_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/infer/vlie-type-hierarchy/src/subtypes/tests.rs]
 
@@ -1554,7 +1554,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/core_labels.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/core_labels.rs]
 
 `textDocument/linkedEditingRange` MUST link a Java statement label with
 every `break` and `continue` that names it, and a Kotlin `label@` with
@@ -1575,9 +1575,9 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-service-tests/tests/core/navigation_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/core_moniker.rs,
-  tests/crates/vlie-service-tests/tests/it/core_moniker_compiled.rs,
+  [tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_moniker.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_moniker_compiled.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 `textDocument/moniker` MUST return, for the declaration at or referenced
@@ -1596,7 +1596,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/view_inline_values.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/view_inline_values.rs]
 
 `textDocument/inlineValue` MUST return a variable lookup for each local
 variable and parameter that is in scope and referenced within the
@@ -1723,7 +1723,7 @@ LSP 3.18 sections:
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/range.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_on_type.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_on_type.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When the user types `}`, `;` or a newline,
@@ -1743,7 +1743,7 @@ LSP 3.18 sections:
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_public.rs]
+  tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 `textDocument/prepareRename` MUST return the identifier's range and
 current name for a symbol rename accepts, and an error stating the
@@ -1853,16 +1853,16 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   tests/crates/vlie-script-tests/tests/it/edits.rs,
   crates/ide/vlie-ide-rename/src/file_moves.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_file_moves/physical_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_file_moves/effects_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/physical_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/effects_tests.rs,
   crates/ide/vlie-ide-rename/src/file_moves/joined_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_file_moves/joined_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_package_names.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_file_moves/joined_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
   crates/app/vlie-lsp-session/src/executor/reruns/tests.rs,
   crates/app/vlie-lsp-session/src/server.rs,
   crates/app/vlie-lsp/src/file_ops.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_file_moves.rs]
+  tests/crates/vlie-ide-tests/tests/it/rename_file_moves.rs]
 
 When the client is about to rename or move a directory under a source
 root, `workspace/willRenameFiles` MUST return the edit that changes the
@@ -1884,7 +1884,7 @@ LSP 3.18 sections:
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_package_names.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_package_names.rs,
   crates/app/vlie-lsp/src/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_file_ops_guard.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs,
@@ -2022,13 +2022,13 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlie-lsp-tests/tests/it/conformance.rs,
-  crates/ide/vlie-ide-view/src/library.rs,
-  crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/library/copy_tests.rs,
-  crates/ide/vlie-ide-view/src/library/name_tests.rs,
-  crates/ide/vlie-ide-view/src/library/source_tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/name_tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/source_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -2343,11 +2343,11 @@ the user wait for the workspace to load gives them nothing in return.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-service-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-service-tests/tests/core/spelling_tests.rs,
+  [tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/layers/semantic/java/ReferencesToKotlin.java,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_public.rs]
+  tests/crates/vlie-ide-tests/tests/it/rename_public.rs]
 
 Find references on a Kotlin declaration MUST include every Java use of
 it through its JVM name, such as a file facade class `FooKt`, a property
@@ -2414,7 +2414,7 @@ that shows it full of unresolved names looks broken.
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-salsa-tests/tests/it/availability_levels.rs,
-  tests/crates/vlie-service-tests/tests/it/view_signature.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
 
 During startup the server's availability level MUST only rise,
 progressing strictly through `Lexical`, `OpenFilesParsed`,
@@ -2566,10 +2566,10 @@ a false K06004 error.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/ide/vlie-ide-core/src/symbol.rs,
-  tests/crates/vlie-service-tests/tests/it/core_symbol_ids.rs,
-  crates/ide/vlie-ide-view/src/library/tests.rs,
-  crates/ide/vlie-ide-view/src/library/copy_tests.rs]
+- tests: [crates/ide/vlie-ide-symbol-queries/src/symbol.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_symbol_ids.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/tests.rs,
+  crates/ide/vlie-ide-declaration-rendering/src/library/copy_tests.rs]
 
 Every feature that identifies a symbol across requests or in a stored
 index MUST use a single canonical symbol identity that distinguishes any
@@ -2664,7 +2664,7 @@ LSP 3.18 sections:
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp/src/actions.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs]
+  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs]
 
 A diagnostic-backed code action MUST be offered only for a diagnostic
 the server actually sent to the client—matching the severity, message,
@@ -2743,11 +2743,11 @@ LSP 3.18 sections:
 - tests: [crates/analysis/vlie-analysis-symbols/src/argument_labels.rs,
   tests/crates/vlie-inference-tests/tests/it/kotlin_constructors.rs,
   tests/crates/vlie-lsp-tests/tests/it/constructor_calls.rs,
-  tests/crates/vlie-service-tests/tests/core/spelling_tests.rs,
-  tests/crates/vlie-service-tests/tests/core/references_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
   crates/ide/vlie-ide-rename/src/rename/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
-  tests/crates/vlie-service-tests/tests/it/sweep.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/layers/semantic/kotlin/ReferencesInKDoc.kt,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -2798,10 +2798,10 @@ LSP 3.18 sections:
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-service-tests/tests/core/usages_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/usages_tests.rs,
   tests/layers/semantic/kotlin/ReferencesByConvention.kt,
-  tests/crates/vlie-service-tests/tests/core/hierarchy_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/hierarchy_tests.rs]
 
 Every language feature and code action the LSP server offers for Java
 MUST also be offered for Kotlin with the same behavior, and each MUST be
@@ -2826,11 +2826,11 @@ LSP 3.18 sections:
   crates/app/vlied-format/src/organize.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_import_comments.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fix_layout.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/edit_import_comments.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fix_layout.rs,
   crates/app/vlie-lsp/src/actions.rs,
-  tests/crates/vlie-service-tests/tests/core/imports_rewrite_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/imports_rewrite_tests.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any
 Java, Kotlin, or Kotlin script file whose import block is not organized,
@@ -2858,11 +2858,11 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
   tests/crates/vlie-testsuite/tests/it/library_call_fixes.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fix_layout.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fix_layout.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fix_batch.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
@@ -2910,7 +2910,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/inlay_hints.rs]
+  tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
 
 For a Java or Kotlin call argument that is a literal or `null`, the LSP
 server MUST return an inlay hint of kind `Parameter` naming the
@@ -2957,7 +2957,7 @@ LSP 3.18 sections:
 - elaborates: REQ-8483
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   crates/app/vlie-lsp-session/src/workspace/settings.rs,
-  tests/crates/vlie-service-tests/tests/it/inlay_hints.rs]
+  tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
 
 The editor settings `vlie.inlayHints.types`,
 `vlie.inlayHints.parameterNames`, `vlie.inlayHints.lambdaReceivers` and
@@ -2981,7 +2981,7 @@ LSP 3.18 sections:
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-service-tests/tests/it/inlay_hints.rs]
+  tests/crates/vlie-ide-tests/tests/it/inlay_hints.rs]
 
 The LSP server MUST give an inlay hint a tooltip with the documentation
 of the type or parameter it names, and each label part that names a
@@ -3003,7 +3003,7 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/view_lenses.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/view_lenses.rs]
 
 The LSP server MUST return an implementations code lens above each
 interface, abstract class, Kotlin `sealed` class, abstract method, and
@@ -3071,9 +3071,9 @@ LSP 3.18 sections:
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
-  tests/crates/vlie-service-tests/tests/it/semantic_tokens.rs,
-  tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/semantic_tokens.rs,
+  tests/crates/vlie-ide-tests/tests/it/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST give the `readonly` modifier to every
 use of a Java local variable or parameter that is effectively final and
@@ -3112,8 +3112,8 @@ the first folder's configuration doesn't decide every other folder's.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/semantic_tokens_contract.rs,
-  tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST mark each use of a Kotlin name that a
 smart cast narrows at that use with a custom `smartCast` modifier, and
@@ -3326,9 +3326,9 @@ LSP 3.18 sections:
 - revised: 2026-12-30
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-rename/src/rename/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/rename_public.rs,
-  tests/crates/vlie-service-tests/tests/core/references_tests.rs,
-  tests/crates/vlie-service-tests/tests/core/spelling_tests.rs,
+  tests/crates/vlie-ide-tests/tests/it/rename_public.rs,
+  tests/crates/vlie-ide-tests/tests/core/references_tests.rs,
+  tests/crates/vlie-ide-tests/tests/core/spelling_tests.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_getter_of_java_property.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_class_file_setter.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_of_java_property.kt,
@@ -3419,8 +3419,8 @@ LSP 3.18 sections:
 - revised: 2026-12-25
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-service-tests/tests/it/semantic_token_modifiers.rs,
-  tests/crates/vlie-service-tests/tests/it/editor_legend.rs,
+  [tests/crates/vlie-ide-tests/tests/it/semantic_token_modifiers.rs,
+  tests/crates/vlie-ide-tests/tests/it/editor_legend.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/semantic_tokens.rs]
 

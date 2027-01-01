@@ -33,7 +33,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                           |
-| Owning crates / modules | `crates/ide/vlie-ide-view/src/render.rs`, `crates/ide/vlie-ide-view/src/hover.rs`, `crates/ide/vlie-ide-view/src/hover/`, `crates/ide/vlie-ide-signature/src/lib.rs`, `crates/ide/vlie-ide-view/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
+| Owning crates / modules | `crates/ide/vlie-ide-declaration-rendering/src/render.rs`, `crates/ide/vlie-ide-declaration-rendering/src/hover.rs`, `crates/ide/vlie-ide-declaration-rendering/src/hover/`, `crates/ide/vlie-ide-signature/src/lib.rs`, `crates/ide/vlie-ide-declaration-rendering/src/library.rs`, `crates/app/vlie-lsp/src/assist.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-protocol/src/capabilities.rs` |
 
 Hover and signature help return partial source information during
 startup and use inference and library types at `FullSemantic`.
@@ -59,14 +59,14 @@ keyword renders the class name with the constructor parameters.
 
 ## Boundary
 
-`vlie-service` exposes plain (non-Salsa) entry points returning
+`vlie-ide-declaration-rendering` and `vlie-ide-signature` exposes plain (non-Salsa) entry points returning
 byte-offset data that `crates/app/vlie-lsp/src/assist.rs` converts to
 LSP responses:
 
 - `hover(db: &VlieDatabase, file: SourceFile, offset: TextSize) -> Option<HoverResult>`
-  (`crates/ide/vlie-ide-view/src/hover.rs`)
+  (`crates/ide/vlie-ide-declaration-rendering/src/hover.rs`)
 - `library_hover(db: &dyn Db, document: &LibraryDocument, offset: TextSize) -> Option<HoverResult>`
-  (`crates/ide/vlie-ide-view/src/library.rs`)
+  (`crates/ide/vlie-ide-declaration-rendering/src/library.rs`)
 - `symbol_hover(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HoverResult>`,
   the hover of a declaration a caller selected, in the language of the
   file or library document that declares it
@@ -135,7 +135,7 @@ same rules as below. The rest of the behavior below applies at
 - In read-only library documents (`Document::Library`), `library_hover`
   resolves declared names and type references in headers or imports
   through `library_symbol_at`
-  (`crates/ide/vlie-ide-view/src/library.rs`) and renders via
+  (`crates/ide/vlie-ide-declaration-rendering/src/library.rs`) and renders via
   `declaration_hover` against the document's archive view.
 - Both `hover` and `library_symbol_at` always set `HoverResult.range` to
   the range of the single hovered token, an identifier or a Kotlin
@@ -227,7 +227,7 @@ same rules as below. The rest of the behavior below applies at
 
 `doc_comment(db, file, ast_id) -> Option<Arc<str>>` is a
 `#[salsa::tracked(lru = 128, returns(clone))]` query in
-`crates/ide/vlie-ide-view/src/hover.rs`, found through `def_location`,
+`crates/ide/vlie-ide-declaration-rendering/src/hover.rs`, found through `def_location`,
 whose result is the declaration's documentation as CommonMark. It reads
 `vlie_parse_queries::queries::diet_cst` (the diet tree, which keeps a
 declaration's leading trivia and spares a full parse of a closed file)
@@ -242,7 +242,7 @@ share the one memoized query; no query stores comment text in
 read after it and the diet parse and `item_tree` extraction of the file,
 where `item_tree` backdates and the queries that read declarations alone
 stay memoized. For an open file `full_cst` and the queries over it also
-run again. `vlie_service::set_memo_capacity` sizes its capacity with the
+run again. `vlie_ide_workspace_indexes::set_memo_capacity` sizes its capacity with the
 other 128-capacity queries. The open-file hover path at
 `AvailabilityLevel::OpenFilesParsed` converts the comment of the
 `full_cst` node directly. So does `hover_linked` with a `LinkUri` for a

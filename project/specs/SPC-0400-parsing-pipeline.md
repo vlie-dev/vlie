@@ -58,7 +58,7 @@ and empty diagnostic slices.
 
 Downstream readers are `vlie-item-tree` (`ItemTree`, reading `diet_cst` only),
 `vlie-hir-queries` (`full_cst`), `vlie-analysis` (`module_graph` via `diet_cst`,
-`syntax_diagnostics`, `full_cst`), `vlie-service` (declaration hashes
+`syntax_diagnostics`, `full_cst`), `vlie-ide-invalidation` (declaration hashes
 via `diet_cst`, IDE features over CST and semantic queries), and
 `vlie-lsp`. Every offset inside the syntax layer is a UTF-8 byte offset;
 `vlie-lsp/src/position.rs` (`PositionCodec`) converts byte offsets at

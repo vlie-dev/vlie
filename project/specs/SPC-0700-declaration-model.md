@@ -194,7 +194,7 @@ flowchart LR
  StubCache["LMDB stub cache (vlie-library-index::disk_cache)"] <--> Stub
  Stub --> Boundary
 
- Boundary --> Consumers["vlie-name-resolution, vlie-inference-bodies, vlie-analysis, vlie-service"]
+ Boundary --> Consumers["vlie-name-resolution, vlie-inference-bodies, vlie-analysis, IDE owner crates"]
 ```
 
 ### Declaration and symbol identifiers
@@ -210,7 +210,7 @@ matched to their lifetime and scope:
 | `FunctionLoc<'db>` | `vlie-hir-queries::lib`           | Key for a lowered body (`file`, `item_loc`, `member_index`, optional `inner_path` of `InnerStep`s)                           | Yes (`#[salsa::interned]`) |
 | `ItemLoc`          | `vlie-declaration-index::decl_provider` | Structural path to a class inside an `ItemTree` (`top_level: u32`, `nesting: Box<[u32]>`)                                    | No (plain struct)          |
 | `FileAstId`        | `vlie-declaration-index::item_tree`     | Pre-order declaration index within a single file (`pub struct FileAstId(pub u32)`)                                           | No (`Copy` `u32` newtype)  |
-| `SymbolId`         | `vlie-service::symbol`    | Persistent, cross-request JVM-key identity (`key` such as `p/Box#put(I)` plus optional hex `archive` hash)                   | No (serializable struct)   |
+| `SymbolId`         | `vlie_ide_symbol_queries::symbol`    | Persistent, cross-request JVM-key identity (`key` such as `p/Box#put(I)` plus optional hex `archive` hash)                   | No (serializable struct)   |
 
 Kotlin type aliases have a `TypeAliasLoc` identity, which holds a source
 file and item slot, a source class and member slot, or a library class
@@ -399,8 +399,8 @@ transactions; `SPC-0175`):
 | Source `ItemTree`                                                                                                           | Persisted in the salted workspace LMDB store (SPC-0175, `Table::ItemTree`, format v26) via `vlie-declaration-index::persist::ItemTreeIndex`; probed in one read transaction on startup and decoded lazily in `item_tree(db, file)` only when content hash matches |
 | Per-file IDE indexes (`FileSymbols`, `WordFilter`, `TrigramSet`, `DeclarationHash`, `SubtypeEdges`, `FileUsages`)           | Persisted in the workspace LMDB store (`Table::Symbols`, `Table::WordIndex`, `Table::Trigrams`, `Table::DeclarationHash`, `Table::SubtypeEdges`, `Table::Usage`) via `vlie-declaration-index::persist::PerFileIndex`                                              |
 | Workspace type index (`workspace_type_index`)                                                                               | Interns names from `Table::TypeIndex` after dropping the read transaction. A miss derives the names from the item tree.                                                                                                                             |
-| Workspace symbol FST (`UnitIndex`)                                                                                          | Built per module (`SymbolUnit`) in memory from persisted `file_symbols` (`vlie-service::workspace_symbols`)                                                                                                                                         |
-| Library source navigation                                                                                                   | Implemented via `vlie-service::library` (`vlie-lib:` URIs): reads source from sibling source JARs / JDK `src.zip` when available, or renders a Java/Kotlin stub from `ClassStub`                                                                    |
+| Workspace symbol FST (`UnitIndex`)                                                                                          | Built per module (`SymbolUnit`) in memory from persisted `file_symbols` (`vlie_ide_symbol_search::workspace_symbols`)                                                                                                                                         |
+| Library source navigation                                                                                                   | Implemented via `vlie_ide_declaration_rendering::library` (`vlie-lib:` URIs): reads source from sibling source JARs / JDK `src.zip` when available, or renders a Java/Kotlin stub from `ClassStub`                                                                    |
 
 ### Closed `TypeDeclKind`, structural per-class backdating, and facade index
 

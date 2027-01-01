@@ -239,7 +239,7 @@ reflects disk text rather than silently diverging.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/target.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
 
@@ -258,7 +258,7 @@ declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/target.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs,
   crates/app/vlied-engine/src/navigation.rs,
   tests/crates/vlie-tests/tests/it/navigation_cli.rs,
   tests/crates/vlie-tests/tests/it/inspection_cli.rs]
@@ -279,7 +279,7 @@ declaration it was printed for.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/crates/vlie-service-tests/tests/it/target.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs]
 
 Callers MUST be able to address a declaration without a line number
 using its qualified name, its simple name where unique, or its file path
@@ -295,7 +295,7 @@ the file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/target.rs]
+- tests: [tests/crates/vlie-ide-tests/tests/it/target.rs]
 
 A Kotlin top-level function or property MUST be addressable both through
 its Kotlin package path and through the JVM file facade class visible to
@@ -478,10 +478,10 @@ without an extra round trip to discover available fixes.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/workspace/vlie-workspace-git/src/git_scope/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/core_each_declaration.rs,
-  tests/crates/vlie-service-tests/tests/it/core_dependents.rs,
-  tests/crates/vlie-service-tests/tests/it/core_dependents/spellings.rs,
-  tests/crates/vlie-service-tests/tests/it/core_dependents/widening.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_each_declaration.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_dependents.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_dependents/spellings.rs,
+  tests/crates/vlie-ide-tests/tests/it/core_dependents/widening.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
 
@@ -775,14 +775,14 @@ decide whether to apply them without re-reading the target source files.
 - verification: judgement
 - verifier: person
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/diagnostics_contract.rs,
+  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
   crates/app/vlied-engine/src/diagnostics/tests.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
 Every `vlie` CLI subcommand MUST delegate analysis to the same shared
 analysis and service-layer entry points—hosted by `vlied` or invoked
-directly through `vlie-analysis` and `vlie-service`—that the LSP server
+directly through `vlie-analysis` and the IDE owner crates—that the LSP server
 uses, with no separate CLI-only analysis implementation.
 
 Sharing one analysis pipeline between CLI subcommands, the LSP server,
@@ -1580,7 +1580,7 @@ context MUST NOT change the output or performance of the other formats.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fix_batch.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,
@@ -1598,7 +1598,7 @@ diagnostics whose codes have no fix.
 - verification: behavioural
 - tests: [crates/ide/vlie-ide-quick-fixes/src/fixes/batch_import_tests.rs,
   crates/ide/vlie-ide-quick-fixes/src/fixes/batch_tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fix_batch.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fix_batch.rs,
   crates/app/vlied-engine/src/check_fix/tests.rs,
   tests/crates/vlied-tests/tests/it/check_fix_engine.rs,
   crates/app/vlied/src/main.rs,

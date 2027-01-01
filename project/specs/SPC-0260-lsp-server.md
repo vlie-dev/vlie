@@ -88,7 +88,7 @@ states:
 | ------------------ | ----------------------------------------------------------------------------------------------------- |
 | Implementation     | Implemented                                                                                           |
 | Owning crate       | `crates/app/vlie-lsp`, served by `vlie lsp` (`crates/app/vlied/src/command.rs`)                       |
-| Related boundaries | `crates/ide/vlie-service` (IDE services), `crates/analysis/vlie-analysis` (diagnostics), `vlie-store` |
+| Related boundaries | `crates/ide/` (IDE owner crates), `crates/analysis/vlie-analysis` (diagnostics), `vlie-store` |
 
 `crates/app/vlie-lsp` implements the LSP 3.18.0 stdio server, its
 eight-layer Tower middleware stack, typed router, capability filter,
@@ -508,7 +508,7 @@ connection-local protocol state and borrows the writer's mutable
 `watch: watch::Watch`,
 `project_configs: Vec<(PathBuf, vlie_sync_dispatch::Config)>`,
 `usages: usages::Collector`,
-`diagnostics: Arc<Mutex<vlie_service::diagnostics::DiagnosticCache>>`,
+`diagnostics: Arc<Mutex<vlie_ide_diagnostic_reports::DiagnosticCache>>`,
 `internal_changes: u64`, `db_mutations: u64`, `jobs: executor::Jobs`,
 `snapshots: guard::SnapshotGuard`, `rebuilds: executor::Rebuilds`,
 `indexing: Option<Progress>`, and `idle: idle::Idle`. The shared watch
@@ -532,7 +532,7 @@ kept for the connection and across document closes; see `SPC-0300`),
 Protocol caches hold only wire identifiers, versions, hashes, and delta
 encodings — never semantic facts (`REQ-1304`). Retained per-file
 diagnostic reports for workspace pulls live in the shared
-`vlie_service::diagnostics::DiagnosticCache` store held on
+`vlie_ide_diagnostic_reports::DiagnosticCache` store held on
 `WorkspaceData` and owned below the LSP layer:
 
 | Cache                                          | Owning module                                                               | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
@@ -544,7 +544,7 @@ diagnostic reports for workspace pulls live in the shared
 | `library: library::Served`                     | `library.rs`                                                                | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
 | `refresh.declarations`                         | `refresh.rs`                                                                | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
 | `refresh.pending_declarations`                 | `refresh.rs`                                                                | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
-| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-ide-core` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
+| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-lsp-session` (`guard.rs`, `idle.rs`), `vlie-ide-symbol-queries` (`document.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
 lenses, and inlay hints is stateless via `ResolveData` (`resolve.rs`)
@@ -702,7 +702,7 @@ accepts notebook sync notifications as no-ops. Formatting
 (`textDocument/formatting`, `textDocument/rangeFormatting`,
 `textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and
 `textDocument/willSaveWaitUntil` gated by `vlie.formatOnSave`) delegates
-to `vlie-service` and `vlie-formatter` (`SPC-0340`).
+to the IDE owner crates and `vlie-formatter` (`SPC-0340`).
 
 ### Position encoding and document synchronization
 
@@ -854,7 +854,7 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
 - Document highlights (`structure.rs`) highlight resolved references
   plus declaration, falling back to same-text identifiers when
   unresolved (`REQ-8802`). CST folding ranges
-  (`crates/ide/vlie-ide-core/src/structure/folding.rs`,
+  (`crates/ide/vlie-ide-symbol-queries/src/structure/folding.rs`,
   `crates/app/vlie-lsp/src/structure.rs`) fold multi-line blocks, class
   bodies, switches, `when` expressions, and lambdas keeping the closing
   brace visible via `end_line - 1`, plus multi-import groups and
@@ -1120,7 +1120,7 @@ standalone server owns a private scheduler and transport runtime:
   skips all reruns (because the same revision would fail again), and
   answers `-32603 InternalError` naming the propagation rather than a
   retryable cancellation (`-32802`), except inside
-  `vlie_service::completion`, which answers an empty list itself
+  `vlie_ide_completion::completion`, which answers an empty list itself
   (`SPC-0300`), while `logging::log_panics` logs the first panic once.
 - **Background jobs (`executor::spawn_job`, `spawn_resuming_job`,
   `spawn_disk_job`, `spawn_external_job`,
@@ -1321,7 +1321,7 @@ standalone server owns a private scheduler and transport runtime:
   spaces, control characters, backslashes, invalid escapes, non-UTF-8
   paths, and NUL bytes cannot name documents. An encoded delimiter
   remains part of the path. Location conversion lives in `vlie-lsp`
-  rather than `vlie-service` because `vlie-service` is unaware of URIs
+  rather than the IDE owner crates because the IDE owner crates is unaware of URIs
   and the negotiated position encoding. Semantic token positions encode
   relative deltas and bypass `Converter`.
 
@@ -1506,9 +1506,9 @@ servers, CI and user opt-outs suppress the check.
 | Project reload or configuration change mid-request                     | `-32801 ContentModified` (`REQ-9817`); references, available code lenses, and `workspace/willRenameFiles` re-prepare against the rebuilt workspace once a usable index is installed, and fail explicitly (`-32803 RequestFailed` / `-32603 InternalError`) if indexing is canceled or fails |
 | Document edit mid-request, for any other request                       | Rerun on the new revision; returns fresh result (`REQ-9818`)                                                                                                                                                                                                                                |
 | >16 outstanding snapshots at a database mutation                       | Unclaimed queued snapshots dropped and running work cancelled by the write; each run then follows the cancellation rows above, logged via `window/logMessage`; `window/showMessage` warning at 3+ breaches in 60 s (`REQ-8796`)                                                             |
-| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_service::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                              |
+| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_ide_completion::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                              |
 | Notification or loopback event handler panic                           | Reported through `window/logMessage` and `window/showMessage`; server continues serving; a document whose change didn't finish answers `-32801 ContentModified` until a `didOpen` of it returns (`REQ-9942`)                                                                                |
-| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_service::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                         |
+| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_ide_completion::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                         |
 | Malformed body, invalid envelope, batch or invalid response            | Answered with `-32700` or `-32600`; session continues (`REQ-9810`)                                                                                                                                                                                                                          |
 | Broken framing, a length past 64 MiB, or a stream ending mid-message   | Reason on standard error; exit `1` (`REQ-9810`)                                                                                                                                                                                                                                             |
 | Client sends but doesn't read                                          | Reading stops at the limits of the transport; every request is answered once the client reads                                                                                                                                                                                               |

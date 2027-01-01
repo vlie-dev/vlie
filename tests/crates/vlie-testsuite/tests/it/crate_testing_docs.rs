@@ -53,7 +53,7 @@ const REQUIRED: &[&str] = &[
     "vlie-source-index",
     "vlie-salsa",
     "vlie-script",
-    "vlie-service",
+    "vlie-ide-tests",
     "vlie-store",
     "vlie-binary-archives",
     "vlie-class-file",

@@ -700,7 +700,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
 `--fix` invariants:
 
 - **Fixpoint loop (`REQ-8881`, `REQ-8882`, `SPC-0370`):** Delegates to
-  `vlie_service::fixes::run_fixpoint`, which collects each enabled,
+  `vlie_ide_quick_fixes::fixes::run_fixpoint`, which collects each enabled,
   non-suppressed diagnostic's sole safe quick fix in source order,
   coalesces imports and defers overlapping site edits, sets the changed
   files as in-memory overlays in the CLI database, re-analyzes, and
@@ -745,7 +745,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   magnitude on real projects), staying result-neutral relative to
   downstream filtering by gating both at stage execution
   (`DiagnosticsConfig::runs` / `vlie_salsa::check_enabled`) and before
-  formatting (`vlie_service::diagnostics::reported_severity`).
+  formatting (`vlie_ide_diagnostic_reports::reported_severity`).
 - **Counting below the floor:** a check that doesn't run has nothing to
   count, so `--count-severities` analyzes without the floor, which then
   drops diagnostics after the count (`vlied::output::severity`). A
@@ -852,7 +852,7 @@ their plain output independently of the environment filter.
   indexed file analyzes nothing and exits `0`.
 - With no scope option (working-tree changes) or `--staged` (index
   changes): reads the change set via `vlie_workspace::GitScope` and
-  computes dependents via `vlie_service::dependent_files`, intersecting
+  computes dependents via `vlie_ide_invalidation::dependent_files`, intersecting
   the changed files still in the workspace and their dependents with the
   working set. Falls back to the working set and prints the reason on
   stderr when a sync ran or when the Git reader or dependent search
@@ -946,7 +946,7 @@ array and a `message` field. Exit status follows diagnostics.
   worker on large projects) or if Salsa memo tables stop being shared
   across worker handles.
 
-Batch and watch checks use `vlie_service::diagnostics` to resolve
+Batch and watch checks use `vlie_ide_diagnostic_reports` to resolve
 reported severity, merge compilation views, and report compilation
 findings. LSP uses the same reporting functions for editor diagnostics
 (`SPC-0240`).
@@ -958,7 +958,7 @@ configuration as `vlie check` does, then runs an initial check for the
 selected scope. A native watcher and a periodic scanner submit disk
 events to the same debounced pipeline. With no scope option, each change
 batch recomputes the working-tree change set and its dependents via
-`vlie_workspace::GitScope` and `vlie_service::dependent_files` (falling
+`vlie_workspace::GitScope` and `vlie_ide_invalidation::dependent_files` (falling
 back to the working set with the reason on stderr when a whole-workspace
 reason applies). With `--all`, `[PATHS...]`, or `--file`, changes to
 declarations or workspace membership recheck the selected scope. Each
@@ -1144,7 +1144,7 @@ nothing on disk. With `--apply`, it writes the validated transaction
 atomically through `vlie_workspace::write::write_batch` (`SPC-0350`),
 preserving each affected file's source encoding and BOM. A fix that
 would edit a generated, library or decompiled file is refused by
-`vlie_service::transaction::admit` with exit `2`; its preview is still
+`vlie_ide_edit::transaction::admit` with exit `2`; its preview is still
 printed.
 
 - **Targets**: `<path>:<line>:<column>` (1-indexed line and UTF-16
@@ -1176,7 +1176,7 @@ printed.
 ### `vlie refactor [OPTIONS] [<KIND>] <RANGE>`
 
 `vlie refactor` previews or applies any registered range refactoring
-from `vlie_service::fixes::code_actions` (`SPC-0370`, `REQ-6221`). The
+from `vlie_ide_quick_fixes::fixes::code_actions` (`SPC-0370`, `REQ-6221`). The
 `<RANGE>` operand has the form `<path>:<line>:<col>[-<line>:<col>]`,
 using 1-based lines and 1-based Unicode scalar columns. LF, CRLF, and CR
 each advance the line once. The position after the last character of a
@@ -1194,7 +1194,7 @@ omitting the end position selects an empty cursor range.
   computed transaction, prints a unified diff (including file moves) to
   stdout, and leaves files on disk unchanged. With `--apply`, it refuses
   a symbolic-link operand, runs `RefactoringTransaction::validate` and
-  `vlie_service::transaction::admit`, and writes through
+  `vlie_ide_edit::transaction::admit`, and writes through
   `vlied::transaction::write_batch`, the writer of `vlie rename --apply`
   (`SPC-0350`). The writer keeps each file's source encoding and BOM,
   refuses stale content, symbolic links, occupied targets and unsaved

@@ -64,7 +64,7 @@ when a class extends a class or an interface extends an interface.
   tests/diagnostics/kotlin/04-visibility-and-access/IntersectionMemberVisibilityIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_intersection_without_visible_bound.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_accessible_callable_constructor.kt,
-  tests/crates/vlie-service-tests/tests/it/invisible_reference.rs]
+  tests/crates/vlie-ide-tests/tests/it/invisible_reference.rs]
 
 When a Kotlin member access on a directly typed receiver resolves to a
 private member outside its declaring class, to a protected member

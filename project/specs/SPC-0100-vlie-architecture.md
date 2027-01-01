@@ -174,7 +174,7 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `Clock`               | `vlie-release-check`    | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
 | `PathProbe`           | `vlie-compiler-options` | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
 | `CostLedger`          | `vlie-analysis`         | `StoreCosts` (`vlied-engine`)                                                                        | `MemoryCostLedger`          |
-| `LibrarySourceReader` | `vlie-ide-view`         | `ZipLibrarySourceReader` (`vlie-ide-view`, via `SourceArchive`)                                      | `MemoryLibrarySourceReader` |
+| `LibrarySourceReader` | `vlie-ide-declaration-rendering`         | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                                      | `MemoryLibrarySourceReader` |
 | `EvalHost`            | `vlie-mcp`              | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
 
 `tests/crates/vlie-test-mocks/tests/ports.rs` carries paired contract
@@ -185,7 +185,7 @@ a core crate links an outside-system adapter (`ureq`, `vlie-config`,
 `vlie-store` in `vlie-analysis*`, `gix-index` in `vlie-workspace`,
 concrete extension runtimes in core engine layers, or `vlie-script` in
 `vlie-mcp`), bypasses `LibrarySourceReader` or `ProcessRunner` in
-`vlie-ide-view` or `vlie-sync-core`, or invokes `std::process::Command`,
+`vlie-ide-declaration-rendering` or `vlie-sync-core`, or invokes `std::process::Command`,
 `ureq::`, or `std::fs::` past a port.
 
 The workspace dependency graph flows strictly downward across ten
@@ -198,7 +198,7 @@ graph TD
   AGENT["crates/app: vlie-agent-setup"]
   APP["crates/app: vlied, vlied-engine, vlied-format, vlied-logging, vlied-transport, vlied-output, vlie-lsp*, vlie-mcp"]
   EXT["crates/ext: vlie-script, vlie-extension-starlark, vlie-extension-wasm, vlie-extension-abi"]
-  IDE["crates/ide: vlie-service, vlie-ide-*"]
+  IDE["crates/ide: vlie-ide-*"]
   ANA["crates/analysis: vlie-analysis*, vlie-cfg-*"]
   INF["crates/infer: vlie-inference-*, vlie-type-*"]
   FRT["crates/frontend: name resolution, HIR, declarations, type model, binary library owners"]
@@ -258,7 +258,7 @@ Key structural properties of the workspace graph:
   `vlie-parser-java`, `vlie-parser-kotlin`, `vlie-ast-*`,
   `vlie-documentation-comment`) are Salsa-free; `vlie-parse-queries` alone adds the
   tracked Salsa parse queries (`SPC-0110`, `SPC-0340`).
-- `vlie-script` sits above `vlie-service`, `vlie-workspace`, and
+- `vlie-script` sits above the IDE owner crates, `vlie-workspace`, and
   `vlie-analysis`, and below `vlied`. `vlie-mcp` has no direct analysis
   or script dependency; `vlied` connects them through `EvalHost`.
 - A small, bounded set of link-time `inventory` hooks decouples lower
@@ -435,7 +435,7 @@ together (`default-members`).
 | `vlie-ide-rename` | Symbol rename and file-move refactorings (`SPC-0360`). |
 | `vlie-ide-symbol-search` | Per-file declaration indexes, per-module FSTs, symbol match ranking, and library symbol search. |
 | `vlie-ide-text-search` | Trigram indexes, regular expression filtering, and attached library source search. |
-| `vlie-ide-view` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, inlay hints, lenses, colors, and navigation targets. |
+| `vlie-ide-declaration-rendering` | Read-only IDE views: library documents (`LibrarySourceReader`), hover, inlay hints, lenses, colors, and navigation targets. |
 | `vlie-ide-signature` | Signature help, overload presentation, argument mapping, and active parameter selection. |
 | `vlie-service` | Protocol-agnostic IDE service facade and semantic tokens (`SPC-0220`, `SPC-0320`). |
 
@@ -446,7 +446,7 @@ together (`default-members`).
 | `vlie-extension-abi` | Versioned extension data model, `ExtensionHost`, `ActiveExtensions`, and `wit/vlie-ext.wit` contract (`SPC-0330`, `SPC-0333`). |
 | `vlie-extension-starlark` | Sandboxed `StarlarkHost` runtime with deterministic tick and heap budgets (`SPC-0330`). |
 | `vlie-extension-wasm` | Deterministic Wasmtime component host with reviewed WIT imports and cancellation trampoline (`SPC-0333`). |
-| `vlie-script` | Starlark script host over `vlie-service` with stability table, run budgets, and semantic transaction gate (`SPC-0330`, `SPC-0350`). |
+| `vlie-script` | Starlark script host over the IDE owner crates with stability table, run budgets, and semantic transaction gate (`SPC-0330`, `SPC-0350`). |
 
 #### `crates/app/`
 
@@ -692,12 +692,12 @@ reads `DiagnosticsConfig` inside configurable check queries
    `all_diagnostics` merges, filters, and sorts them, and
    `vlie_analysis::diagnostics_for` drives multi-file parallel execution
    over cloned `Db + Clone + Send` handles.
-5. **Service and protocol layers (`vlie-service`, `vlie-lsp`, `vlie`)**:
-   `vlie-service` resolves diagnostic severity and merges compilation
-   views for CLI and LSP reporting, answers IDE queries, and maintains
-   persisted per-file indexes (`text_search`, `workspace_symbols`,
-   `declarations`, `usages`, and `vlie-name-resolution`'s `word_filter` and
-   `subtype_edges`). `vlie-lsp` and the `vlie` CLI translate service and
+5. **Service and protocol layers (IDE owner crates, `vlie-lsp`, `vlie`)**:
+   `vlie-ide-diagnostic-reports` resolves severity and merges compilation
+   views. The IDE query and rendering crates answer editor requests, and
+   `vlie-ide-workspace-indexes` composes the persisted content and usage
+   indexes produced by symbol queries, invalidation, symbol search,
+   text search, item tree and source index. `vlie-lsp` and the `vlie` CLI translate service and
    driver outputs without holding external locks across Salsa calls
    (`REQ-1013`).
 
@@ -737,7 +737,7 @@ same way. No session stays below `FullSemantic` once its disk jobs end.
 
 ### One engine for every interface
 
-CLI and LSP call the same `vlie-service` functions,
+CLI and LSP call the same IDE owner functions,
 `vlie-analysis::driver`, and Salsa queries so results carry the same
 meaning across interfaces (`REQ-1009`). Protocol adapters translate
 requests, positions, and wire formats only and own no semantic rules
@@ -751,9 +751,9 @@ declaration queries (SPC-0550, SPC-0570).
 
 Vlie implements its own native Rust semantic model (`vlie-type-model`,
 `vlie-declaration-index`, `vlie-hir-queries`, `vlie-name-resolution`, `vlie-inference-bodies`, `vlie-cfg-queries`,
-`vlie-analysis`, `vlie-service`) rather than embedding an existing IDE
+`vlie-analysis`, and the IDE owner crates) rather than embedding an existing IDE
 analysis API or JVM compiler frontend so analysis remains zero-JVM,
-Salsa-incremental, headless, and exposed through one stable service API
+Salsa-incremental, headless, and exposed through the same public owner APIs
 across interfaces; accuracy against `javac` and `kotlinc` is verified
 through compiler-conformance testing (`vlie-oracle`, `vlie-source-conformance-corpus`, and
 `tests/diagnostics`).
@@ -996,8 +996,8 @@ name a changed file or its directory in a string literal
 or in a `build.rs` and holds no `tests` directory, the crate is built
 from the file: the commit tier then also tests the crates that depend on
 it, and runs every gold if it renders golds. A changed file under
-`editors/`, `guide/`, or `grammars/` that tests of `vlie-service` or
-`vlie-xtask` read selects the tests of that crate (`test_readers` in
+`editors/`, `guide/`, or `grammars/` that IDE and development tool tests
+read selects the tests of those owners (`test_readers` in
 `crates/tools/vlie-xtask-verify/src/verify/scope.rs`), in CI as well.
 `--fast` tests the changed crates and those that name a changed file
 itself. No step inherits `VLIE_GOLD_ONLY` or `UPDATE_EXPECT`. The

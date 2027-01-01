@@ -420,7 +420,7 @@ that iterator's `hasNext()` and `next()` (JLS 14.14.2).
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [tests/crates/vlie-hir-tests/tests/it/query_api/bodies_and_sites.rs,
-  tests/crates/vlie-service-tests/tests/core/navigation_tests.rs]
+  tests/crates/vlie-ide-tests/tests/core/navigation_tests.rs]
 
 Every value an annotation gives its elements MUST belong to a lowered
 body, in Java and in Kotlin, whatever the annotation is on: a file, a

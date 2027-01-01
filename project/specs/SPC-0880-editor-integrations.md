@@ -534,7 +534,7 @@ legend (`SPC-0320`) adds the `label` type and the modifiers `smartCast`,
 `mutable`, `extension`, `nullable` and `platformType`, and every client
 that shows semantic tokens declares or maps each of them, with a
 fallback a theme styles and a way for the user to override it.
-`tests/crates/vlie-service-tests/tests/it/editor_legend.rs` fails when a
+`tests/crates/vlie-ide-tests/tests/it/editor_legend.rs` fails when a
 client lacks a legend entry.
 
 | Client             | Where                                                           | Mapping                                                                                                                                                                                                                     | User override                                                      |

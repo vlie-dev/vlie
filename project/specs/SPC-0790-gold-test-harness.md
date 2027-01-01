@@ -271,7 +271,7 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `confined_commands.rs` in `vlied-tests`); the test that sets the
   memory purge hook (`scheduler.rs` in `vlie-runtime-tests`); and the
   test with the server's global allocator (`scale.rs` in
-  `vlie-service-tests`). The local verifier runs every test binary of
+  `vlie-ide-tests`). The local verifier runs every test binary of
   the suite besides the two runners together in its meta step, which
   applies whenever a changed crate or file affects the suite.
 - **Configuration root of a test process:** Every test executable links
@@ -488,7 +488,7 @@ stable compiler can't measure them.
 
 A diagnostics gold does not apply a code action. The applied result of a
 quick fix is verified on fixtures with the same `//!` headers and
-`// ===== file: =====` markers, which the `vlie-service` tests load
+`// ===== file: =====` markers, which the the IDE owner crates tests load
 through `vlie_gold::GoldWriter`
 (`crates/ide/vlie-ide-quick-fixes/src/fixes/harness.rs`). The harness
 applies each offered `WorkspaceEdit` and fails when the diagnostic code

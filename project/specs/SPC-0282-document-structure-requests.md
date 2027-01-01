@@ -12,7 +12,7 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 | Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/ide/vlie-ide-core/src/structure.rs`, `crates/ide/vlie-ide-core/src/structure/selection.rs`, `crates/ide/vlie-ide-core/src/structure/labels.rs`, `crates/ide/vlie-ide-view/src/structure_links.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/ide/vlie-ide-core/src/document.rs`, `crates/app/vlie-lsp/src/structure.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/document.rs` |
+| Owning crates     | `crates/ide/vlie-ide-symbol-queries/src/structure.rs`, `crates/ide/vlie-ide-symbol-queries/src/structure/selection.rs`, `crates/ide/vlie-ide-symbol-queries/src/structure/labels.rs`, `crates/ide/vlie-ide-navigation-targets/src/structure_links.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/ide/vlie-ide-symbol-queries/src/document.rs`, `crates/app/vlie-lsp/src/structure.rs`, `crates/app/vlie-lsp-session/src/registration.rs`, `crates/app/vlie-lsp-session/src/document.rs` |
 | Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                                                                                      |
 
 ## Scope
@@ -28,7 +28,7 @@ single document's syntax tree: `textDocument/selectionRange`,
 `textDocument/linkedEditingRange`, `textDocument/documentLink`, and
 `documentLink/resolve`.
 
-Although `vlie-service/src/structure.rs` and `vlie-lsp/src/structure.rs`
+Although `vlie-ide-symbol-queries/src/structure.rs` and `vlie-lsp/src/structure.rs`
 also host `textDocument/documentSymbol`, `textDocument/foldingRange`,
 and `textDocument/documentHighlight`, those requests are specified by
 `SPC-0260` and `SPC-0270`. Request execution, Salsa snapshot
@@ -61,7 +61,7 @@ for workspace indexing:
 
 Every handler runs through `vlie_lsp::executor::on_document` on a Salsa
 snapshot and adapts the resolved `vlie_lsp::document::Document` into a
-`vlie_service::document::SyntaxDocument`:
+`vlie_ide_symbol_queries::document::SyntaxDocument`:
 
 - For a workspace `SourceFile`, `SyntaxDocument::root` reads
   `vlie_parse_queries::queries::full_cst(db, file)`.
@@ -78,15 +78,15 @@ flowchart LR
  Exec --> Doc["vlie_lsp::document::Document::resolve"]
  Doc --> WS["Workspace SourceFile (full_cst)"]
  Doc --> Lib["LibraryDocument (on-demand Full parse)"]
- WS --> SD["vlie_service::document::SyntaxDocument"]
+ WS --> SD["vlie_ide_symbol_queries::document::SyntaxDocument"]
  Lib --> SD
- SD --> Svc["vlie_service::structure"]
+ SD --> Svc["vlie_ide_symbol_queries::structure"]
  Svc --> Codec["PositionCodec (UTF-8 / UTF-16 / UTF-32)"]
 ```
 
 ### Selection range (`textDocument/selectionRange`)
 
-`vlie_service::selection_ranges` computes one strictly nested chain of
+`vlie_ide_symbol_queries::selection_ranges` computes one strictly nested chain of
 `TextRange` values per requested offset (`REQ-9846`):
 
 1. Each LSP position converts to a UTF-8 byte offset via

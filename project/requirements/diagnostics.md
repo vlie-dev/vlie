@@ -1201,7 +1201,7 @@ error.
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/50-unused-code,
   crates/ide/vlie-ide-quick-fixes/src/fixes/tests.rs,
-  tests/crates/vlie-service-tests/tests/it/quick_fixes_public.rs,
+  tests/crates/vlie-ide-tests/tests/it/quick_fixes_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When a Kotlin named import resolves, and nothing in the file resolves to

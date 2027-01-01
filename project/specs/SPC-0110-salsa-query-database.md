@@ -321,7 +321,7 @@ bootstrap, and project reloads); read-only request handlers clone
 `VlieDatabase` directly rather than using a `Snapshot<T>` wrapper
 (`REQ-1031`, `REQ-8302`). LSP request handlers
 (`crates/app/vlie-lsp-session/src/executor/requests.rs::on_snapshot`
-taking `Fn(&VlieDatabase)`) and service functions (`vlie-service` taking
+taking `Fn(&VlieDatabase)`) and service functions (the IDE owner crates taking
 `&VlieDatabase` where the answer depends on the availability level, and
 `&dyn Db` elsewhere) receive immutable references, enforcing `REQ-1031`
 and `REQ-1230` at compile time while only the LSP main loop or CLI main
@@ -623,7 +623,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `TextRange` values) in `vlie-analysis`; and `confirmed_references`
   (`OnceLock<Box<[KeyedReference]>>` with owned stable keys and ranges),
   and `reference_lens_targets` (`OnceLock<LensTargets>` with owned file
-  ids and byte ranges) in `vlie-service`. Every other tracked query
+  ids and byte ranges) in the IDE owner crates. Every other tracked query
   derives or accepts its value: `file_import_map`, `member_closure`,
   which keeps each member as a `ClosureMember` of declaring type and
   member index and spells it as `ResolvedName::Member` outside the memo,

@@ -28,7 +28,7 @@ states:
 
 | Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/analysis/vlie-analysis-symbols/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-core/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-source-index/src/word_filter.rs`, `crates/ide/vlie-ide-core/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-session/src/{usages,registration}.rs`                                                   |
+| Owning crates         | `crates/analysis/vlie-analysis-references/src/references.rs`, `crates/analysis/vlie-analysis-documentation/src/documentation.rs`, `crates/analysis/vlie-analysis-symbols/src/{spelling,symbol,navigation,argument_labels}.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages,symbol}.rs`, `crates/frontend/vlie-source-index/src/word_filter.rs`, `crates/ide/vlie-ide-symbol-queries/src/{references,usages}/`, `crates/app/vlie-lsp/src/navigation.rs`, `crates/app/vlie-lsp-session/src/{usages,registration}.rs`                                                   |
 | Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
@@ -42,7 +42,7 @@ semantically confirmed usage of a Java or Kotlin symbol across workspace
 files while respecting visibility, cross-language JVM projections, and
 member override families.
 
-`vlie-service` implements the search pipeline and persisted usage index,
+`vlie-ide-symbol-queries` implements the search pipeline and persisted usage index,
 `vlie-name-resolution` supplies the per-file Bloom word filter, and
 `vlie-analysis` owns the shared semantic reference query and the unified
 spelling model. `vlie-lsp` exposes `textDocument/references`. The
@@ -59,7 +59,7 @@ build directly on these queries.
 ## Boundary
 
 `vlie-analysis` owns semantic reference extraction and its memo.
-`vlie-service` re-exports the shared query and supplies the workspace
+`vlie-ide-symbol-queries` re-exports the shared query and supplies the workspace
 search and persisted usage projection.
 
 ```rust
@@ -351,7 +351,7 @@ current archive or a fresh semantic query.
   Java `key = value` element a read of the annotation type's method,
   resolved as `navigation::in_annotation` does for a request at that
   name (`SPC-0280`).
-- **`file_usages`** (`crates/ide/vlie-ide-core/src/usages.rs`) projects
+- **`file_usages`** (`crates/ide/vlie-ide-symbol-queries/src/usages.rs`) projects
   non-local references in the file's declared class view into
   `FileUsages { stamp, usages }` keyed by `SymbolId::index_key`
   (`SPC-0270`). JVM member keys include the binary owner, raw JVM name
@@ -499,7 +499,7 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   type references. Document highlights use the same class and
   constructor name ranges. Incoming calls use the selected constructor's
   read references.
-- **Document highlights**: `vlie_service::highlights` marks the
+- **Document highlights**: `vlie_ide_symbol_queries::highlights` marks the
   same-file uses from `file_references` together with the same-file
   declaration focus range (`def_target`), falling back to lexical
   same-text identifier matching only when no name resolves (or in a
@@ -514,7 +514,7 @@ and common public symbol targets at p95 for repeated searches on
 generated Java, Kotlin, and mixed workspaces, checks the first complete
 common-public answer after indexing the fixed 2,000-source mixed
 workspace, and records the open, index, and edit latencies. Debug-level
-`vlie_service::references` logging reports candidate, archive,
+`vlie_ide_symbol_queries::references` logging reports candidate, archive,
 resolution and result-delivery times, and counts of candidate probes,
 archived, cached, and freshly resolved file searches.
 

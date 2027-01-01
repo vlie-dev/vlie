@@ -22,31 +22,28 @@ states:
   ]
 ---
 
-# Service layer (vlie-service)
+# Protocol-agnostic IDE service layer
 
 ## Status
 
-| Field              | Value                                                                                                                                                                                                                 |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation     | **Implemented** — powers all `vlie-lsp` IDE features and the persisted workspace indexes shared with `vlie check`                                                                                                     |
-| Owning crate       | `crates/ide/vlie-service` facade over `crates/ide/vlie-ide-{core,view,edit,completion,rename,change-sig,refactor-sig,refactor}`; index persistence via `crates/frontend/vlie-item-tree::persist` and `vlie-store` |
-| Related boundaries | `crates/analysis/vlie-analysis` (diagnostics), `crates/ext/vlie-script` (script host), `crates/syntax/vlie-formatter` (formatting), `crates/app/vlie-lsp` (LSP adapter & capability gating)                           |
+| Field | Value |
+| --- | --- |
+| Implementation | **Implemented** — IDE features used by `vlie-lsp`, shared reporting and workspace indexes used by `vlie check`. |
+| Owning crates | The responsibility-specific `crates/ide/vlie-ide-*` owners listed in SPC-0100, with index persistence through `vlie-item-tree::persist` and `vlie-store`. |
+| Related boundaries | `vlie-analysis` (diagnostics), `vlie-script` (script host), `vlie-formatter` (formatting), `vlie-lsp` (protocol adapter and capability gating). |
 
-`crates/ide/vlie-service` powers every IDE feature of `vlie-lsp` as well
-as the persisted workspace indexes shared with `vlie check`.
-`vlie-analysis` computes diagnostics, and `vlie-service` prepares the
-reported findings shared by CLI batch, watch, and LSP.
+The IDE owners expose protocol-neutral queries and operations directly to
+both the LSP and script adapters. `vlie-analysis` computes diagnostics;
+`vlie-ide-diagnostic-reports` prepares the reported findings shared by
+CLI batch, watch, and LSP. `vlie-ide-workspace-indexes` composes the
+persisted workspace indexes and their memo capacity policy.
 
 ## Scope
 
-This specification defines the protocol-agnostic service layer in
-`crates/ide/vlie-service` and its supporting `crates/ide/vlie-ide-*`
-implementation crates (`vlie-ide-core`, `vlie-ide-view`,
-`vlie-ide-edit`, `vlie-ide-completion`, `vlie-ide-rename`,
-`vlie-ide-parameter-edits`, `vlie-ide-change-signature`, `vlie-ide-extract-local`):
-its crate boundary, exported IDE feature APIs, shared identity and
-transaction models, persisted per-file indexes, availability model, and
-failure behavior.
+This specification defines the protocol-agnostic IDE layer under
+`crates/ide/`: its crate boundaries, exported feature APIs, shared
+identity and transaction models, persisted per-file indexes,
+availability model, and failure behavior.
 
 Detailed behavior for individual feature families is owned by their
 dedicated specifications: diagnostic aggregation and multi-file
@@ -61,7 +58,7 @@ formatting in `SPC-0340`, refactoring transactions and rename in
 
 ```mermaid
 flowchart LR
- LSP["vlie-lsp (LSP 3.18)"] --> SVC["vlie-service"]
+ LSP["vlie-lsp (LSP 3.18)"] --> SVC["IDE owner crates"]
  SCR["vlie-script (script host)"] --> SVC
  LSP --> ANA["vlie-analysis (diagnostics)"]
  CLI["vlie check (CLI)"] --> ANA
@@ -72,7 +69,7 @@ flowchart LR
 ```
 
 - **Protocol-agnostic portable types (`REQ-1225`, `REQ-1229`)**:
-  `vlie-service` has no dependency on `gen-lsp-types`, `async-lsp`,
+  The IDE owners have no dependency on `gen-lsp-types`, `async-lsp`,
   `clap`, or any MCP/protocol crate. Functions accept a database,
   `SourceFile` or `SyntaxDocument`, `FileId`, and
   `rowan::{TextSize, TextRange}`, and return plain owned structs with
@@ -118,11 +115,12 @@ flowchart LR
   primitives invoke the same rename, file-move, quick-fix, import and
   formatting services and return their merged transaction (SPC-0350).
   The script semantic gate uses the dependent search and diagnostic
-  reporting in this layer. `vlie-service` has no dependency on
+  reporting in this layer. The IDE owners have no dependency on
   `vlie-script`.
-- **Diagnostic reporting**: `vlie-service` sits above `vlie-analysis`
-  and consumes its reports. It also reads the effectively-final Java
-  local flow fact from `vlie-cfg-queries` for semantic tokens (`SPC-0320`). CLI
+- **Diagnostic reporting**: `vlie-ide-diagnostic-reports` sits above
+  `vlie-analysis` and consumes its reports. `vlie-ide-semantic-tokens`
+  reads the effectively-final Java local flow fact from
+  `vlie-cfg-queries` for semantic tokens (`SPC-0320`). CLI
   and LSP schedule source analysis with
   `vlie_analysis::diagnostics_for`. Batch, watch, and LSP share
   `report_view` and `merge_reported_views` for severity resolution,
@@ -132,10 +130,10 @@ flowchart LR
   override, `report_view` selects the database's. A compilation report
   has the level its finding carries. Workspace diagnostic pulls use
   `vlie_analysis::diagnostics_for_streaming` to deliver results in
-  schedule order (`SPC-0130`). `vlie_service::fixes::code_actions`
+  schedule order (`SPC-0130`). `vlie_ide_quick_fixes::fixes::code_actions`
   receives already-computed diagnostics from the caller rather than
   running analysis itself. The driver selects the diagnostics available
-  at the editor's current level. `vlie_service::diagnostics` holds the
+  at the editor's current level. `vlie_ide_diagnostic_reports` holds the
   protocol-agnostic gate over those requests (`REQ-1837`, `REQ-1838`): a
   `DiagnosticScope` admits a file as `Demand::Open`, `Demand::Requested`
   (a pull or `vlie check`), or `Demand::PriorReport` (a closed file that
@@ -147,30 +145,27 @@ flowchart LR
 
 ### Implemented API surface
 
-All modules below live in `crates/ide/vlie-service/src/` and are public
-modules or have their API re-exported from
-`crates/ide/vlie-service/src/lib.rs`, except `dependencies`, which is
-private to the crate and holds the declaration graph behind `usages`
-(`SPC-0270`). Semantic symbol lookup, callable lookup, spellings and
-`file_references` are re-exported from `vlie-analysis`, which owns the
-shared reference extraction consumed by both diagnostics and editor
-features (`SPC-0290`):
+Each row identifies its public production owners. Consumers import the
+owner of the needed query or operation. The declaration graph behind
+usage freshness belongs to `vlie-ide-invalidation` (`SPC-0270`). Shared
+reference extraction, callable lookup and cross-language spellings live
+in `vlie-analysis-symbols` (`SPC-0290`).
 
-| Category                     | Module(s)                                                                           | Primary public functions and types                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Category                     | Production owner(s) | Primary public functions and types                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Diagnostic reporting         | `diagnostics`                                                                       | `report_view`, `merge_reported_views`, `report_compilations`, `reported_severity`, `FindingMetadata`, `MergedFinding`, `CompilationReport`, `DiagnosticScope`, `DiagnosticCache`                                                                                                                                                                                                                                                                                                                                     |
-| Document structure           | `structure`, `document`                                                             | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                                                                                                                                                                                                                                                                    |
-| Navigation & hierarchies     | `navigation`, `implementation`, `hierarchy`                                         | `definition`, `symbol_at`, `symbols_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`                                                                                                                                                                                                                                                  |
-| Declaration targets          | `target`                                                                            | `resolve_target`, `resolve_target_in_root`, `canonical_target`, `resolve_position`, `declaration_at_position`, `source_file`, `indexed_declarations` (the declarations one classpath symbol match stands for), `top_level_class`, `Resolved`, `Candidate`, `TargetError`                                                                                                                                                                                                                                             |
+| Diagnostic reporting         | `vlie-ide-diagnostic-reports` | `report_view`, `merge_reported_views`, `report_compilations`, `reported_severity`, `FindingMetadata`, `MergedFinding`, `CompilationReport`, `DiagnosticScope`, `DiagnosticCache`                                                                                                                                                                                                                                                                                                                                     |
+| Document structure           | `vlie-ide-symbol-queries::structure`, `document`; `vlie-ide-navigation-targets::structure_links` | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                                                                                                                                                                                                                                                                    |
+| Navigation & hierarchies     | `vlie-ide-symbol-queries::{navigation, implementation, hierarchy}`, `vlie-ide-navigation-targets::navigation_ext` | `definition`, `symbol_at`, `symbols_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`                                                                                                                                                                                                                                                  |
+| Declaration targets          | `vlie-ide-navigation-targets::target` | `resolve_target`, `resolve_target_in_root`, `canonical_target`, `resolve_position`, `declaration_at_position`, `source_file`, `indexed_declarations` (the declarations one classpath symbol match stands for), `top_level_class`, `Resolved`, `Candidate`, `TargetError`                                                                                                                                                                                                                                             |
 | Extension data model         | `api_types`, `declaration_parts`, `expression_types`                                | `declaration_type`, `type_at_offset`: a declaration's or expression's type as the `vlie-extension-abi` `Type` a script reads (`SPC-0330`), which `type_text` writes as Java or Kotlin source; a declared name has its declaration's type, and Kotlin reads a primitive array as `IntArray`; `declaration_part`, `part_at`: where a parameter, type parameter, annotation, or import of a header is written, and the part at a position; `expression_types` holds the inference that `api_types` and `implementation` share |
-| References & search          | `references`, `workspace_symbols`, `text_search`, `dependents`                      | `file_references`, `find_references`, `find_references_by_file_in`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `symbol_matches` (the same answer with the number of matches its bound left out), `all_symbol_matches` (every match, optionally of one kind), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`, `may_spell`, `dependent_files`                                                                                                           |
-| Completion & assistance      | `access`, `callables`, `completion`, `hover`, `member_stub`, `signature`            | `completion`, `inline_suggestion`, `override_insertion`, `hover`, `symbol_documentation`, `hover_linked`, `symbol_hover`, `signature_help`, `kotlin_callables`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                                                                                                                                                                                                                        |
-| Semantic tokens & hints      | `semantic_tokens`, `inlay_hints`                                                    | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                                                                                                                                                                                                                                                       |
-| Lenses, colors & debug       | `lenses`, `colors`, `inline_values`, `moniker`                                      | `code_lenses`, `lens_targets`, `lens_targets_shared` (memoized exact reference targets), `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                                                                                                                                                                                                      |
-| Code actions & refactoring   | `fixes`, `imports`, `refactor`, `rename`, `file_moves`, `transaction`               | `refactor::types::type_node`, `refactor::change_signature::add_default_parameter`, `refactor::signature::change_signature_with_answers` (`SPC-0370`), `code_actions`, `compute_fix`, `resolve_quick_fixes`, `offered_kinds`, `FixRegistry`, `RefactoringOption`, `check_identifier`, `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `rename_declaration`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`                                                                           |
-| Formatting & indentation     | `formatting`, `on_type`                                                             | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                                                                                                                                                                                                                                                                         |
-| Library documents & identity | `library`, `symbol`, `spelling`                                                     | `library_document`, `library_document_at`, `document_view`, `library_location_in`, `library_symbol_at`, `library_hover`, `library_implementations`, `SymbolId`, `Spellings`                                                                                                                                                                                                                                                                                                                                          |
-| Persisted workspace indexes  | `lib`, `declarations`, `dependencies`, `usages`, `text_search`, `workspace_symbols` | `content_indexes` (7 per-file LMDB indexes: `ItemTreeIndex`, `TypeIndexPersist`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`, `SubtypeEdgesIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `file_usages`, `usage_counts_for`; the word filter and subtype edge indexes are `vlie-name-resolution`'s                                                                                                                                                                 |
+| References & search          | `vlie-ide-symbol-queries::references`, `vlie-ide-symbol-search::workspace_symbols`, `vlie-ide-text-search::text_search`, `vlie-ide-invalidation::dependents` | `file_references`, `find_references`, `find_references_by_file_in`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `symbol_matches` (the same answer with the number of matches its bound left out), `all_symbol_matches` (every match, optionally of one kind), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`, `may_spell`, `dependent_files`                                                                                                           |
+| Completion & assistance      | `vlie-ide-completion`, `vlie-ide-symbol-queries::{access, callables}`, `vlie-ide-edit::member_stub`, `vlie-ide-declaration-rendering::hover`, `vlie-ide-signature` | `completion`, `inline_suggestion`, `override_insertion`, `hover`, `symbol_documentation`, `hover_linked`, `symbol_hover`, `signature_help`, `kotlin_callables`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                                                                                                                                                                                                                        |
+| Semantic tokens & hints      | `vlie-ide-semantic-tokens`, `vlie-ide-decorations::inlay_hints` | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                                                                                                                                                                                                                                                       |
+| Lenses, colors & debug       | `vlie-ide-decorations::{lenses, colors, inline_values}`, `vlie-ide-symbol-queries::moniker` | `code_lenses`, `lens_targets`, `lens_targets_shared` (memoized exact reference targets), `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                                                                                                                                                                                                      |
+| Code actions & refactoring   | `vlie-ide-quick-fixes`, `vlie-ide-edit`, `vlie-ide-rename`, `vlie-ide-parameter-edits`, `vlie-ide-change-signature`, `vlie-ide-extract-local` | `vlie_ide_edit::types::type_node`, `vlie_ide_parameter_edits::change_signature::add_default_parameter`, `vlie_ide_change_signature::refactor_signature::change_signature_with_answers` (`SPC-0370`), `code_actions`, `compute_fix`, `resolve_quick_fixes`, `offered_kinds`, `FixRegistry`, `RefactoringOption`, `check_identifier`, `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `rename_declaration`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`                                                                           |
+| Formatting & indentation     | `vlie-ide-edit::{formatting, on_type}` | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                                                                                                                                                                                                                                                                         |
+| Library documents & identity | `vlie-ide-declaration-rendering::library`, `vlie-ide-symbol-queries::{symbol, spelling}` | `library_document`, `library_document_at`, `document_view`, `library_location_in`, `library_symbol_at`, `library_hover`, `library_implementations`, `SymbolId`, `Spellings`                                                                                                                                                                                                                                                                                                                                          |
+| Persisted workspace indexes  | `vlie-ide-workspace-indexes`, `vlie-ide-invalidation`, `vlie-ide-symbol-queries::usages`, `vlie-ide-text-search`, `vlie-ide-symbol-search` | `content_indexes` (7 per-file LMDB indexes: `ItemTreeIndex`, `TypeIndexPersist`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`, `SubtypeEdgesIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `file_usages`, `usage_counts_for`; the word filter and subtype edge indexes belong to `vlie-source-index`                                                                                                                                                                 |
 
 `usage_counts_for` aggregates current archives and takes a
 caller-provided predicate that admits semantic resolution of missing or
@@ -262,7 +257,7 @@ resolves a declaration's identity alike at every level.
 ## Failure paths
 
 - **Cancellation**: Salsa signals cancellation by unwinding with
-  `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service`
+  `salsa::Cancelled`. Every `catch_unwind` inside the IDE owners
   re-throws `salsa::Cancelled` (`fixes.rs::offered`,
   `inlay_hints.rs::body_hints`, `completion.rs::guarded`) so
   cancellation always propagates to the caller's executor
@@ -278,7 +273,7 @@ resolves a declaration's identity alike at every level.
   than panics — `RenameError` (`rename.rs`), `TransactionError` and
   `AdmitError` (`transaction.rs`), and `TextSearchError`
   (`text_search.rs`).
-- **Local panic containment in `vlie-service`**:
+- **Local panic containment in the IDE owners**:
 - `fixes::code_actions` wraps each `FixProvider` offer call in
   `catch_unwind`, logs a warning on panic, and returns actions from the
   remaining providers.
@@ -290,7 +285,7 @@ resolves a declaration's identity alike at every level.
   composer returns the findings of completed stages and marks the report
   partial when a stage panics. The diagnostic cache never retains a
   partial report. Cancellation unwinds to the driver.
-- **Request and unit boundaries outside `vlie-service`**. The LSP
+- **Request and unit boundaries outside the IDE owners**. The LSP
   executor converts a panic that escapes a request to LSP
   `InternalError`. The analysis driver reports panics outside diagnostic
   stages as partial file reports (`REQ-9888`).

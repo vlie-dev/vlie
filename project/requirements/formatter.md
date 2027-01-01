@@ -57,7 +57,7 @@ verbatim.
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/formatting.rs,
   tests/crates/vlie-formatter-tests/tests/it/range.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_formatting.rs]
+  tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs]
 
 Range formatting MUST NOT return edits outside the requested syntactic
 container unless expanding the range keeps a comment attached.
@@ -98,7 +98,7 @@ marked formatted, `vlie fmt` MUST skip formatting the file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-service-tests/tests/it/sweep.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/sweep.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
 
@@ -128,7 +128,7 @@ separator moves before a trailing comment.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-formatter-tests/tests/it/range.rs,
-  tests/crates/vlie-service-tests/tests/it/edit_formatting.rs]
+  tests/crates/vlie-ide-tests/tests/it/edit_formatting.rs]
 
 When asked to format a range, the formatter MUST expand the range to the
 enclosing statement boundaries and return edits only for the expanded
