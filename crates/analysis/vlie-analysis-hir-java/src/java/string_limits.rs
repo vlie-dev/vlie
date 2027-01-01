@@ -39,8 +39,8 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;
 use vlie_type_model::constant::{Constant, ConstantString};
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// The most bytes, and so the most UTF-16 units less one, a constant pool
 /// string takes (`PoolWriter.MAX_STRING_LENGTH`).

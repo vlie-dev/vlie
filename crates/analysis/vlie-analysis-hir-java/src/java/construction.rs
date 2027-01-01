@@ -13,8 +13,8 @@ use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, TypeId};
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_declarations_java::construction::{class_body, ctor_body, early_construction_context};
 
 /// J24001 for a field read before its declaration or in its own initializer.
@@ -118,7 +118,7 @@ impl HirFileCheck for EarlyInstanceMemberUseCheck {
             let Some(body) = class_body(&node) else {
                 continue;
             };
-            let Some(class) = crate::semantic::common::declared_class(cx, &node) else {
+            let Some(class) = vlie_analysis_semantic_context::semantic::common::declared_class(cx, &node) else {
                 continue;
             };
             for ctor in body

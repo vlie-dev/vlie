@@ -34,7 +34,10 @@ vlie-analysis-annotations-java = { path = "../vlie-analysis-annotations-java" }
 vlie-analysis-documentation-java = { path = "../vlie-analysis-documentation-java" }
 vlie-analysis-types-java = { path = "../vlie-analysis-types-java" }
 vlie-analysis-hir-java = { path = "../vlie-analysis-hir-java" }
-vlie-analysis-kotlin = { path = "../vlie-analysis-kotlin" }
+vlie-analysis-declarations-kotlin = { path = "../vlie-analysis-declarations-kotlin" }
+vlie-analysis-inheritance-kotlin = { path = "../vlie-analysis-inheritance-kotlin" }
+vlie-analysis-hir-kotlin = { path = "../vlie-analysis-hir-kotlin" }
+vlie-analysis-hir-context = { path = "../vlie-analysis-hir-context" }
 vlie-cfg-queries = { path = "../vlie-cfg-queries" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }

@@ -13,8 +13,8 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::WellKnownType;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_annotations_java::annotation_values::{ValueKind, check_annotation};
 
 /// See the module documentation.

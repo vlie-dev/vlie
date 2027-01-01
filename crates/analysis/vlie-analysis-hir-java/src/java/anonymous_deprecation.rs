@@ -14,8 +14,8 @@ use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_salsa::DeclOrigin;
 use vlie_syntax_kind::SyntaxKind;
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_semantic_context::semantic::anonymous_classes;
 use vlie_analysis_annotations_java::deprecation::{ident, is_type_declaration, qualified_name};
 

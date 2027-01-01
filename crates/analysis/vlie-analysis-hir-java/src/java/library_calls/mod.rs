@@ -25,7 +25,7 @@ use vlie_type_model::{PrimitiveType, TypeKind};
 
 use self::tables::*;
 use super::jdk_methods::{JdkMethod, available, declared_below, find_resolved};
-use crate::{HirCheck, HirContext, HirVisitor};
+use vlie_analysis_hir_context::{HirCheck, HirContext, HirVisitor};
 
 mod hash_fold;
 mod tables;

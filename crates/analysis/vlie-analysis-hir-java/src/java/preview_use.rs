@@ -20,8 +20,8 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;
 
 use super::version_gates::parenthesized_selector;
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// J27022 at each use of primitive types in patterns while preview is on.
 pub struct PreviewFeatureUseCheck;

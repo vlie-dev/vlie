@@ -11,8 +11,8 @@ use smol_str::SmolStr;
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::{BindingId, ScopeIdx, ScopeKind};
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// J05005 and J05011 for the pattern variables of each method, constructor
 /// and initializer of a Java file.

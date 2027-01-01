@@ -142,7 +142,7 @@ impl<'db> Lookup<'db> {
         };
         let mapped = vlie_declaration_types::jvm_mapped_name(&dotted, self.platform);
         if mapped == dotted {
-            return crate::class_files::binary_name(self.db, tid);
+            return vlie_analysis_compilation::class_files::binary_name(self.db, tid);
         }
         // A mapped name is dotted: its package is the lowercase segments.
         let (package, classes): (Vec<&str>, Vec<&str>) = {

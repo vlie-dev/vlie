@@ -13,8 +13,8 @@
 use vlie_diagnostics::{Diagnostic, DiagnosticKind};
 use vlie_hir_queries::DefKind;
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 use vlie_analysis_semantic_context::semantic::anonymous_classes;
 
 /// See the module documentation.

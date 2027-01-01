@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rustc_hash::FxHashMap;
-use vlie_analysis_kotlin::semantic::checks;
+use vlie_analysis::builtin_semantic_checks;
+use vlie_core::Language;
 
 /// Each diagnostic code registered in the Kotlin semantic tier has one owner.
 #[test]
 fn kotlin_semantic_codes_have_unique_owners() {
     let mut owners = FxHashMap::default();
-    for check in checks() {
+    for check in builtin_semantic_checks(Language::Kotlin) {
         for &code in check.codes() {
             assert_eq!(
                 owners.insert(code.code(), check.name()),

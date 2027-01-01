@@ -14,6 +14,8 @@ use vlie_analysis_declarations_java::{
     serial, unused_imports,
 };
 use vlie_analysis_documentation_java::doc_comment;
+use vlie_analysis_declarations_kotlin::semantic as kotlin_declarations;
+use vlie_analysis_inheritance_kotlin::semantic as kotlin_inheritance;
 use vlie_analysis_inheritance_java::{inheritance, name_clash};
 use vlie_analysis_modules::modules;
 use vlie_analysis_types_java::{
@@ -34,7 +36,7 @@ pub use vlie_analysis_semantic_context::semantic::{
 pub fn builtin_semantic_checks(language: Language) -> &'static [Box<dyn SemanticCheck>] {
     match language {
         Language::Java => java_checks(),
-        Language::Kotlin | Language::KotlinScript => vlie_analysis_kotlin::semantic::checks(),
+        Language::Kotlin | Language::KotlinScript => kotlin_checks(),
         _ => &[],
     }
 }
@@ -137,6 +139,53 @@ fn java_checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(doc_comment::MissingDocumentationCheck),
             Box::new(doc_comment::DocReferenceCheck),
             Box::new(declared_types::DeclaredTypeAdviceCheck),
+        ]
+    })
+}
+
+/// Every Kotlin semantic check, in the order the driver runs them.
+fn kotlin_checks() -> &'static [Box<dyn SemanticCheck>] {
+    static KOTLIN: OnceLock<Vec<Box<dyn SemanticCheck>>> = OnceLock::new();
+    KOTLIN.get_or_init(|| {
+        vec![
+            Box::new(kotlin_declarations::redeclaration::KotlinRedeclarationCheck),
+            Box::new(kotlin_declarations::redeclaration::KotlinClassifierRedeclarationCheck),
+            Box::new(kotlin_declarations::redeclaration::KotlinConflictingOverloadsCheck),
+            Box::new(kotlin_inheritance::construction::KotlinCyclicConstructorDelegationCheck),
+            Box::new(kotlin_inheritance::construction::KotlinInstanceAccessBeforeSuperCallCheck),
+            Box::new(kotlin_declarations::resolution::KotlinUnresolvedTypeRefCheck),
+            Box::new(kotlin_declarations::resolution::KotlinAmbiguousClassifierCheck),
+            Box::new(kotlin_declarations::resolution::KotlinExpressionExpectedPackageCheck),
+            Box::new(kotlin_declarations::resolution_labels::KotlinUnresolvedLabelCheck),
+            Box::new(kotlin_declarations::generics::KotlinGenericsArityCheck),
+            Box::new(kotlin_declarations::generics::KotlinTypeArgBoundsCheck),
+            Box::new(kotlin_declarations::generics::KotlinProjectionConflictCheck),
+            Box::new(kotlin_declarations::generics::KotlinTypeParamBoundErrorsCheck),
+            Box::new(kotlin_declarations::generics::KotlinNullableKClassTypeArgCheck),
+            Box::new(kotlin_declarations::generics::KotlinTypeParameterInCatchClauseCheck),
+            Box::new(kotlin_declarations::generics::KotlinCompanionExtensionReceiverCheck),
+            Box::new(kotlin_inheritance::expansive_inheritance::KotlinExpansiveInheritanceCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinCyclicInheritanceCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinSupertypeListCheck),
+            // Theme 14 class-kind semantics — model-level facets that
+            // resolve declarations (K14007/K14025/K14026/K14028/K14029/K14033).
+            Box::new(kotlin_inheritance::inheritance::KotlinFunInterfaceInheritedMembersCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinValueClassRecursiveContainmentCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinSealedSupertypeInLocalClassCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinDataClassInheritedMemberCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinOverrideRulesCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinOverrideDefaultValueCheck),
+            Box::new(kotlin_inheritance::inheritance::KotlinSuperCallErrorCheck),
+            Box::new(kotlin_declarations::delegation::KotlinDelegatedPropertyDeclarationCheck),
+            Box::new(kotlin_declarations::delegation::KotlinDelegateAnnotationTargetCheck),
+            Box::new(kotlin_declarations::visibility::KotlinExposedVisibilityCheck),
+            Box::new(kotlin_declarations::visibility::KotlinInaccessibleTypeCheck),
+            Box::new(kotlin_declarations::receivers::KotlinNoThisCheck),
+            Box::new(kotlin_declarations::receivers::KotlinSuperNotAvailableCheck),
+            Box::new(kotlin_declarations::receivers::KotlinAmbiguousSuperCheck),
+            Box::new(kotlin_declarations::operators::KotlinInfixModifierCheck),
+            Box::new(kotlin_declarations::redundant::KotlinRedundantReturnUnitTypeCheck),
+            Box::new(kotlin_declarations::redundant::KotlinRedundantSetterParameterTypeCheck),
         ]
     })
 }

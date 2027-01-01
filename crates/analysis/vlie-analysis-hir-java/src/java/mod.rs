@@ -5,7 +5,7 @@
 //! that read an expression's inferred type or a body's call and name
 //! resolutions, which the semantic tier never does.
 
-use super::HirFileCheck;
+use vlie_analysis_hir_context::HirFileCheck;
 
 mod annotation_values;
 mod anonymous_deprecation;

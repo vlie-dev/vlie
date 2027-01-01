@@ -29,8 +29,8 @@ use vlie_hir_queries::FunctionLoc;
 use vlie_parse_queries::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 mod eval;
 mod init;
@@ -70,7 +70,7 @@ impl HirFileCheck for ThisEscapeCheck {
         }
         let tree = vlie_item_tree::queries::item_tree(db, file);
         let root = cx.cst_root();
-        let suppressions = crate::suppression::suppressions(db, file);
+        let suppressions = vlie_analysis_suppression::suppression::suppressions(db, file);
         let file_id = file.file_id(db);
 
         for (top, item) in tree.items.iter().enumerate() {
@@ -101,7 +101,7 @@ impl HirFileCheck for ThisEscapeCheck {
 fn emit_warnings<'db>(
     file_id: FileId,
     mut warnings: Vec<Warning<'db>>,
-    suppressions: &[crate::suppression::Suppression],
+    suppressions: &[vlie_analysis_suppression::suppression::Suppression],
     out: &mut Vec<Diagnostic>,
 ) {
     // Suppression is evaluated before trimming initializer frames so a
@@ -157,11 +157,11 @@ pub(super) struct StackFrame<'db> {
 }
 
 impl<'db> Warning<'db> {
-    fn is_suppressed(&self, suppressions: &[crate::suppression::Suppression]) -> bool {
+    fn is_suppressed(&self, suppressions: &[vlie_analysis_suppression::suppression::Suppression]) -> bool {
         let kind = DiagnosticKind::PossibleThisEscape;
         self.stack.iter().rev().any(|frame| {
             frame.suppressible
-                && crate::suppression::silenced_at(
+                && vlie_analysis_suppression::suppression::silenced_at(
                     suppressions,
                     kind,
                     frame.site.start(),
@@ -253,7 +253,7 @@ pub(super) fn each_class(
 /// any package of the unnamed module, and a package the descriptor of the
 /// file's own source root exports, to every module or only to some.
 fn package_exported(db: &dyn Db, file: vlie_salsa::SourceFile) -> bool {
-    let graph = crate::module_graph::module_graph(db);
+    let graph = vlie_analysis_modules::module_graph::module_graph(db);
     let Some((_, descriptor)) = graph.owning_descriptor(db, file) else {
         return true;
     };

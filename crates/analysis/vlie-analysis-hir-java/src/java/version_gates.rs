@@ -13,8 +13,8 @@ use vlie_salsa::WellKnownType;
 use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::TypeKind;
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
 
 /// J27014 for a type pattern in `instanceof` that its operand's type always
 /// matches, below release 21 (JEP 441). javac reports it once per file, at

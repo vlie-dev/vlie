@@ -10,13 +10,13 @@ use vlie_core::Language;
 use vlie_diagnostics::Diagnostic;
 use vlie_salsa::{Db, SourceFile};
 
-pub use vlie_analysis_hir_java::{HirCheck, HirContext, HirFileCheck, HirVisitor};
+pub use vlie_analysis_hir_context::{HirCheck, HirContext, HirFileCheck, HirVisitor};
 
 /// The built-in HIR checks that apply to `language`.
 pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck] {
     match language {
         Language::Java => vlie_analysis_hir_java::java_body_checks(),
-        Language::Kotlin | Language::KotlinScript => vlie_analysis_kotlin::hir::body_checks(),
+        Language::Kotlin | Language::KotlinScript => vlie_analysis_hir_kotlin::hir::body_checks(),
         _ => &[],
     }
 }
@@ -25,7 +25,7 @@ pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck
 pub fn builtin_hir_file_checks(language: Language) -> &'static [&'static dyn HirFileCheck] {
     match language {
         Language::Java => vlie_analysis_hir_java::java_file_checks(),
-        Language::Kotlin | Language::KotlinScript => vlie_analysis_kotlin::hir::file_checks(),
+        Language::Kotlin | Language::KotlinScript => vlie_analysis_hir_kotlin::hir::file_checks(),
         _ => &[],
     }
 }
@@ -34,7 +34,7 @@ pub fn builtin_hir_file_checks(language: Language) -> &'static [&'static dyn Hir
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     let language = file.language(db);
-    vlie_analysis_hir_java::run_hir_checks(
+    vlie_analysis_hir_context::run_hir_checks(
         db,
         file,
         builtin_hir_checks(language),

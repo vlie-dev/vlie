@@ -14,7 +14,7 @@ use vlie_hir_queries::{BinaryOp, Expr, ExprId, HirNode};
 use vlie_type_model::constant::Constant;
 use vlie_type_model::{PrimitiveType, TypeKind};
 
-use super::{HirCheck, HirContext, HirVisitor};
+use vlie_analysis_hir_context::{HirCheck, HirContext, HirVisitor};
 
 const KIND: DiagnosticKind = DiagnosticKind::DivisionByConstantZero;
 

@@ -35,7 +35,6 @@ vlie-analysis-modules = { path = "../../../crates/analysis/vlie-analysis-modules
 vlie-analysis-semantic-context = { path = "../../../crates/analysis/vlie-analysis-semantic-context" }
 vlie-analysis-documentation = { path = "../../../crates/analysis/vlie-analysis-documentation" }
 vlie-analysis-references = { path = "../../../crates/analysis/vlie-analysis-references" }
-vlie-analysis-kotlin = { path = "../../../crates/analysis/vlie-analysis-kotlin" }
 vlie-analysis-symbols = { path = "../../../crates/analysis/vlie-analysis-symbols" }
 vlie-cfg-queries = { path = "../../../crates/analysis/vlie-cfg-queries" }
 vlie-core = { path = "../../../crates/base/vlie-core" }

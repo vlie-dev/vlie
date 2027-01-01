@@ -42,9 +42,9 @@ use vlie_syntax_kind::SyntaxKind;
 use vlie_type_model::constant::Constant;
 use vlie_type_model::{Nullability, Type, TypeKind};
 
-use crate::HirFileCheck;
-use crate::semantic::SemanticContext;
-use crate::semantic::common::declared_class;
+use vlie_analysis_hir_context::HirFileCheck;
+use vlie_analysis_semantic_context::semantic::SemanticContext;
+use vlie_analysis_semantic_context::semantic::common::declared_class;
 use vlie_analysis_declarations_java::construction::early_construction_context;
 
 /// J05016 for an inner class's kept enclosing-instance field that a field of
