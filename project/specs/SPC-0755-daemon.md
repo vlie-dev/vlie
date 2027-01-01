@@ -713,8 +713,10 @@ A command searches for the configuration upward from the root as its
 caller names it, on a disk session too. `vlie check --fix` always
 analyzes and modifies saved disk files on a disk session, reports
 `text_source=disk` provenance for unsaved editor buffers under the
-workspace root, and restores any in-memory overlays and content hashes
-on `--dry-run`, error, cancellation, or unwind. Navigation fallback
+workspace root, and runs its fixpoint on an independent `AnalysisDraft`.
+The retained database and content hashes remain at the saved revision
+until committed disk edits are observed. Dry-run, error, cancellation,
+and unwind discard the draft. Navigation fallback
 loads are temporary and do not retain a duplicate workspace while the
 editor is attached. A stale bootstrap is reloaded before a shared
 revision becomes available. The analysis worker releases the writer
@@ -722,14 +724,12 @@ between turns and checks snapshots in waves. The writer sweeps between
 waves after outstanding snapshots finish. That sweep changes no input
 and keeps the revision, so a background usage collection that holds no
 snapshot meanwhile goes on (`SPC-0260`). A changed revision causes the
-command to retry. A script's semantic gate cancels the snapshots of the
-commands beside it without changing the revision (`SPC-0350`). A command
-starts again after one gate. A second gate that cancels it ends it with
-exit `2` and an error that names the gate. A script's read of its staged
-edits takes a turn of the same kind, and the error then names the staged
-read. A gate between two waves cancels nothing, and the command goes on.
-Disk or severity overrides use an independent revision and restore
-editor inputs before the next turn. The agent hook uses a finite disk
+command to retry. A semantic gate or staged read validates the revision
+and analyzes a private `AnalysisDraft` (`SPC-0350`). Commands that read the
+same workspace keep their snapshots and run once unless the actual
+workspace revision changes. Disk or severity overrides also use
+independent Salsa storage, leaving the editor's inputs, memos, and
+revision unchanged (`SPC-0110`). The agent hook uses a finite disk
 check in the retained session or a daemon-launched worker and a private
 earlier-buffer check for dependent diagnostic comparison. It requires a
 trusted workspace with a saved model and skips automatic sync
@@ -740,9 +740,9 @@ first explore the script on the interactive lane. A script that needs a
 semantic workspace acquires a batch permit. A `commit` uses a compatible
 attached editor workspace when available, otherwise it loads its own
 workspace with the attached buffers. Other modes load their own
-workspace. The host consumes a returned transform's validated physical
-transaction within that workspace's write turn, publishing the diff or
-applying the edits with the shared atomic writer as `vlie run` requests
+workspace. The host validates a returned transform against a draft of
+that workspace revision, then publishes the diff or applies the physical
+transaction with the shared atomic writer as `vlie run` requests
 (`SPC-0750`, `SPC-0350`). A relative diff destination belongs to the
 caller's directory. Scripts that need automatic external build
 synchronization use the worker process path. A launch mismatch also uses
@@ -800,8 +800,8 @@ boundary discards the interrupted session before releasing its lock and
 reports the interrupt to the client. The next call to a discarded root
 bootstraps it afresh. Other sessions continue using their own inputs and
 revision counters. A finite call attached to the editor cancels its own
-snapshot handles. The workspace turn restores temporary disk and
-severity inputs even when the command fails.
+snapshot handles. Temporary disk and severity inputs belong to independent
+storage, which the call releases on success, failure, cancellation, or unwind.
 
 The daemon passes a worker the client's umask (`--client-umask`),
 whether its standard output is a terminal (`--client-terminal`), whether
@@ -976,9 +976,9 @@ after it has ended its workers. A worker that can't register logs a
 warning and serves its editor unregistered.
 
 A finite check uses selected overlays by default. With `--disk`, the
-writer prepares a private revision containing saved text for diverging
-buffers, including all compilation views, and restores the editor inputs
-before processing the next message. The answer records text provenance
+editor's workspace owner prepares an independent revision containing saved
+text for diverging buffers, including all compilation views. Its own
+inputs remain unchanged. The answer records text provenance
 even when the check finds no diagnostics in a diverging file
 (`SPC-0760`, `REQ-0767`). Worker-run checks and watch batches query the
 parent daemon for divergent paths and report disk provenance. A worker
@@ -1055,22 +1055,20 @@ anew and reads one of these states:
   new revision, which later edits don't cancel. A staging run (`dry_run`
   or `commit`) ends with status `conflict`. A query of the run that
   waited for another thread's query, which the edit cancelled, counts as
-  cancelled by the edit too. Each read of staged edits, and the semantic
-  gate of an edit set, takes one turn of the workspace writer, or runs
-  on the copy the script read (`SPC-0350`). A change of the workspace
-  before that turn restarts a run without a staging mode on a copy as
-  well, and ends a staging run, a transform's too, with `conflict`. A
-  script that another script's turn cancels starts again on a copy, a
-  staging run too.
+  cancelled by the edit too. Each staged read and semantic gate validates
+  the workspace revision and builds a private draft, or builds the draft
+  from the copy the script read (`SPC-0350`). A change of the workspace
+  before validation restarts a read-only run on a copy as well, and ends
+  a staging run or transform with `conflict`. Draft analysis by another
+  script leaves this script's read handles and revision valid.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so
   sessions and commands on one root take turns and share one warm
   database (`REQ-0760`). The script reads the state the call began with,
   and the next call sees what changed on disk meanwhile (`REQ-0766`).
-  Reads of staged edits and the semantic gate run on the session's
-  database before the call gives it up, and leave it warm with the texts
-  it had.
+  Staged reads and the semantic gate build isolated drafts from the
+  session's inputs, leaving its warm database and texts intact.
 - **A state loaded apart**, when the editor's workspace can't serve the
   call: it is still indexing, its indexing failed, its configuration or
   trust decision differs, or it has other folders, whose files the
@@ -1089,8 +1087,8 @@ daemon can hold the stream open.
 
 A cancelled wait for the admission lock leaves the queue. A cancelled
 load discards the root's session, and a cancelled script or gate leaves
-it warm (`REQ-0788`). A script cancelled while its gate waits for the
-editor's writer ends without waiting for the turn. A panic discards the
+it warm (`REQ-0788`). A script cancelled while its gate waits for the editor's revision
+admission leaves the queue without waiting for the turn. A panic discards the
 session it happened in, and the call answers with an error; the MCP
 session goes on. An interrupt or a stopping daemon ends the session's
 streams, which cancels its calls. The daemon logs at `debug` which state
@@ -1114,8 +1112,8 @@ tasks. The scheduler carries the caller's context onto shared workers.
   can run until its deadline. A diagnostics sweep it asks for takes the
   additional batch permits that are free, as a check's driver pass does,
   and otherwise runs on that thread. Its semantic gate does the same,
-  with the workspace writer's thread as the coordinator during a turn on
-  an editor's workspace.
+  with the workspace owner's thread as the coordinator when admitting a
+  draft of an editor's workspace.
 - Batch work (finite checks and scripts of `run` and `eval`) acquires
   one of `J` batch permits before dispatch. A check's coordinator counts
   toward the call's jobs limit. Parallel driver passes take available
@@ -1160,7 +1158,7 @@ also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
 has none. Workers obtain buffer contents and provenance through
-`crates/app/vlied-engine/src/worker_client.rs`. Each retained command
+`crates/app/vlied-check/src/worker_client.rs`. Each retained command
 session reports its canonical root, kind, whether the session lock is
 held or the session is hibernated, its last measured file count, its
 lower bound of retained memo bytes, its canonical repository group

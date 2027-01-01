@@ -949,37 +949,24 @@ standalone server owns a private scheduler and transport runtime:
   fails is logged and the last verdict stands.
 - **Cancellation and reruns (`REQ-1299`, `REQ-1355`, `REQ-8309`,
   `REQ-8311`, `REQ-9816`–`REQ-9818`, `REQ-9922`)**. `SnapshotVersion`
-  records internal changes, reloads, database writes, and semantic gates
+  records internal changes, reloads, storage rebuilds and database writes
   when work arrives and when each run starts.
 - **Semantic gate turns (`session/gate.rs`, `REQ-0643`)**.
-  `ServerState::gate_turn` lends the writable database, file table, and
-  source layout to a transform's semantic gate (`SPC-0350`) for one turn
-  of the workspace writer, if the workspace stands at the revision the
-  caller names. The gate installs its proposed texts and removes them
-  within the turn. The writer handles no other message meanwhile and
-  hands out no snapshot, so the server publishes no diagnostics computed
-  on those texts. A gate that unwinds restores its inputs too, and the
-  call fails. `GateTurns` counts gates apart from internal changes and
-  database writes, because a gate leaves every input as it was. The
-  snapshots taken between two writes share a `GateMark`, which the
-  writer hands out with each snapshot, a check's later waves included.
-  The write that cancels them settles whether it was a gate, and later
-  edits and gates don't change it. Work that a gate alone cancelled runs
-  again under every `Reruns` policy except `Reruns::NEVER`, and a job
-  waiting for its first snapshot keeps its place. The
-  `-32802 ServerCancelled` answer of a `Reruns::NEVER` request names the
-  gate as the cause when a gate cancelled its run. A request refused
-  before its first run, or refused a rerun because of another change,
-  doesn't name one.
+  `ServerState::gate_turn` lends the immutable database, file table and source
+  layout to a transform's semantic gate (`SPC-0350`), if the workspace stands
+  at the revision the caller names. The gate constructs an independent
+  `AnalysisDraft` and applies its proposed texts there. Discarding the draft
+  on success, error or unwind leaves the editor revision and all snapshots
+  intact. Requests already running answer once, under their original
+  rerun policy. A real document or internal write still cancels work and
+  advances the revision under the usual rules.
 - **Staged read turns (`session/gate.rs`, `REQ-0668`, `REQ-6221`)**.
-  `ServerState::staged_read_turn` is the same turn for one read of a
-  script's staged texts (`SPC-0350`). It suppresses publication and
-  cancels and restarts other work as a gate's turn does, and counts with
-  the gates. The `GateMark` names which kind cancelled, so a
-  `Reruns::NEVER` request and a command that fails name the staged read
-  as the cause. The script reads on its own thread while the writer
-  waits: `SessionEndpoint::lend` hands the writer's staged state to the
-  call and holds the turn until the call has dropped it.
+  `ServerState::staged_read_turn` validates the same revision and supplies
+  immutable input state for one read of a script's staged texts. The
+  script reads its own draft while the writer reserves admission, and
+  discards it afterwards. A staged read never cancels editor snapshots
+  or starts other work again. The script's turn finishes when it drops
+  the loan; later writer turns see the original inputs.
 - Client `$/cancelRequest` drops the request future and answers
   `-32800 RequestCancelled`. Each executor run shares a cancellation
   handle with the future. Dropping the future releases its unclaimed
@@ -1077,8 +1064,7 @@ standalone server owns a private scheduler and transport runtime:
   the scanner, rescans, membership changes and
   `workspace::replay::sync_sources`), an index install, a classpath
   install, a configuration change, a reload, a usage count update, a
-  memo sweep, or a semantic gate, whose check doesn't count as a
-  database write. The guard logs each breach at `Warning` through
+  or a memo sweep. The guard logs each breach at `Warning` through
   `window/logMessage`, naming the live snapshot count, the update, the
   background permits taken of the budget's total (read before the breach
   releases anything), the snapshots it released and the claimed ones the
@@ -1114,7 +1100,7 @@ standalone server owns a private scheduler and transport runtime:
   `db.unwind_if_revision_cancelled`. Resuming work that unwound after
   taking a newer snapshot holds none, so its source asks the main loop
   instead whether the revision moved since the last snapshot it handed
-  out: every write, a semantic gate's included, counts itself in
+  out: every writer mutation counts itself in
   `SnapshotVersion` before it cancels the revision. If a write is
   waiting on the revision or a stale lazy load marked the revision, the
   propagated unwind was caused by cancellation of the waited-on query

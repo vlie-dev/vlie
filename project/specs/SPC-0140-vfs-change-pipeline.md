@@ -773,9 +773,9 @@ excluded files do not leak into Salsa as false diagnostics:
   validated VFS hashes for copy detection. This covers dropped watcher
   events, creations, deletions, and changes that preserve modification
   time (`REQ-0766`).
-- **`vlie check --watch` (`crates/app/vlied-engine/src/watch.rs`,
-  `crates/app/vlied-engine/src/watch/session.rs`,
-  `crates/app/vlied-engine/src/watch/interrupt.rs`)**: Catches Ctrl+C
+- **`vlie check --watch` (`crates/app/vlied-watch/src/watch.rs`,
+  `crates/app/vlied-watch/src/watch/session.rs`,
+  `crates/app/vlied-watch/src/watch/interrupt.rs`)**: Catches Ctrl+C
   first, then loads the workspace, LMDB item-tree cache, classpath,
   `.vlie.toml` configuration, and worker pool through `load`, and runs
   an initial check over the selected scope: by default, working-tree

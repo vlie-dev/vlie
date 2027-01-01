@@ -54,7 +54,7 @@ states:
 | Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Owning crates and modules | `crates/frontend/vlie-library-index/src/{queries.rs, disk_cache.rs, jdk_modules.rs, prefetch.rs, symbol_cache.rs}`, `crates/frontend/vlie-binary-archives/src/{jar.rs, jdk.rs, jimage.rs, automatic_module.rs}`, `crates/frontend/vlie-class-file/src/{class_parser.rs,class_references.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-declaration-index/src/decl_queries.rs`, `crates/frontend/vlie-declaration-visibility/src/archive_views.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-engine/src/load.rs`, `crates/app/vlied-engine/src/check.rs`, `crates/app/vlied/src/command.rs` |
+| Owning crates and modules | `crates/frontend/vlie-library-index/src/{queries.rs, disk_cache.rs, jdk_modules.rs, prefetch.rs, symbol_cache.rs}`, `crates/frontend/vlie-binary-archives/src/{jar.rs, jdk.rs, jimage.rs, automatic_module.rs}`, `crates/frontend/vlie-class-file/src/{class_parser.rs,class_references.rs}`, `crates/base/vlie-store/src/lib.rs`, `crates/base/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/frontend/vlie-declaration-index/src/decl_queries.rs`, `crates/frontend/vlie-declaration-visibility/src/archive_views.rs`, `crates/frontend/vlie-declaration-index/src/decl_queries/{source_index.rs, facades.rs}`, `crates/workspace/vlie-workspace/src/bootstrap/classpath.rs`, `crates/workspace/vlie-sync-core/src/resolve.rs`, `crates/app/vlied-check/src/load.rs`, `crates/app/vlied-check/src/check.rs`, `crates/app/vlied/src/command.rs` |
 
 ## Scope
 
@@ -773,8 +773,8 @@ snapshot, or any syntax node; workers receive owned `JarEntry` values:
 - **Wiring.** Stub decode accounts for 0–1% of large-project analysis
   time, so the prefetch serves thundering-herd avoidance under
   concurrency and clean warm-up and phase attribution rather than raw
-  speedup. `vlie check` (`crates/app/vlied-engine/src/load.rs`,
-  `crates/app/vlied-engine/src/check.rs`) starts it during workspace
+  speedup. `vlie check` (`crates/app/vlied-check/src/load.rs`,
+  `crates/app/vlied-check/src/check.rs`) starts it during workspace
   load and, after resolving the analyzed file set (`only`, working set
   and severity-gated unbuilt-file exclusion), decides whether to join it
   (`PrefetchPolicy::decide`, `REQ-8884`). It joins only when the check
@@ -790,7 +790,7 @@ snapshot, or any syntax node; workers receive owned `JarEntry` values:
   `file_analysis` subtracts only the analysis-side time recorded by
   `stub_decode_elapsed`, including a wait for an archive a worker is
   still building. `vlie check --watch`
-  (`crates/app/vlied-engine/src/watch/session.rs`) and `Session::open`
+  (`crates/app/vlied-watch/src/watch/session.rs`) and `Session::open`
   join nothing and hold the running prefetch for the session. The
   language server (`crates/app/vlie-lsp-session/src/server/indexing.rs`)
   starts it after `apply_classpath` installs a classpath, sized by the

@@ -754,7 +754,7 @@ conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
   warnings it stands for. One line goes to stderr, `--quiet` included:
   `Found 3 error(s), 40 warning(s), 0 information and 2 hint(s) before --min-severity and --limit.`
 
-#### Batch check execution (`run_check_scoped` in `crates/app/vlied-engine/src/check.rs`)
+#### Batch check execution (`run_check_scoped` in `crates/app/vlied-check/src/check.rs`)
 
 Library events go to the common stderr log, including warnings during
 workspace bootstrap. Driver errors and requested phase records retain
@@ -833,7 +833,7 @@ their plain output independently of the environment filter.
    starts prefetching classpath archive indexes on a dedicated I/O pool,
    warms workspace-wide queries (`module_graph`, `workspace_type_index`,
    `classpath_module_names`), and runs `db.gc_sweep`.
-3. **Target selection (`crates/app/vlied-engine/src/scope.rs`):**
+3. **Target selection (`crates/app/vlied-check/src/scope.rs`):**
 
 - With `--all` (or `--base <REF>` with no narrower scope): selects files
   whose module belongs to `.vlie/project.json`'s `working_set` (all
@@ -950,7 +950,7 @@ reported severity, merge compilation views, and report compilation
 findings. LSP uses the same reporting functions for editor diagnostics
 (`SPC-0240`).
 
-#### Watch mode (`run_check_watch` in `crates/app/vlied-engine/src/watch.rs`)
+#### Watch mode (`run_check_watch` in `crates/app/vlied-watch/src/watch.rs`)
 
 `vlie check --watch` loads the workspace, classpath, and diagnostics
 configuration as `vlie check` does, then runs an initial check for the

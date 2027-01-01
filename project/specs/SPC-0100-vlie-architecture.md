@@ -173,7 +173,7 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `ReleaseTransport`    | `vlie-release-check`             | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
 | `Clock`               | `vlie-release-check`             | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
 | `PathProbe`           | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
-| `CostLedger`          | `vlie-analysis`                  | `StoreCosts` (`vlied-engine`)                                                                        | `MemoryCostLedger`          |
+| `CostLedger`          | `vlie-analysis`                  | `StoreCosts` (`vlied-check`)                                                                        | `MemoryCostLedger`          |
 | `LibrarySourceReader` | `vlie-ide-declaration-rendering` | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
 | `EvalHost`            | `vlie-mcp`                       | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
 
@@ -593,16 +593,20 @@ and the issue's test inventory.
 
 ### Reading and writing
 
-Language, inference and IDE reader crates depend only on read queries and
+Language, inference and IDE reader crates, daemon checking, navigation,
+watching and output, and the protocol and LSP state readers depend only on
+read queries and
 pure data construction. Completion obtains importable type queries from
 `vlie-ide-symbol-search` and source generation from
 `vlie-ide-source-generation`. It returns text, replacement range, and
 needed imports. The writer owners (`vlie-ide-edit`, code actions, rename,
 parameter edits, extraction, change signature and `vlie-workspace-writes`)
-construct and apply validated transactions. The crate graph test checks the
-transitive dependencies of readers against the writing owners. Protocol
-converters can encode transactions as data. `vlie-lsp-protocol` owns no
-disk state; library document cache and served copies belong to editor
+construct and apply validated transactions. Daemon edit and script commands
+provide optional diagnostic code action enrichment to the read-only check
+owner. The crate graph test checks the
+transitive dependencies of readers against the writing owners. The session writer encodes transactions as protocol data.
+`vlie-lsp-protocol` owns no disk state and depends on no source-writing
+crate; library document cache and served copies belong to editor
 state, and usage collection owns its process admission permits.
 
 ### Crate naming rule
@@ -937,7 +941,7 @@ hygiene rules at compile time (`REQ-6213`, verified by
   prevents Salsa cancellation unwinds from poisoning locks (`REQ-1013`).
   Where an external protocol type requires `std::collections::HashMap`
   (`gen_lsp_types::WorkspaceEdit::changes` in
-  `crates/app/vlie-lsp-protocol/src/edits.rs`), the wire map is
+  `crates/app/vlie-lsp-session/src/edits.rs`), the wire map is
   constructed directly at that boundary under a reasoned
   `#[expect(clippy::disallowed_types, ...)]`.
 - **Library I/O and process teardown isolation:** Library crates, the

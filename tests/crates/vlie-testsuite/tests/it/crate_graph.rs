@@ -55,6 +55,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-vfs", 5),
     // Layer 6.
     ("vlie-binary-archives", 6),
+    ("vlie-script-api", 6),
     ("vlie-sync-inputs", 6),
     ("vlie-syntax", 6),
     ("vlie-type-model", 6),
@@ -80,8 +81,8 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-syntax-check-kotlin", 9),
     ("vlie-workspace-git", 9),
     // Layer 10.
-    ("vlie-lsp-build-state", 10),
     ("vlie-bench-harness", 10),
+    ("vlie-lsp-build-state", 10),
     ("vlie-oracle", 10),
     ("vlie-parse-queries", 10),
     ("vlie-real-project-corpus", 10),
@@ -135,110 +136,128 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 26.
     ("vlie-inference-context", 26),
     // Layer 27.
+    ("vlie-inference-call-snapshots", 27),
     ("vlie-inference-receiver-lookup", 27),
     // Layer 28.
     ("vlie-inference-type-attribution", 28),
     // Layer 29.
     ("vlie-inference-dataframe-kotlin", 29),
-    ("vlie-inference-functional", 29),
+    ("vlie-inference-type-lookup", 29),
     // Layer 30.
-    ("vlie-inference-invocation-java", 30),
+    ("vlie-inference-operand-attribution", 30),
+    ("vlie-inference-receiver-constraints", 30),
     // Layer 31.
-    ("vlie-inference-overload-applicability", 31),
+    ("vlie-inference-functional", 31),
+    ("vlie-inference-member-attribution", 31),
     // Layer 32.
-    ("vlie-inference-candidate-mapping-kotlin", 32),
+    ("vlie-inference-invocation-checks", 32),
     // Layer 33.
-    ("vlie-inference-flow-attribution-kotlin", 33),
+    ("vlie-inference-overload-applicability", 33),
     // Layer 34.
-    ("vlie-inference-lowering-facts", 34),
-    ("vlie-inference-references-kotlin", 34),
+    ("vlie-inference-callback-attribution", 34),
     // Layer 35.
-    ("vlie-inference-nullability-kotlin", 35),
+    ("vlie-inference-candidate-preparation", 35),
     // Layer 36.
-    ("vlie-inference-call-completion-kotlin", 36),
+    ("vlie-inference-candidate-mapping", 36),
+    ("vlie-inference-contract-attribution-kotlin", 36),
     // Layer 37.
-    ("vlie-inference-expressions", 37),
+    ("vlie-inference-flow-attribution", 37),
     // Layer 38.
-    ("vlie-inference-diagnostics", 38),
+    ("vlie-inference-branch-coverage", 38),
+    ("vlie-inference-expression-disambiguation", 38),
+    ("vlie-inference-lowering-facts", 38),
     // Layer 39.
-    ("vlie-inference-bodies", 39),
+    ("vlie-inference-nullability-kotlin", 39),
     // Layer 40.
-    ("vlie-analysis-symbols", 40),
-    ("vlie-cfg-queries", 40),
+    ("vlie-inference-call-selection", 40),
     // Layer 41.
-    ("vlie-analysis-semantic-context", 41),
-    ("vlie-analysis-suppression", 41),
+    ("vlie-inference-call-completion", 41),
     // Layer 42.
-    ("vlie-analysis-declarations-kotlin", 42),
-    ("vlie-analysis-hir-context", 42),
-    ("vlie-analysis-modules", 42),
+    ("vlie-inference-expressions", 42),
     // Layer 43.
-    ("vlie-analysis-compilation", 43),
-    ("vlie-analysis-declarations-java", 43),
-    ("vlie-analysis-documentation", 43),
-    ("vlie-analysis-hir-kotlin", 43),
-    ("vlie-analysis-inheritance-kotlin", 43),
+    ("vlie-inference-diagnostics", 43),
     // Layer 44.
-    ("vlie-analysis-annotations-java", 44),
-    ("vlie-analysis-documentation-java", 44),
-    ("vlie-analysis-inheritance-java", 44),
-    ("vlie-analysis-references", 44),
+    ("vlie-inference-bodies", 44),
     // Layer 45.
-    ("vlie-analysis-hir-java", 45),
-    ("vlie-analysis-types-java", 45),
-    ("vlie-ide-invalidation", 45),
+    ("vlie-analysis-symbols", 45),
+    ("vlie-cfg-queries", 45),
+    // Layer 46.
+    ("vlie-analysis-semantic-context", 46),
+    ("vlie-analysis-suppression", 46),
     // Layer 47.
-    ("vlie-analysis", 47),
+    ("vlie-analysis-declarations-kotlin", 47),
+    ("vlie-analysis-hir-context", 47),
+    ("vlie-analysis-modules", 47),
     // Layer 48.
-    ("vlie-ide-diagnostic-reports", 48),
-    ("vlie-ide-symbol-queries", 48),
+    ("vlie-analysis-compilation", 48),
+    ("vlie-analysis-declarations-java", 48),
+    ("vlie-analysis-documentation", 48),
+    ("vlie-analysis-hir-kotlin", 48),
+    ("vlie-analysis-inheritance-kotlin", 48),
     // Layer 49.
-    ("vlie-ide-declaration-rendering", 49),
-    ("vlie-ide-symbol-search", 49),
+    ("vlie-analysis-annotations-java", 49),
+    ("vlie-analysis-documentation-java", 49),
+    ("vlie-analysis-inheritance-java", 49),
+    ("vlie-analysis-references", 49),
     // Layer 50.
-    ("vlie-ide-decorations", 50),
-    ("vlie-ide-navigation-targets", 50),
-    ("vlie-ide-semantic-tokens", 50),
+    ("vlie-analysis-hir-java", 50),
+    ("vlie-analysis-types-java", 50),
+    ("vlie-ide-invalidation", 50),
     // Layer 51.
-    ("vlie-ide-edit", 51),
-    ("vlie-ide-signature", 51),
-    ("vlie-ide-text-search", 51),
+    ("vlie-analysis", 51),
     // Layer 52.
-    ("vlie-ide-completion", 52),
-    ("vlie-ide-rename", 52),
-    ("vlie-ide-workspace-indexes", 52),
+    ("vlie-ide-diagnostic-reports", 52),
+    ("vlie-ide-symbol-queries", 52),
     // Layer 53.
-    ("vlie-ide-parameter-edits", 53),
+    ("vlie-ide-declaration-rendering", 53),
+    ("vlie-ide-symbol-search", 53),
     // Layer 54.
-    ("vlie-ide-change-signature", 54),
-    ("vlie-ide-extract", 54),
+    ("vlie-ide-decorations", 54),
+    ("vlie-ide-navigation-targets", 54),
+    ("vlie-ide-semantic-tokens", 54),
+    ("vlie-ide-signature", 54),
+    ("vlie-ide-source-generation", 54),
+    ("vlie-ide-text-search", 54),
     // Layer 55.
-    ("vlie-ide-code-actions", 55),
+    ("vlie-ide-completion", 55),
+    ("vlie-ide-edit", 55),
+    ("vlie-ide-workspace-indexes", 55),
+    ("vlied-navigation", 55),
+    // Layer 56.
+    ("vlie-ide-rename", 56),
+    ("vlie-script-execution", 56),
     // Layer 57.
+    ("vlie-ide-parameter-edits", 57),
     ("vlie-lsp-protocol", 57),
-    ("vlie-script", 57),
-    ("vlied-format", 57),
     // Layer 58.
+    ("vlie-ide-change-signature", 58),
+    ("vlie-ide-extract", 58),
     ("vlie-lsp-editor-state", 58),
+    ("vlie-lsp-memory", 58),
     ("vlie-lsp-scheduling", 58),
     ("vlie-lsp-watch", 58),
     ("vlie-test-support", 58),
     ("vlied-output", 58),
     // Layer 59.
     ("vlie-gold", 59),
-    ("vlie-lsp-session", 59),
-    ("vlie-test-mocks", 59),
+    ("vlie-ide-code-actions", 59),
+    ("vlie-lsp-execution", 59),
+    ("vlie-script", 59),
+    ("vlied-check", 59),
     ("vlied-logging", 59),
     ("vlied-transport", 59),
     // Layer 60.
-    ("vlie-lsp", 60),
+    ("vlie-lsp-delivery", 60),
+    ("vlie-lsp-usage-collection", 60),
     ("vlie-testsuite", 60),
+    ("vlied-format", 60),
+    ("vlied-watch", 60),
     // Layer 61.
     ("vlie-agent-setup-tests", 61),
     ("vlie-analysis-tests", 61),
     ("vlie-bench-harness-tests", 61),
-    ("vlie-bench-tests", 61),
     ("vlie-bench-interactive-tests", 61),
+    ("vlie-bench-tests", 61),
     ("vlie-binary-library-tests", 61),
     ("vlie-cfg-tests", 61),
     ("vlie-compiler-options-tests", 61),
@@ -255,9 +274,10 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-ide-text-search-tests", 61),
     ("vlie-inference-tests", 61),
     ("vlie-ipc-tests", 61),
+    ("vlie-lsp-disk-changes", 61),
     ("vlie-lsp-scheduling-tests", 61),
-    ("vlie-lsp-tests", 61),
     ("vlie-lsp-watch-tests", 61),
+    ("vlie-lsp-workspace-indexing", 61),
     ("vlie-mcp-tests", 61),
     ("vlie-name-resolution-tests", 61),
     ("vlie-oracle-tests", 61),
@@ -277,12 +297,23 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-workspace-git-tests", 61),
     ("vlie-workspace-tests", 61),
     ("vlie-xtask-tests", 61),
-    ("vlied-engine", 61),
-    ("vlied-tests", 61),
     // Layer 62.
-    ("vlied", 62),
+    ("vlie-lsp-session", 62),
     // Layer 63.
-    ("vlie-bench", 63),
+    ("vlie-lsp", 63),
+    ("vlie-lsp-tests", 63),
+    // Layer 64.
+    ("vlied-edit-commands", 64),
+    ("vlied-tests", 64),
+    // Layer 65.
+    ("vlied-script-commands", 65),
+    // Layer 66.
+    ("vlie-test-mocks", 66),
+    ("vlied-engine", 66),
+    // Layer 67.
+    ("vlied", 67),
+    // Layer 68.
+    ("vlie-bench", 68),
 ];
 
 fn layer_of(name: &str) -> i8 {
@@ -334,7 +365,7 @@ fn dependencies(sections: &[&str], include_optional: bool) -> BTreeMap<String, V
                         .get("package")
                         .and_then(toml::Value::as_str)
                         .unwrap_or(key);
-                    if package.starts_with("vlie-") || package == "vlie" || package == "vlied" {
+                    if package.starts_with("vlie-") || package.starts_with("vlied-") || package == "vlie" || package == "vlied" {
                         named.push(package.to_string());
                     }
                 }
@@ -384,6 +415,8 @@ fn reading_crates_do_not_depend_on_source_writers() {
         "vlie-ide-rename",
         "vlied-format",
         "vlie-script-execution",
+        "vlied-edit-commands",
+        "vlied-script-commands",
     ];
     let graph = dependencies(&["dependencies", "build-dependencies"], true);
     let root = workspace_root();
@@ -397,7 +430,23 @@ fn reading_crates_do_not_depend_on_source_writers() {
             if !WRITERS.contains(&name.as_str()) { readers.insert(name); }
         }
     }
-    readers.insert("vlie-script-api".to_owned());
+    readers.extend([
+        "vlie-script-api",
+        "vlied-check",
+        "vlied-watch",
+        "vlied-navigation",
+        "vlied-output",
+        "vlie-lsp-protocol",
+        "vlie-lsp-execution",
+        "vlie-lsp-scheduling",
+        "vlie-lsp-usage-collection",
+        "vlie-lsp-delivery",
+        "vlie-lsp-memory",
+        "vlie-lsp-workspace-indexing",
+        "vlie-lsp-watch",
+        "vlie-lsp-editor-state",
+        "vlie-lsp-disk-changes",
+    ].map(str::to_owned));
     for reader in readers {
         let mut pending = vec![reader.as_str()];
         let mut seen = BTreeSet::new();

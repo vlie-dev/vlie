@@ -270,7 +270,7 @@ report, so building a valid stored file's import map parses nothing.
   confirmed usage-key slots remain associated with the file and
   workspace declaration fingerprint (`SPC-0290`).
 - **Explicit sweep (`gc_sweep`)**: Both `vlie check`
-  (`crates/app/vlied-engine/src/load.rs`, after shared workspace warmup)
+  (`crates/app/vlied-check/src/load.rs`, after shared workspace warmup)
   and `vlie-lsp` (`crates/app/vlie-lsp-session/src/server/indexing.rs`,
   after installing the classpath) call `db.gc_sweep`
   (`trigger_lru_eviction`) so closed files keep their `ItemTree` and

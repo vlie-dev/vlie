@@ -301,7 +301,7 @@ no barrier between forcing and collection:
   reassembled in caller order, so the report does not depend on the cost
   order.
 - **Shared warm-up and wave batching
-  (`crates/app/vlied-engine/src/waves.rs`)**. During startup,
+  (`crates/app/vlied-check/src/waves.rs`)**. During startup,
   `vlie check` loads item trees in groups of 512 files and sweeps
   transient syntax after each full group. The shared queries
   (`module_graph`, `workspace_type_index`, `classpath_module_names`)
@@ -393,12 +393,12 @@ no barrier between forcing and collection:
 - **LRU memo-capacity scaling**: Salsa LRU memo capacities scale with
   pool worker count
   (`vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)`
-  in `crates/app/vlied-engine/src/load.rs`, `SPC-0120`) so concurrent
+  in `crates/app/vlied-check/src/load.rs`, `SPC-0120`) so concurrent
   workers do not evict each other's hot entries and turn memo hits into
   re-parses.
 - **Bounded prefetch and worker ceiling (`REQ-7385`, `REQ-3121`)**:
   Classpath archive prefetch (`vlie_stubs::prefetch_archives` in
-  `crates/app/vlied-engine/src/load.rs` for `vlie check`, and
+  `crates/app/vlied-check/src/load.rs` for `vlie check`, and
   `Prefetch::replace` in
   `crates/app/vlie-lsp-session/src/server/indexing.rs` for the language
   server) runs on the shared scheduler's background lane when one is
