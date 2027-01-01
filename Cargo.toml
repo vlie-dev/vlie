@@ -168,6 +168,7 @@ members = [
     "tests/crates/vlie-service-tests",
     "tests/crates/vlie-store-tests",
     "tests/crates/vlie-syntax-kind-tests",
+    "tests/crates/vlie-sync-inputs-tests",
     "tests/crates/vlie-binary-library-tests",
     "tests/crates/vlie-test-mocks",
     "tests/crates/vlie-test-support",

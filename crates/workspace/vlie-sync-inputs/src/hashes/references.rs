@@ -360,21 +360,6 @@ mod tests {
         assert_eq!(NamedPoms::of(split).parent.as_deref(), Some("../a/b.xml"));
     }
 
-    /// REQ-0678: a comment of `maven.config` names no file, and neither does
-    /// an option without a value.
-    #[test]
-    fn maven_options_name_files_outside_comments() {
-        let text = "# -s old.xml\n-T1C\n-s\nnew.xml\n  #--toolchains=t.xml\n\
-                    --global-settings=\n-gt global.xml\n--toolchains=own.xml\n";
-        assert_eq!(
-            maven_option_files(text),
-            [
-                ("-s", "new.xml"),
-                ("-gt", "global.xml"),
-                ("--toolchains", "own.xml"),
-            ]
-        );
-    }
 
     /// REQ-0678: a plugin project applies Gradle's plugin for it by its short
     /// or its full id.

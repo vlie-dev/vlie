@@ -8306,8 +8306,19 @@ dependencies = [
  "vlie-runtime",
  "vlie-test-support",
  "walkdir",
- "windows-sys 0.61.2",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlie-sync-inputs-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "vlie-project-model",
+ "vlie-sync-inputs",
+ "vlie-test-support",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8750,9 +8761,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-store",
  "vlie-sync-core",
- "vlie-sync-dispatch",
  "vlie-test-support",
- "vlie-type-model",
  "vlie-vfs",
  "walkdir",
  "zip",
