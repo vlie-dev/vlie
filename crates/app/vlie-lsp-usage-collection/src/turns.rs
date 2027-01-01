@@ -6,8 +6,8 @@
 //!
 //! An edit waits until every snapshot drops, and a disk read, a store probe
 //! and a store write reach no point where the edit could cancel them. So a
-//! run reads the database only inside [`Access::read`] and
-//! [`Access::read_again`], whose snapshot ends with the call, and uses a
+//! run reads the database only inside `Access::read` and
+//! `Access::read_again`, whose snapshot ends with the call, and uses a
 //! store only through the other methods.
 //!
 //! Runs also take turns at the stores. A store records which text of each
@@ -29,7 +29,7 @@ use vlie_lsp_scheduling::revisions::SnapshotVersion;
 /// The turns the runs of one session take at its workspace stores.
 ///
 /// A turn covers one record of the files held, one probe or one write, and
-/// never a query. Only [`Access`]
+/// never a query. Only `Access`
 /// waits for one, where its run can hold no snapshot, because a query of the
 /// turn's holder would wait on the edit that waits on that snapshot.
 #[derive(Default)]

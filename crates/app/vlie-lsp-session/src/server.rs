@@ -200,7 +200,7 @@ impl Default for WorkspaceData {
 pub struct WorkspaceClient {
     pub client: Client,
     roots: Vec<PathBuf>,
-    /// The editor, as [`ServerState::editor_name`] names it.
+    /// The editor, as [`membership::editor_name`] names it.
     editor: Arc<str>,
 }
 

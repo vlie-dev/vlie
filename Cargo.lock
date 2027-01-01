@@ -8931,6 +8931,7 @@ dependencies = [
  "text-size",
  "thiserror",
  "tracing",
+ "tracing-subscriber",
  "vlie-core",
  "vlie-runtime",
  "vlie-store",
@@ -10231,7 +10232,6 @@ name = "vlied-watch"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "libc",
- "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "thiserror",
  "tracing",

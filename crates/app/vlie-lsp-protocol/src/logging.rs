@@ -320,7 +320,7 @@ fn panic_line(payload: &(dyn Any + Send), location: Option<&Location<'_>>) -> Op
     })
 }
 
-/// Clears [`SENDING`] when the send ends, however it ends.
+/// Clears `SENDING` when the send ends, however it ends.
 struct Sending;
 
 impl Drop for Sending {

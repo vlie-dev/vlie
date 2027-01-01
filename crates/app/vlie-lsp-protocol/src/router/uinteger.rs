@@ -4,7 +4,7 @@
 //! The range of LSP's `uinteger`, which ends at 2^31 - 1.
 //!
 //! The protocol types hold one in a `u32`, so a decoded message can carry a number no LSP peer may
-//! send. Serializing the decoded parameters into [`Range`] visits exactly the fields the protocol
+//! send. Serializing the decoded parameters into `Range` visits exactly the fields the protocol
 //! types as `uinteger`, and leaves out the numbers in a field that takes any JSON.
 
 use std::fmt;
@@ -34,7 +34,7 @@ pub fn check(params: &impl Serialize) -> Result<(), OutOfRange> {
     params.serialize(Range)
 }
 
-/// A serializer that writes nothing and refuses a `uinteger` past [`MAX`].
+/// A serializer that writes nothing and refuses a `uinteger` past `MAX`.
 #[derive(Copy, Clone)]
 struct Range;
 
